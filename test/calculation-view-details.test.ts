@@ -10,7 +10,7 @@ import { readCalculationView } from '../src/analyzer/calculationview-model';
 import type { CertainSourceReader } from '../src/analyzer/calculationview-sources';
 import { calculationViewDetails, type CalculationViewDetails, type DetailEntry } from '../src/diagram/calculation-view-details';
 import { calculationViewGraph, type CalculationViewGraph } from '../src/diagram/calculation-view-graph';
-import { traceColumn } from '../src/diagram/lineage';
+import { traceColumn, type LineageDirection } from '../src/diagram/lineage';
 import { REPO_ROOT } from './helpers/conformance';
 
 const fixture = (name: string): string => fs.readFileSync(path.join(REPO_ROOT, 'test/fixtures/calculation-view-graph', name), 'utf8');
@@ -31,10 +31,12 @@ const entries = ({ details }: Read, part: string): DetailEntry[] => details.part
 const show = (e: DetailEntry): string => [e.label, e.detail, e.code, e.problem && `!${e.problem}`].filter(Boolean).join(' | ');
 const sections = ({ details }: Read, part: string): Record<string, string[]> =>
   Object.fromEntries(details.parts[part].map((s) => [s.title, [...(s.note ? [`(${s.note})`] : []), ...s.entries.map(show)]]));
-/** The path of a column: `part: A, B` from the top down. */
-const pathOf = ({ details }: Read, id: string): string[] => traceColumn(details.columns, id)!.parts.map((p) => `${p.part}: ${p.columns.map((c) => details.columns[c].name).join(', ')}`);
+/** The path of a column: `part: A, B` from its own part on. */
+const pathOf = ({ details }: Read, id: string, direction?: LineageDirection): string[] => traceColumn(details.columns, id, direction)!.parts.map((p) => `${p.part}: ${p.columns.map((c) => details.columns[c].name).join(', ')}`);
 const endsOf = ({ details }: Read, id: string): string[] =>
   traceColumn(details.columns, id)!.parts.flatMap((p) => p.columns.flatMap((c) => details.columns[c].ends.map((e) => (e.problem ? '!' : '') + e.text)));
+/** The other uses of a column, as `show` has them. */
+const usesOf = ({ details }: Read, id: string): string[] => details.columns[id].uses.map(show);
 
 const scenario = (nodes: string, output = '', sources = 'A B'): string =>
   `<Calculation:scenario id="app::CV"><dataSources>${sources
@@ -189,7 +191,7 @@ test('details: identities are unique, also for repeated names, and do not depend
 });
 
 test('details: every column has an entry, and every read and line exists, in XML that is cut at any offset', () => {
-  for (const name of ['LINEAGE.hdbcalculationview', 'EVERY_NODE.hdbcalculationview']) {
+  for (const name of ['LINEAGE.hdbcalculationview', 'EVERY_NODE.hdbcalculationview', 'STAR.hdbcalculationview']) {
     const text = fixture(name);
     for (let end = 0; end <= text.length; end += 11) {
       const r = read(text.slice(0, end));
@@ -198,8 +200,9 @@ test('details: every column has an entry, and every read and line exists, in XML
       for (const [id, c] of Object.entries(r.details.columns)) {
         assert.ok(ids.has(id), `${name} ${end}: ${id}`);
         assert.ok(c.reads.every((x) => r.details.columns[x.column]));
-        assert.ok([...c.reads, ...c.ends].every((x) => x.lines.every((l) => lines.has(l))));
-        assert.ok(traceColumn(r.details.columns, id));
+        assert.ok([...c.reads, ...c.ends, ...c.uses].every((x) => x.lines.every((l) => lines.has(l))));
+        assert.ok(c.uses.every((u) => u.end > u.start && !ids.has(u.id)));
+        assert.ok(traceColumn(r.details.columns, id, 'down') && traceColumn(r.details.columns, id, 'up'));
       }
     }
   }
@@ -330,6 +333,140 @@ test('lineage: a part comes after every part of the path that reads it, and a cy
 
 test('lineage: a path through thousands of columns needs no deep call stack', () => {
   const count = 15000;
-  const columns = Object.fromEntries(Array.from({ length: count }, (_, i) => [`c${i}`, { part: `p${i}`, name: 'X', reads: i === 0 ? [] : [{ column: `c${i - 1}`, lines: [] }], ends: [] }]));
+  const columns = Object.fromEntries(Array.from({ length: count }, (_, i) => [`c${i}`, { part: `p${i}`, name: 'X', reads: i === 0 ? [] : [{ column: `c${i - 1}`, lines: [] }], ends: [], uses: [] }]));
   assert.equal(traceColumn(columns, `c${count - 1}`)!.parts.length, count);
+  assert.equal(traceColumn(columns, 'c0', 'up')!.parts.length, count);
+});
+
+// ---------------------------------------------------------------------------
+// lineage up (§10.2) and other uses (§10.3)
+// ---------------------------------------------------------------------------
+
+test('lineage up: from a column of a data source through renames, a calculated column, a union and a join to the output', () => {
+  const r = read(LINEAGE);
+  assert.deepEqual(pathOf(r, 'source:STAYS/column:HOURS_AT_BERTH', 'up'), [
+    'source:STAYS: HOURS_AT_BERTH',
+    'node:stays_now: HOURS, FEE',
+    'node:all_stays: FEE',
+    'node:stays_with_ship: FEE',
+    'node:top_stays: FEE, PLACE',
+    'semantics: PLACE, FEES, FEES_WITH_TAX, FEES_NOW',
+  ]);
+  // every line but those of the other two data sources
+  const { lines } = traceColumn(r.details.columns, 'source:STAYS/column:HOURS_AT_BERTH', 'up')!;
+  assert.deepEqual(r.graph.lines.filter((l) => !lines.includes(l.id)).map((l) => l.from), ['source:OLD_STAYS', 'source:SHIPS']);
+  // from an output column to those that are calculated from it, counted or restricted
+  assert.deepEqual(pathOf(r, 'semantics/column:FEES', 'up'), ['semantics: FEES, FEES_WITH_TAX, FEES_NOW']);
+  assert.deepEqual(pathOf(r, 'semantics/column:SHIP', 'up'), ['semantics: SHIP, SHIP_COUNT']);
+});
+
+test('lineage up: a column that nothing reads ends where it is, over no line', () => {
+  const r = read(LINEAGE);
+  assert.deepEqual(pathOf(r, 'source:SHIPS/column:COUNTRY', 'up'), ['source:SHIPS: COUNTRY', 'node:stays_with_ship: FLAG', 'node:top_stays: FLAG']);
+  assert.deepEqual(pathOf(r, 'node:top_stays/column:FLAG', 'up'), ['node:top_stays: FLAG']);
+  assert.deepEqual(traceColumn(r.details.columns, 'node:top_stays/column:FLAG', 'up')!.lines, []);
+  assert.equal(traceColumn(r.details.columns, 'node:top_stays/column:NONE', 'up'), undefined);
+});
+
+test('lineage up: a column that is used twice has the lines of both uses, and each part comes after those that lead to it', () => {
+  // A.K goes to J by itself and through P; J calculates one column from both
+  const r = read(scenario(node('P', 'ProjectionView', 'X', ['A X=K']) + node('J', 'JoinView', 'X Y', ['A X=K', 'P Y=X'], calculated('C', '"X" + "Y"')), output('J', 'C')));
+  assert.deepEqual(pathOf(r, 'source:A/column:K', 'up'), ['source:A: K', 'node:P: X', 'node:J: Y, C, X', 'semantics: C']);
+  assert.equal(traceColumn(r.details.columns, 'source:A/column:K', 'up')!.lines.length, r.graph.lines.length);
+  // two inputs from one part: only the line that the column goes along
+  const two = read(scenario(node('J', 'JoinView', 'X Y', ['A X=K', 'A Y=L'])));
+  assert.deepEqual(traceColumn(two.details.columns, 'source:A/column:L', 'up')!.lines, [two.graph.lines[1].id]);
+});
+
+test('lineage up: a cycle ends, and a name that several columns have leads nowhere', () => {
+  const round = read(scenario(node('P', 'ProjectionView', 'X', ['Q']) + node('Q', 'ProjectionView', 'X', ['P'])));
+  assert.equal(traceColumn(round.details.columns, 'node:P/column:X', 'up')!.cycle, true);
+  assert.deepEqual(pathOf(round, 'node:P/column:X', 'up'), ['node:P: X', 'node:Q: X']);
+  assert.equal(traceColumn(read(LINEAGE).details.columns, 'source:STAYS/column:RATE', 'up')!.cycle, false);
+  const twice = read(scenario(node('P', 'ProjectionView', 'X X', ['A']) + node('N', 'ProjectionView', 'X', ['P'], '<filter>&quot;X&quot; &gt; 0</filter>')));
+  assert.deepEqual(pathOf(twice, 'node:P/column:X', 'up'), ['node:P: X']);
+});
+
+test('lineage: each direction is the reverse of the other, over the same lines', () => {
+  for (const name of ['LINEAGE.hdbcalculationview', 'EVERY_NODE.hdbcalculationview', 'STAR.hdbcalculationview', 'PLACED.hdbcalculationview']) {
+    const { columns } = read(fixture(name)).details;
+    const reached = (id: string, direction: LineageDirection): string[] => traceColumn(columns, id, direction)!.parts.flatMap((p) => p.columns);
+    for (const id of Object.keys(columns)) {
+      for (const above of reached(id, 'up')) assert.ok(reached(above, 'down').includes(id), `${name}: ${above} comes from ${id}`);
+      for (const below of reached(id, 'down')) assert.ok(reached(below, 'up').includes(id), `${name}: ${below} is used by ${id}`);
+    }
+  }
+});
+
+test('uses: filters, joins, ranks, restrictions and variables, each with the element that states it', () => {
+  const r = read(LINEAGE);
+  assert.deepEqual(usesOf(r, 'node:stays_now/column:HOURS'), ['Filter | "HOURS" > 0']);
+  assert.deepEqual(usesOf(r, 'node:stays_now/column:YEAR'), ['Filter | = $$IP_YEAR$$']);
+  assert.deepEqual(usesOf(r, 'node:stays_with_ship/column:SHIP_ID'), ['Join column']);
+  // the rank column reads them, and the rank also decides on the rows
+  assert.deepEqual(usesOf(r, 'node:top_stays/column:PIER'), ['Rank partition']);
+  assert.deepEqual(usesOf(r, 'node:top_stays/column:FEE'), ['Rank order']);
+  assert.deepEqual(usesOf(r, 'semantics/column:ORIGIN'), ['Restriction of FEES_NOW | "ORIGIN" = \'now\'']);
+  assert.deepEqual(usesOf(r, 'semantics/column:PIER'), ['Variable VAR_PIER']);
+  // what makes another column is on the path and no use: a mapping, a formula, a counter, a base measure
+  for (const id of ['node:stays_now/column:RATE', 'node:all_stays/column:FEE', 'semantics/column:SHIP', 'semantics/column:FEES', 'source:STAYS/column:HOURS_AT_BERTH']) assert.deepEqual(usesOf(r, id), []);
+  const range = (id: string): string => ((u) => LINEAGE.slice(u.start, u.end))(r.details.columns[id].uses[0]);
+  assert.equal(range('node:stays_now/column:HOURS'), '<filter>&quot;HOURS&quot; &gt; 0</filter>');
+  assert.match(range('node:stays_now/column:YEAR'), /^<filter xsi:type="AccessControl:SingleValueFilter"[^>]*\/>$/);
+  assert.equal(range('semantics/column:PIER'), '<localVariable>#VAR_PIER</localVariable>');
+});
+
+test('uses: a column of the input that only a filter or a join condition names is in the data source, with the line to its reader', () => {
+  const filtered = read(scenario(node('P', 'ProjectionView', 'X', ['A'], '<filter>&quot;STATUS&quot; = 1 or &quot;STATUS&quot; = &quot;X&quot;</filter>')));
+  assert.deepEqual(sections(filtered, 'source:A')['Columns that the view reads'], ['X | read by P', 'STATUS | read by P']);
+  assert.deepEqual(usesOf(filtered, 'source:A/column:STATUS'), ['Filter | in P | "STATUS" = 1 or "STATUS" = "X"'], 'once, though the filter names it twice');
+  assert.deepEqual(traceColumn(filtered.details.columns, 'source:A/column:STATUS', 'up')!.lines, [filtered.graph.lines[0].id]);
+
+  const joined = read(scenario(node('P', 'ProjectionView', 'D', ['A']) + node('J', 'NonEquiJoinView', 'X', ['P X=D', 'B'], '<joinExpression>&quot;P&quot;.&quot;D&quot; &lt; &quot;B&quot;.&quot;UNTIL&quot;</joinExpression>')));
+  assert.deepEqual(usesOf(joined, 'node:P/column:D'), ['Join condition | in J | "P"."D" < "B"."UNTIL"']);
+  assert.deepEqual(usesOf(joined, 'source:B/column:UNTIL'), ['Join condition | in J | "P"."D" < "B"."UNTIL"']);
+  assert.deepEqual(traceColumn(joined.details.columns, 'source:B/column:UNTIL', 'up')!.lines, [joined.graph.lines.find((l) => l.from === 'source:B')!.id]);
+  // the way down does not have them
+  assert.deepEqual(pathOf(joined, 'node:J/column:X'), ['node:J: X', 'node:P: D', 'source:A: D']);
+});
+
+test('uses: the first element that names a column of a data source is still the one that reads it', () => {
+  const r = read(scenario(node('J', 'JoinView', 'X', ['B X=K', 'A X'], '<joinAttribute name="X"/>').replace('id="J"', 'id="J" languageColumn="X"')));
+  const [k] = entries(r, 'source:A').filter((e) => e.label === 'X');
+  assert.equal(r.text.slice(k.start, k.end), '<mapping xsi:type="Calculation:AttributeMapping" target="X" source="X"/>');
+  assert.deepEqual(usesOf(r, 'source:A/column:X'), ['Language column | in J']);
+  assert.deepEqual(usesOf(r, 'node:J/column:X'), ['Join column']);
+});
+
+test('uses: the mapping of a table function, which makes no column that the file lists', () => {
+  const r = read(scenario(node('P', 'ProjectionView', 'X', ['A']) + node('F', 'TableFunctionView', '', ['P ARGUMENT=X']), output('F')));
+  assert.deepEqual(usesOf(r, 'node:P/column:X'), ['Mapping to ARGUMENT | in F']);
+  assert.deepEqual(traceColumn(r.details.columns, 'node:P/column:X', 'up')!.lines, [r.graph.lines.find((l) => l.from === 'node:P')!.id]);
+});
+
+test('uses: the join with a shared dimension goes along its line', () => {
+  const r = read(fixture('STAR.hdbcalculationview'));
+  assert.deepEqual(usesOf(r, 'semantics/column:SOLD_ON'), ['Join with CV_DAYS']);
+  const { lines } = traceColumn(r.details.columns, 'source:PICKS/column:SOLD_ON', 'up')!;
+  assert.deepEqual(r.graph.lines.filter((l) => lines.includes(l.id) && l.dimension).map((l) => l.from), ['dimension:orchard::CV_DAYS#2']);
+});
+
+test('uses: what the semantics node says about its columns', () => {
+  const model = `<logicalModel id="N"><attributes>
+    <attribute id="CODE" descriptionColumnName="TEXT"><keyMapping columnObjectName="N" columnName="CODE"/></attribute>
+    <attribute id="TEXT"><keyMapping columnObjectName="N" columnName="TEXT"/><maskingExpression>'x' || &quot;TEXT&quot;</maskingExpression></attribute>
+  </attributes><baseMeasures>
+    <measure id="NET"><measureMapping columnObjectName="N" columnName="NET"/><unitCurrencyAttribute attributeName="CODE"/><exceptionAggregationMetadata><attribute attributeName="CODE"/></exceptionAggregationMetadata></measure>
+  </baseMeasures><restrictedMeasures>
+    <measure id="PART" baseMeasure="NET"><restriction logicalOperator="AND"><filter attributeName="CODE"><valueFilter value="A" including="true"/></filter><attributeName>CODE</attributeName></restriction></measure>
+  </restrictedMeasures>
+  <localDimensions><localDimension id="PLACES"><attributeRef>#CODE</attributeRef><hierarchies><hierarchy id="TREE"><levels><level levelAttribute="#CODE"/></levels></hierarchy></hierarchies></localDimension></localDimensions>
+  <filter>&quot;NET&quot; &gt; 0</filter><sortAttributes><sortAttribute id="CODE"/></sortAttributes><unheardOf><attribute attributeName="CODE"/></unheardOf></logicalModel>`;
+  const r = read(scenario(node('N', 'ProjectionView', 'CODE TEXT NET', ['A']), model));
+  assert.deepEqual(usesOf(r, 'semantics/column:CODE'), [
+    'Unit or currency of NET', 'Exception aggregation of NET', 'Restriction of PART | "CODE" = A', 'Dimension PLACES', 'Hierarchy TREE', 'Sort order', 'Named in unheardOf',
+  ]);
+  assert.deepEqual(usesOf(r, 'semantics/column:TEXT'), ['Label of CODE', 'Masking of TEXT | \'x\' || "TEXT"']);
+  assert.deepEqual(usesOf(r, 'semantics/column:NET'), ['Filter | "NET" > 0']);
+  assert.deepEqual(usesOf(r, 'node:N/column:CODE'), []);
 });

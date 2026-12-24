@@ -499,7 +499,9 @@ test('page: a strict policy, its styles and scripts in order, and every file it 
   // the details panel is after the graph, for the Tab key, and starts without a lineage
   assert.ok(html.indexOf('<div id="canvas"') < html.indexOf('<aside id="side"'));
   assert.match(html, /<section id="lineage"[^>]* hidden>/);
-  for (const button of html.matchAll(/<button ([^>]*)>/g)) assert.match(button[1], /aria-label="[^"]+" title="[^"]+"/);
+  assert.match(html, /<button id="lineage-down"[^>]* aria-pressed="true"[^>]*>Comes from<\/button>\s*<button id="lineage-up"[^>]* aria-pressed="false"[^>]*>Used by<\/button>/);
+  // a button with an icon alone has its name in the label, another one in its words
+  for (const button of html.matchAll(/<button ([^>]*)>(\w[^<]*)?/g)) assert.match(button[1], button[2] ? / title="[^"]+"/ : /aria-label="[^"]+" title="[^"]+"/);
 
   const allow = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);
   assert.ok(allow.includes('!resources/**') && allow.includes('!out/src/**/*.js'));
