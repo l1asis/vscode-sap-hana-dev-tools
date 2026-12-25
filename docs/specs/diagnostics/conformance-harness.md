@@ -3,7 +3,7 @@
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
 **Components under test:** `source.hanasql` TextMate grammar, semantic tokens, SQL formatter (`formatDocument`), syntax analyzer (`HANA-SYN-*`)
-**Implementation:** `test/helpers/conformance.ts` (checks, fixture parser), `test/conformance.test.ts` (fixture suite), `test/mutation.test.ts` (mutation sweep), `test/name-drill.test.ts` (renaming drill), `test/layout-drill.test.ts` (layout drill)
+**Implementation:** `test/helpers/conformance.ts` (checks, fixture parser), `test/conformance.test.ts` (fixture suite), `test/mutation.test.ts` (mutation sweep), `test/name-drill.test.ts` (renaming drill), `test/layout-drill.test.ts` (layout drill), `test/statement-drill.test.ts` (statement drill)
 
 ---
 
@@ -369,3 +369,59 @@ npm run drill:layout -- [--seed <n>] [--invariant <L1-L5>] [--profile <name>] [-
 - Prints the number of L1–L5 violations by invariant and profile, then the first ones of each with input ID, line and seed. `--limit 0` lists all.
 - `--show` prints one source or M3 input with its output and violations under each profile. With `--seed` it gives the input of that seed.
 - The known failures of the fixtures (§2.2) are listed too. A violation never changes the exit code. An unknown option value exits with 2.
+
+---
+
+## 6. Statement drill
+
+Location: `test/helpers/statement-drill.ts` (parts, places, generator), `test/statement-drill.test.ts` (run by `npm test`), `test/drill/statement-report.ts` (report, §6.4). A clause that the analyzer reads in a `SELECT` statement may still be misread in a view, a cursor or a subquery, and the fixtures of §2 have each clause in a few statements only. The drill puts each valid part into every place that allows it. The input is valid by construction, so every syntax diagnostic on it is wrong.
+
+The parts and places are written by hand from the syntax of the statements. The drill takes nothing from the analyzer but its diagnostics.
+
+### 6.1 Parts and places
+
+A place is a statement with `@` where the part goes, and a list of the needs that it allows. A part names its needs, and goes into a place that allows all of them.
+
+| Group | Parts | Places |
+| :--- | :--- | :--- |
+| `query` | Forms of a query: modifiers, joins, grouping, ordering, set operators, `WITH` lists, `FOR UPDATE`, `FOR JSON`, hints | View, table, sequence, `INSERT`, `MERGE`, `EXPLAIN PLAN`, statement hint, export, privilege, subquery, set operand, table variable, cursor, routine, trigger, `IF`, loop, handler |
+| `source` | Table references: aliases, time travel, partitions, samples, joins, parameters, functions, `UNNEST`, `JSON_TABLE`, hierarchies, table variables | `FROM` before each clause, table list, sides of a join, the same in other statements |
+| `condition` | Predicates and their combinations | `WHERE`, `HAVING`, `ON`, `CASE`, `IF`, `WHILE`, `MERGE`, `EXPORT`, privileges |
+| `value` | Literals, operators, functions with a syntax of their own, scalar subqueries | Select list, `GROUP BY`, `VALUES`, `SET`, `CALL`, assignment, declaration, window |
+| `type` | Data types | Columns, parameters, variables, `CAST` |
+| `statement` | Statements of a block | Body of each kind of block, branch, loop and handler |
+| `name` | Each word of `sql-keywords.json` that is reserved on no platform | Tables, columns, aliases, variables, parameters, cursors, routines |
+| `mixed` | Queries of random clauses, with random parts of the other groups | The places of `query` |
+
+| Need | The part |
+| :--- | :--- |
+| `columns` | returns more than one column |
+| `with`, `lock`, `document`, `suffix` | has a `WITH` list; ends with `FOR UPDATE` or `FOR SHARE LOCK`; with `FOR JSON` or `FOR XML`; with `WITH HINT` or `WITH COLLATION` |
+| `script`, `block` | reads a variable of the block around it; holds a `BEGIN ... END` of its own |
+| `definition`, `transaction`, `runtime`, `dynamic`, `leaves` | is a statement that a trigger or an autonomous transaction does not allow, or that nothing may follow (`syntax-rules.md` `HANA-SYN-028`, `HANA-SYN-029`) |
+
+- The ID of an input is `<group>/<place>/<part>`. For `mixed`, the last segment is a number.
+- Tables, columns and variables of the drill have lower-case names that are not reserved. A test checks this.
+- The `CASE` statement (`CASE ... END CASE`) is a part and a place too, although only the data lake Relational Engine has it (`sql-sqlscript.md` §4): the analyzer reads it in every block.
+- `AND`, `OR`, `THEN`, `DO`, `LIKE` and `LIKE_REGEXPR` are no names: the syntax takes them anywhere in a condition or a block.
+
+### 6.2 Seed and line breaks
+
+- Only `mixed` depends on the seed. `npm test` uses a fixed one, and a query is made from the seed and its ID, so a failure can be repeated alone.
+- Each input is also checked with every word on a line of its own (`<ID>/lines`): the checks for a missing `;` or `,` read line breaks (`HANA-SYN-023`, `HANA-SYN-025`). The warning about an alias without `AS` on its own line is expected there. The inputs of `name` keep their lines, because a name such as `DELETE` at the start of a line may start a statement.
+
+### 6.3 Known gaps
+
+Inputs with a wrong diagnostic that is not fixed are listed in `KNOWN_GAPS` of the test, with the reason. An entry that passes, or that is no input, fails the test until it is removed. A defect that is fixed becomes a minimal case of §2.
+
+One more test breaks a condition in every place of `condition` and expects a diagnostic, so a place that the analyzer skips does not look like one that passes. The filter of an association (`assoc[<condition>]`) is the only one that is skipped.
+
+### 6.4 Report
+
+```text
+npm run drill:statements -- [--seed <n>] [--group <name>] [--limit <n>] [--show <input ID>]
+```
+
+- Prints the number of inputs and of inputs with a diagnostic by group, then the first ones of each group with ID, text and diagnostics. `--limit 0` lists all. Known gaps are included.
+- `--show` prints one input with its diagnostics. With `--seed` it gives the input of that seed.
+- A diagnostic never changes the exit code. An unknown option value exits with 2.
