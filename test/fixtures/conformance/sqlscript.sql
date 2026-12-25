@@ -809,6 +809,20 @@ DO BEGIN
   END IF;
 END;
 
+-- @case labels without a space after the colon
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  outer_step:BEGIN
+    v_n = 1;
+    inner_step :BEGIN SEQUENTIAL EXECUTION
+      v_n = 2;
+    END inner_step;
+  END outer_step;
+  last_step:BEGIN
+    v_n = 3;
+  END;
+END;
+
 -- @case parameter types and table return types
 CREATE FUNCTION f_orders (IN p_state NVARCHAR(10), IN p_rows TABLE (order_id INTEGER) DEFAULT EMPTY)
 RETURNS TABLE (order_id INTEGER, amount DECIMAL(10, 2))
