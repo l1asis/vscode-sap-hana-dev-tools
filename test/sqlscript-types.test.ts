@@ -282,7 +282,7 @@ test('expressions: built-in functions by their catalog return type', () => {
   assert.equal(expr('MEMBER_AT(1, 1)'), 'unknown');
   assert.equal(expr('COUNT(*) OVER (PARTITION BY a)'), 'BIGINT');
   assert.equal(expr('UNNEST(:la)'), 'TABLE');
-  assert.equal(expr('SUM(:a)'), 'unknown', 'numeric (by input type)');
+  assert.equal(expr('SUM(:a)'), 'unknown', 'an input of unknown type');
   assert.equal(expr('NULLIF(1, 2)'), 'unknown', 'type of <expression1>, or INTEGER for TINYINT and SMALLINT');
   assert.equal(expr('my_func(1)'), 'unknown');
   assert.equal(expr('app.my_func(1)'), 'unknown');
@@ -304,7 +304,10 @@ test('expressions: the result of a function takes the type of an argument only w
   // an optional group before the argument
   assert.equal(expr('MAX(TO_DATE(:a))'), 'DATE');
   assert.equal(expr('MIN(TO_DATE(:a)) OVER (PARTITION BY :b)'), 'DATE');
-  assert.equal(expr('MAX(DISTINCT TO_DATE(:a))'), 'unknown');
+  assert.equal(expr('MAX(DISTINCT TO_DATE(:a))'), 'DATE');
+  assert.equal(expr('min(all TO_DATE(:a))'), 'DATE');
+  assert.equal(expr('MAX(DISTINCT)'), 'unknown');
+  assert.equal(expr('ABS(DISTINCT TO_INTEGER(1))'), 'unknown', 'no DISTINCT in the signature');
   assert.equal(expr("TRIM(N'a')"), 'NVARCHAR');
   assert.equal(expr("TRIM(LEADING 'x' FROM N'a')"), 'unknown');
   // one of several values
@@ -312,6 +315,26 @@ test('expressions: the result of a function takes the type of an argument only w
   assert.equal(expr("MAP(1, 2, N'a', 'b')"), 'unknown');
   assert.equal(expr("MAP(1, 2, N'a', 3, 4)"), 'unknown');
   assert.equal(expr('MEDIAN(TO_INTEGER(:a))'), 'unknown', 'type of <expression> / 2');
+});
+
+test('expressions: aggregate functions by the type of their input', () => {
+  const inputs = ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'DECIMAL(10, 2)', 'DECIMAL(18, 2)', 'DECIMAL(19, 2)', 'DECIMAL(29, 2)', 'DECIMAL', 'REAL', 'DOUBLE'];
+  const results = (name: string): string[] => inputs.map((type) => expr(`${name}(CAST(:a AS ${type}))`));
+  const wide = ['DECIMAL(18, 2)', 'DECIMAL(18, 2)', 'DECIMAL(28, 2)', 'DECIMAL(38, 2)', 'DECIMAL', 'REAL', 'DOUBLE'];
+  const means = ['DECIMAL(9, 6)', 'DECIMAL(11, 6)', 'DECIMAL(16, 6)', 'DECIMAL(25, 6)'];
+  assert.deepEqual(results('SUM'), ['INTEGER', 'INTEGER', 'INTEGER', 'BIGINT', ...wide]);
+  assert.deepEqual(results('AVG'), [...means, ...inputs.slice(4)]);
+  for (const name of ['STDDEV', 'STDDEV_POP', 'STDDEV_SAMP', 'VAR', 'VAR_POP', 'VAR_SAMP']) assert.deepEqual(results(name), [...means, ...wide], name);
+
+  assert.equal(expr('SUM(DISTINCT CAST(:a AS DECIMAL(10, 2)))'), 'DECIMAL(18, 2)');
+  assert.equal(expr('SUM(ALL TO_INTEGER(:a))'), 'INTEGER');
+  assert.equal(expr('SUM(TO_INTEGER(:a)) OVER (PARTITION BY :b)'), 'INTEGER');
+  assert.equal(expr('SUM(CAST(:a AS FLOAT))'), 'DOUBLE', 'a synonym');
+  assert.equal(expr('SUM(CAST(:a AS DECIMAL(5)))'), 'DECIMAL(18, 0)', 'without a scale');
+  // no row in the guides, or no certain input type
+  for (const text of ['SUM(CAST(:a AS SMALLDECIMAL))', "SUM('5')", 'AVG(CAST(:a AS NVARCHAR(5)))', 'SUM(TO_DATE(:a))', 'SUM(1)', 'SUM(1.5)', 'SUM(NULL)', 'SUM(TO_INTEGER(:a) + 1)', 'STDDEV_POP(DISTINCT TO_INTEGER(:a))']) {
+    assert.equal(expr(text), 'unknown', text);
+  }
 });
 
 test('expressions: IFNULL has the type of higher precedence', () => {
