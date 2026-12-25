@@ -36,6 +36,8 @@ import {
   isDeclaredType,
   isLibraryCallStatement,
   isMapReduceCall,
+  leavesLoopAfterMissingSemicolon,
+  opensCompoundAfterMissingSemicolon,
   caseExpressionEnd,
   collectSectionVariables,
   hasKeywordBeforeBoundary,
@@ -691,7 +693,7 @@ export function createClauseHooks(
     // `DECLARE v INT` + newline + `v = 1;`: an assignment to a variable of the section, not an operand
     if (assignsSectionVariable(T, k, sectionVariables())) return true;
     // `:a.INSERT((4))` + newline + `c = :a;`: no operand of the statement before, whatever `c` is
-    if (assignsAfterCompleteStatement(T, k) || isMapReduceCall(T, k) || isLibraryCallStatement(T, k)) return true;
+    if (assignsAfterCompleteStatement(T, k) || leavesLoopAfterMissingSemicolon(T, k) || isMapReduceCall(T, k) || isLibraryCallStatement(T, k)) return true;
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
@@ -699,6 +701,7 @@ export function createClauseHooks(
     if (w === 'INSERT') return !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
     if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
     if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
+    if (w === 'BEGIN') return opensCompoundAfterMissingSemicolon(T, k);
     if (w === 'IF') return hasKeywordBeforeBoundary(T, k + 1, 'THEN');
     if (w === 'FOR') return pw !== 'HANDLER' && isForLoopHeader(T, k) && hasKeywordBeforeBoundary(T, k + 1, 'DO');
     const withKind = withStart(T, k);

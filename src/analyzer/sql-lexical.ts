@@ -143,7 +143,8 @@ export const QUERY_FOR = /^(?:UPDATE|SHARE|JSON|XML|SYSTEM_TIME|APPLICATION_TIME
 /**
  * The kind word after the `END` at `k` (`IF`, `FOR`, `WHILE`, `LOOP`, `CASE`), or `''` when the `END` stands alone. It
  * does before a `FOR` clause of the query: `... WHERE a = CASE ... END FOR UPDATE`. After `END FOR` without its `;`, an
- * `UPDATE` statement names its table: `END FOR UPDATE t SET ...`.
+ * `UPDATE` statement names its table: `END FOR UPDATE t SET ...`. The word can also be the end label of the loop
+ * (`update: FOR ... END FOR update;`): then a `;` stands before the `END`.
  */
 export function endKindWord(tokens: readonly Token[], k: number): string {
   const up = (j: number): string => (tokens[j]?.type === 'word' ? tokens[j].text.toUpperCase() : '');
@@ -151,6 +152,9 @@ export function endKindWord(tokens: readonly Token[], k: number): string {
   if (!END_SUFFIXES.has(kind) && kind !== 'CASE') return '';
   if (kind !== 'FOR' || !QUERY_FOR.test(up(k + 2))) return kind;
   const after = tokens[k + 3];
+  if (tokens[k - 1]?.text === ';' && after?.text === ';') {
+    for (let j = k - 3; j >= 0; j--) if (up(j) === up(k + 2) && tokens[j + 1].text === ':' && up(j + 2) === 'FOR') return kind;
+  }
   const updates = up(k + 2) === 'UPDATE' && !!after && !/^[;)]$/.test(after.text) && !/^(?:OF|WAIT|NOWAIT|IGNORE|WITH)$/.test(up(k + 3));
   return updates ? kind : '';
 }

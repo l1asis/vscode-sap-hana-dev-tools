@@ -634,7 +634,7 @@ BEGIN
 END
 ```
 
-**Labels:** the label of a block or loop (`sql-sqlscript.md` §4.1) stands on the line of its `BEGIN`, `LOOP`, `WHILE` or `FOR`: `l: BEGIN`, without a blank before the `:` and with one after it. The label starts the line where the word after it would start one, also at the two positions below, after `AS` and with `beginOnNewLine`; `DO l: BEGIN` stays together. The block is laid out as without the label, so `END` is at the level of the label. Only a line comment after the `:`, or a comment on its own line, moves the word to the next line. A name before the `;` of an `END` that closes a `BEGIN` block is the end label and stays on the line of the `END`, also with `trailingSemicolon: add`. A statement verb there is one only when the block has that label.
+**Labels:** the label of a block or loop (`sql-sqlscript.md` §4.1) stands on the line of its `BEGIN`, `LOOP`, `WHILE` or `FOR`: `l: BEGIN`, without a blank before the `:` and with one after it. The label starts the line where the word after it would start one, also at the two positions below, after `AS` and with `beginOnNewLine`; `DO l: BEGIN` stays together. The block is laid out as without the label, so `END` is at the level of the label. Only a line comment after the `:`, or a comment on its own line, moves the word to the next line. A name before the `;` of an `END` that closes a `BEGIN` block, or of the `END LOOP`, `END WHILE` or `END FOR` of a loop, is the end label and stays on the line of the `END`, also with `trailingSemicolon: add`. A statement verb there is one only when the block or loop has that label.
 
 ```sql
 BEGIN
@@ -644,7 +644,7 @@ BEGIN
     l: LOOP
         x = :x + 1;
         BREAK;
-    END LOOP;
+    END LOOP l;
 END
 ```
 

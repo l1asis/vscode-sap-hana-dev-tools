@@ -206,7 +206,7 @@ interface BlockState {
   join?: boolean;
   hdrOpen?: boolean;
   hdiRoot?: boolean;
-  /** `BEGIN`: the name of its label (`Layout.labelName`). */
+  /** `BEGIN` or a loop: the name of its label (`Layout.labelName`). */
   label?: string;
   /** `BEGIN` of an `SQL FUNCTION`: the statement around it and its frames, which go on after the `END` (§6.2). */
   around?: { stmt: StatementState; frames: Frame[] };
@@ -776,7 +776,7 @@ class Layout {
 
   /** The name of a label as SAP HANA compares it: without quotes, or in upper case. */
   labelName(tok: Token): string {
-    return tok.type === 'qident' ? tok.text.slice(1, -1) : tok.text.toUpperCase();
+    return tok.type === 'qident' ? tok.text.slice(1, -1).replace(/""/g, '"') : tok.text.toUpperCase();
   }
 
   /**
@@ -1297,14 +1297,14 @@ class Layout {
       case 'WHILE':
       case 'FOR':
         if (stmtLevel && st.count === 0) {
-          this.blocks.push({ kind: up === 'WHILE' ? 'while' : 'for', level: this.level, hdrOpen: true, frame: f });
+          this.blocks.push({ kind: up === 'WHILE' ? 'while' : 'for', level: this.level, hdrOpen: true, frame: f, label: st.label?.name });
           st.kind = 'cond';
         }
         break;
 
       case 'LOOP':
         if (stmtLevel && st.count === 0) {
-          this.blocks.push({ kind: 'loop', level: this.level, frame: f });
+          this.blocks.push({ kind: 'loop', level: this.level, frame: f, label: st.label?.name });
           return this.bodyHeaderEnd(tok, i, this.level + 1);
         }
         break;
@@ -1672,15 +1672,13 @@ class Layout {
       this.stmt!.kind = 'end';
       if (blk && blk.hdiRoot && this.blocks.length === 0) this.stmt!.hdiRoot = true;
       this.emit(tok, i);
-      if (suffix) {
-        this.emit(nx, i + 1);
-        return 1;
-      }
-      if (blk?.kind === 'begin' && this.isEndLabel(i + 1, blk.label)) {
-        this.pushName(nx, i + 1);
-        return 1;
-      }
-      return 0;
+      if (suffix) this.emit(nx, i + 1);
+      const taken = suffix ? 1 : 0;
+      const at = i + 1 + taken;
+      const takesLabel = suffix ? blk?.kind === 'loop' || blk?.kind === 'while' || blk?.kind === 'for' : blk?.kind === 'begin';
+      if (!takesLabel || !this.isEndLabel(at, blk?.label)) return taken;
+      this.pushName(this.t[at], at);
+      return taken + 1;
     }
 
     this.emit(tok, i);
@@ -1688,8 +1686,8 @@ class Layout {
   }
 
   /**
-   * The token at `i`, after the `END` of a block with the label `own`, is the end label (§6.2): a name before `;`. A
-   * statement verb there is one only when the block has that label (`HANA-SYN-020` *End label*).
+   * The token at `i`, after the `END` of a block or loop with the label `own`, is the end label (§6.2): a name before
+   * `;`. A statement verb there is one only when the block has that label (`HANA-SYN-020` *End label*).
    */
   isEndLabel(i: number, own: string | undefined): boolean {
     const tok = this.t[i];

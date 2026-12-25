@@ -150,6 +150,12 @@ const LABELED: readonly string[] = [
   'BEGIN\nIF :x = 1 THEN\nCONTINUE;\nEND IF;\nEND;',
 ];
 
+/** The word after the `END` of `statement`: `LOOP`, `FOR`, `WHILE` or, for a block, ``. */
+const kindOf = (statement: string): string => /^(?:LOOP|FOR|WHILE)/.exec(statement)?.[0] ?? '';
+
+/** `statement` with `label` before it and `end` after its last `END`. */
+const withLabels = (statement: string, label: string, end: string): string => `${label}: ${statement.replace(/;$/, ` ${end};`)}`;
+
 test('labels: the same findings and layout as without the label', () => {
   const options: PartialFormatterOptions[] = [{}, { trailingSemicolon: 'add' }, { beginOnNewLine: false }, { keywordCase: 'lower' }];
   const withoutLines = (list: readonly string[]): string[] => list.map((d) => d.replace(/:\d+:/, ':'));
@@ -166,6 +172,18 @@ test('labels: the same findings and layout as without the label', () => {
         assert.deepEqual(withoutLines(findings(place(`lbl:\n${statement}`))), withoutLines(expected), `${labeled} on two lines`);
       }
       for (const o of options) assert.equal(formatTwice(labeled, o).replaceAll('lbl: ', ''), formatTwice(plain, o), labeled);
+      // the end label and a label in double quotes
+      for (const [label, end] of [['lbl', 'lbl'], ['lbl', '"LBL"'], ['"My l"', '"My l"'], ['"a""b"', '"a""b"']]) {
+        const both = place(withLabels(statement, label, end));
+        if (!plain.startsWith('CREATE')) {
+          assert.deepEqual(findings(both), findings(plain), both);
+          const glued = both.replaceAll(`${label}: `, `${label}:`);
+          assert.deepEqual(findings(glued), findings(plain), glued);
+        }
+        for (const o of options) {
+          assert.equal(formatTwice(both, o).replaceAll(`${label}: `, '').replaceAll(` ${end};`, ';'), formatTwice(plain, o), both);
+        }
+      }
     }
   }
 });
@@ -185,10 +203,13 @@ test('labels: every statement verb that is not reserved can be one', () => {
   const verbs = [...new Set([...SQL_STATEMENT_STARTERS, ...SQLSCRIPT_STATEMENT_STARTERS])].filter((w) => !RESERVED.has(w)).map((w) => w.toLowerCase());
   assert.ok(verbs.includes('load') && verbs.includes('commit') && verbs.includes('update'));
   for (const verb of verbs) {
-    const text = `DO BEGIN\n    DECLARE x INT = 0;\n    ${verb}: BEGIN\n        x = 1;\n    END ${verb};\n    x = 2;\n    ${verb}: LOOP\n        BREAK;\n    END LOOP;\nEND;\n`;
+    const loops = [['LOOP', 'LOOP'], ['FOR i IN 1..3 DO', 'FOR'], ['WHILE :x < 3 DO', 'WHILE']]
+      .map(([head, kind]) => `    ${verb}: ${head}\n        BREAK;\n    END ${kind} ${verb};\n    ${verb}: ${head}\n        BREAK;\n    END ${kind};\n`)
+      .join('');
+    const text = `DO BEGIN\n    DECLARE x INT = 0;\n    ${verb}: BEGIN\n        x = 1;\n    END ${verb};\n    x = 2;\n${loops}END;\n`;
     assert.deepEqual(findings(text), [], text);
     for (const trailingSemicolon of ['preserve', 'add'] as const) assert.equal(formatTwice(text, { trailingSemicolon }), text);
-    assert.equal(formatTwice(text, { identifierCase: 'upper' }), text.replaceAll(verb, verb.toUpperCase()).replaceAll(/\bx\b/g, 'X'));
+    assert.equal(formatTwice(text, { identifierCase: 'upper' }), text.replaceAll(verb, verb.toUpperCase()).replaceAll(/\bx\b/g, 'X').replaceAll(/\bi\b/g, 'I'));
   }
 });
 
@@ -202,9 +223,64 @@ test('labels: the `;` missing after END, and an end label that is not the label 
   assert.deepEqual(findings(text('load: ', ' l;')), ["HANA-SYN-020:5:Label 'l' after 'END' does not match the block label 'load'."]);
 });
 
+test('labels: the end label of a loop', () => {
+  for (const loop of LABELED.filter((s) => kindOf(s))) {
+    const kind = kindOf(loop);
+    const text = (label: string, end: string): string => `DO BEGIN\nDECLARE x INT = 0;\n${label}${loop.replace(/;$/, end)}\nx = 5;\nEND;`;
+    const plain = findings(text('', ';'));
+    const report = (label: string, end: string): string[] => findings(text(label, end)).filter((f) => !plain.includes(f)).map((f) => f.replace(/:\d+:/, ':'));
+    for (const [label, end] of [['l: ', ' l;'], ['l: ', ' L;'], ['l: ', '\nl;'], ['l: ', ' "L";'], ['"L": ', ' l;'], ['"l": ', ' "l";']]) {
+      assert.deepEqual(report(label, end).filter((f) => !f.startsWith('HANA-SYN-028')), [], text(label, end));
+    }
+    assert.deepEqual(report('l: ', ' m;'), [`HANA-SYN-020:Label 'm' after 'END ${kind}' does not match the loop label 'l'.`]);
+    assert.deepEqual(report('l: ', ' "l";'), [`HANA-SYN-020:Label '"l"' after 'END ${kind}' does not match the loop label 'l'.`]);
+    assert.deepEqual(report('"l": ', ' l;'), [`HANA-SYN-020:Label 'l' after 'END ${kind}' does not match the loop label '"l"'.`]);
+    assert.deepEqual(report('', ' l;'), [`HANA-SYN-020:Unexpected label 'l' after 'END ${kind}': the loop has no label.`]);
+    // the next statement, not a label
+    for (const label of ['', 'l: ', 'load: ']) {
+      for (const next of ['LOAD t ALL;', 'BREAK;', 'COMMIT;', 'x = 1;', 'l2: LOOP\nBREAK;\nEND LOOP l2;', 'BEGIN\nx = 1;\nEND;']) {
+        const word = /^\w+/.exec(next)![0];
+        assert.ok(report(label, `\n${next}`).includes(`HANA-SYN-025:Missing ';' at end of preceding statement before '${word}'.`), text(label, `\n${next}`));
+      }
+    }
+  }
+  // `END IF` takes no label
+  assert.deepEqual(findings('DO BEGIN\nIF 1 = 1 THEN COMMIT; END IF l;\nEND;'), ["HANA-SYN-025:2:Missing ';' at end of preceding statement before 'l'."]);
+});
+
+test('labels: the QuickFixes of an end label', () => {
+  const fixed = (text: string): string => {
+    const found = analyzeDocument({ text, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-SYN-020');
+    assert.equal(found.length, 1, text);
+    const { start, end, newText } = found[0].fixes![0].edits[0];
+    return text.slice(0, start) + newText + text.slice(end);
+  };
+  const text = (label: string, end: string): string => `DO BEGIN\n${label}LOOP\nBREAK;\nEND LOOP${end};\nEND;`;
+  assert.equal(fixed(text('l: ', ' m')), text('l: ', ' l'));
+  assert.equal(fixed(text('"My l": ', ' m')), text('"My l": ', ' "My l"'));
+  assert.equal(fixed(text('', ' "m"')), text('', ''));
+});
+
+test('labels: an end label and a label in double quotes read as without them', () => {
+  const read = (text: string): unknown => {
+    const { folds, hover } = readings(text) as { folds: unknown; hover: (string | undefined)[] };
+    const labels = [...readSqlNames(tokenize(text).filter((t) => !/Comment$/.test(t.type))).names.values()].filter((role) => role === 'label').length;
+    return { folds, closes: hover.filter((h) => h?.includes('Closes')).length, labels };
+  };
+  for (const statement of LABELED) {
+    const place = (s: string): string => `DO BEGIN\nDECLARE x INT = 0;\n${s}\nx = 5;\nEND;`;
+    const plain = read(place(statement)) as object;
+    for (const [label, end] of [['l', 'l'], ['"My l"', '"My l"']]) {
+      assert.deepEqual(read(place(withLabels(statement, label, end))), { ...plain, labels: 2 }, statement);
+    }
+  }
+  const text = 'DO BEGIN\nDECLARE x INT;\n"My l":BEGIN\nx = 1;\nEND "My l";\nEND;';
+  assert.match(getSqlHover(text, text.indexOf('END "') + 1)?.markdown ?? '', /^Closes `"My l": BEGIN`, line 3\.$/m);
+});
+
 test('labels: the `;` missing before a label', () => {
   for (const statement of ['DECLARE x INT = 0', 'x = 1', 'CALL p(1)', 'COMMIT', 'SELECT a INTO x FROM t', 'x = SELECT a FROM t WHERE b = 1', 'UPDATE t SET a = 1', 'IF :x = 1 THEN x = 1; END IF']) {
-    for (const label of ['l', 'load', 'commit']) {
+    for (const label of ['l', 'load', 'commit', '"My l"']) {
       for (const labeled of ['BEGIN\nx = 1;\nEND;', 'LOOP\nBREAK;\nEND LOOP;', 'FOR i IN 1..3 DO\nCONTINUE;\nEND FOR;']) {
         const text = `DO BEGIN\n${statement}\n${label}: ${labeled}\nEND;`;
         assert.deepEqual(findings(text), [`HANA-SYN-025:3:Missing ';' at end of preceding statement before '${label}'.`], text);

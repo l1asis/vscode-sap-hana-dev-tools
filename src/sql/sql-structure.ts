@@ -588,7 +588,8 @@ export function sqlFoldingRanges(text: string, languageId: string): SqlFold[] {
     let end = b - 1;
     while (end > a && isSeparator(end)) end--;
     let closer = -1;
-    if (compound) closer = up(code[end]) === 'END' ? end : end - 1;
+    // `END`, `END l`, `END LOOP`, `END LOOP l`
+    if (compound) closer = [end, end - 1].find((k) => up(code[k]) === 'END') ?? end - 2;
     else if (doc.opener.has(end) && first[doc.opener.get(end)!] === first[a]) closer = end;
     // the `END` or `)` that starts its line stays visible
     if (closer > a && last[closer - 1] < first[closer]) return first[closer] - 1;

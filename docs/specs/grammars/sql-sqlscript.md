@@ -379,7 +379,7 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 | An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, `ROW (...)`, `COLUMNS (...)` of `JSON_TABLE`, `PERIOD FOR ... (...)`, `MASK (...)`, `LEVELS (...)`, `PRELOAD (...)`, `ADD \| ALTER \| DROP (...)`, `:lt.(...)`, `LOAD t (...)`, the first argument of `:lt.SEARCH(...)`, the partitions of `DROP PARTITION WITH NAME (...)`, the columns of an index, of each table of `STATISTICS ON`, a view (and its parameters) or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
 | A column or parameter of `WITH ANNOTATIONS (...)`; a column of `XMLTABLE` after its `COLUMNS`; a key of a JSON object in `{...}` | `COLUMN `**`key`**` SET 'a' = 'b'`, `COLUMNS `**`date`**` DATE PATH 'd'`, `VALUES ({`**`type`**`: 1})` |
 | An association that `WITH ASSOCIATIONS (...)` passes on, with its qualifier, and its alias | `WITH ASSOCIATIONS (o.`**`key`**` AS `**`type`**`)` |
-| The label of an argument; the label of a block and its repetition after `END` | `SET (`**`LOCATION`**` => 'worker')`, **`load`**`: BEGIN` |
+| The label of an argument; the label of a block or loop and its repetition after `END`, `END LOOP`, `END FOR` or `END WHILE` | `SET (`**`LOCATION`**` => 'worker')`, **`load`**`: BEGIN` |
 | The object of `ALTER`, `DROP`, `RENAME ... TO`, `SET SCHEMA` and `COMMENT ON`, when its kind is one of catalog role `drop-name-noun`, `CLASS`, `DATABASE`, `EXCHANGER`, `FILTER`, `MAPPING`, `POLICY`, `PROVIDER`, `SOURCE` or `WORKSPACE`; a constraint; a library variable or routine. A keyword counts as the name only when the end, `(`, `,` or a word that follows a name comes next (`DROP TABLE type;`, not `CREATE TABLE TYPE t`) | `DROP TABLE `**`type`**`;`, `ALTER TABLE `**`key`**` ADD (...)` |
 | The users and roles after `TO` and `FROM` of `GRANT` and `REVOKE`, and the object after their `ON` | `GRANT SELECT ON t TO `**`user`** |
 | The names of administration statements and options in the list below | `GRANT `**`key`**` TO u`, `FOR SAML PROVIDER `**`text`** |
@@ -663,13 +663,13 @@ stmt_list ::= [ "SEQUENTIAL" "EXECUTION" ] { declare_stmt } { sqlscript_stmt } ;
 for_stmt ::=
     [ label ":" ] "FOR" identifier "IN" [ "REVERSE" ] expression ".." expression "DO"
         stmt_list
-    "END" "FOR" ";"
+    "END" "FOR" [ label ] ";"
     | [ label ":" ] "FOR" identifier "AS" identifier [ "(" param_list ")" ] "DO"
         stmt_list
-    "END" "FOR" ";" ;
+    "END" "FOR" [ label ] ";" ;
 
-while_stmt ::= [ label ":" ] "WHILE" condition "DO" stmt_list "END" "WHILE" ";" ;
-loop_stmt  ::= [ label ":" ] "LOOP" stmt_list "END" "LOOP" ";" ;
+while_stmt ::= [ label ":" ] "WHILE" condition "DO" stmt_list "END" "WHILE" [ label ] ";" ;
+loop_stmt  ::= [ label ":" ] "LOOP" stmt_list "END" "LOOP" [ label ] ";" ;
 
 (* SAP HANA smart data integration: a statement of its own, in a routine and in dynamic SQL *)
 start_task_stmt ::= "START" "TASK" [ schema_name "." ] task_name [ "ASYNC" ]
@@ -688,9 +688,9 @@ sql_statistics_stmt ::=
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax (`<proc_if>`, `<proc_loop>`, `<proc_while>`, `<proc_for>`, `<proc_foreach>`)
 > Source: SAP HANA Smart Data Integration, Administration Guide, "START TASK" § Syntax
 
-A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that names no label of its block is `HANA-SYN-020`. The SAP HANA guides do not describe labels of blocks and loops; the parser accepts them as data lake Relational Engine defines them. Whether SAP HANA takes a label before a loop is not confirmed on a system.
+A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that does not name the label of its block or loop is `HANA-SYN-020`. Labels of blocks and loops come from data lake Relational Engine, and the parser accepts them as it defines them. The SQLScript references for SAP HANA Platform and SAP HANA Cloud have no place for a label: `<proc_block>`, `<proc_loop>`, `<proc_while>`, `<proc_for>` and `<proc_foreach>` start with their keyword and end with `END [LOOP | WHILE | FOR] ;`, and `BREAK` and `CONTINUE` take none. So SAP HANA may reject every label, also the plain one before a `BEGIN`. No source says that it does, and it is not confirmed on a system, so the analyzer reports no label for being one. The loops with a condition of data lake Relational Engine end with `END LOOP`, so a label after `END WHILE` has no source of its own: the parser reads it like the one after `END LOOP`.
 
-A label is any name that is not reserved (§3.1), also a statement verb: `load: BEGIN ... END load;`. A labeled `LOOP`, `WHILE` or `FOR` is a loop like any other: `BREAK` and `CONTINUE` are allowed in it. A labeled `BEGIN` block is none.
+A label is any name that is not reserved (§3.1), also a statement verb: `load: BEGIN ... END load;`. It may be in double quotes, and compares as other names do (`"L"` is `l`): `"My l": LOOP ... END LOOP "My l";`. A labeled `LOOP`, `WHILE` or `FOR` is a loop like any other: `BREAK` and `CONTINUE` are allowed in it. A labeled `BEGIN` block is none.
 
 ### 4.1b Cursor, Table Variable, Library Member & Embedded Function Forms `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
