@@ -988,7 +988,7 @@ A qualifier matches an alias first, then a name. The qualifier is normalized (§
 
 ### 6.4 Hover
 
-On a reference in an object position, or on any reference whose name holds `::`, that resolves (§3.2), on `<qualifier>.<column>` (§6.3) with a known column, on a column without a qualifier, and on an alias or a qualifier (below):
+On a reference in an object position, on a function that an expression calls (below), or on any reference whose name holds `::`, that resolves (§3.2), on `<qualifier>.<column>` (§6.3) with a known column, on a column without a qualifier, and on an alias or a qualifier (below):
 
 ````text
 ```sql
@@ -1004,6 +1004,7 @@ _Workspace table_ · `src/Orders.hdbtable`
 
 - Views and table types use `VIEW` / `TYPE ... AS TABLE`; `-- more columns not listed` closes a list that misses columns (§3.5); a view column without type has no type.
 - Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>`, the `TABLE (...)` columns or the name of the returned table type. On a call of a function, the types of the call come first (`sql-intellisense.md` §6.6).
+- **Function in an expression:** `net_price(amount)`, `"net_price"(amount)` and `shop.net_price(amount)`, where the name is a call by the rule of § 2.14 (*Function in an expression*) and names a function, or a synonym of one. A plain name that is also a built-in function is the built-in one, as in §6.5. The same name without a `(` after it is a column, an alias or a variable.
 - Libraries: `LIBRARY <name>` and one line per member that is not `PRIVATE`.
 - Calculation views: after the columns, the input parameters (§6.13).
 - Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves, also that of a system view (`sql-intellisense.md` §7.4).
