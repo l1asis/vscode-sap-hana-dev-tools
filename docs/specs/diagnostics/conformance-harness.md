@@ -62,7 +62,8 @@ Exceptions that the formatter spec defines:
 | The `ON` of a join and its `AND` / `OR` belong to the clause of the join | L2 | §4.3 |
 | Each common table expression of a `WITH` list starts a clause | L2 | §4.3 |
 | A block inside a clause (`FROM SQL FUNCTION ... BEGIN`) ends it | L2 | §6.2 |
-| `CASE` expressions under `caseLayout: inline` | L3 | §6.4 |
+| `CASE` expressions under `caseLayout: inline`, but not a `CASE JOIN` | L3 | §6.4 |
+| A `CASE JOIN` in a `FROM` clause is relative to the line of its join: its `END` is at the indent of that line | L2, L3 | §4.3 |
 | Inner lines of literals, comments and verbatim regions | all | §8.1, §9 |
 
 Lines that hold only a comment are checked by L5 alone; §8.1 of the formatter spec places them.
