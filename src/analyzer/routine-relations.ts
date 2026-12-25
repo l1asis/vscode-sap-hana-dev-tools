@@ -133,66 +133,17 @@ class UseReader {
     if (name && !(name.ref.schema === undefined && this.own?.members.has(name.ref.name))) this.add('calls', tokens, place, name);
   }
 
-  /**
-   * The calls that stand in no position of an object: a function in an expression, a procedure without `CALL`, and the
-   * members of a library, whose library may have a name of its own here (`USING <library> AS <alias>;`).
-   */
-  private calls(
-    code: readonly Token[],
-    names: SqlNames['names'],
-    known: ReadonlySet<number>,
-    place: Place
-  ): void {
+  /** The calls that stand in no position of an object. A library may have a name of its own here (`USING <library> AS <alias>;`). */
+  private calls(code: readonly Token[], names: SqlNames['names'], known: ReadonlySet<number>, place: Place): void {
     /** Alias -> library; `null` for a built-in one. */
     const libraries = new Map<string, Written | null>();
-    /** The first token of the search options of a `CONTAINS`, and its `)`. */
-    let options: { readonly at: number; readonly close: number } | undefined;
-    for (let k = 0; k < code.length; k++) {
-      if (k === options?.at) k = options.close;
-      const t = code[k];
-      const word = up(t);
-      // `CONTAINS (<columns>, <text>, FUZZY(0.8), WEIGHT(0.5))`: only options after the text
-      if (word === 'CONTAINS' && code[k + 1]?.text === '(') {
-        const close = closeOf(code, k + 1);
-        const third = splitTop(code, k + 2, close)[2];
-        if (third) options = { at: third[0], close };
-        continue;
+    for (const { kind, tokens, alias } of calledNames(code, names, known)) {
+      if (kind === 'routine') this.call(tokens, place);
+      else if (kind === 'member') this.member(tokens, libraries, place);
+      else {
+        const name = writtenName(tokens);
+        libraries.set(alias!, !name || isBuiltIn(name.ref.name) ? null : name);
       }
-      // `@AnalyzerSuppress('...')`, `WITH HINT (RESULT_LAG('hana_sr', 10))`
-      const before = code[k - 1];
-      if (code[k + 1]?.text === '(' && (before?.text === '@' || (word === 'HINT' && up(before) === 'WITH'))) {
-        k = closeOf(code, k + 1);
-        continue;
-      }
-      if (word === 'USING' && isStatementEdge(before)) {
-        const name = readName(code, k + 1);
-        if (!name || up(code[name.next]) !== 'AS' || !isName(code[name.next + 1])) continue;
-        const alias = normalizeNamePart(code[name.next + 1].text);
-        libraries.set(alias, isBuiltIn(name.full) ? null : writtenName(code.slice(k + 1, name.next)));
-        k = name.next + 1;
-        continue;
-      }
-      if (!isName(t) || before?.text === '.') continue;
-      const name = readName(code, k)!;
-      let last = name.next - 1;
-      if (code[last].type === 'sysvar') last--;
-      const member = libraryMember(code, k, last, name.next - 1);
-      if (member) {
-        if (code[member.next]?.text === '(') this.member(member.library, libraries, place);
-        k = member.next - 1;
-        continue;
-      }
-      const role = names.get(code[last].start);
-      const isCall =
-        code[name.next]?.text === '(' &&
-        // `HIERARCHY (SOURCE (SELECT ...))`: a function takes a query only in parentheses of its own
-        up(code[name.next + 1]) !== 'SELECT' &&
-        !known.has(t.start) &&
-        (role === undefined || role === 'object') &&
-        startsOperand(code, k) &&
-        !isGrammarWord(code, k, last);
-      if (isCall) this.call(code.slice(k, name.next), place);
-      k = name.next - 1;
     }
   }
 
@@ -204,6 +155,81 @@ class UseReader {
     if (own && name.ref.name === own.name && (name.ref.schema === undefined || name.ref.schema === own.schema)) return;
     this.add('calls', library, place, name);
   }
+}
+
+interface CalledName {
+  /** `library`: the one of `USING <library> AS <alias>;`. */
+  readonly kind: 'routine' | 'member' | 'library';
+  /** The name of the routine, or of the library. */
+  readonly tokens: readonly Token[];
+  readonly alias?: string;
+}
+
+/**
+ * The calls that stand in no position of an object, in text order: a function in an expression, a procedure without
+ * `CALL`, and the members of a library. `known`: the starts of the names in such a position.
+ */
+function* calledNames(code: readonly Token[], names: SqlNames['names'], known: ReadonlySet<number>): Generator<CalledName> {
+  /** The first token of the search options of a `CONTAINS`, and its `)`. */
+  let options: { readonly at: number; readonly close: number } | undefined;
+  for (let k = 0; k < code.length; k++) {
+    if (k === options?.at) k = options.close;
+    const t = code[k];
+    const word = up(t);
+    // `CONTAINS (<columns>, <text>, FUZZY(0.8), WEIGHT(0.5))`: only options after the text
+    if (word === 'CONTAINS' && code[k + 1]?.text === '(') {
+      const close = closeOf(code, k + 1);
+      const third = splitTop(code, k + 2, close)[2];
+      if (third) options = { at: third[0], close };
+      continue;
+    }
+    // `@AnalyzerSuppress('...')`, `WITH HINT (RESULT_LAG('hana_sr', 10))`
+    const before = code[k - 1];
+    if (code[k + 1]?.text === '(' && (before?.text === '@' || (word === 'HINT' && up(before) === 'WITH'))) {
+      k = closeOf(code, k + 1);
+      continue;
+    }
+    if (word === 'USING' && isStatementEdge(before)) {
+      const name = readName(code, k + 1);
+      if (!name || up(code[name.next]) !== 'AS' || !isName(code[name.next + 1])) continue;
+      yield { kind: 'library', tokens: code.slice(k + 1, name.next), alias: normalizeNamePart(code[name.next + 1].text) };
+      k = name.next + 1;
+      continue;
+    }
+    if (!isName(t) || before?.text === '.') continue;
+    const name = readName(code, k)!;
+    let last = name.next - 1;
+    if (code[last].type === 'sysvar') last--;
+    const member = libraryMember(code, k, last, name.next - 1);
+    if (member) {
+      if (code[member.next]?.text === '(') yield { kind: 'member', tokens: member.library };
+      k = member.next - 1;
+      continue;
+    }
+    const role = names.get(code[last].start);
+    const isCall =
+      code[name.next]?.text === '(' &&
+      // `HIERARCHY (SOURCE (SELECT ...))`: a function takes a query only in parentheses of its own
+      up(code[name.next + 1]) !== 'SELECT' &&
+      !known.has(t.start) &&
+      (role === undefined || role === 'object') &&
+      startsOperand(code, k) &&
+      !isGrammarWord(code, k, last);
+    if (isCall) yield { kind: 'routine', tokens: code.slice(k, name.next) };
+    k = name.next - 1;
+  }
+}
+
+/**
+ * The offsets at which the names of the functions start that a text calls in its expressions, by the rule of the
+ * `calls` relation (§2.14): not the built-in functions, and not what follows `FROM` or `CALL`.
+ */
+export function expressionCalls(source: { readonly text: string; readonly tokens: readonly Token[] }): ReadonlySet<number> {
+  const code = sqlCodeTokens(source);
+  const { names, objects } = readSqlNames(code);
+  const out = new Set<number>();
+  for (const { kind, tokens } of calledNames(code, names, new Set(objects.map((o) => o.tokens[0].start)))) if (kind === 'routine') out.add(tokens[0].start);
+  return out;
 }
 
 /**

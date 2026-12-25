@@ -21,6 +21,7 @@ import {
   type ResolvedRelation,
   type SchemaIndex,
 } from '../analyzer/schema-index';
+import { expressionCalls } from '../analyzer/routine-relations';
 import { calleesOf } from '../analyzer/sqlscript-callees';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { TableVariableColumns } from '../analyzer/table-variable-columns';
@@ -824,6 +825,7 @@ interface AliasTarget {
 export class WorkspaceTargets {
   readonly code: readonly Token[];
   private tableVariables: TableVariableColumns | undefined;
+  private calls: ReadonlySet<number> | undefined;
 
   constructor(
     readonly text: string,
@@ -835,6 +837,15 @@ export class WorkspaceTargets {
 
   private variables(): TableVariableColumns {
     return (this.tableVariables ??= tableVariablesOf(this.text, this.index, this.systemView));
+  }
+
+  /** The function of the index that the name `parts` before a `(` calls in an expression, or the synonym of one (§6.4). */
+  private calledFunction(parts: readonly Token[], ref: ObjectReference): IndexedObject | undefined {
+    const { index } = this;
+    const found = index.lookup(ref).find((o) => index.follow(o).object.kind === 'function');
+    if (!found) return undefined;
+    this.calls ??= expressionCalls(sqlScriptSymbolsOf(this.text));
+    return this.calls.has(parts[0].start) ? found : undefined;
   }
 
   /** The index of the name token at `offset`, or `-1`. */
@@ -866,6 +877,13 @@ export class WorkspaceTargets {
         : { type: 'result', column: c, source: source.written ? `\`${source.written}\`` : 'a query of the statement', ...at };
     };
     const variables = (): TableVariableColumns => this.variables();
+
+    // `net_price(amount)`, `shop.net_price(amount)`: before the columns, since `shop` may be an alias as well
+    if (at === parts.length - 1 && code[k + 1]?.text === '(') {
+      const ref = refOf(parts);
+      const object = this.calledFunction(parts, ref);
+      if (object) return { type: 'object', object, ref, start: tok.start, end: tok.end };
+    }
 
     // `:lt.<column>`, `lt.<column>[<i>]`
     if (at === parts.length - 1 && code[k - 1]?.text === '.' && code[k - 1].end === tok.start && (parts.length === 1 || parts.length === 2)) {
