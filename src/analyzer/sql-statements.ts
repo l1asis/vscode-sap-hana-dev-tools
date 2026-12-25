@@ -546,7 +546,8 @@ const CONTINUES_ON_NEXT_LINE = new Set<string>([';', ',', '(', '[', '.', '::', '
 export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number): boolean {
   const tok = tokens[i];
   const prev = tokens[i - 1];
-  if (!tok || !prev || tok.nlBefore === 0 || prev.type === 'op') return false;
+  // `l:` + newline + `LOOP`: the label belongs to the statement
+  if (!tok || !prev || tok.nlBefore === 0 || prev.type === 'op' || prev.text === ':') return false;
   const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : prev.text;
   const endsCompound = END_COMPOUND_SUFFIXES.has(prevUp) && tokens[i - 2]?.type === 'word' && tokens[i - 2].text.toUpperCase() === 'END';
   if (!endsCompound && CONTINUES_ON_NEXT_LINE.has(prevUp)) return false;
@@ -614,11 +615,19 @@ export function isDeclaredType(tokens: readonly Token[], i: number): boolean {
   return isNameToken(tokens[k]) && up(k - 1) === 'DECLARE';
 }
 
+/** `tokens[i]` is the label of a block or loop: `l: BEGIN`, `l: LOOP`, `l: WHILE`, `l: FOR` (sql-sqlscript.md §4.1). */
+export function isLabelAt(tokens: readonly Token[], i: number): boolean {
+  const colon = tokens[i + 1];
+  const labeled = tokens[i + 2];
+  return tokens[i]?.type === 'word' && colon?.type === 'punct' && colon.text === ':' && labeled?.type === 'word' && /^(?:BEGIN|FOR|LOOP|WHILE)$/i.test(labeled.text);
+}
+
 /**
- * `tokens[i]` opens a compound statement (`IF ... THEN`, `WHILE ... DO`, `FOR ... DO`, `LOOP`) on a line after a
- * statement whose `;` is missing (`HANA-SYN-025` item 2a). The block trackers open its block as after a `;`, so the
- * one missing `;` is not also reported at the statement's `END <kind>` (`HANA-SYN-020`) or inside its body
- * (`HANA-SYN-029`). The caller checks that `tokens[i]` lies in a block's statement list at parenthesis depth 0.
+ * `tokens[i]` opens a compound statement (`IF ... THEN`, `WHILE ... DO`, `FOR ... DO`, `LOOP`), or is the label of
+ * a block or loop, on a line after a statement whose `;` is missing (`HANA-SYN-025` item 2a). The block trackers open
+ * its block as after a `;`, so the one missing `;` is not also reported at the statement's `END <kind>`
+ * (`HANA-SYN-020`) or inside its body (`HANA-SYN-029`). The caller checks that `tokens[i]` lies in a block's statement
+ * list at parenthesis depth 0.
  */
 export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: number): boolean {
   const tok = tokens[i];
@@ -626,6 +635,7 @@ export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: 
   const prev = tokens[i - 1];
   const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : '';
   if (prevUp === 'END') return false;
+  if (isLabelAt(tokens, i)) return true;
   switch (tok.text.toUpperCase()) {
     case 'IF':
       return hasKeywordBeforeBoundary(tokens, i + 1, 'THEN');
@@ -1018,13 +1028,14 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     // `FOR ... END LOOP;`: the `END` of this block with the wrong word
     if (suffix && END_SUFFIXES.has(up(i))) i++;
     // `END label;` (`END` + newline + `END;` is the outer block's `END`, not a label)
-    // A statement verb is no label: `END` + newline + `COMMIT;` misses its `;` (items 2c and 6a).
+    // A statement verb is no label, unless the block has that label: `END` + newline + `COMMIT;` misses its `;` (items
+    // 2c and 6a).
+    const isOwnLabel = label !== undefined && label >= 0 && up(label) === up(i);
     if (
       T[i]?.type === 'word' &&
       !suffix &&
       up(i) !== 'END' &&
-      !SQLSCRIPT_STATEMENT_STARTERS.has(up(i)) &&
-      !SQL_STATEMENT_STARTERS.has(up(i)) &&
+      (isOwnLabel || (!SQLSCRIPT_STATEMENT_STARTERS.has(up(i)) && !SQL_STATEMENT_STARTERS.has(up(i)))) &&
       text(i + 1) === ';'
     ) {
       if (label !== undefined) checkEndLabel(i, label);
