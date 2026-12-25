@@ -209,11 +209,12 @@ const aggregateFinding = (t: Token, why: string): AnalyzerDiagnostic => ({
 const NO_AGGREGATE = {
   where: 'cannot stand in WHERE, which picks the rows before they are grouped. A condition on a group belongs in HAVING.',
   change: 'cannot stand in WHERE, which picks single rows. Compute the value in a subquery.',
+  set: 'cannot stand in SET, which computes a value for each row. Compute the value in a subquery.',
   on: 'cannot stand in an ON condition, which matches single rows. Compute the value in a subquery.',
   groupBy: 'cannot stand in GROUP BY, which forms the groups that aggregate functions read.',
 } as const;
 
-/** The aggregate functions of `[a, b)`, a clause where none may stand (§21.2); `change`: the `WHERE` of a statement that changes a table. */
+/** The aggregate functions of `[a, b)`, a clause where none may stand (§21.2); `change`: the `WHERE` of a statement that changes a table, `set`: a value of its `SET`. */
 export function misplacedAggregates(ctx: AggregateContext, [a, b]: Range, clause: keyof typeof NO_AGGREGATE): AnalyzerDiagnostic[] {
   const calls = aggregateCalls(ctx, a, b).filter((c) => c.around.length === 0);
   return calls.length === 0 || hasStrayWord(ctx, a, b) ? [] : calls.map((c) => aggregateFinding(ctx.code[c.at], NO_AGGREGATE[clause]));

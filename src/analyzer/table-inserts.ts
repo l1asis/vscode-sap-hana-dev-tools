@@ -4,11 +4,13 @@
  * returns another number of columns, and a value of known type that does not convert to its column's type. A literal
  * value is `HANA-LINT-408` / `409`'s, a `NULL` for a required column `HANA-LINT-427`'s (`null-writes.ts`).
  *
+ * The same for the `INSERT` of `MERGE INTO`, and for the values of `SET` in `UPDATE` and `MERGE INTO` (§13.5).
+ *
  * `sql-column-names.ts` finds the statements and their table. A column list decides alone what the statement must give;
  * without one, the table must be known, with the order of its columns. A column that the table does not have is
  * `HANA-LINT-415`. An insert into a table variable is `sqlscript-inserts.ts`.
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §13.4. Pure TypeScript, no `vscode` import.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §13.4, §13.5. Pure TypeScript, no `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
 import type { NullWriteChecker, WrittenTable } from './null-writes';
@@ -21,7 +23,7 @@ import type { Callees } from './sqlscript-callees';
 import { countMessage, insertFinding, repeatedColumn, valueCountFinding, valueFinding, type InsertCount } from './sqlscript-inserts';
 import { LiteralChecker } from './sqlscript-literals';
 import type { SqlScriptSpan, SqlScriptSymbolTable } from './sqlscript-symbols';
-import { createSqlScriptTyper, sqlColumns, type SqlScriptTyper } from './sqlscript-types';
+import { createSqlScriptTyper, sqlColumns, type SqlColumnType, type SqlScriptTyper } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';
 
@@ -33,6 +35,9 @@ export interface InsertQueries {
   readonly end: (k: number) => number;
 }
 
+/** A string with a client's placeholder in it (`'&zone'`, `'${zone}'`), whose text is not known. */
+const PLACEHOLDER_IN_STRING = /^\w?'[^]*(?:&\w|\$\{)/;
+
 /** The columns that a statement fills, in the order of its values. */
 interface FilledColumns extends InsertCount {
   /** The names that `n` values go to, when it is certain. */
@@ -41,10 +46,19 @@ interface FilledColumns extends InsertCount {
 
 const inList = (listed: readonly Token[]): FilledColumns => ({ min: listed.length, max: listed.length, names: () => listed.map((t) => normalizeNamePart(t.text)) });
 
-/** An `INSERT`, `UPSERT` or `REPLACE` of a table. */
+/** An `INSERT`, `UPSERT` or `REPLACE` of a table, or the `INSERT` of `MERGE INTO`. */
 export interface TableInsert extends WrittenTable {
-  /** The first token after the table. */
+  /** The first token after the table, or after the `INSERT` of `MERGE INTO`. */
   readonly start: number;
+  /** A branch of `MERGE INTO`: it takes no query, and `HANA-LINT-427` does not read it (§28.3). */
+  readonly merge?: true;
+}
+
+/** An assignment of a `SET` clause: the column of the changed table, and its value `[a, b)`. */
+export interface ColumnAssignment {
+  readonly column: Token;
+  readonly a: number;
+  readonly b: number;
 }
 
 /**
@@ -55,6 +69,8 @@ function lacksComma(code: readonly Token[], a: number, b: number, names: boolean
   for (let i = a + 1; i < b; i++) {
     const prev = code[i - 1];
     const t = code[i];
+    // `a.id b.id`
+    if (names && isAlias(prev) && isAlias(t)) return true;
     if (!/^(?:number|string|var|qident)$/.test(prev.type) && prev.text !== ')') continue;
     if (/^(?:number|string|var)$/.test(t.type) || (names && isAlias(t))) return true;
   }
@@ -92,10 +108,36 @@ export class TableInsertChecker {
       k = closeOf(code, k) + 1;
     }
     if (up(code[k]) === 'VALUES' && code[k + 1]?.text === '(') this.values(insert, listed, k + 1);
-    else {
+    else if (!insert.merge) {
       if (up(code[k]) === 'OVERRIDING') k += 3;
       this.query(insert, listed, k);
     }
+  }
+
+  /** Rows 5 and 7 of §13.3 for the assignments of one `SET` clause (§13.5). */
+  assignments(table: WrittenTable, assignments: readonly ColumnAssignment[]): void {
+    const { code } = this;
+    const types = table.result && sqlColumns(table.result).columns;
+    const seen = new Set<string>();
+    for (const { column, a, b } of assignments) {
+      const name = normalizeNamePart(column.text);
+      if (seen.has(name)) this.out.push({ ...insertFinding(column.start, column.end, `Column ${column.text} is set twice in this SET clause: only one of the values can count.`), severity: 'warning' });
+      seen.add(name);
+      const type = types?.find((c) => c.name === name);
+      if (type && a < b) this.value(table, type, column.text, { start: code[a].start, end: code[b - 1].end }, true);
+    }
+  }
+
+  /** Row 5 of §13.3 and `HANA-LINT-408` / `409`: the value at `span` for `column`, which the message calls `shown`. */
+  private value(table: WrittenTable, column: SqlColumnType, shown: string, span: SqlScriptSpan, set: boolean): void {
+    this.literals ??= new LiteralChecker(this.table, this.platforms, this.callees, this.out);
+    if (!PLACEHOLDER_IN_STRING.test(this.table.text.slice(span.start, span.end))) this.literals.check(column.type, span);
+    const finding = valueFinding(this.types(), this.platforms, { value: span, column, shown }, table.shown, set);
+    if (finding) this.out.push(finding);
+  }
+
+  private types(): SqlScriptTyper {
+    return (this.typer ??= createSqlScriptTyper(this.table, this.platforms, this.callees));
   }
 
   /** A client's placeholder in `[a, b)`, which may stand for several values, or the `{` of a JSON document. */
@@ -150,7 +192,7 @@ export class TableInsertChecker {
     const items = splitTop(code, open + 1, close);
     if (items.length === 0 || this.hasPlaceholder(open, close) || items.some(([a, b]) => a >= b || lacksComma(code, a, b, true)) || code[close - 1].text === ',' || isQuery(code, open + 1, close)) return;
     const values = items.map(([a, b]): SqlScriptSpan => ({ start: code[a].start, end: code[b - 1].end }));
-    const typer = (this.typer ??= createSqlScriptTyper(this.table, this.platforms, this.callees));
+    const typer = this.types();
     // `VALUES (:row)`: how many values a row variable stands for is not stated
     if (values.some((v) => /^(?:row|table)$/.test(typer.typeOfRange(v.start, v.end).kind))) return;
     const want = listed ? inList(listed) : this.columnsInOrder(insert, false);
@@ -167,11 +209,8 @@ export class TableInsertChecker {
       const column = types.find((c) => c.name === names[i]);
       if (!column) return;
       const shown = listed ? listed[i].text : names[i];
-      this.nulls.check(insert, names[i], shown, ...items[i]);
-      this.literals ??= new LiteralChecker(this.table, this.platforms, this.callees, this.out);
-      this.literals.check(column.type, value);
-      const finding = valueFinding(typer, this.platforms, { value, column, shown }, insert.shown);
-      if (finding) this.out.push(finding);
+      if (!insert.merge) this.nulls.check(insert, names[i], shown, ...items[i]);
+      this.value(insert, column, shown, value, false);
     });
   }
 

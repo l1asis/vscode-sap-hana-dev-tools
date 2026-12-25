@@ -56,8 +56,11 @@ export function valueCountFinding(values: readonly SqlScriptSpan[], list: SqlScr
   return got > want.max ? insertFinding(values[want.max].start, values[got - 1].end, message) : insertFinding(list.start, list.end, message);
 }
 
-/** Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. */
-export function valueFinding(typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string): AnalyzerDiagnostic | undefined {
+/**
+ * Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. `set`: a `SET`
+ * clause gives the value (§13.5).
+ */
+export function valueFinding(typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string, set = false): AnalyzerDiagnostic | undefined {
   const target = column.type;
   if (target.kind !== 'scalar' || !target.name) return undefined;
   const value = typer.typeOfRange(span.start, span.end);
@@ -68,7 +71,8 @@ export function valueFinding(typer: SqlScriptTyper, platforms: TargetPlatforms, 
   const why = modes.includes('none')
     ? `SAP HANA does not convert ${value.name} to ${target.name}.`
     : `SAP HANA converts ${value.name} to ${target.name} only with CAST or a conversion function.`;
-  return insertFinding(span.start, span.end, `Cannot insert a ${value.name} value into column ${shown} of ${into}, which is declared as ${formatSqlType(target)}: ${why}`);
+  const what = set ? `Cannot set column ${shown} of ${into} to a ${value.name} value: it` : `Cannot insert a ${value.name} value into column ${shown} of ${into}, which`;
+  return insertFinding(span.start, span.end, `${what} is declared as ${formatSqlType(target)}${set ? '. ' : ': '}${why}`);
 }
 
 /** The columns of the table variable an insert writes, when the typer knows them all. */

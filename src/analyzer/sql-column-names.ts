@@ -12,8 +12,8 @@
  * select list, and the numbers of columns of a union and of a view. It hands every query to `sql-grouping.ts` for
  * `HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, with what its names stand for. A name without a
  * qualifier that several tables have is `HANA-LINT-421` (`ambiguous-columns.ts`). The values and the query of an
- * `INSERT`, `UPSERT` or `REPLACE` go to `table-inserts.ts` for `HANA-LINT-412`, and the values of `UPDATE` to
- * `null-writes.ts` for `HANA-LINT-427`.
+ * `INSERT`, `UPSERT` or `REPLACE`, and what `UPDATE` and `MERGE INTO` write, go to `table-inserts.ts` for
+ * `HANA-LINT-412`, and the values of `UPDATE` to `null-writes.ts` for `HANA-LINT-427`.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §16, §21, §22. Pure TypeScript, no `vscode` import.
  */
@@ -49,7 +49,7 @@ import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { replacementFor } from './sqlscript-type-names';
 import { associationsAt } from './schema-relations';
-import { TableInsertChecker } from './table-inserts';
+import { TableInsertChecker, type ColumnAssignment } from './table-inserts';
 import type { TargetPlatforms } from './target-platforms';
 import { viewDefinitionAt } from './table-definitions';
 import { namePartDistance } from './typo';
@@ -408,8 +408,8 @@ class ColumnNameChecker {
     }
   }
 
-  /** The aggregate functions in the condition `[a, b)` of `ON`, or of the `WHERE` of a statement that changes a table. */
-  private aggregates(a: number, b: number, scopes: readonly Scope[], clause: 'on' | 'change'): void {
+  /** The aggregate functions in the condition `[a, b)` of `ON`, or in the `WHERE` or a `SET` value of a statement that changes a table. */
+  private aggregates(a: number, b: number, scopes: readonly Scope[], clause: 'on' | 'change' | 'set'): void {
     const isOwn = (c: ColumnReference): boolean => this.isOwn(c, scopes);
     this.out.push(...misplacedAggregates({ code: this.code, isKeyword, ...(scopes.length > 1 ? { isOwn } : {}) }, [a, b], clause));
   }
@@ -523,18 +523,23 @@ class ColumnNameChecker {
         const at = up(code[k + 1]) === 'TOP' ? k + 3 : k + 1;
         const set = this.topWord(at, end, 'SET');
         if (set < 0) return undefined;
+        const target = this.changed(at, set, true);
+        const where = this.topWord(set + 1, end, 'WHERE');
+        const hint = this.topWord(set + 1, end, 'WITH');
+        const stop = Math.min(...[where, hint, end].filter((i) => i >= 0));
         // `UPDATE t SET ... FROM <sources>`, `UPDATE t FROM <sources> SET ...`: which table a name reads is not settled;
         // not `FOR PORTION OF APPLICATION_TIME FROM` and `IS DISTINCT FROM`
         for (let j = at; j < end; j++) {
           if (code[j].text === '(') j = closeOf(code, j);
-          else if (up(code[j]) === 'FROM' && !/^(?:APPLICATION_TIME|DISTINCT)$/.test(up(code[j - 1])) && code[j - 1].text !== '.') return undefined;
+          else if (up(code[j]) === 'FROM' && !/^(?:APPLICATION_TIME|DISTINCT)$/.test(up(code[j - 1])) && code[j - 1].text !== '.') {
+            const sources = target ? this.updated(target.source, fromSources(code, j + 1, j < set ? set : stop)) : [];
+            if (checked) this.assignedValues(set + 1, j < set ? stop : Math.min(j, stop), sources);
+            return undefined;
+          }
         }
-        const target = this.changed(at, set, true);
         if (!target) return undefined;
         const scope = this.changing([target.source]);
-        const where = this.topWord(set + 1, end, 'WHERE');
-        const hint = this.topWord(set + 1, end, 'WITH');
-        this.assignments(set + 1, Math.min(...[where, hint, end].filter((i) => i >= 0)), scope, checked, true);
+        this.assignments(set + 1, stop, scope, checked, true);
         if (where >= 0) this.condition(where, end, scope, checked);
         return scope;
       }
@@ -566,8 +571,9 @@ class ColumnNameChecker {
           if (then < 0) return;
           const operation = up(code[then + 1]);
           if (operation === 'UPDATE' && up(code[then + 2]) === 'SET') this.assignments(then + 3, stop, scope, checked, false);
-          else if (operation === 'INSERT' && code[then + 2]?.text === '(' && checked) {
-            for (const [a, b] of splitTop(code, then + 3, closeOf(code, then + 2))) this.assigned(a, b, scope);
+          else if (operation === 'INSERT' && checked) {
+            if (code[then + 2]?.text === '(') for (const [a, b] of splitTop(code, then + 3, closeOf(code, then + 2))) this.assigned(a, b, scope);
+            this.inserts.check({ ...this.written(target.source, scope), start: then + 2, merge: true });
           }
         });
         return scope;
@@ -620,32 +626,78 @@ class ColumnNameChecker {
 
   /** The table `source` that a statement writes, with what is certain of it. */
   private written(source: QuerySource, scope: Scope): WrittenTable {
-    return { shown: this.label(source), result: this.columnsOf(source, scope), object: this.queries.tableOf(source) };
+    const shown = source.variable !== undefined ? this.variableLabel(source.variable) : this.label(source);
+    return { shown, result: this.columnsOf(source, scope), object: this.queries.tableOf(source) };
   }
 
-  /** The assignments `<column> = <value>, ...` of `SET` in `[a, b)`; `values`: the values are checked as well. */
-  private assignments(a: number, b: number, scope: Scope, checked: boolean, values: boolean): void {
+  /** The assignments `<column> = <value>, ...` of `SET` in `[a, b)`, each as `[start, index of the =, end)`; not `SET (<query>)`. */
+  private assignmentsIn(a: number, b: number): [number, number, number][] {
     const { code } = this;
-    if (!checked) return;
-    const [target] = scope.sources;
-    for (const [s, e] of splitTop(code, a, b)) {
+    return splitTop(code, a, b).flatMap(([s, e]): [number, number, number][] => {
       let eq = s;
       while (eq < e && code[eq].text !== '=') eq++;
-      // `SET (<query>)`
-      if (eq >= e || code[s].text === '(') continue;
-      const column = this.assigned(s, eq, scope);
-      if (!values) continue;
-      if (column && target.ref) this.nulls.check(this.written(target, scope), normalizeNamePart(column.text), column.text, eq + 1, e);
-      this.expression(eq + 1, e, [scope], 'all', false, false);
-    }
+      return eq >= e || code[s].text === '(' ? [] : [[s, eq, e]];
+    });
   }
 
-  /** Checks the column `[a, b)` of the changed table: `c`, or `a.c` with the name or alias of the table; returns its name. */
-  private assigned(a: number, b: number, scope: Scope): Token | undefined {
-    const { code } = this;
+  /** The assignments of `SET` in `[a, b)`. `update`: of an `UPDATE`, where the values read the changed table. */
+  private assignments(a: number, b: number, scope: Scope, checked: boolean, update: boolean): void {
+    if (!checked) return;
     const [target] = scope.sources;
-    const qualified = b - a === 3 && code[a + 1].text === '.' && isName(code[a]) && isName(code[a + 2]) && sourcesNamed([target], normalizeNamePart(code[a].text)).length === 1;
-    const name = qualified ? code[a + 2] : b - a === 1 && isName(code[a]) ? code[a] : undefined;
+    const written = this.written(target, scope);
+    const found: ColumnAssignment[] = [];
+    for (const [s, eq, e] of this.assignmentsIn(a, b)) {
+      const column = this.assigned(s, eq, scope);
+      if (column) found.push({ column, a: eq + 1, b: e });
+      if (!update) continue;
+      if (column && target.ref) this.nulls.check(written, normalizeNamePart(column.text), column.text, eq + 1, e);
+      this.expression(eq + 1, e, [scope], 'all', false, false);
+      this.aggregates(eq + 1, e, [scope], 'set');
+    }
+    this.inserts.assignments(written, found);
+  }
+
+  /**
+   * The assignments of `SET` in `[a, b)` of an `UPDATE ... FROM`, whose names are not checked. `sources`: the changed
+   * table and what else the statement calls it; none when it is not certain.
+   */
+  private assignedValues(a: number, b: number, sources: readonly QuerySource[]): void {
+    const scope = this.changing(sources);
+    const found: ColumnAssignment[] = [];
+    for (const [s, eq, e] of this.assignmentsIn(a, b)) {
+      this.aggregates(eq + 1, e, [scope], 'set');
+      const column = this.columnOf(s, eq, sources);
+      if (column) found.push({ column, a: eq + 1, b: e });
+    }
+    if (sources.length > 0) this.inserts.assignments(this.written(sources[0], scope), found);
+  }
+
+  /**
+   * The table that `UPDATE <target> ... FROM <from>` changes, followed by the item of `from` that is the same table:
+   * `target` is the table itself or the alias of an item. None when it is not certain which (§13.5).
+   */
+  private updated(target: QuerySource, from: readonly QuerySource[]): QuerySource[] {
+    const { ref } = target;
+    if (!ref) return [target];
+    // an item that is not read may have the alias
+    if (from.some((s) => s.name === undefined && !s.query)) return [];
+    const called = ref.schema === undefined ? from.filter((s) => s.alias && s.name === ref.name) : [];
+    if (called.length > 0) return called.length === 1 && (called[0].ref || called[0].variable !== undefined) && !called[0].call ? called : [];
+    const same = from.filter((s) => s.ref?.name === ref.name && s.ref.schema === ref.schema);
+    return same.length === 1 ? [target, same[0]] : [target];
+  }
+
+  /** The column `[a, b)` of the changed table, which `sources` name: `c`, or `a.c` with the name or alias of the table. */
+  private columnOf(a: number, b: number, sources: readonly QuerySource[]): Token | undefined {
+    const { code } = this;
+    const qualified = b - a === 3 && code[a + 1].text === '.' && isName(code[a]) && isName(code[a + 2]) && sourcesNamed(sources, normalizeNamePart(code[a].text)).length > 0;
+    return qualified ? code[a + 2] : b - a === 1 && isName(code[a]) ? code[a] : undefined;
+  }
+
+  /** Checks the column `[a, b)` of the changed table; returns its name. */
+  private assigned(a: number, b: number, scope: Scope): Token | undefined {
+    const [target] = scope.sources;
+    const name = this.columnOf(a, b, [target]);
     if (name) this.listed(name, target, scope);
     return name;
   }
@@ -908,12 +960,15 @@ class ColumnNameChecker {
     };
   }
 
+  /** The table variable whose reference starts at `start`, as messages name it. */
+  private variableLabel(start: number): string {
+    const symbol = this.callees.variables.symbolAt(start);
+    return symbol ? `'${this.table.text.slice(symbol.nameStart, symbol.nameEnd)}'` : 'the table variable';
+  }
+
   /** How a message names an item of a `FROM` clause. */
   private label(source: QuerySource): string {
-    if (source.variable !== undefined) {
-      const symbol = this.callees.variables.symbolAt(source.variable)!;
-      return `Table variable '${this.table.text.slice(symbol.nameStart, symbol.nameEnd)}'`;
-    }
+    if (source.variable !== undefined) return `Table variable ${this.variableLabel(source.variable)}`;
     if (source.ref) return quoteNamePart(source.ref.name);
     return source.name !== undefined ? `Subquery ${quoteNamePart(source.name)}` : 'The subquery';
   }
@@ -921,8 +976,9 @@ class ColumnNameChecker {
 
 /**
  * Adds the `HANA-LINT-415` and `HANA-LINT-419` – `421` findings of `text` to `out` (type-rules.md §16, §20 – §22), and
- * those of `HANA-LINT-412`, `408` and `409` for inserts into tables (§13.4) and of `HANA-LINT-427` (§28). `source`: the workspace schema index, for
- * the tables, views and table functions of other files (§6.4).
+ * those of `HANA-LINT-412`, `408` and `409` for what a statement writes to a table (§13.4, §13.5) and of
+ * `HANA-LINT-427` (§28). `source`: the workspace schema index, for the tables, views and table functions of other files
+ * (§6.4).
  */
 export function checkColumnNames(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   if (!/\b(?:select|insert|update|upsert|replace|merge|delete)\b/i.test(text)) return;
