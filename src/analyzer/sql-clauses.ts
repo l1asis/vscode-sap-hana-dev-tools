@@ -634,7 +634,7 @@ export function createClauseHooks(
    * after '<word>'.` No QuickFix, since the missing part is unknown.
    */
   const needOperand = (kwFrom: number, production: string, what: string, kwTo = kwFrom): void => {
-    if (!endsOperandAt(i)) return;
+    if (!endsOperandAt(i) && !SET_OPERATORS.has(up(i))) return;
     throw new Stop({
       ruleId: 'HANA-SYN-025',
       tokIdx: kwFrom,

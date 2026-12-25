@@ -1238,6 +1238,8 @@ class Layout {
 
       case 'CASE':
         if (nup === 'JOIN') return this.caseJoin(tok, i, f, st, clauseFrame && JOIN_PHRASE.has(pup));
+        // `CASE SENSITIVE IDENTITY` of an identity provider
+        if (/^(?:IN)?SENSITIVE$/.test(nup) && this.upOf(this.nextCode(this.nextCodeAt(i))) === 'IDENTITY') break;
         if (stmtLevel && st.count === 0) {
           this.blocks.push({ kind: 'casestmt', level: this.level, hdrOpen: true, frame: f });
           st.kind = 'casehdr';
@@ -2054,7 +2056,7 @@ function isResolvedOptions(
  */
 export function classifyWords(text: string): Map<number, WordClass> {
   const out = new Map<number, WordClass>();
-  const tokens = tokenize(text, { rawForeignBodies: true });
+  const tokens = tokenize(text, { rawForeignBodies: true, macroLines: true });
   if (tokens.length === 0) return out;
   const layout = new Layout(tokens, resolveOptions(), {});
   layout.words = new Map();
@@ -2071,7 +2073,7 @@ export function format(
   extra: FormatExtraOptions = {}
 ): string {
   const o = isResolvedOptions(userOptions) ? userOptions : resolveOptions(userOptions, editor);
-  const tokens = tokenize(text, { rawForeignBodies: true });
+  const tokens = tokenize(text, { rawForeignBodies: true, macroLines: true });
   if (tokens.length === 0) return o.insertFinalNewline && !extra.fragment && text.length ? '' : '';
   const lines = new Layout(tokens, o, extra).run();
   const rendered = render(lines, o);

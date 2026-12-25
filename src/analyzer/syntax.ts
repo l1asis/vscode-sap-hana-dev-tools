@@ -12,6 +12,7 @@ import { parseJsonAstWithErrors } from './json-parser';
 import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
+import { macroBranches } from './macro-branches';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd, isIdentityCaseAt } from './sql-lexical';
 import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
@@ -568,9 +569,18 @@ function analyzeSqlDelimiters(
   };
 }
 
+/** The diagnostics of a SQL section. With `##ifdef` macros, those of the text that each platform reads (§1 item 7). */
 function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
   // R and GraphScript routine bodies are blank (§1 item 6)
   const slice = maskForeignBodies(source);
+  const branches = macroBranches(slice);
+  if (!branches) return analyzeSqlText(slice, opts);
+  const diagnostics = analyzeSqlText(branches[0], opts);
+  const seen = new Set(diagnostics.map((d) => `${d.ruleId}:${d.start}`));
+  return [...diagnostics, ...analyzeSqlText(branches[1], opts).filter((d) => !seen.has(`${d.ruleId}:${d.start}`))];
+}
+
+function analyzeSqlText(slice: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
   const { baseOffset, languageId, checkBlocks, checkHeaderRoots, cloudOnly = false } = opts;
   const diagnostics: AnalyzerDiagnostic[] = [];
   // `//` is NOT a SQL/SQLScript comment (only `--` and `/* ... */` are). The tokenizer still recognizes it so a
@@ -743,7 +753,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const structureBroken = diagnostics.some(
     (d) => (d.ruleId === 'HANA-SYN-020' || d.ruleId === 'HANA-SYN-003') && d.start >= sectionStart && d.start <= sectionEnd
   );
-  // `##IF` / `##ifdef` ... `##else` ... `##endif` conditional compilation interleaves alternative code paths.
+  // `##` lines that `macroBranches` could not pair: the text interleaves alternative code paths.
   const hasConditionalCompilation = codeTokens.some((t) => t.type === 'word' && t.text.startsWith('##'));
   const parserTokenCount = codeTokens.length;
   const clauseParserRuns = parserTokenCount > 0 && !structureBroken && !hasConditionalCompilation;

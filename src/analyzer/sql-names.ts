@@ -29,6 +29,7 @@ import {
   TABLE_CONSTRAINT_STARTERS,
   TABLE_VARIABLE_METHODS,
 } from './keyword-sets';
+import { withoutMacroLines } from './macro-branches';
 import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 import { isJoinCardinalityAt } from './sql-clauses';
@@ -966,7 +967,7 @@ export function inOwnQuery(code: readonly Token[], k: number): boolean {
 
 /** Reads the names of the tokens `code`, without comments and without the bodies of R and GraphScript routines. */
 export function readSqlNames(code: readonly Token[]): SqlNames {
-  const reader = new NameReader(code);
+  const reader = new NameReader(withoutMacroLines(code));
   reader.run();
   return { names: reader.names, objects: reader.objects };
 }

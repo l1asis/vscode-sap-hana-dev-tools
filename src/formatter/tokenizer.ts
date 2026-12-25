@@ -84,6 +84,9 @@ const DIGIT = /[0-9]/;
 const OFF_RE = /^(?:--|\/\*)\s*hanasql-format\s*:?\s*off\b/i;
 const ON_RE = /^(?:--|\/\*)\s*hanasql-format\s*:?\s*on\b/i;
 
+/** The first word of a macro line. */
+const MACRO_LINE = /^##(?:IF(?:DEF)?|ELSE|END(?:IF)?)(?![\p{L}\p{N}_#$])/iu;
+
 export interface TokenizeOptions {
   readonly collapseFormatOff?: boolean;
   readonly slashComments?: boolean;
@@ -94,6 +97,11 @@ export interface TokenizeOptions {
    * which the SQL layout would break (sql-formatting.md §9.1).
    */
   readonly rawForeignBodies?: boolean;
+  /**
+   * A line of the macro `##ifdef HANA_CLOUD ... ##else ... ##endif` becomes one `lineComment` token: it keeps its own
+   * line, and the code on both sides of it stays there (sql-formatting.md §9.2).
+   */
+  readonly macroLines?: boolean;
 }
 
 /** Language of a routine body that is not SQLScript (sql-formatting.md §9.1). */
@@ -228,6 +236,14 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
         while (j < n && DIGIT.test(text[j])) j++;
       }
       push('number', i, j);
+      i = j;
+      continue;
+    }
+
+    if (ch === '#' && options.macroLines && (nl > 0 || tokens.length === 0) && MACRO_LINE.test(text.slice(i, i + 12))) {
+      let j = i;
+      while (j < n && text[j] !== '\n') j++;
+      push('lineComment', i, trimTrailingWhitespace(text, i, j));
       i = j;
       continue;
     }
