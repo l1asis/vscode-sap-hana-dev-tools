@@ -47,6 +47,7 @@ import {
 import { typeFactsMarkdown } from './type-facts';
 import { keywordFormsAt } from './keyword-forms';
 import { blockLineAt } from './block-owner';
+import { callTypesAt } from './call-types';
 import { getSqlScriptSymbolHover, getSqlScriptVariables, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
@@ -87,6 +88,8 @@ export interface SqlIntelliSenseOptions {
   readonly topLevelStatements?: boolean;
   /** The workspace schema index (workspace-index.md §6); absent when the index is off. */
   readonly schemaIndex?: SchemaIndex;
+  /** The key of the document in `schemaIndex` (its URI): the types of a call do not read its own objects there (§6.6). */
+  readonly schemaIndexFile?: string;
   /** `SYS` objects for bare names too (`all`, default) or only after `SYS.` / `PUBLIC.` (§7.6). */
   readonly systemObjects?: SystemObjectsMode;
   /** The language of the document, which says how its top level reads (§17.5). Default `hanasql`. */
@@ -994,6 +997,17 @@ const BLOCK_SNIPPET_DETAIL: Readonly<Record<BlockSnippet['context'], string>> = 
 };
 
 /**
+ * The card `markdown` of the function whose name ends at `nameEnd`, after the types of the call there (§6.6). `builtIn`: the
+ * catalog entry of a built-in function.
+ */
+function withCallTypes(markdown: string, text: string, nameEnd: number, options: SqlIntelliSenseOptions, builtIn?: SqlFunctionEntry): string {
+  const { schemaIndex: index, schemaIndexFile: file } = options;
+  const source = index ? { index, ...(file !== undefined ? { file } : {}) } : undefined;
+  const call = callTypesAt(text, nameEnd, { platforms: platformSet(options.targetPlatforms), ...(source ? { source } : {}), ...(builtIn ? { builtIn } : {}) });
+  return call === null ? markdown : `\`\`\`sql\n${call}\n\`\`\`\n\n${markdown}`;
+}
+
+/**
  * Computes offline SAP HANA SQL / SQLScript hover documentation at `offset`.
  */
 export function getSqlHover(
@@ -1022,7 +1036,10 @@ export function getSqlHover(
   const hoverWith = (everything: boolean): ReturnType<typeof getWorkspaceHover> =>
     getWorkspaceHover(text, offset, index, systemViewReader(platforms, options.systemObjects ?? 'all', everything));
   const workspaceHover = hoverWith(false) ?? (samePlatforms(platforms, platformSet(undefined)) ? null : hoverWith(true));
-  if (workspaceHover) return workspaceHover;
+  if (workspaceHover) {
+    const { markdown, start, end, isFunction } = workspaceHover;
+    return { markdown: isFunction ? withCallTypes(markdown, text, end, options) : markdown, start, end };
+  }
   // A bare name of a `SYS` object through its public synonym, after the workspace index (§7.4)
   if ((options.systemObjects ?? 'all') === 'all') {
     const bare = getBareSystemObjectHover(text, offset, platforms);
@@ -1071,7 +1088,7 @@ export function getSqlHover(
       );
       if (!member) return null;
       return {
-        markdown: formatFunctionMarkdown(member, options),
+        markdown: withCallTypes(formatFunctionMarkdown(member, options), text, end, options, member),
         start,
         end,
       };
@@ -1094,7 +1111,7 @@ export function getSqlHover(
   if (start >= 1 && masked[start - 1] === '.') {
     const method = FUNCTIONS_BY_NAME.get(identUpper);
     if (method && (method.kind === 'method' || method.category === 'spatial')) {
-      return { markdown: formatFunctionMarkdown(method, options), start, end };
+      return { markdown: withCallTypes(formatFunctionMarkdown(method, options), text, end, options, method), start, end };
     }
     const beforeDot = masked.slice(0, start - 1);
     if (!/(?:^|[^a-zA-Z0-9_$#])SYS\s*$/i.test(beforeDot)) {
@@ -1139,7 +1156,7 @@ export function getSqlHover(
           !/\bNEW\s*$/i.test(masked.slice(Math.max(0, start - 12), start))));
     if (!keywordContext) {
       return {
-        markdown: formatFunctionMarkdown(fn, options),
+        markdown: withCallTypes(formatFunctionMarkdown(fn, options), text, end, options, fn),
         start,
         end,
       };

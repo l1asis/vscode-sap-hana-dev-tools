@@ -89,10 +89,11 @@ let schemaIndex: WorkspaceSchemaIndex | undefined;
 /** References and renames over the files of the workspace (sql-intellisense.md §8.10); set with `schemaIndex`. */
 let objectReferences: ObjectReferenceHost | undefined;
 
-function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
+function readSqlOptions({ languageId, uri }: vscode.TextDocument): SqlIntelliSenseOptions {
   const cfg = vscode.workspace.getConfiguration('hanasql');
   return {
     schemaIndex: schemaIndex?.isEnabled() ? schemaIndex.index : undefined,
+    schemaIndexFile: uri.toString(),
     keywordCase: cfg.get<CaseMode>('format.keywordCase', 'upper'),
     functionCase: cfg.get<CaseMode>('format.functionCase', 'upper'),
     dataTypeCase: cfg.get<CaseMode>('format.dataTypeCase', 'upper'),
@@ -187,7 +188,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
       const candidates = isDesignTimeConfigOrKvMode(document.languageId, text)
         ? getArtifactCompletions(document.languageId, text, offset)
         : SQL_LANGUAGE_SET.has(document.languageId)
-          ? getSqlCompletions(text, offset, readSqlOptions(document.languageId))
+          ? getSqlCompletions(text, offset, readSqlOptions(document))
           : [];
       if (candidates.length === 0) return undefined;
       return candidates.map((c) => toCompletionItem(document, c));
@@ -202,7 +203,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
       const hover = isDesignTimeConfigOrKvMode(document.languageId, text)
         ? getArtifactHover(document.languageId, text, offset)
         : SQL_LANGUAGE_SET.has(document.languageId)
-          ? getSqlHover(text, offset, readSqlOptions(document.languageId))
+          ? getSqlHover(text, offset, readSqlOptions(document))
           : null;
       if (!hover) return undefined;
       const range = new vscode.Range(
@@ -219,7 +220,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
       const text = document.getText();
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
       const offset = document.offsetAt(position);
-      const sigHelp = getSqlSignatureHelp(text, offset, readSqlOptions(document.languageId));
+      const sigHelp = getSqlSignatureHelp(text, offset, readSqlOptions(document));
       if (!sigHelp || sigHelp.signatures.length === 0) return undefined;
 
       const help = new vscode.SignatureHelp();

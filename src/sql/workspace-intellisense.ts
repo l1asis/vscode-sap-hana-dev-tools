@@ -995,6 +995,8 @@ export interface WorkspaceHover {
   readonly markdown: string;
   readonly start: number;
   readonly end: number;
+  /** The card is that of a function, also through a synonym. */
+  readonly isFunction?: true;
 }
 
 /** The card of an alias or a qualifier (§6.4), or `null` when nothing is known of what it stands for. */
@@ -1038,7 +1040,8 @@ export function getWorkspaceHover(text: string, offset: number, index: SchemaInd
       : target.type === 'result'
         ? resultCard(index, target.column, target.source)
         : objectCard(index, target.object, systemView);
-  return { markdown, start: target.start, end: target.end };
+  const isFunction = target.type === 'object' && index.follow(target.object).object.kind === 'function';
+  return { markdown, start: target.start, end: target.end, ...(isFunction ? { isFunction } : {}) };
 }
 
 export interface WorkspaceLocation {
