@@ -42,7 +42,7 @@
 | `HANA-PERF-010` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `UNION` (duplicate elimination) where `UNION ALL` may do. |
 | `HANA-PERF-011` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Non-equality join predicate or `OR` between join predicates in an outer join `ON`. |
 | `HANA-PERF-012` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Calculated join predicate, or a filter side computed from columns of several tables. |
-| `HANA-PERF-013` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Type conversion applied to the column side of a predicate instead of the value. |
+| `HANA-PERF-013` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Type conversion applied to the column side of a predicate instead of the value, unless the column is a LOB. Column types come from the workspace index. |
 | `HANA-PERF-014` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `CREATE TABLE` without `COLUMN` or `ROW`. |
 | `HANA-PERF-015` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Table variable accumulated with `UNION` inside a loop. |
 | `HANA-PERF-016` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `ARRAY_AGG(:tab.col)` to reach single cells of a table variable. |
@@ -399,10 +399,15 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 > Source: SAP HANA Performance Guide for Developers, "Avoiding Implicit Type Casting in Queries", "Additional Recommendations" § Type Columns Precisely
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Avoiding Implicit Type Casting in Queries"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Large Object (LOB) Data Types"
 
 - **Severity:** `Information`
 - **AST / Lexical Trigger:** in a `WHERE`, `ON` or `HAVING` condition, a comparison (`=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `BETWEEN`, `IN (<list>)`) where one side is exactly `CAST(<column> AS <type>)` or `<fn>(<column> [, <args>])` with `<fn>` a function of `builtin-functions.json` category `conversion` (generated set `CONVERSION_FUNCTIONS`), and the other side references no column (a literal, `?`, `:<var>`, a reserved operand, or a function of those).
 - **Rationale:** a conversion of the column runs for every row and blocks index and dictionary use. Converting the single compared value is cheap. When neither is possible, compare a generated column of the needed type. A conversion that SAP HANA adds itself, because the two sides have different types, is `HANA-PERF-024`.
+- **LOB columns:** not reported when the column certainly has a type of the family `lob` (`type-rules.md` §6.1): `BLOB`, `CLOB`, `NCLOB`, `TEXT` or `BINTEXT`. SAP HANA accepts a LOB column in a condition only for `LIKE`, `CONTAINS` and `IS NULL`, not in a comparison or a join, so the advice to convert the value cannot be followed. `LIKE` works on `CLOB` and `NCLOB` without the conversion; it is not reported for them either.
+  - The tables are those that the condition may read: of the `FROM` clause, the table that `UPDATE`, `DELETE` or `MERGE INTO` changes, and for a subquery those of the statements around it. Their columns come from the workspace index, from the tables that the text creates itself (`type-rules.md` §6.4), from table variables with certain columns (§6.5 there), and through subqueries, `WITH` queries and views.
+  - `<column>` is the column of the only table that has it; a table whose columns are not known does not have it, because SAP HANA rejects an ambiguous name. A table of a statement around the subquery counts only when all columns of the subquery's own tables are known. `<qualifier>.<column>` is a column of the one table with that name or alias.
+  - Still reported: a column whose type or table is not certain, a name that may be a variable, a name in `HAVING` that the select list also gives an item, a column with more than one qualifier (`<schema>.<table>.<column>`), and a column of a joined table in the source of `MERGE INTO`, of which only the first table is read.
 - **Diagnostic Span & Message:** the conversion call. `Conversion '<FN>' is applied to column '<column>' for every row. Convert the compared value to the column's type instead.`
 - **QuickFix:** none (the value's target type and format depend on the column).
   - **Before:**
@@ -415,6 +420,13 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
     ```sql
     SELECT * FROM invoices WHERE issued_on BETWEEN '2026-11-01' AND '2026-11-30';
+    ```
+
+  - **Not reported:**
+
+    ```sql
+    -- invoices.remark is NCLOB
+    SELECT * FROM invoices WHERE TO_NVARCHAR(remark) = 'paid in cash';
     ```
 
 ---
