@@ -459,6 +459,28 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
     > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "LOCATE_REGEXPR Function (String)", "OCCURRENCES_REGEXPR Function (String)", "REPLACE_REGEXPR Function (String)", "SUBSTRING_REGEXPR Function (String)" § Syntax; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "LOCATE_REGEXPR Function (String)", "OCCURRENCES_REGEXPR Function (String)", "REPLACE_REGEXPR Function (String)", "SUBSTRING_REGEXPR Function (String)" § Syntax
   - **Hint pushdown `[CLOUD]`** (`sql-sqlscript.md` §4.16): in `WITH HINT ( ... )`, one `REMOTE` directly after a hint name belongs to that hint (`USE_OLAP_PLAN REMOTE, NO_AGGR_THRU_JOIN REMOTE`). Two hints without a comma, or `REMOTE REMOTE`, still miss a `,`.
   - **Series functions with a `SERIES TABLE <t>` argument `[XSC]` `[XSA]` `[HDI]`** (§4.7): `SERIES_GENERATE*(SERIES TABLE t [, <min> [, <max>]])`, `SERIES_DISAGGREGATE*`, `SERIES_ROUND`, ... The argument list is validated by the consuming parser, where `SERIES TABLE <t>` is one argument and two adjacent arguments are a missing `,` (`Expected ',' before argument ''2024-01-01''.`).
+  - **Keyword lists:** the parts of some lists start with words and have no `,` between them. A word of catalog role `keyword-list-word` starts such a part inside the list of a word with role `keyword-list-paren`; the values of one part still need their commas (`SET 'a' = '1' 'b' = '2'` misses one).
+
+    | List | Parts |
+    | :--- | :--- |
+    | `WITH ANNOTATIONS ( ... )` of tables and views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `SET '<key>' = '<value>', ...`, `UNSET '<key>', ...`, `COLUMN <column>` and `PARAMETER <parameter>` before their `SET` / `UNSET` |
+    | `WITH SCHEMA FLEXIBILITY ( ... )` of column tables `[XSC]` `[XSA]` `[HDI]` | `[NO] RECLAIM`, `[NO] DEFAULT DATA TYPE [<type> \| *]`, `[NO] AUTO DATA TYPE PROMOTION` |
+    | `XMLNAMESPACE ( ... )` in `XMLTABLE` `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `'<url>' AS '<alias>', ...`, `DEFAULT '<url>'` |
+
+    > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE VIEW Statement (Data Definition)", "ALTER VIEW Statement (Data Definition)" § `<with_annotation_clause>`, "CREATE TABLE Statement (Data Definition)" § `<schema_flexibility_option>`, "XMLTABLE Function (String)" § `<XML_namespace_clause>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the topics of the same names
+  - **Series order of an aggregate** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the last argument of `AUTO_CORR`, `CROSS_CORR` and `DFT` may be followed by `SERIES ( ... )`, as by `ORDER BY` (`AUTO_CORR(v, 8 SERIES (PERIOD FOR SERIES (d) ...))`). The series definition is not checked.
+
+    > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "AUTO_CORR Function (Aggregate)", "CROSS_CORR Function (Aggregate)", "DFT Function (Aggregate)" § `<series_orderby>`
+  - **Parameters of a hint:** `VECTOR_INDEX (<column> OPTIONS '<json>')` `[CLOUD]` and `COLUMN_VIEW_ESTIMATION (RECORD COUNT)` `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` are one parameter each. Other parameters are separated by commas.
+
+    > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "HINT Details"; SAP HANA SQL Reference Guide for SAP HANA Platform, "HINT Details"
+  - **JSON objects as values** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: in `VALUES ({id: 1, "state": :s})` a `:` separates a key from its value, also when it is read as part of a variable (`{state:s}`). Two members, or two objects, without a `,` still miss one.
+  - **Range of a table variable operator** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: `:<table_variable>.DELETE(<start>..<end>)` takes one range, whose bounds are expressions.
+
+    > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Modifying the Content of Table Variables" § Delete
+  - **Audited columns of a virtual table** `[CLOUD]`: `AUDIT { READ | NONE }` after the type of a column in `CREATE VIRTUAL TABLE` belongs to that column, as in `CREATE TABLE`.
+
+    > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "CREATE VIRTUAL TABLE Statement (Data Definition)" § `<column_audit>`
   - **`OPENCYPHER_TABLE` `[HDI]` `[CLOUD]`** (§4.4): `GRAPH WORKSPACE <ws> QUERY '<cypher>' [PARAMETERS ( ... )]`; the nested `PARAMETERS ( ... )` list is still checked.
   - **`JSON_VALUE` / `JSON_QUERY` `[XSA]` `[HDI]` `[CLOUD]`:** `<ctx>, <path>` is checked as a normal argument list; checking stops at the first trailing clause keyword (`RETURNING`, `WITH`, `WITHOUT`, `ERROR`, `NULL`, `DEFAULT`, `EMPTY`, `ON`). Nested type arguments (`RETURNING DECIMAL(10, 2)`) are still checked.
   - **`LOCALTOUTC` / `UTCTOLOCAL` `[CLOUD]`:** the last argument may be followed by an error handling clause, `ERROR ON ERROR`, `NULL ON ERROR` or `DEFAULT '<value>' ON ERROR` (`LOCALTOUTC(:ts, 'EST', 'sap' NULL ON ERROR)`). Checking stops there, as for the JSON functions (catalog role `json-clause-function`).
