@@ -279,7 +279,7 @@ The card of a word that belongs to a block has a line with the start of the bloc
 | body of a routine, trigger or library | the header up to the name: `CREATE PROCEDURE "s"."p"`; `DO` of an anonymous block |
 | block of an exception handler | the header of the handler: `DECLARE EXIT HANDLER FOR SQLEXCEPTION` |
 | block of an `SQL FUNCTION` in a query | `SQL FUNCTION` |
-| any other `BEGIN` | `BEGIN`, with its label: `outer: BEGIN` |
+| any other `BEGIN` | `BEGIN`, with its label: `outer: BEGIN`, also for `outer:BEGIN` |
 
 - The `THEN` of an `ELSEIF` belongs to the `IF`, like the `ELSEIF`.
 - **No guesses:** in unbalanced code, a missing `END` moves every later `END` to another block. When a top-level statement, such as a whole routine, has a block or `CASE` without its `END`, an `END` without a block or with the wrong word (`WHILE ... END IF`), or a branch after `ELSE`, no word in it gets the line. An `END` too many at the top level counts back to the `CREATE`, `ALTER` or `DO` of the routine before it, because a `BEGIN` may be missing anywhere in between. So does an R or GraphScript body without its `END`, which runs into the next routine. All other statements keep their lines. The rest of the card stays (§2.10).
