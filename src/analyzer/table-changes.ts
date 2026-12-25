@@ -269,7 +269,8 @@ export function applyTableChange(o: IndexedObject, change: TableChange): Indexed
     }
     case 'dropPrimaryKey':
       if (primary.length === 0) return null;
-      return { ...rest, ...keyed(columns, undefined) };
+      // whether they stay `NOT NULL` is not known
+      return { ...rest, ...keyed(columns.map((c) => (primary.includes(c.name) ? { ...c, notNull: false } : c)), undefined) };
     case 'renameColumn': {
       const { from, to } = change;
       if (!has(from) || (has(to) && to !== from) || hasAssociation(o)) return null;

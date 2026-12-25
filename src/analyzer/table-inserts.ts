@@ -2,7 +2,7 @@
  * `HANA-LINT-412` for a table `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: an `INSERT`, `UPSERT` or `REPLACE` whose values or
  * query do not fit the column list or the table: a column named twice, more or fewer values than columns, a query that
  * returns another number of columns, and a value of known type that does not convert to its column's type. A literal
- * value is `HANA-LINT-408` / `409`'s.
+ * value is `HANA-LINT-408` / `409`'s, a `NULL` for a required column `HANA-LINT-427`'s (`null-writes.ts`).
  *
  * `sql-column-names.ts` finds the statements and their table. A column list decides alone what the statement must give;
  * without one, the table must be known, with the order of its columns. A column that the table does not have is
@@ -11,9 +11,10 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §13.4. Pure TypeScript, no `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
-import type { ResultColumn, ResultColumns } from './query-columns';
+import type { NullWriteChecker, WrittenTable } from './null-writes';
+import type { ResultColumn } from './query-columns';
 import { firstSelect, isAlias, isQuery } from './query-shape';
-import { normalizeNamePart, type IndexedObject } from './schema-index';
+import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 import { isPlaceholder } from './script-calls';
 import type { Callees } from './sqlscript-callees';
@@ -41,15 +42,9 @@ interface FilledColumns extends InsertCount {
 const inList = (listed: readonly Token[]): FilledColumns => ({ min: listed.length, max: listed.length, names: () => listed.map((t) => normalizeNamePart(t.text)) });
 
 /** An `INSERT`, `UPSERT` or `REPLACE` of a table. */
-export interface TableInsert {
-  /** The table as messages name it. */
-  readonly shown: string;
+export interface TableInsert extends WrittenTable {
   /** The first token after the table. */
   readonly start: number;
-  /** The columns of the table, when every one is known by its name. */
-  readonly result?: ResultColumns;
-  /** The table, when it is certain which one and that it is no view. */
-  readonly object?: IndexedObject;
 }
 
 /**
@@ -77,6 +72,7 @@ export class TableInsertChecker {
     private readonly callees: Callees,
     private readonly code: readonly Token[],
     private readonly queries: InsertQueries,
+    private readonly nulls: NullWriteChecker,
     private readonly out: AnalyzerDiagnostic[]
   ) {
     this.platforms = platformSet(platforms);
@@ -170,9 +166,11 @@ export class TableInsertChecker {
     values.forEach((value, i) => {
       const column = types.find((c) => c.name === names[i]);
       if (!column) return;
+      const shown = listed ? listed[i].text : names[i];
+      this.nulls.check(insert, names[i], shown, ...items[i]);
       this.literals ??= new LiteralChecker(this.table, this.platforms, this.callees, this.out);
       this.literals.check(column.type, value);
-      const finding = valueFinding(typer, this.platforms, { value, column, shown: listed ? listed[i].text : names[i] }, insert.shown);
+      const finding = valueFinding(typer, this.platforms, { value, column, shown }, insert.shown);
       if (finding) this.out.push(finding);
     });
   }

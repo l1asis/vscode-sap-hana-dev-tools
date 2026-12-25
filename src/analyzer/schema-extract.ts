@@ -883,8 +883,12 @@ function cdsElements(
       } else {
         const { type, ...span } = cdsTypeText(toks, typeStart, end);
         let notNull = key;
-        for (let n = span.end; n < end; n++) if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
-        out.push({ column: { name: within + cdsName(nameTok), type, key, notNull, nameStart: nameTok.start, nameEnd: nameTok.end }, ...span, within });
+        let generated = false;
+        for (let n = span.end; n < end; n++) {
+          if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
+          else if (lower(toks[n]) === 'generated' || toks[n].text === '=') generated = true;
+        }
+        out.push({ column: { name: within + cdsName(nameTok), type, key, notNull, ...(generated ? { generated: true as const } : {}), nameStart: nameTok.start, nameEnd: nameTok.end }, ...span, within });
       }
     } else if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === '{') {
       const nested = cdsElements(toks, k + 1, Math.min(cdsClose(toks, k + 1), close), [], `${within}${cdsName(nameTok)}.`, key, names);

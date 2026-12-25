@@ -47,8 +47,8 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
 | `reported` | A rule reports the cases that the source shows. | 44 |
-| `partly` | A rule reports some forms; the row says which. | 44 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 1 |
+| `partly` | A rule reports some forms; the row says which. | 45 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 0 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -85,7 +85,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. With `GROUP BY`, reported from the third level on. | partly | `HANA-LINT-420` |
 | 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | reported | `HANA-LINT-420` |
 | 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 characters, or 127 bytes (`type-rules.md` §25.1). Not reported: the names of CDS files and the catalog names that XS Classic builds from packages. | partly | `HANA-LINT-424` |
-| 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column. At run time from data; a literal `NULL` or a left-out required column can be seen in the source. | planned |  |
+| 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column or a column of the primary key. Reported for the literal `NULL` in `VALUES` and `UPDATE ... SET`. Not reported: a required column that the column list leaves out, which a trigger may fill (`type-rules.md` §13.4), and `NULL` for a generated column. | partly | `HANA-LINT-427` |
 | 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two files of one HDI container or one Classic package that define it, and a script that creates it twice, are seen. | partly | `HANA-LINT-801` |
 | 292 | `ERR_SQL_FEW_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A call with the wrong number of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
 | 293 | `ERR_SQL_INV_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An argument of the wrong type. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
@@ -120,7 +120,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 367 | `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key with another number of columns than it references. | reported | `HANA-LINT-422` |
 | 368 | `ERR_SQL_TEMP_TABLE_WITH_UNIQUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A unique constraint on a temporary table. A global temporary row table takes one. | reported | `HANA-LINT-423` |
 | 369 | `ERR_SQL_MAX_VIEW_DEPTH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | Views nested deeper than the limit. | not planned |  |
-| 383 | `ERR_SQL_INV_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier that is not valid. | partly | `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-045` |
+| 383 | `ERR_SQL_INV_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier that is not valid. Reported for reserved words and wrong characters. Not reported: `_a` and `""` as names; where the table is known, they are missing columns (260). | partly | `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-045` |
 | 384 | `ERR_SQL_TOO_LONG_CONSTANT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A string literal longer than the limit. | not planned |  |
 | 386 | `ERR_SQL_EXST_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that is already used. | not planned |  |
 | 395 | `ERR_SQL_INV_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that the database does not have. | by design |  |
@@ -133,7 +133,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 422 | `ERR_SQL_MIXED_PRIVILEGE_NAMESPACES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | One `GRANT` with SQL privileges and privileges of a namespace. | not planned |  |
 | 426 | `ERR_SQL_NUM_COLUMN_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Column counts that do not match: a view column list and its query. | reported | `HANA-LINT-420` |
 | 432 | `WRN_SQL_DEPRECATED_SYNTAX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Syntax that SAP HANA marks deprecated. Reported for the `CE_*` operators. | partly | `HANA-PERF-001` |
-| 435 | `ERR_SQL_INV_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not valid. | partly | `HANA-SYN-024`, `HANA-SYN-042` |
+| 435 | `ERR_SQL_INV_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not valid. Reported for missing operands and doubled operators. Not reported: a condition used as a value, and a value used as a condition (`WHERE id`). | partly | `HANA-SYN-024`, `HANA-SYN-042` |
 | 440 | `ERR_SQL_TABLE_TYPE_CONVERSION_ERROR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table that does not convert to the declared table type. Reported for returned and `OUT` tables. | partly | `HANA-LINT-414` |
 | 441 | `WRN_SQL_DEPRECATED_FEATURE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A feature that SAP HANA marks deprecated. Reported for the `CE_*` operators. | partly | `HANA-PERF-001` |
 | 442 | `ERR_SQL_MAX_NUM_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | More columns than a table may have. | not planned |  |
@@ -160,19 +160,19 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1285 | `ERR_SQLSCRIPT_DUP_DECL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name declared twice. | reported | `HANA-LINT-404` |
 | 1286 | `ERR_SQLSCRIPT_CURSOR_SELECT_STMT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A cursor whose statement is no query. Reported where the query does not parse. | partly | `HANA-SYN-025`, `HANA-SYN-042` |
 | 1287 | `ERR_SQLSCRIPT_ID_NOT_DECLARED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name that is not declared. Reported for assignments, reads, conditions and cursors. Not reported: a bare name inside SQL, which may be a column. | reported | `HANA-LINT-405`, `HANA-LINT-406`, `HANA-LINT-425` |
-| 1288 | `ERR_SQLSCRIPT_NOT_ASSIGN_TARGET` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the target of an assignment. | partly | `HANA-SYN-042` |
-| 1290 | `ERR_SQLSCRIPT_LHS_CANNOT_ASSIGNED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the left side of an assignment. | partly | `HANA-SYN-042` |
+| 1288 | `ERR_SQLSCRIPT_NOT_ASSIGN_TARGET` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the target of an assignment. Reported for `a + 1 = 2`. Not reported: `(o) = 1` and `:o = 1`. | partly | `HANA-SYN-041`, `HANA-SYN-042` |
+| 1290 | `ERR_SQLSCRIPT_LHS_CANNOT_ASSIGNED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the left side of an assignment. Reported for `SELECT ... INTO a + 1`. Not reported: `INTO 1`. | partly | `HANA-SYN-042` |
 | 1291 | `ERR_SQLSCRIPT_EXPR_WRONG_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression of the wrong type. | reported | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-411` |
 | 1292 | `ERR_SQLSCRIPT_ILLEGAL_EXIT_STMT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `BREAK` or `CONTINUE` outside a loop. | reported | `HANA-SYN-029` |
-| 1293 | `ERR_SQLSCRIPT_ID_EXCEPTION_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name used as a condition that is no condition. | partly | `HANA-LINT-406` |
+| 1293 | `ERR_SQLSCRIPT_ID_EXCEPTION_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name used as a condition that is no condition. Reported for names that are not declared. Not reported: a variable or a cursor. | partly | `HANA-LINT-406` |
 | 1295 | `ERR_SQLSCRIPT_NOT_ALLOWED_STMT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A statement that the routine kind or block does not allow. | reported | `HANA-SYN-029` |
 | 1296 | `ERR_SQLSCRIPT_NOT_CURSOR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `OPEN`, `FETCH` or `CLOSE` of a name that is no cursor. | reported | `HANA-LINT-425` |
 | 1297 | `ERR_SQLSCRIPT_NUM_FETCH_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `FETCH ... INTO` with another number of variables than the cursor has columns. Not reported: a query with `*`. | partly | `HANA-LINT-425` |
 | 1299 | `ERR_SQLSCRIPT_NO_DATA_FOUND` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `SELECT ... INTO` that finds no row. A run-time error that the rule anticipates. | reported | `HANA-LINT-003` |
 | 1302 | `ERR_SQLSCRIPT_OUT_PARAM_IN_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An `OUT` or `INOUT` parameter of a function. | reported | `HANA-SYN-028` |
 | 1304 | `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `OPEN` of a cursor that is already open. Reported when it is open on every path to the statement. | partly | `HANA-LINT-426` |
-| 1305 | `ERR_SQLSCRIPT_INVALID_RETURN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A return type that is not valid for the routine kind. | partly | `HANA-SYN-029`, `HANA-LINT-414` |
-| 1306 | `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A returned value that does not fit the declared return type. | partly | `HANA-LINT-414` |
+| 1305 | `ERR_SQLSCRIPT_INVALID_RETURN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A return type that is not valid for the routine kind. Reported for a missing `RETURNS`. Not reported: a type that does not exist. | partly | `HANA-SYN-028`, `HANA-SYN-029`, `HANA-LINT-414` |
+| 1306 | `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A returned value that does not fit the declared return type. Reported for another number of columns. Not reported: a table function that returns a scalar value, and a column of the wrong type. | partly | `HANA-LINT-414` |
 | 1309 | `ERR_SQLSCRIPT_INVALID_USE_OF_TABLE_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table variable where it cannot be used. | reported | `HANA-LINT-407` |
 | 1310 | `ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A scalar where it cannot be used. | reported | `HANA-LINT-407` |
 | 1314 | `ERR_SQLSCRIPT_INVALID_VARIABLE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A reserved word as a variable name. | reported | `HANA-SYN-045` |
@@ -196,7 +196,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1332 | `ERR_SQLSCRIPT_BUILTIN_FIRST_PARAM_NOT_COLUMN_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1333 | `ERR_SQLSCRIPT_BUILTIN_JOINATTR_NOT_FOUND_IN_VAR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1334 | `ERR_SQLSCRIPT_BUILTIN_IN_PARAM_NOT_SAME_TABLE_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
-| 1337 | `ERR_SQLSCRIPT_VAR_DEPENDS_ON_UNASSIGNED_VAR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A variable that depends on one never assigned. | partly | `HANA-LINT-004` |
+| 1337 | `ERR_SQLSCRIPT_VAR_DEPENDS_ON_UNASSIGNED_VAR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A variable that depends on one never assigned. Reported for scalar variables. Not reported: table variables, and a variable that only some branches assign. | partly | `HANA-LINT-004` |
 | 1338 | `ERR_SQLSCRIPT_CE_CONVERSION_CUSTOM_TAB_MISSING` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1342 | `ERR_SQLSCRIPT_CE_CALC_ATTRIBUTE_AND_ALIAS_ARE_SAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1344 | `ERR_SQLSCRIPT_NOT_ALLOWED_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Dynamic SQL or DDL where the routine kind or block does not allow it. | reported | `HANA-SYN-029` |
@@ -238,11 +238,7 @@ The list describes 2816–2891 only as `SqlScript`. Their type names are close t
 
 ## 8. Planned Checks
 
-Each check covers the `planned` codes of §5 that it names. Its rules are specified with the check.
-
-| Check | Codes | Needs |
-| :--- | :--- | :--- |
-| Inserts that give a required column no value, or `NULL` | 287 | index |
+None. A new check is listed here with the `planned` codes of §5 that it covers, in a table with the columns Check, Codes and Needs. Its rules are specified with the check.
 
 ---
 
