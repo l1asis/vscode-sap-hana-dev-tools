@@ -693,7 +693,7 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       },
       numbers: {
         "name": "constant.numeric.hanasql",
-        "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b|\\.\\d+(?:[eE][+-]?\\d+)?\\b"
+        "match": "\\b\\d+\\.(?:[eE][+-]?\\d+\\b|(?![\\w.\"]))|\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b|(?<!\\.)\\.\\d+(?:[eE][+-]?\\d+)?\\b"
       },
       'sqlscript-variables': {
         "patterns": [

@@ -791,7 +791,7 @@ export const HDI_ROOT_TARGETS: Readonly<Record<string, readonly string[]>> = {
   hdbcollectionindex: ['HASH', 'BLOCK', 'INDEX', 'COLLECTION', 'CREATE'],
   hdbcollectionadjindex: ['ADJACENCY', 'INDEX', 'CREATE'],
   hdbfabricvirtualtable: ['SHARED', 'VIRTUAL', 'CREATE'],
-  hdbdropcreatetable: ['DROP', 'COLUMN', 'ROW', 'CREATE'],
+  hdbdropcreatetable: ['COLUMN', 'ROW', 'GLOBAL', 'LOCAL', 'TEMPORARY', 'TABLE', 'CREATE', 'HISTORY', 'VIRTUAL', 'DROP'],
   hdbgraphworkspace: ['GRAPH', 'CREATE'],
   hdbvirtualprocedure: ['VIRTUAL', 'PROCEDURE', 'CREATE'],
   hdbvirtualfunction: ['VIRTUAL', 'FUNCTION', 'CREATE'],

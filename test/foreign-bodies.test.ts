@@ -110,7 +110,7 @@ test('DO LANGUAGE GRAPH: the anonymous block header is valid and names its langu
   assert.equal(h.language, 'GRAPH');
   assert.deepEqual(h.issues, []);
   assert.equal(toks[h.beginIdx].text, 'BEGIN');
-  // Negative: another word after the parameters is still reported
-  const bad = tokenize("DO (IN a INT => 1) LANGUAGE SQLSCRIPT BEGIN SELECT 1 FROM dummy; END;");
+  // Negative: another language after the parameters is reported
+  const bad = tokenize("DO (IN a INT => 1) LANGUAGE LLVM BEGIN SELECT 1 FROM dummy; END;");
   assert.deepEqual(parseRoutineHeader(bad, 0, { inLibrary: false })?.issues.map((i) => i.ruleId), ['HANA-SYN-040']);
 });

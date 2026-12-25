@@ -39,6 +39,7 @@ import {
   collectSectionVariables,
   hasKeywordBeforeBoundary,
   isForLoopHeader,
+  takesFunctionCall,
   withStart,
   type StatementScope,
   type StatementWalkerHooks,
@@ -1138,6 +1139,8 @@ export function createClauseHooks(
     const p = T[open];
     if (!p || (!p.wsBefore && p.nlBefore === 0) || T[q].text.includes('::')) return false;
     const before = T[q - 1];
+    // `MAP_MERGE(:t, "f" (:t.a))`: the function of the call
+    if (takesFunctionCall(callName) && before?.text === ',') return false;
     if (q - 1 >= stmtStart && before && (before.text === '.' || before.text === '::' || (before.type === 'word' && CALL_PREFIX_KEYWORDS_NO_OP.has(before.text.toUpperCase())))) {
       return false;
     }
@@ -1200,6 +1203,22 @@ export function createClauseHooks(
     }
   };
 
+  /**
+   * At `i` a query starts with a parenthesized one: `(SELECT ...) UNION (SELECT ...)`, `((SELECT ...)) ORDER BY 1`. One
+   * without a set operator, `ORDER BY` or `LIMIT` after it is an operand (`(SELECT ...) + 1`).
+   */
+  const startsParenthesizedQuery = (k: number): boolean => {
+    let inner = k;
+    while (tx(inner) === '(') inner++;
+    if (inner === k || !(isWord(inner, 'SELECT') || isWord(inner, 'WITH'))) return false;
+    let depth = 0;
+    for (; k < lim; k++) {
+      if (tx(k) === '(') depth++;
+      else if (tx(k) === ')' && --depth === 0) break;
+    }
+    return SET_OPERATORS.has(up(k + 1)) || (isWord(k + 1, 'ORDER') && isWord(k + 2, 'BY')) || isWord(k + 1, 'LIMIT');
+  };
+
   const primary = (): void => {
     operandSlot();
     const t = tok(i);
@@ -1234,7 +1253,7 @@ export function createClauseHooks(
       case 'punct':
         if (t.text === '(') {
           subqueryWithoutSelect(i);
-          if (isWord(i + 1, 'SELECT') || isWord(i + 1, 'WITH')) {
+          if (isWord(i + 1, 'SELECT') || isWord(i + 1, 'WITH') || startsParenthesizedQuery(i + 1)) {
             const outerCmp = cmpSeen;
             i++;
             query(true);
@@ -2305,6 +2324,10 @@ export function createClauseHooks(
   /** Right-hand side of an assignment, initializer or `RETURN`. Returns the operand context of what follows it. */
   const rhs = (): OperandContext => {
     if (isWord(i, 'SELECT') || isWord(i, 'WITH')) {
+      query(false);
+      return 'none';
+    }
+    if (startsParenthesizedQuery(i)) {
       query(false);
       return 'none';
     }
@@ -3763,7 +3786,7 @@ export function createClauseHooks(
     if (tx(i) === ')') emptyList(production, 'column definition');
     for (;;) {
       const w = up(i);
-      if (TABLE_CONSTRAINT_STARTERS.has(w) && !typeAt(i + 1)) tableConstraint();
+      if (TABLE_CONSTRAINT_STARTERS.has(w) && (!typeAt(i + 1) || tableConstraintAt(i))) tableConstraint();
       else columnDefinition();
       elementEnd();
       if (eat(',')) continue;

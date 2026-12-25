@@ -47,7 +47,7 @@ Not SQL: `.hdbvirtualtableconfig` and `.hdbafllangprocedure` are JSON artifacts 
 | SQLScript Variable Reference | `:[A-Za-z_][A-Za-z0-9_$#]*` | `variable.other.sqlscript.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Bound scalar, table, or array variable (`:lt_data`, `:lv_id`) |
 | SQLScript Inlining Hint | `#\[(?i:INLINE\|NO_INLINE)\]` | `keyword.control.directive.pragma.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Statement-level table variable inlining hint |
 | SQLScript Pragma / Annotation | `@(?i:AnalyzerSuppress\|pushscope\|popscope\|Test\|TestSetUp\|TestTearDown\|TestSetUpTest\|TestTearDownTest\|TestSetUpConfig\|TestTearDownConfig\|TestSetUpLibrary\|TestTearDownLibrary\|TestClassification)\b` | `storage.type.annotation.pragma.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQLScript compiler pragmas and `SQLSCRIPT_TEST` annotations |
-| Numeric Literal | `\b(?:0[xX][0-9A-Fa-f]+\|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b` | `constant.numeric.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Integer, decimal, float, or hex literal |
+| Numeric Literal | `\b(?:0[xX][0-9A-Fa-f]+\|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b`, `\b\d+\.(?:[eE][+-]?\d+\b\|(?![\w."]))` | `constant.numeric.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Integer, decimal, float, or hex literal. The digits after the point are optional (`1.`, `1.E3`; SAP HANA SQLScript Reference for SAP HANA Platform, "Backus Naur Form Notation", `<exact_numeric_literal>`). The point does not belong to the number before a second point (`1..3`, a range), a letter or a `"` |
 | Assignment & Named Parameter Operators | `:=`, `=>` | `keyword.operator.assignment.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQLScript assignment `:=` and named argument binding `=>` |
 | Concatenation Operator | `\|\|` | `keyword.operator.concatenation.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | String or array concatenation |
 | Comparison & Arithmetic Operators | `<>`, `!=`, `<=`, `>=`, `=`, `<`, `>`, `\+`, `-`, `\*`, `/`, `%` | `keyword.operator.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Relational and arithmetic operators (SQL Reference *Comparison Operators*: `=`, `>`, `<`, `>=`, `<=`, `!=`, `<>`; `~=` / `^=` are not supported) |
@@ -584,7 +584,7 @@ transition ::= ( "OLD" | "NEW" ) ( "ROW" | "TABLE" ) [ "AS" ] identifier ;
 
 (* 3c. Anonymous Block; LANGUAGE GRAPH [CLOUD]: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference,
    "Integration into the SAP HANA Environment" § Syntax. The body is then GraphScript (§3.4.1), not proc_block content *)
-do_block ::= "DO" [ "(" param_list ")" ] [ "LANGUAGE" "GRAPH" ] proc_block ;
+do_block ::= "DO" [ "(" param_list ")" ] [ "LANGUAGE" ( "GRAPH" | "SQLSCRIPT" ) ] proc_block ;   (* SQLSCRIPT: the default *)
 
 (* 4. SQLScript Block & Statements *)
 proc_block ::=
@@ -622,22 +622,34 @@ sqlscript_stmt ::=
     | call_stmt
     | return_stmt
     | dml_or_ddl_stmt
+    | start_task_stmt
     | proc_block
     ) ;
 
 if_stmt ::=
-    "IF" condition "THEN" { sqlscript_stmt }
-    { "ELSEIF" condition "THEN" { sqlscript_stmt } }
-    [ "ELSE" { sqlscript_stmt } ]
+    "IF" condition "THEN" stmt_list
+    { "ELSEIF" condition "THEN" stmt_list }
+    [ "ELSE" stmt_list ]
     "END" "IF" ";" ;
+
+(* The body of a branch or loop: SEQUENTIAL EXECUTION is the only modifier here *)
+stmt_list ::= [ "SEQUENTIAL" "EXECUTION" ] { declare_stmt } { sqlscript_stmt } ;
 
 for_stmt ::=
     "FOR" identifier "IN" [ "REVERSE" ] expression ".." expression "DO"
-        { sqlscript_stmt }
+        stmt_list
     "END" "FOR" ";"
     | "FOR" identifier "AS" identifier [ "(" param_list ")" ] "DO"
-        { sqlscript_stmt }
+        stmt_list
     "END" "FOR" ";" ;
+
+while_stmt ::= "WHILE" condition "DO" stmt_list "END" "WHILE" ";" ;
+loop_stmt  ::= "LOOP" stmt_list "END" "LOOP" ";" ;
+
+(* SAP HANA smart data integration: a statement of its own, in a routine and in dynamic SQL *)
+start_task_stmt ::= "START" "TASK" [ schema_name "." ] task_name [ "ASYNC" ]
+    [ "(" task_var { "," task_var } ")" ] [ "PROCEDURE" "PARAMETERS" "(" expression { "," expression } ")" ] ;
+task_var        ::= ( string_literal | identifier ) "=>" expression ;
 
 cursor_stmt ::=
     "OPEN" identifier [ "(" expression { "," expression } ")" ]
@@ -647,6 +659,9 @@ cursor_stmt ::=
 sql_statistics_stmt ::=
     "WITH" "SQL" "STATISTICS" "INTO" identifier "DO" sqlscript_stmt ;
 ```
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax (`<proc_if>`, `<proc_loop>`, `<proc_while>`, `<proc_for>`, `<proc_foreach>`)
+> Source: SAP HANA Smart Data Integration, Administration Guide, "START TASK" § Syntax
 
 A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that names no label of its block is `HANA-SYN-020`. The SAP HANA guides do not describe block labels; the parser accepts them as data lake Relational Engine defines them.
 
@@ -676,7 +691,8 @@ tv_insert         ::= ":" table_var [ "." tv_column_list ] "." "INSERT" "(" ( ro
 tv_update         ::= ":" table_var [ "." tv_column_list ] "." "UPDATE" "(" row_value "," index ")"
                     | table_var [ "." tv_column_list ] "[" index "]" "=" row_value ;
 
-(* Library member reference: an operand (variable, scalar function) or a CALL target; one ":" and no blank *)
+(* Library member reference: an operand (variable, scalar function) or a CALL target; one ":" and no blank.
+   The member may be a delimited identifier: lib:"get_rate"(1) *)
 lib_member_ref    ::= [ schema_name "." ] ( library_name | library_alias ) ":" member_name ;
 
 (* SQL embedded table function in a FROM clause; each parameter is assigned with "=>" *)
@@ -692,6 +708,7 @@ test_annotation   ::= "@" ( "Test" | "TestClassification" | "TestSetUp" | "TestT
                           | "TestTearDownLibrary" ) "(" [ string_literal { "," string_literal } ] ")" ;
 ```
 
+- The formatter writes no blank before or after the `:` of a library member or a variable (`lib:rowcount`, `lib:"get_rate"(1)`, `:"my var"`).
 - `c:ISCLOSED` (one `:`) on a declared cursor is a cursor attribute written wrong, not a library member (`HANA-SYN-024`, QuickFix `Replace ':' with '::'`).
 - Test annotations belong only to `LANGUAGE SQLSCRIPT TEST` libraries, and only to member procedures without parameters (`HANA-SYN-029`). A test library may also hold members without annotations (helpers), and those may take parameters.
 - A table function names its return type after `RETURNS` in one of two ways: `TABLE (<columns>)`, or the name of a table type (`RETURNS "SALES"."acme.sales::tt_order"`, `RETURNS tt_order`): a `.hdbtabletype`, a `.hdbstructure`, a CDS type or a `CREATE TYPE ... AS TABLE`. The EBNF of `<return_table_type>` lists only `TABLE (...)` (SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE FUNCTION Statement (Procedural)" § Syntax), but the guides' own table functions name a table type there (SAP HANA SQLScript Reference for SAP HANA Platform and SAP HANA Cloud, SAP HANA SQLScript Reference, "CREATE OR REPLACE" § Example; SAP HANA Predictive Analysis Library (PAL), "Calling PAL Procedures in Parallel with Operator MAP_MERGE"), and the SQL embedded function writes it as `RETURNS <table_ref>` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function"). A name is the table type when it is one name (`[<schema>.]<name>`), not a built-in type and not a misspelling of one (`INTEGR`, `HANA-SYN-021`), and the next header clause, `AS`, `BEGIN` or the end of the header follows it. A scalar return always has a built-in type: `RETURNS INT`, or `RETURNS <name> <type>`. `parseRoutineHeader` (`src/analyzer/sql-header.ts`) gives both table forms `returnKind = 'table'`.

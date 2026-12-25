@@ -1169,6 +1169,12 @@ test('hanasql: LANGUAGE R body: the closing END starts its line; R / SQLSCRIPT r
   assert.deepEqual(scopesOf(sql, 'SELECT'), ['keyword.other.dml.hanasql']);
 });
 
+test('hanasql: a number may end with its point', () => {
+  const t = tokenize('source.hanasql', 'SELECT 1. + x, 2.E3, 3.5, .5 FROM t; DO BEGIN FOR i IN 7..9 DO x = y1.a; END FOR; END;');
+  const numbers = t.filter((k) => k.scopes.some((x) => x.startsWith('constant.numeric')));
+  assert.deepEqual(numbers.map((k) => k.text), ['1.', '2.E3', '3.5', '.5', '7', '9']);
+});
+
 test('hanasql: GraphScript declaration types, hook headers and BIGINT literals inside LANGUAGE GRAPH bodies', () => {
   const src = [
     'DO (OUT o_n BIGINT => ?) LANGUAGE GRAPH',

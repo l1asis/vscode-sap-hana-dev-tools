@@ -80,6 +80,10 @@ export interface PragmaState {
 const WORD_START = /[\p{L}_#$]/u;
 const WORD_PART = /[\p{L}\p{N}_#$]/u;
 const DIGIT = /[0-9]/;
+/** After the digits of a number: a `.` that ends it (`1.`) or stands before its exponent (`1.E3`, sql-sqlscript.md §2). */
+const POINT_ENDS_NUMBER = /^\.(?:[eE][+-]?[0-9]|(?![\p{L}\p{N}_#$."]))/u;
+/** The line break (also `\r\r\n`) of a quoted name before its closing `"` on the next line. */
+const CLOSING_QUOTE_LINE = /\r?\n(?:\r?\n)?[ \t]*"(?![\p{L}\p{N}_#$"])/uy;
 
 const OFF_RE = /^(?:--|\/\*)\s*hanasql-format\s*:?\s*off\b/i;
 const ON_RE = /^(?:--|\/\*)\s*hanasql-format\s*:?\s*on\b/i;
@@ -199,7 +203,14 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       let j = i + 1;
       let closed = false;
       while (j < n) {
-        if (options.singleLineQident && (text[j] === '\n' || text[j] === '\r')) break;
+        if (options.singleLineQident && (text[j] === '\n' || text[j] === '\r')) {
+          // A name that ends with a line break: its closing `"` stands alone at the start of the next line
+          CLOSING_QUOTE_LINE.lastIndex = j;
+          if (!CLOSING_QUOTE_LINE.test(text)) break;
+          j = CLOSING_QUOTE_LINE.lastIndex;
+          closed = true;
+          break;
+        }
         if (text[j] === '"') {
           if (text[j + 1] === '"') { j += 2; continue; }
           j++;
@@ -230,6 +241,8 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       if (text[j] === '.' && DIGIT.test(text[j + 1] || '')) {
         j++;
         while (j < n && DIGIT.test(text[j])) j++;
+      } else if (j > i && POINT_ENDS_NUMBER.test(text.slice(j, j + 4))) {
+        j++; // `1.`, `1.E3`; not `1..3` and not `1.a`
       }
       if ((text[j] === 'e' || text[j] === 'E') && (DIGIT.test(text[j + 1] || '') || ((text[j + 1] === '+' || text[j + 1] === '-') && DIGIT.test(text[j + 2] || '')))) {
         j += 2;

@@ -423,9 +423,10 @@ class NameReader {
       return k;
     }
     const last = this.pathEnd(k);
-    // `lib:member`, `lt.(a, b).DELETE(1)`
+    // `lib:member`, `lib:"member"`, `lt.(a, b).DELETE(1)`
     const next = code[last + 1];
-    if ((next?.type === 'var' && next.start === code[last].end) || (next?.text === '.' && code[last + 2]?.text === '(')) {
+    const isMember = next?.type === 'var' || (next?.text === ':' && code[last + 2]?.type === 'qident' && code[last + 2].start === next.end);
+    if ((isMember && next?.start === code[last].end) || (next?.text === '.' && code[last + 2]?.text === '(')) {
       for (let i = k; i <= last; i += 2) this.mark(i, 'object');
       return last;
     }

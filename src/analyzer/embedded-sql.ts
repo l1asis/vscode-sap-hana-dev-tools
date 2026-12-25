@@ -23,7 +23,7 @@ export interface EmbeddedSql {
   readonly escape: (text: string) => string;
 }
 
-const KV_ESCAPES: Readonly<Record<string, string>> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+const KV_ESCAPES: Readonly<Record<string, string>> = { '"': '"', "'": "'", '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 
 /**
  * Unescapes the Classic KV string token `doc.slice(start, end)` (quotes included). An unknown escape (`\x`) is kept

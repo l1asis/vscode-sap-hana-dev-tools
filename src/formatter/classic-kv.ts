@@ -702,6 +702,10 @@ function unescapeKvString(inner: string): string {
         out += '"';
         i++;
         break;
+      case "'":
+        out += "'";
+        i++;
+        break;
       case '\\':
         out += '\\';
         i++;
