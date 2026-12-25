@@ -26,6 +26,7 @@ import {
   collectSectionVariables,
   endsPragma,
   hasKeywordBeforeBoundary,
+  isLibraryCallStatement,
   isMapReduceCall,
   opensCompoundAfterMissingSemicolon,
   opensCompoundWithoutKeyword,
@@ -3325,6 +3326,7 @@ function checkSqlExpressionsAndClauses(
           opensCompoundAfterMissingSemicolon(codeTokens, i) ||
           // the `MAP_REDUCE(...)` statement: no clause goes on with it on a new line
           isMapReduceCall(codeTokens, i) ||
+          isLibraryCallStatement(codeTokens, i) ||
           // `... WHERE a = 1` + newline + `DROP TABLE t`: no expression goes on with a DDL verb
           (DDL_KEYWORDS.has(up) && exprStack.some((e) => e.depth === 0)) ||
           ((up === 'SELECT' || withStart(codeTokens, i) === 'query') && !stmtAllowsSubSelectAtDepth.get(0) && !afterSetQuantifier) ||
