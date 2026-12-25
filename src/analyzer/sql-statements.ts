@@ -79,7 +79,7 @@ export type StatementScope = 'top' | 'block' | 'library';
  *   the condition of its `WHEN`;
  * - `block`: `BEGIN` ... `END [<label>]`;
  * - `list`: the statements of a block, branch or loop;
- * - `branch`: `IF`, `ELSEIF`, `ELSE` or `WHEN` with its statements.
+ * - `branch`: `IF`, `ELSEIF`, `ELSE` or `WHEN` with its statements; `owner` is the `IF` or `CASE` of the statement.
  */
 export interface StatementPart {
   readonly kind: 'statement' | 'prefixed' | 'declaration' | 'header' | 'block' | 'list' | 'branch';
@@ -87,6 +87,19 @@ export interface StatementPart {
   readonly end: number;
   readonly keyword: string;
   readonly compound: boolean;
+  readonly owner?: number;
+}
+
+/** A block, loop, `IF` or `CASE` statement and its `END` (`sql-intellisense.md` §2.12), as token indexes. */
+export interface StatementBlock {
+  /** The `BEGIN`, `IF`, `CASE`, `WHILE`, `FOR` or `LOOP`. */
+  readonly start: number;
+  /** The `END`; when the block is not `closed`, the token where its statements stop. */
+  readonly end: number;
+  /** `false` when the `END` is missing or names another kind of block. */
+  readonly closed: boolean;
+  /** The first word of the routine whose body the block is; `start` for any other block. */
+  readonly head: number;
 }
 
 export interface StatementWalkerHooks {
@@ -118,6 +131,8 @@ export interface StatementWalkerHooks {
    * missing is left out, and so is the statement that it ends.
    */
   readonly onPart?: (part: StatementPart) => void;
+  /** Receives each block once its `END` is read or found missing, inner blocks first. */
+  readonly onBlockEnd?: (block: StatementBlock) => void;
 }
 
 export interface SqlStatementOptions {
@@ -754,6 +769,9 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const part = (kind: StatementPart['kind'], start: number, end: number, compound = false): void => {
     if (end > start) hooks?.onPart?.({ kind, start, end, keyword: up(start), compound });
   };
+  const branch = (owner: number, start: number, end: number): void => {
+    if (end > start) hooks?.onPart?.({ kind: 'branch', start, end, keyword: up(start), compound: false, owner });
+  };
 
   /** `T[k]` is the name of a `label:` prefix. In `IF :"lv_x" = 1`, the `:` belongs to a quoted variable. */
   const isLabel = (k: number): boolean =>
@@ -986,16 +1004,18 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   };
 
   /**
-   * Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. `label` is the label of the
+   * Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. `start` is the first word of the
+   * block and `head` that of the routine whose body it is (see {@link StatementBlock}). `label` is the label of the
    * block statement that a bare `END` closes (`-1`: none), when its end label is checked. An `END` that closes an enclosing
    * block instead is left to it, as in the block check of `HANA-SYN-020`: this block lacks its own.
    */
-  const consumeEnd = (i: number, suffix: string | null, label?: number): number => {
+  const consumeEnd = (i: number, suffix: string | null, start: number, head = start, label?: number): number => {
     const kind = suffix ?? 'BEGIN';
     open.pop();
     ending = 'missing';
-    if (up(i) !== 'END') return i;
-    const named = endSuffix(i) || (kind === 'CASE' ? 'CASE' : 'BEGIN');
+    const named = up(i) === 'END' ? endSuffix(i) || (kind === 'CASE' ? 'CASE' : 'BEGIN') : '';
+    hooks?.onBlockEnd?.({ start, end: i, closed: named === kind, head });
+    if (!named) return i;
     if (named !== kind && open.includes(named)) return i;
     ending = 'end';
     i++;
@@ -1036,9 +1056,11 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     return n;
   };
 
-  /** `label`: the label of a block statement whose end label is checked (`-1`: none); a body's is not checked. */
-  const parseBeginBlock = (i: number, label?: number, scope: StatementScope = 'block'): number => {
-    // i points right after BEGIN
+  /**
+   * The block whose `BEGIN` stands before `i`. `label`: the label of a block statement whose end label is checked (`-1`:
+   * none); a body's is not checked. `head`: the first word of the routine whose body the block is.
+   */
+  const parseBeginBlock = (i: number, label?: number, scope: StatementScope = 'block', head = i - 1): number => {
     const begin = i - 1;
     for (const [a, b] of scope === 'block' ? BLOCK_MODIFIERS : []) {
       if (up(i) === a && up(i + 1) === b) {
@@ -1052,7 +1074,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     // an `END IF` without its `IF` closes nothing
     while (up(i) === 'END' && endSuffix(i) && endSuffix(i) !== 'CASE' && !open.includes(endSuffix(i))) i = parseList(i + 2, scope, BODY_STOPS);
     part('list', list, i);
-    const next = consumeEnd(i, null, label);
+    const next = consumeEnd(i, null, begin, head, label);
     if (ending === 'end') part('block', begin, text(next - 1) === ';' ? next - 1 : next, true);
     return next;
   };
@@ -1170,7 +1192,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           ending = 'missing';
           return n;
         }
-        const next = hdr.kind === 'library' ? parseBeginBlock(hdr.nextIdx, undefined, 'library') : parseBeginBlock(hdr.nextIdx);
+        const next = hdr.kind === 'library' ? parseBeginBlock(hdr.nextIdx, undefined, 'library', i) : parseBeginBlock(hdr.nextIdx, undefined, 'block', i);
         // `HANA-SYN-025` item 6a: a top-level statement after the routine's `END` without `;`. The `;` after the last
         // `END` of a file stays optional, and a `WITH` clause follows the `END` (`END WITH HINT (...)`, `END WITH CACHE ...`).
         if (
@@ -1201,13 +1223,13 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
             j = parseList(j, 'block', IF_BODY_STOPS);
             part('list', list, j);
             if (up(j) === 'ELSEIF' || up(j) === 'ELSE') {
-              part('branch', from, j);
+              branch(i, from, j);
               from = j;
               j = bodyStart(up(j) === 'ELSE' ? j + 1 : condition(j + 1, 'THEN') + 1);
               continue;
             }
-            const next = consumeEnd(j, 'IF');
-            if (ending === 'end') part('branch', from, j);
+            const next = consumeEnd(j, 'IF', i);
+            if (ending === 'end') branch(i, from, j);
             return next;
           }
         }
@@ -1221,14 +1243,14 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           const list = bodyStart(doIdx + 1);
           const j = parseList(list, 'block', BODY_STOPS);
           part('list', list, j);
-          return consumeEnd(j, w);
+          return consumeEnd(j, w, i);
         }
         case 'LOOP': {
           open.push('LOOP');
           const list = bodyStart(i + 1);
           const j = parseList(list, 'block', BODY_STOPS);
           part('list', list, j);
-          return consumeEnd(j, 'LOOP');
+          return consumeEnd(j, 'LOOP', i);
         }
         case 'CASE': {
           open.push('CASE');
@@ -1242,10 +1264,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
             if (!isElse) part('header', j + 1, list - 1);
             j = parseList(list, 'block', isElse ? BODY_STOPS : CASE_BODY_STOPS);
             part('list', list, j);
-            if (up(j) === 'WHEN' || up(j) === 'ELSE') part('branch', from, j);
+            if (up(j) === 'WHEN' || up(j) === 'ELSE') branch(i, from, j);
           }
-          const next = consumeEnd(j, 'CASE');
-          if (ending === 'end' && from >= 0) part('branch', from, j);
+          const next = consumeEnd(j, 'CASE', i);
+          if (ending === 'end' && from >= 0) branch(i, from, j);
           return next;
         }
         case 'DECLARE':

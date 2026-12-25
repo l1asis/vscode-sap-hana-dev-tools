@@ -14,7 +14,7 @@ import { isName, up } from '../analyzer/schema-tokens';
 import { createClauseHooks } from '../analyzer/sql-clauses';
 import { endKindWord, isGeneratedRowEnd, isIdentityCaseAt } from '../analyzer/sql-lexical';
 import { isPrivilegeSelect } from '../analyzer/sql-order';
-import { checkSqlStatements, isImperativeTarget, withStart, type StatementPart } from '../analyzer/sql-statements';
+import { checkSqlStatements, isImperativeTarget, withStart, type StatementBlock, type StatementPart } from '../analyzer/sql-statements';
 import type { SqlScriptSpan } from '../analyzer/sqlscript-symbols';
 import { RESERVED } from '../formatter/keywords';
 import { splitMigrationTable } from '../formatter/migration-table';
@@ -129,13 +129,15 @@ interface Section {
   readonly end: number;
 }
 
-interface SqlStructure {
+export interface SqlStructure {
   readonly comments: readonly Token[];
   readonly code: readonly Token[];
   readonly close: ReadonlyMap<number, number>;
   readonly opener: ReadonlyMap<number, number>;
   /** Blocks, branches and statements, inner ones first. */
   readonly parts: readonly StatementPart[];
+  /** Every block, also one whose `END` is missing, inner ones first. */
+  readonly blocks: readonly StatementBlock[];
   /** The complete simple statements without their `;`, and the conditions of `IF`, `ELSEIF` and `WHILE`. */
   readonly simple: readonly (readonly [number, number])[];
   readonly conditions: readonly (readonly [number, number])[];
@@ -144,7 +146,8 @@ interface SqlStructure {
   readonly sections: readonly Section[];
 }
 
-function readStructure(text: string, languageId: string): SqlStructure {
+/** The statement structure of `text`: what folding, Expand Selection and the block of an `END` (§2.12) read. */
+export function readStructure(text: string, languageId: string): SqlStructure {
   const foreign = /\bLANGUAGE\b/i.test(text) ? foreignBodySpans(text) : [];
   let source = foreign.length > 0 ? maskForeignBodies(text) : text;
   const sections: Section[] = [];
@@ -160,6 +163,7 @@ function readStructure(text: string, languageId: string): SqlStructure {
   const tokens = tokenize(source, { collapseFormatOff: false });
   const { code, close, opener } = balance(tokens.filter((t) => !isComment(t)));
   const parts: StatementPart[] = [];
+  const blocks: StatementBlock[] = [];
   const simple: (readonly [number, number])[] = [];
   const conditions: (readonly [number, number])[] = [];
   checkSqlStatements({
@@ -174,6 +178,7 @@ function readStructure(text: string, languageId: string): SqlStructure {
       checkStatement: (start, end) => simple.push([start, end]),
       checkCondition: (start, end) => conditions.push([start, end]),
       onPart: (part) => parts.push(part),
+      onBlockEnd: (block) => blocks.push(block),
     },
   });
   // what follows the start of an unterminated string is no code
@@ -187,6 +192,7 @@ function readStructure(text: string, languageId: string): SqlStructure {
     close,
     opener,
     parts: whole,
+    blocks,
     simple: simple.filter(([start]) => complete.has(start)),
     conditions,
     foreign,

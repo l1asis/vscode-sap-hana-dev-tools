@@ -39,7 +39,7 @@ function nameStart(tokens: Tokens, i: number): number {
 }
 
 /** The last token of the name that starts at `i`. */
-function nameEnd(tokens: Tokens, i: number): number {
+export function nameEnd(tokens: Tokens, i: number): number {
   let k = i;
   for (;;) {
     if (tokens[k + 1]?.type === 'sysvar' && isNamePart(tokens[k]) && tokens[k + 1].start === tokens[k].end) k++;
