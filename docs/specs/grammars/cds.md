@@ -313,7 +313,7 @@ const_decl ::=
     "const" identifier ":" primitive_type "=" literal ";" ;
 
 entity_element ::=
-    [ "element" ] [ "key" ] [ "virtual" ] identifier
+    [ "element" ] [ "key" ] [ "virtual" ] identifier          (* also a keyword: TYPE : String(3); entity : Integer; *)
     [ ":" type_spec ]
     ( calculated_field_clause
     | identity_column_clause

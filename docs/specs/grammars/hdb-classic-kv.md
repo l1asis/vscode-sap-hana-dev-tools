@@ -40,7 +40,7 @@
 | Line Comment (HDI SQL) | `--.*$` | `comment.line.double-dash.hanasql` | `[XSA]` `[HDI]` `[CLOUD]` | Supported via `source.hanasql` fallback in `.hdbtable`, `.hdbview`, `.hdbsequence` |
 | Block Comment | `/* ... */` | `comment.block.<lang>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Multi-line comments |
 | String Literal | `"..."` | `string.quoted.double.<lang>` | `[XSC]` `[HDI]` | Used for schema names, column names, default values, CSV delimiters, and JSON strings |
-| String Escape | `\\.` | `constant.character.escape.<lang>` | `[XSC]` `[HDI]` | Escapes `\"`, `\\`, `\n`, `\r`, `\t` inside double-quoted strings |
+| String Escape | `\\.` | `constant.character.escape.<lang>` | `[XSC]` `[HDI]` | Escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t` inside double-quoted strings |
 | Numeric Literal | `(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b` | `constant.numeric.<lang>` | `[XSC]` `[HDI]` | Signed integers (`start_with = -1;`, `length = 20;`, `precision = 12;`, `scale = 3;`) |
 | Boolean Literal | `\b(?:true|false)\b` | `constant.language.boolean.<lang>` | `[XSC]` `[HDI]` | Case-sensitive lowercase booleans |
 | Assignment Operator | `=` | `keyword.operator.assignment.<lang>` | `[XSC]` | Key-value assignment separator |
@@ -136,7 +136,7 @@
 
 > Source: `docs/specs/diagnostics/syntax-rules.md` (`HANA-SYN-001`, `HANA-SYN-003`, `HANA-SYN-022`, `HANA-SYN-023`)
 
-- **Unescaping:** the value of `query = "..."` (`.hdbview`) and `reset_by = "..."` (`.hdbsequence`) is unescaped with the `EscapedChar` rules of §5 (`\"` -> `"`, `\\` -> `\`, `\/` -> `/`, `\n` / `\r` / `\t` / `\b` / `\f`). An unknown escape (`\x`) is kept as written. Every SQL character keeps the document offset it came from (`src/analyzer/embedded-sql.ts`).
+- **Unescaping:** the value of `query = "..."` (`.hdbview`) and `reset_by = "..."` (`.hdbsequence`) is unescaped with the `EscapedChar` rules of §5 (`\"` -> `"`, `\'` -> `'`, `\\` -> `\`, `\/` -> `/`, `\n` / `\r` / `\t` / `\b` / `\f`). An unknown escape (`\x`) is kept as written. Every SQL character keeps the document offset it came from (`src/analyzer/embedded-sql.ts`).
 - **Checks:** the SQL is analyzed like a `.sql` document (lexical, delimiter, clause and consuming-parser rules; security and performance rules in `analyzeDocument`). Spans and QuickFix edits map back to the KV document; replacement text is re-escaped (`"` -> `\"`, `\` -> `\\`).
 - **Line rule:** only these SQL values may span lines. Any other `"..."` value that runs into a following `<key> =` line has lost its closing quote and is cut at its line.
 - **Unescaped quote:** a SQL value whose closing quote is followed on the same line by anything but `;` or a `<key> =` contains an unescaped `"` (`query = "SELECT "ID" FROM T";`). It is reported and not analyzed as SQL.
@@ -163,7 +163,7 @@ BlockComment       ::= "/*" { ? any character ? } "*/" ;
 
 Identifier         ::= ( Letter | "_" ) { Letter | Digit | "_" } ;
 StringLiteral      ::= '"' { EscapedChar | ? any char except '"' ? } '"' ;
-EscapedChar        ::= "\" ( '"' | "\" | "/" | "b" | "f" | "n" | "r" | "t" ) ;
+EscapedChar        ::= "\" ( '"' | "'" | "\" | "/" | "b" | "f" | "n" | "r" | "t" ) ;
 IntegerLiteral     ::= [ "+" | "-" ] Digit { Digit } ;
 BooleanLiteral     ::= "true" | "false" ;
 StringList         ::= "[" [ StringLiteral { "," StringLiteral } ] "]" ;

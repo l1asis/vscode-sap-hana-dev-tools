@@ -607,6 +607,8 @@ END;
 | `LOOP` | `LOOP` | `L + 1` | `END LOOP` |
 | `CASE <expr>` (statement) | `CASE` line | `WHEN ... THEN` at `L + 1`, body at `L + 2` | `ELSE` at `L + 1`, `END CASE` at `L` |
 
+A `SEQUENTIAL EXECUTION` after `THEN`, `ELSE`, `DO` or `LOOP` stays on the line of the header, as it does after `BEGIN`.
+
 `IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` open a block only where a statement starts in the statement frame: as its first word, and at the two positions below. `BEGIN` opens a block anywhere in the statement frame (`AS BEGIN`, `DO BEGIN`), and inside parentheses after `SQL FUNCTION`. A condition that contains a query (`IF EXISTS (SELECT ...) THEN`) uses a `sub` frame.
 
 The layout of statement `CASE` is for tolerance only: SQLScript in the SAP HANA database has no such statement (`sql-sqlscript.md` §4.1).

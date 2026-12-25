@@ -221,7 +221,7 @@ Text that does not start an assignment (`table.schemaName "S";`, `table.columns 
    - **Without a value** (`key = // note` ⏎ `;`): the comment goes behind the `;`.
    - Regions enclosed by `// hanasql-format off`, `-- hanasql-format off`, or `/* hanasql-format off` through the matching `hanasql-format on` pragma are emitted verbatim.
 6. **Embedded SQL Formatting (`query = "..."` and `reset_by = "..."`):**
-   - Unescape the string literal (`\"` $\rightarrow$ `"`, `\\` $\rightarrow$ `\`, `\n` $\rightarrow$ newline, `\r` $\rightarrow$ CR, `\t` $\rightarrow$ tab).
+   - Unescape the string literal (`\"` $\rightarrow$ `"`, `\'` $\rightarrow$ `'`, `\\` $\rightarrow$ `\`, `\n` $\rightarrow$ newline, `\r` $\rightarrow$ CR, `\t` $\rightarrow$ tab).
    - Format the inner SQL using the HANA SQL formatter with `trailingSemicolon: 'remove'` and `insertFinalNewline: false` (never append `;` inside `query` or `reset_by`).
    - Re-escape `\` $\rightarrow$ `\\` and `"` $\rightarrow$ `\"`.
    - If the formatted SQL is single-line and `key = "<sql>";` fits within `maxLineLength`, emit on a single line (`reset_by = "SELECT MAX(\"ID\") FROM \"T\"";`).
