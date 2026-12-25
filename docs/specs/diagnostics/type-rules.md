@@ -710,13 +710,22 @@ The block is the one of the nearest `SELECT` of the name's level or a level outs
 | `NEW <spatial type>( ... )` | that spatial type |
 | `CASE ... END` | §8.5 |
 | `<function>( <args> ) [OVER ( ... )]`, a function of library `SYS` in `builtin-functions.json` | the catalog's `returnType` when it reads as a type of §6.2 (`INTEGER`, `NVARCHAR(5000) ARRAY`, `ST_Geometry`, `TABLE (RESULT NVARCHAR(5000))`); `TABLE`: a `table` without columns |
-| the same, with `returnType` `type of <x>` | the type of the argument in the place of `<x>`, when every signature that names `<x>` puts it at the same position with no alternative (`\|`, `{`) before it; without a literal |
+| the same, with `returnType` `type of <x>` | the type of the argument in the place of `<x>`, without a literal, a length or a dimension, under the conditions below |
+| the same, with `returnType` `type of <x> or <y>` (`IFNULL`) | of the types of the two arguments, under the same conditions: their common type (§8.5); when both have a name and the names differ, the type of higher precedence (§7.4). A fixed-point decimal that wins gives `numeric` without a name (§8.3) |
 | the same, with `returnType` `element type of <x>` | the element type of that argument, when it is an `array` |
 | `CURRENT_DATE`, `CURRENT_TIMESTAMP` and the other functions called without parentheses | their `returnType` |
 | `[<schema>.]<name>( <args> )`, `<name>` no function of library `SYS`, and no routine of the file has that name | the return type of the scalar function of the index (§6.4) |
-| any other `returnType` (`numeric (by input type)`, `type of the arguments`, `VOID`, a name that is no SQL type), any other user-defined function, a library member (`lib:f(...)`) | `unknown` |
+| any other `returnType` (`numeric (by input type)`, `type of the arguments`, `type of <x> / 2`, `VOID`, a name that is no SQL type), any other user-defined function, a library member (`lib:f(...)`) | `unknown` |
 
-Aggregate result types ("Expressions" § Aggregate Expressions) are not modelled yet: their catalog return types are texts (`numeric (by input type)`), so `SUM(...)` and the like are `unknown`.
+**An argument gives the type of the result** only when all of these hold; else the result is `unknown`:
+
+- Every signature that names `<x>` puts it at the same position, with no alternative (`|`, `{`) before it. An optional group at the start of the parentheses does not count: `MAX(order_date)` has the type of `order_date`, `MAX(DISTINCT order_date)` is `unknown`.
+- No other argument can be the result as well: `MAP(a, 1, 'x')` is a string, `MAP(a, 1, 'x', 'y')` is `unknown`.
+- The parameter accepts the type or its family (`accepts`, §12.1). SAP HANA converts any other argument first: `LEFT(CURRENT_DATE, 4)` is no `DATE`, and `ADD_DAYS('2024-01-31', 1)` no string.
+
+The result has no length or dimension: `LPAD`, `REPLACE` and `SUBVECTOR` change it, and the guides do not give it.
+
+The result types of `SUM`, `AVG`, `STDDEV` and `VAR` ("Expressions" § Aggregate Expressions) are not modelled yet: their catalog return types are texts (`numeric (by input type)`), so these calls are `unknown`. `MEDIAN(x)` has the type of `x / 2` ("MEDIAN Function (Aggregate)" § Description), which depends on the type of the constant.
 
 ### 8.5 Common Type
 

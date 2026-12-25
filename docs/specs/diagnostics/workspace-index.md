@@ -1003,7 +1003,7 @@ _Workspace table_ · `src/Orders.hdbtable`
 ````
 
 - Views and table types use `VIEW` / `TYPE ... AS TABLE`; `-- more columns not listed` closes a list that misses columns (§3.5); a view column without type has no type.
-- Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>`, the `TABLE (...)` columns or the name of the returned table type.
+- Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>`, the `TABLE (...)` columns or the name of the returned table type. On a call of a function, the types of the call come first (`sql-intellisense.md` §6.6).
 - Libraries: `LIBRARY <name>` and one line per member that is not `PRIVATE`.
 - Calculation views: after the columns, the input parameters (§6.13).
 - Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves, also that of a system view (`sql-intellisense.md` §7.4).
