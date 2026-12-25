@@ -1,6 +1,7 @@
 /**
  * What the queries of a text read `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`, for the rules that match the names of a query with
- * the columns of its tables: `HANA-LINT-415` (`sql-column-names.ts`) and `HANA-PERF-023` (`sql-cross-product.ts`).
+ * the columns of its tables: `HANA-LINT-415` (`sql-column-names.ts`) and `HANA-PERF-023` - `HANA-PERF-027`
+ * (`sql-joins.ts`).
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §6.4, §6.5, §16.2. Pure TypeScript, no `vscode` import.
  */

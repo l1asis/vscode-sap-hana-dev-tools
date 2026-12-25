@@ -23,6 +23,10 @@ import { checkNameLengths } from './name-length';
 import { checkTableLimits } from './table-limits';
 import { checkForeignKeys } from './foreign-keys';
 import { analyzeCrossProducts } from './sql-cross-product';
+import { analyzeJoinPlans } from './sql-join-plan';
+import { joinQueries } from './sql-joins';
+import { checkImplicitConversions } from './implicit-conversion';
+import { readSelect } from './query-shape';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, sqlFunctionBlocks } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
@@ -35,6 +39,7 @@ import { checkFunctionArguments } from './sqlscript-functions';
 import { dmlTarget, unhandledCommit } from './sqlscript-commits';
 import { checkTableInserts } from './sqlscript-inserts';
 import { findBodyEnd } from './sqlscript-symbols';
+import { normalizeNamePart } from './schema-index';
 import { checkReturnedColumns } from './sqlscript-results';
 import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
@@ -1267,6 +1272,17 @@ function checkSysBicAndSchemaPrefixes(
   }
 }
 
+/** The first `SELECT` of a statement that reads a table, view or table function; not one over table variables or `DUMMY` alone. */
+function tableQuery(toks: readonly Token[], variables: ReadonlySet<string>): Token | undefined {
+  if (!toks.some((t) => isWord(t, 'SELECT'))) return undefined;
+  // `FROM lt` without `:` may be a table variable, `FROM c` a `WITH` query
+  const local = new Set(variables);
+  toks.forEach((t, i) => {
+    if (isWord(toks[i + 1], 'AS') && toks[i + 2]?.text === '(' && isWord(toks[i + 3], 'SELECT')) local.add(normalizeNamePart(t.text));
+  });
+  return toks.find((t, i) => isWord(t, 'SELECT') && readSelect(toks, i).value.sources.some(({ ref }) => ref && ref.name !== 'DUMMY' && !(ref.schema === undefined && local.has(ref.name))));
+}
+
 /** The variable scopes of the routines of a text: their bodies, with the declaration section (the LINT rules). */
 function routineScopes(headers: readonly ProcedureHeaderInfo[], codeTokens: readonly Token[], text: string): RoutineScope[] {
   return headers.map((h) => ({
@@ -1324,6 +1340,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const taintedVars = new Set<string>();
   const ceEntries: Array<{ stmt: IndexedStatement; ceName: string; start: number; end: number; edit: TextEditSpan | null }> = [];
   let hasPlainSqlInFile = false;
+  let variableNames: ReadonlySet<string> | undefined;
   let lastExecKind: 'select' | 'exec' | 'other' | null = null;
 
   for (let stmtIdx = 0; stmtIdx < statements.length; stmtIdx++) {
@@ -1401,6 +1418,23 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
             'DML statement inside loop incurs per-iteration runtime stack transitions. Rewrite as bulk set-based DML.',
           start: stmt.start,
           end: toks[0].end,
+          fixes: [],
+        });
+      }
+    }
+
+    // HANA-PERF-030 (performance-rules.md §3)
+    if (checkPerf && stmt.loopDepth > 0 && !stmt.inHandler && !isDml && !isDynamicExec && !isWord(toks[0], 'DECLARE')) {
+      const select = tableQuery(toks, (variableNames ??= new Set(sqlScriptSymbolsOf(text).symbols.map((s) => s.name))));
+      if (select) {
+        diagnostics.push({
+          ruleId: 'HANA-PERF-030',
+          category: 'performance',
+          severity: 'information',
+          message:
+            'This query reads a table on every iteration of the loop. Read the rows in one query before the loop, or replace the loop with a join.',
+          start: select.start,
+          end: select.end,
           fixes: [],
         });
       }
@@ -1723,8 +1757,13 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       { text, codeTokens, statements, scopes, viewQuery: ctx.embeddedQuery === 'view', ...(callees ? { source: callees } : {}) },
       diagnostics
     );
+    const queries = joinQueries(text, statements, callees);
     // HANA-PERF-023 (performance-rules.md §3)
-    analyzeCrossProducts(text, statements, diagnostics, callees);
+    analyzeCrossProducts(queries, diagnostics);
+    // HANA-PERF-024 (performance-rules.md §3)
+    checkImplicitConversions(text, statements, queries, platforms, diagnostics, callees);
+    // HANA-PERF-025 .. 027 (performance-rules.md §3)
+    analyzeJoinPlans(queries, diagnostics);
     // HANA-LINT-008 (performance-rules.md §4)
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
     // HANA-LINT-011 (performance-rules.md §4)
