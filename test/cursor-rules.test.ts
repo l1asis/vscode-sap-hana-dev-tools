@@ -127,6 +127,89 @@ test('HANA-LINT-425: the columns of the cursor', () => {
   }
 });
 
+/** The messages about `DECLARE CURSOR c <between> FOR <after>`, with the text of each finding. */
+const declared = (after: string, between = ''): string[] => {
+  const text = `DO BEGIN DECLARE CURSOR c ${between} FOR ${after}; OPEN c; CLOSE c; END;`;
+  return findings(text, 'HANA-LINT-425').map((d) => `${text.slice(d.start, d.end)}: ${d.message}`);
+};
+
+test('HANA-LINT-425: a cursor for another statement than a query', () => {
+  for (const [statement, article] of [
+    ['DELETE FROM parcels', 'a'],
+    ["UPDATE parcels SET zone = 'N'", 'an'],
+    ['INSERT INTO parcels VALUES (1)', 'an'],
+    ['INSERT INTO parcels SELECT id FROM arrivals', 'an'],
+    ['UPSERT parcels VALUES (1) WITH PRIMARY KEY', 'an'],
+    ['REPLACE parcels VALUES (1) WITH PRIMARY KEY', 'a'],
+    ['MERGE INTO parcels AS p USING arrivals AS a ON p.id = a.id WHEN MATCHED THEN DELETE', 'a'],
+    ['CALL list_parcels()', 'a'],
+    ["EXEC 'SELECT id FROM parcels'", 'an'],
+    ["EXECUTE IMMEDIATE 'SELECT id FROM parcels'", 'an'],
+    ['TRUNCATE TABLE parcels', 'a'],
+    ['CREATE TABLE parcels (id INTEGER)', 'a'],
+  ]) {
+    const word = statement.split(' ')[0];
+    const want = [`${word}: Cursor 'c' needs a query after FOR, not ${article} ${word} statement.`];
+    for (const between of ['', '(p INTEGER)', 'WITH HOLD', 'WITHOUT HOLD', '(p INTEGER, q NVARCHAR(5)) WITH HOLD']) {
+      assert.deepEqual(declared(statement, between), want, `${between} ${statement}`);
+    }
+    assert.deepEqual(declared(`/* old */ (${statement})`), want);
+  }
+  assert.deepEqual(declared('delete from parcels'), ["delete: Cursor 'c' needs a query after FOR, not a DELETE statement."]);
+  const [found] = findings('DO BEGIN DECLARE CURSOR c FOR DELETE FROM parcels; END;', 'HANA-LINT-425');
+  assert.deepEqual([found.severity, found.fixes], ['error', []]);
+});
+
+test('HANA-LINT-425: a cursor for a name', () => {
+  for (const name of ['lt_parcels', ':lt_parcels', '"app.db::PARCELS"', 'depot.parcels', '"depot"."parcels"']) {
+    assert.deepEqual(declared(name, 'WITH HOLD'), [`${name}: Cursor 'c' needs a query after FOR, not the name '${name}'.`]);
+  }
+  // no name, and no word of a statement
+  for (const other of ['fn_parcels(1)', "'SELECT id FROM parcels'", 'NULL', 'parcels AS p', 'VALUES (1)', 'load.parcels(1)']) assert.deepEqual(declared(other), [], other);
+});
+
+test('HANA-LINT-425: each form of a query', () => {
+  for (const query of [
+    'SELECT id FROM parcels',
+    'select id from parcels',
+    '(SELECT id FROM parcels)',
+    '((SELECT id FROM parcels) UNION ALL (SELECT id FROM arrivals)) ORDER BY 1',
+    'WITH q AS (SELECT id FROM parcels) SELECT id FROM q',
+    'SELECT id FROM parcels FOR UPDATE',
+    'SELECT id FROM parcels FOR UPDATE OF parcels.id NOWAIT',
+    'SELECT * FROM :lt_parcels',
+    "SELECT REPLACE(zone, 'N', 'S') FROM parcels",
+    '/* DELETE */ SELECT id FROM parcels -- UPDATE\n',
+  ]) {
+    for (const between of ['', '(p INTEGER)', 'WITH HOLD', '(p INTEGER) WITHOUT HOLD']) assert.deepEqual(declared(query, between), [], `${between} ${query}`);
+  }
+});
+
+test('HANA-LINT-425: declarations of cursors in routines of every kind', () => {
+  for (const [text, languageId] of [
+    ['CREATE PROCEDURE p AS CURSOR c FOR DELETE FROM parcels; BEGIN OPEN c; END;', 'hanasql'],
+    // no statement uses the cursor
+    ['PROCEDURE "app::p" AS BEGIN DECLARE CURSOR c FOR CALL "app::q"(); END', 'hdbprocedure'],
+    ['FUNCTION "app::f" () RETURNS n INTEGER AS BEGIN DECLARE CURSOR c FOR :lt; n = 1; END;', 'hdbfunction'],
+    ['LIBRARY "app::l" AS BEGIN PUBLIC PROCEDURE p () AS BEGIN DECLARE CURSOR c FOR DELETE FROM parcels; END; END;', 'hdblibrary'],
+  ]) {
+    assert.equal(findings(text, 'HANA-LINT-425', languageId).length, 1, text);
+  }
+});
+
+test('HANA-LINT-425: declarations that stay silent', () => {
+  const count = (text: string): number => findings(text, 'HANA-LINT-425').length;
+  // a syntax error in the statement
+  for (const broken of ['DELETE FROM parcels WHERE', 'INSERT INTO parcels (id', '']) assert.equal(count(`DO BEGIN DECLARE CURSOR c FOR ${broken}; OPEN c; END;`), 0, broken);
+  assert.equal(count('DO BEGIN DECLARE CURSOR c FOR DELETE FROM parcels\n OPEN c; END;'), 0);
+  // an error in another statement does not matter
+  assert.equal(count('DO BEGIN DECLARE CURSOR c FOR DELETE FROM parcels; OPEN c; SELECT id FROM parcels WHERE; END;'), 1);
+  assert.equal(count('DO BEGIN ##IF X\n DECLARE CURSOR c FOR DELETE FROM parcels;\n ##ENDIF\n END;'), 0);
+  assert.equal(count('DO BEGIN DECLARE c CURSOR FOR DELETE FROM parcels; END;'), 0);
+  // the columns of the query in the INSERT are not those of the cursor
+  assert.equal(count('DO BEGIN DECLARE n INTEGER; DECLARE CURSOR c FOR INSERT INTO parcels SELECT id, zone FROM arrivals; OPEN c; FETCH c INTO n; END;'), 1);
+});
+
 // ---- HANA-LINT-426 ---------------------------------------------------------------------------------------------------
 
 test('HANA-LINT-426: messages, severities and spans', () => {

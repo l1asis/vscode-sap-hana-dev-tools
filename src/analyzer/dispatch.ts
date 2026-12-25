@@ -16,6 +16,7 @@ import { analyzeObjectFileName } from './object-name';
 import { analyzeODataService } from './odata';
 import { analyzeRolesAndGrants, analyzeXsodata } from './roles-grants';
 import { analyzeSqlScript } from './sqlscript';
+import { dropCursorsWithSyntaxErrors } from './sqlscript-cursors';
 import { analyzeTableData } from './tabledata';
 import { analyzeStyle, refreshStyleDocumentFixes } from './style';
 import { analyzeSuffixMigration, SUFFIX_MIGRATION_LANGUAGES } from './suffix-migration';
@@ -181,5 +182,5 @@ function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
         ];
   const semantic = [...analyzeSemantics(ctx), ...definitions];
   const syntax = analyzeSyntax(ctx);
-  return semantic.length === 0 ? syntax : syntax.length === 0 ? semantic : [...syntax, ...semantic];
+  return semantic.length === 0 ? syntax : syntax.length === 0 ? semantic : [...syntax, ...dropCursorsWithSyntaxErrors(ctx.text, semantic, syntax)];
 }

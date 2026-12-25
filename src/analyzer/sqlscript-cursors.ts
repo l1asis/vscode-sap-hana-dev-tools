@@ -1,6 +1,7 @@
 /**
  * The use of SQLScript cursors `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. `HANA-LINT-425`: `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop
- * over a name that is no cursor, and a `FETCH` into another number of variables than the cursor's query has columns.
+ * over a name that is no cursor, a `FETCH` into another number of variables than the cursor's query has columns, and a
+ * cursor that is declared for something else than a query.
  * `HANA-LINT-426`: `OPEN` of a cursor that is open on every path to it, `FETCH` from one that is open on none.
  *
  * Reads the steps that the SQLScript resolver notes for each routine body (`cursorFlows` of `sqlscript-symbols.ts`).
@@ -8,7 +9,9 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §26, §27. Pure TypeScript, no `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
+import { RESERVED } from '../formatter/keywords';
 import { tokensWithin } from '../formatter/token-search';
+import { SQLSCRIPT_STATEMENT_STARTERS, SQL_STATEMENT_STARTERS } from './keyword-sets';
 import { firstSelect } from './query-shape';
 import { namesErrorCode } from './sqlscript-handlers';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
@@ -191,6 +194,27 @@ function followCursors(flow: SqlScriptCursorFlow, found: (use: SqlScriptCursorUs
   });
 }
 
+/** `true` for a word that starts a statement of SQL or SQLScript that is no query. `VALUES` alone is in no guide. */
+const startsOtherStatement = (word: string): boolean =>
+  (SQL_STATEMENT_STARTERS.has(word) || SQLSCRIPT_STATEMENT_STARTERS.has(word)) && !/^(?:SELECT|WITH|VALUES)$/.test(word);
+
+/** `true` when `code` is one name and nothing else: `t`, `:lt`, `"s"."t"`, `app.db::t`. */
+function isNameAlone(code: readonly Token[]): boolean {
+  if (code.length === 0 || (code.length === 1 && code[0].type === 'word' && RESERVED.has(code[0].text.toUpperCase()))) return false;
+  let dot = true;
+  for (const t of code) {
+    if (t.text === '.') {
+      if (dot) return false;
+      dot = true;
+    } else if (t.type === 'sysvar' ? dot : !dot || !/^(?:word|qident|var)$/.test(t.type)) {
+      return false;
+    } else {
+      dot = false;
+    }
+  }
+  return !dot;
+}
+
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 class CursorChecker {
@@ -212,6 +236,7 @@ class CursorChecker {
   }
 
   run(): void {
+    this.declarations();
     for (const flow of this.table.cursorFlows) {
       if (hasConditionalCompilation(this.table, flow.routine)) continue;
       const unread = flow.sound ? this.unreadNames(flow) : undefined;
@@ -252,6 +277,30 @@ class CursorChecker {
 
   // ---- HANA-LINT-425 (§26) -----------------------------------------------------------------------------------------
 
+  /** The cursors that are declared for another statement than a query, or for a name. */
+  private declarations(): void {
+    for (const cursor of this.table.symbols) {
+      const other = cursor.kind === 'cursor' ? this.otherThanQuery(cursor) : undefined;
+      if (!other || hasConditionalCompilation(this.table, cursor.routine)) continue;
+      const written = this.text.slice(other.start, other.end);
+      const what = other.statement ? `${/^[aeiou]/i.test(written) ? 'an' : 'a'} ${written.toUpperCase()} statement` : `the name '${written}'`;
+      this.add('HANA-LINT-425', 'error', other, `Cursor '${this.text.slice(cursor.start, cursor.end)}' needs a query after FOR, not ${what}.`);
+    }
+  }
+
+  /** What stands after `FOR` instead of a query: the first word of another statement, or a name alone. */
+  private otherThanQuery({ detail: { definition } }: SqlScriptSymbol): (SqlScriptSpan & { readonly statement: boolean }) | undefined {
+    if (!definition) return undefined;
+    const code = tokensWithin(this.code, definition.start, definition.end);
+    let k = 0;
+    while (code[k]?.text === '(') k++;
+    const first = code[k];
+    if (first?.type === 'word' && startsOtherStatement(first.text.toUpperCase()) && !/^[.(]$/.test(code[k + 1]?.text ?? '')) {
+      return { start: first.start, end: first.end, statement: true };
+    }
+    return isNameAlone(code) ? { start: code[0].start, end: code[code.length - 1].end, statement: false } : undefined;
+  }
+
   /** `declared`: a name that no symbol has is certain to have no declaration. */
   private use(use: SqlScriptCursorUse, declared: boolean): void {
     const { symbol } = use;
@@ -284,10 +333,10 @@ class CursorChecker {
     this.add('HANA-LINT-425', 'error', span, `Cursor '${written}' returns ${plural(columns, 'column')}, and this FETCH has ${plural(into.length, 'variable')}.`);
   }
 
-  /** The number of columns of the cursor's query; `undefined` with a `*`, and for one document. */
+  /** The number of columns of the cursor's query; `undefined` with a `*`, for one document, and without a query. */
   private columnCount(cursor: SqlScriptSymbol): number | undefined {
     const { definition } = cursor.detail;
-    if (definition && !this.columns.has(cursor)) {
+    if (definition && !this.columns.has(cursor) && !this.otherThanQuery(cursor)) {
       const code = tokensWithin(this.code, definition.start, definition.end);
       const select = firstSelect(code, 0, code.length)?.value;
       const items = select?.document ? [] : (select?.items ?? []);
@@ -321,5 +370,17 @@ class CursorChecker {
 /** Adds the `HANA-LINT-425` and `426` findings of `text` to `out` (type-rules.md §26, §27). */
 export function checkCursors(text: string, out: AnalyzerDiagnostic[]): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.cursorFlows.length > 0) new CursorChecker(table, out).run();
+  if (table.symbols.some((s) => s.kind === 'cursor') || table.cursorFlows.length > 0) new CursorChecker(table, out).run();
+}
+
+/**
+ * `findings` without those of `HANA-LINT-425` about the text after the `FOR` of a declaration in which `syntax` has an
+ * error: the statement that is meant is not certain (type-rules.md §26.3).
+ */
+export function dropCursorsWithSyntaxErrors(text: string, findings: AnalyzerDiagnostic[], syntax: readonly AnalyzerDiagnostic[]): AnalyzerDiagnostic[] {
+  if (!findings.some((d) => d.ruleId === 'HANA-LINT-425')) return findings;
+  const broken = sqlScriptSymbolsOf(text).symbols.flatMap(({ kind, detail: { definition } }) =>
+    kind === 'cursor' && definition && syntax.some((d) => d.severity === 'error' && d.start <= definition.end && d.end >= definition.start) ? definition : []
+  );
+  return findings.filter((d) => d.ruleId !== 'HANA-LINT-425' || !broken.some(({ start, end }) => d.start >= start && d.end <= end));
 }
