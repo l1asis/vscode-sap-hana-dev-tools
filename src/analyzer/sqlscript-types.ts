@@ -793,9 +793,11 @@ class Typer {
       // `MAP(..., <result> [, <search_value>, <result> [...]])`: one of several values is the result
       const repeats = fn.signatures.some((sig) => sig.split(`<${param}>`).length > 2);
       if (repeats && index < args.length - 1) return UNKNOWN_TYPE;
-      const type = withoutLiteral(this.type(args[index][0], args[index][1]));
+      const [start, end] = args[index];
+      const type = withoutLiteral(this.type(index === 0 && end > start + 1 && quantifiers(fn.signatures).has(up(code[start])) ? start + 1 : start, end));
       return isAccepted(type, fn.params?.find((p) => p.name === param)?.accepts) ? type : UNKNOWN_TYPE;
     };
+    if (fn.returnTypes && fn.params?.length) return resultByInput(fn.returnTypes, argument(fn.params[0].name));
     // `type of <x> or <y>`: the type of higher precedence
     const either = /^type of <([a-z0-9_]+)> or <([a-z0-9_]+)>$/.exec(fn.returnType);
     if (either) return withoutSize(this.higher(argument(either[1]), argument(either[2])));
@@ -829,6 +831,25 @@ function withoutSize(t: SqlType): SqlType {
   return rest;
 }
 
+/** The precisions that `p'` of a catalog result type takes: the smallest one that holds the precision of the input. */
+const WIDENED_PRECISIONS = [18, 28, 38];
+
+/** The result type of a function by the type of its input (`returnTypes`, §8.4); `unknown` for an input without a row. */
+function resultByInput(types: Readonly<Record<string, string>>, input: SqlType): SqlType {
+  if (input.kind !== 'scalar' || !input.name) return UNKNOWN_TYPE;
+  const { precision, scale } = input;
+  const result = types[precision !== undefined && input.name === 'DECIMAL' ? FIXED_DECIMAL : input.name];
+  if (!result) return UNKNOWN_TYPE;
+  if (precision === undefined) return parseSqlType(result);
+  const values: Readonly<Record<string, number | undefined>> = { p: precision, "p'": WIDENED_PRECISIONS.find((n) => n >= precision), s: scale ?? 0 };
+  return parseSqlType(result.replace(/p'|p|s/g, (part) => String(values[part])));
+}
+
+/** The words of an optional group of single words at the start of the parentheses: `[ALL | DISTINCT]`. */
+function quantifiers(signatures: readonly string[]): ReadonlySet<string> {
+  return new Set(signatures.flatMap((sig) => /^\w+\(\[([A-Z]+(?: \| [A-Z]+)*)\]/.exec(sig)?.[1].split(' | ') ?? []));
+}
+
 /** `false` for an argument that SAP HANA converts first: `accepts` (§12.1) has neither its type nor its family. */
 function isAccepted(t: SqlType, accepts: readonly string[] | undefined): boolean {
   if (!accepts || accepts.includes('any') || t.kind === 'null') return true;
@@ -838,8 +859,7 @@ function isAccepted(t: SqlType, accepts: readonly string[] | undefined): boolean
 
 /**
  * The argument position of `<param>` in every signature that names it, when they agree and nothing before it is an
- * alternative (`|`, `{`); `undefined` otherwise. An optional group at the start (`[ALL | DISTINCT]`) does not count: with
- * its words, the argument is no expression and has no type.
+ * alternative (`|`, `{`); `undefined` otherwise. An optional group at the start (`[ALL | DISTINCT]`) does not count.
  */
 function argumentIndex(signatures: readonly string[], param: string): number | undefined {
   let index: number | undefined;

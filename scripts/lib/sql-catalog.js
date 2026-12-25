@@ -178,6 +178,11 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
     if (!Array.isArray(f.signatures) || f.signatures.length === 0) fail(`function ${key}: needs at least one signature`);
     for (const p of f.platforms || []) if (!PLATFORMS.includes(p)) fail(`function ${key}: unknown platform '${p}'`);
     if (hasBareTag(f.description) || hasBareTag(f.returnDescription)) fail(`function ${key}: ${BARE_TAG_MESSAGE}`);
+    if (f.returnTypes !== undefined) {
+      const entries = f.returnTypes && typeof f.returnTypes === 'object' ? Object.entries(f.returnTypes) : [];
+      if (!entries.length || entries.some(([, type]) => typeof type !== 'string' || !type)) fail(`function ${key}: returnTypes must map input types to result types`);
+      if (!f.params?.length) fail(`function ${key}: returnTypes needs a first parameter`);
+    }
     for (const p of f.params || []) {
       if (hasBareTag(p.description)) fail(`function ${key}: params '${p.name}': ${BARE_TAG_MESSAGE}`);
       if (p.accepts === undefined) continue;
@@ -364,6 +369,7 @@ const FUNCTION_KEY_ORDER = [
   'signatures',
   'params',
   'returnType',
+  'returnTypes',
   'returnDescription',
   'description',
   'deterministic',

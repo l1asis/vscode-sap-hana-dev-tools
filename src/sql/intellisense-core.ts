@@ -460,6 +460,12 @@ function functionHeadline(fn: SqlFunctionEntry): string {
   return `_${label}_${receiver} · ${platformBadges(fn.platforms)}`;
 }
 
+/** What stands after the return type on the card: the result types by input type, then the description. */
+function returnDetails(fn: SqlFunctionEntry): string {
+  const types = Object.entries(fn.returnTypes ?? {}).map(([input, result]) => `${input} -> ${result}`);
+  return [types.length ? `By input type: ${types.join(', ')}.` : '', fn.returnDescription ?? ''].filter(Boolean).join(' ');
+}
+
 function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseOptions): string {
   const sigLines = fn.signatures.map((s) => `${s} -> ${fn.returnType}`).join('\n');
   const lines = [`\`\`\`sql\n${sigLines}\n\`\`\``, functionHeadline(fn)];
@@ -480,7 +486,8 @@ function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseO
     lines.push(`**Parameters**\n\n${items.join('\n')}`);
   }
   if (fn.kind !== 'procedure' || fn.returnType !== 'VOID') {
-    lines.push(`**Returns** \`${fn.returnType}\`${fn.returnDescription ? `: ${fn.returnDescription}` : ''}`);
+    const details = returnDetails(fn);
+    lines.push(`**Returns** \`${fn.returnType}\`${details ? `: ${details}` : ''}`);
   }
   return lines.join('\n\n');
 }

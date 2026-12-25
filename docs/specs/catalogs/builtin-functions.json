@@ -2771,7 +2771,16 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p,s), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p,s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Mean value.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"AVG Function (Aggregate)\""
     },
@@ -15360,7 +15369,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Standard deviation: the square root of VAR.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"STDDEV Function (Aggregate)\""
     },
@@ -15388,7 +15407,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Population standard deviation: the square root of VAR_POP.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"STDDEV_POP Function (Aggregate)\""
     },
@@ -15416,7 +15445,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Sample standard deviation: the square root of VAR_SAMP.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"STDDEV_SAMP Function (Aggregate)\""
     },
@@ -15894,7 +15933,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> INTEGER, SMALLINT -> INTEGER, INTEGER -> INTEGER, BIGINT -> BIGINT, DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE.",
+      "returnTypes": {
+        "TINYINT": "INTEGER",
+        "SMALLINT": "INTEGER",
+        "INTEGER": "INTEGER",
+        "BIGINT": "BIGINT",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Total of the values.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUM Function (Aggregate)\""
     },
@@ -17697,7 +17746,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Variance: the square of STDDEV.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"VAR Function (Aggregate)\""
     },
@@ -17725,7 +17784,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Population variance.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"VAR_POP Function (Aggregate)\""
     },
@@ -17753,7 +17822,17 @@
         }
       ],
       "returnType": "numeric (by input type)",
-      "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+      "returnTypes": {
+        "TINYINT": "DECIMAL(9,6)",
+        "SMALLINT": "DECIMAL(11,6)",
+        "INTEGER": "DECIMAL(16,6)",
+        "BIGINT": "DECIMAL(25,6)",
+        "DECIMAL(p,s)": "DECIMAL(p',s)",
+        "DECIMAL": "DECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
+      "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
       "description": "Sample variance.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"VAR_SAMP Function (Aggregate)\""
     },

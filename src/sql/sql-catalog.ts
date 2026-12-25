@@ -66,6 +66,8 @@ export interface SqlFunctionEntry {
   readonly signatures: readonly string[];
   readonly params?: readonly SqlFunctionParamDoc[];
   readonly returnType: string;
+  /** The result type by the type of the first parameter; `DECIMAL(p',s)`: `p'` is the smallest of 18, 28 and 38 that holds `p`. */
+  readonly returnTypes?: Readonly<Record<string, string>>;
   readonly returnDescription?: string;
   readonly description: string;
   readonly isConstant?: boolean;
@@ -28021,7 +28023,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p,s), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p,s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Mean value."
   },
   {
@@ -40433,7 +40444,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Standard deviation: the square root of VAR."
   },
   {
@@ -40460,7 +40481,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Population standard deviation: the square root of VAR_POP."
   },
   {
@@ -40487,7 +40518,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Sample standard deviation: the square root of VAR_SAMP."
   },
   {
@@ -40985,7 +41026,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> INTEGER, SMALLINT -> INTEGER, INTEGER -> INTEGER, BIGINT -> BIGINT, DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE.",
+    "returnTypes": {
+      "TINYINT": "INTEGER",
+      "SMALLINT": "INTEGER",
+      "INTEGER": "INTEGER",
+      "BIGINT": "BIGINT",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Total of the values."
   },
   {
@@ -42724,7 +42775,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Variance: the square of STDDEV."
   },
   {
@@ -42751,7 +42812,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Population variance."
   },
   {
@@ -42778,7 +42849,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (by input type)",
-    "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
+    "returnTypes": {
+      "TINYINT": "DECIMAL(9,6)",
+      "SMALLINT": "DECIMAL(11,6)",
+      "INTEGER": "DECIMAL(16,6)",
+      "BIGINT": "DECIMAL(25,6)",
+      "DECIMAL(p,s)": "DECIMAL(p',s)",
+      "DECIMAL": "DECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
+    "returnDescription": "The precision p' is the smallest of 18, 28 and 38 that holds p.",
     "description": "Sample variance."
   },
   {
