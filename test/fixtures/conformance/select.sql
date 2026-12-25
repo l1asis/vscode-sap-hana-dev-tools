@@ -212,3 +212,6 @@ GROUP BY page, offset, nulls
 HAVING offset < 100
 ORDER BY page, offset DESC, nulls
 LIMIT 10 OFFSET 20;
+
+-- @case a table named like a word of a join cardinality
+SELECT id, qty FROM many WHERE qty > 1;

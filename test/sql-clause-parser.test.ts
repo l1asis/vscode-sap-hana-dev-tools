@@ -406,8 +406,8 @@ test('committed keyword slots: the complete forms stay valid, and speculative sl
     ['hanasql', 'EXPLAIN PLAN FOR SQL PLAN CACHE ENTRY 1;'],
     // `GROUP CLUSTER BY`: spatial clustering, long tail
     ['hanasql', 'SELECT ST_ClusterID() AS c, COUNT(*) AS n FROM points GROUP CLUSTER BY shape USING GRID X CELLS 4 Y CELLS 4;'],
-    // speculative: `JOIN` after a cardinality word, `PRIMARY` after a `WITH` that may be `WITH HINT`
-    ['hanasql', 'SELECT a FROM t LEFT OUTER MANY TO ONE u;'],
+    // speculative: `TO` after a cardinality word that may be an alias, `PRIMARY` after a `WITH` that may be `WITH HINT`
+    ['hanasql', 'SELECT a FROM t MANY WHERE MANY.a = 1;'],
     ['hanasql', 'UPSERT t VALUES (1) WITH HINT (NO_INLINE);'],
   ];
   for (const [lang, src] of valid) assert.deepEqual(syntaxDiags(lang, src), [], `${lang}: ${src}`);

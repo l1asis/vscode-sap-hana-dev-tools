@@ -181,6 +181,127 @@ test('parser: a query without its join condition, keyword, list or operand (HANA
   assert.deepEqual(rows('DO BEGIN\n  DECLARE CURSOR c FOR SELECT a FROM t UNION;\nEND;'), ["HANA-SYN-025:UNION|Incomplete set operation: missing query after 'UNION'.|"]);
 });
 
+/** A query at the end of the text, before `;` and in a routine body. */
+const placements = (query: string): string[] => [query, `${query};`, block(`  ${query};`), `CREATE PROCEDURE p AS\nBEGIN\n  ${query};\n  SELECT 1 AS x FROM DUMMY;\nEND;`];
+
+test('parser: a join cardinality without one of its parts (HANA-SYN-025 item 7)', () => {
+  const missing = (word: string, after: string): string => `HANA-SYN-025:${after}|Incomplete join: missing '${word}' after '${after}'.|Insert '${word}'*`;
+  const side = "HANA-SYN-025:TO|Incomplete join: missing 'MANY', 'ONE' or 'EXACT ONE' after 'TO'.|Insert 'MANY', Insert 'ONE', Insert 'EXACT ONE'";
+  const cases: Array<[string, string]> = [
+    ['a LEFT OUTER MANY', missing('TO', 'MANY')],
+    ['a LEFT OUTER MANY TO', side],
+    ['a LEFT OUTER MANY TO ONE', missing('JOIN', 'ONE')],
+    ['a LEFT OUTER MANY TO ONE c ON a.x = c.x', missing('JOIN', 'ONE')],
+    ['a LEFT OUTER MANY JOIN c ON a.x = c.x', missing('TO', 'MANY')],
+    ['a LEFT OUTER EXACT', missing('ONE', 'EXACT')],
+    ['a MANY TO', side],
+    ['a MANY TO JOIN c ON a.x = c.x', side],
+    ['a MANY TO EXACT JOIN c ON a.x = c.x', missing('ONE', 'EXACT')],
+    ['a EXACT ONE TO MANY c ON a.x = c.x', missing('JOIN', 'MANY')],
+    // The table has its alias already, so the word is no alias
+    ['a x MANY JOIN c ON x.x = c.x', missing('TO', 'MANY')],
+    // An alias before the cardinality
+    ['a MANY MANY TO ONE c ON MANY.x = c.x', missing('JOIN', 'ONE')],
+    // After the condition of another join: no operands of that condition
+    ['a JOIN b ON a.x = b.x MANY TO', side],
+    ['a JOIN b ON a.x = b.x MANY TO ONE', missing('JOIN', 'ONE')],
+    ['a JOIN b ON a.x = b.x MANY TO ONE c ON a.x = c.x', missing('JOIN', 'ONE')],
+    ['a JOIN b ON a.x = b.x MANY TO ONE "S"."c" AS d ON (a.x = d.x) WHERE a.x = 1', missing('JOIN', 'ONE')],
+    ['a JOIN b ON a.x = b.x MANY TO c ON a.x = c.x', side],
+    ['a JOIN b ON a.x = b.x MANY JOIN c ON a.x = c.x', missing('TO', 'MANY')],
+    ['a MANY TO ONE JOINN c ON a.x = c.x', "HANA-SYN-021:JOINN|Unknown keyword 'JOINN' after 'ONE'. Did you mean 'JOIN'?|Replace 'JOINN' with 'JOIN'*"],
+    ['a JOIN b ON a.x = b.x MANY TO ONE JOINN c ON a.x = c.x', "HANA-SYN-021:JOINN|Unknown keyword 'JOINN' after 'ONE'. Did you mean 'JOIN'?|Replace 'JOINN' with 'JOIN'*"],
+  ];
+  for (const [from, expected] of cases) {
+    for (const src of placements(`SELECT a.x FROM ${from}`)) assert.deepEqual(rows(src), [expected], src);
+  }
+  // A mistake after the broken join is still reported
+  assert.deepEqual(rows('SELECT a.x FROM a JOIN b ON a.x = b.x MANY TO ONE c ON a.x = c.x WHERE a.x 1;').sort(), [
+    "HANA-SYN-024:1|Missing operator between 'x' and '1'.|",
+    missing('JOIN', 'ONE'),
+  ]);
+  // The preferred QuickFix completes the join
+  for (const src of ['SELECT a.x FROM a LEFT OUTER MANY TO ONE c ON a.x = c.x;', 'SELECT a.x FROM a LEFT OUTER MANY TO JOIN c ON a.x = c.x;', 'SELECT a.x FROM a MANY TO EXACT JOIN c ON a.x = c.x;']) {
+    const fixes = syntaxDiags(src)[0].fixes;
+    assert.deepEqual(rows(applyTextEdits(src, (fixes.find((x) => x.isPreferred) ?? fixes[2]).edits)), [], src);
+  }
+});
+
+test('parser: a JOIN or a comma of a FROM clause without a table (HANA-SYN-025 item 7)', () => {
+  const join = "HANA-SYN-025:JOIN|Incomplete join: missing table reference after 'JOIN'.|";
+  const comma = "HANA-SYN-025:,|Incomplete 'FROM' clause: missing table reference after ','.|Remove trailing ','*";
+  const cases: Array<[string, string]> = [
+    ['a JOIN', join],
+    ['a CROSS JOIN', join],
+    ['a JOIN WHERE a.x = 1', join],
+    ['a JOIN ON a.x = 1', join],
+    ['a JOIN USING (x)', join],
+    ['a JOIN LEFT JOIN b ON a.x = b.x', join],
+    ['a JOIN MANY TO ONE JOIN b ON a.x = b.x', join],
+    ['a JOIN, b', join],
+    ['a JOIN b ON a.x = b.x MANY TO ONE JOIN', join],
+    ['a JOIN b ON a.x = b.x MANY TO ONE JOIN WHERE a.x = 1', join],
+    ['(SELECT x FROM a JOIN) c', join],
+    ['a, WHERE a.x = 1', comma],
+    ['a, ORDER BY a.x', comma],
+    ['a, LEFT JOIN b ON a.x = b.x', comma],
+    ['a JOIN b ON a.x = b.x, WHERE a.x = 1', comma],
+    ['(SELECT x FROM a, WHERE x = 1) c', comma],
+  ];
+  for (const [from, expected] of cases) {
+    for (const src of placements(`SELECT a.x FROM ${from}`)) assert.deepEqual(rows(src), [expected], src);
+  }
+  assert.deepEqual(rows('UPDATE t SET a = 1 FROM t, WHERE t.a = 2;'), [comma]);
+  assert.deepEqual(rows('UPDATE t SET a = 1 FROM t JOIN WHERE t.a = 2;'), [join]);
+  // The next statement of a block is no table
+  assert.deepEqual(rows(block('  SELECT x FROM t JOIN\n  a = 1;')), [join]);
+  assert.deepEqual(rows(block('  SELECT x FROM t,\n  a = 1;')), [comma]);
+  // A comma right before the end is a trailing comma, two in a row are consecutive ones (HANA-SYN-024)
+  assert.deepEqual(rows('SELECT a FROM t,'), ["HANA-SYN-024:,|Unexpected trailing ',' before 'EOF'.|Remove trailing ','*"]);
+  assert.deepEqual(rows('SELECT a FROM t,;'), ["HANA-SYN-024:,|Trailing ',' before ';'.|Remove trailing ','*"]);
+  assert.deepEqual(rows('SELECT a FROM t, , u;'), ["HANA-SYN-024:,|Consecutive ',' separators; missing list element.|Remove extra ','*"]);
+});
+
+test('parser: complete join cardinalities, and tables and aliases named like their words, stay clean (negative)', () => {
+  const sides = ['MANY', 'ONE', 'EXACT ONE'];
+  const valid: string[] = [];
+  for (const type of ['', 'INNER ', 'LEFT ', 'LEFT OUTER ', 'RIGHT OUTER ', 'FULL OUTER ']) {
+    for (const left of sides) for (const right of sides) valid.push(`a ${type}${left} TO ${right} JOIN c ON a.x = c.x`);
+  }
+  valid.push(
+    'a JOIN b ON a.x = b.x MANY TO ONE JOIN c ON a.x = c.x',
+    'a ONE',
+    'a EXACT',
+    'a AS MANY',
+    'a MANY WHERE MANY.x = 1',
+    'a ONE, b MANY',
+    'a ONE JOIN b ON ONE.x = b.x',
+    'a JOIN b ONE ON a.x = ONE.x',
+    'a MANY MANY TO ONE JOIN b ON MANY.x = b.x',
+    'a ONE LEFT OUTER MANY TO ONE JOIN b MANY ON ONE.x = MANY.x',
+    'one',
+    'many m WHERE m.x = 1',
+    'one JOIN many ON one.x = many.x',
+    'a, exact WHERE a.x = 1',
+    'a JOIN offset ON a.x = offset.x',
+    'a, offset o',
+    'a, LATERAL (SELECT x FROM b) c',
+    'a JOIN (SELECT x FROM b) c ON a.x = c.x',
+  );
+  for (const from of valid) {
+    for (const src of placements(`SELECT 1 AS x FROM ${from}`)) assert.deepEqual(rows(src), [], src);
+  }
+  // Statements that the parser does not model: a cardinality ends the condition before it
+  for (const left of sides) {
+    for (const right of sides) {
+      const src = `ALTER VIEW v AS SELECT a.x FROM a JOIN b ON a.x = b.x ${left} TO ${right} JOIN c ON (a.x = c.x) WHERE a.x = 1;`;
+      assert.deepEqual(rows(src), [], src);
+    }
+  }
+  // A column after a complete condition is a missing operator, not a cardinality
+  assert.deepEqual(rows('SELECT a.x FROM a JOIN b ON a.x = b.x one = 1;'), ["HANA-SYN-024:one|Missing logical or comparison operator before 'one'.|"]);
+});
+
 test('parser: EXISTS and NOT without an operand at the start of an IF, ELSEIF or WHILE condition (HANA-SYN-025)', () => {
   const exists = "HANA-SYN-025:EXISTS|Incomplete EXISTS predicate: missing subquery after 'EXISTS'.|";
   const not = "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|";
