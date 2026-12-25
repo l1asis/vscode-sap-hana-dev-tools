@@ -305,3 +305,6 @@ SELECT (1. + 0.05 * discount) AS factor, 2.E3 AS thousands FROM orders WHERE rat
 
 -- @case association paths with a filter in parentheses, of quoted names
 SELECT o."ID", o."ITEMS"[ ( "STATE" = 'N' ) ]."PRODUCT"[ ( "PRICE" > 200 ) ]."NAME" AS "productName" FROM "app::orders" AS o;
+
+-- @case FOR UPDATE after a condition that ends with CASE
+SELECT parcel_id FROM parcels WHERE weight = CASE region WHEN 'EU' THEN 10 ELSE 20 END FOR UPDATE NOWAIT;

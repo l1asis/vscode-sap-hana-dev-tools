@@ -3438,6 +3438,7 @@
     "test": "npm run compile && node --import ./out/test/helpers/tm-preload.mjs --test out/test/*.test.js",
     "test:host": "npm run compile && node out/test/host/run.js",
     "drill:layout": "npm run compile && node out/test/drill/layout-report.js",
+    "drill:statements": "npm run compile && node out/test/drill/statement-report.js",
     "perf": "node scripts/perf/index.js",
     "build:grammars": "node scripts/build-grammars.js",
     "build:keywords": "node scripts/build-keywords.js && node scripts/build-sql-catalog.js && node scripts/build-grammars.js",

@@ -3037,3 +3037,53 @@ test('the query of a cursor declared between a routine header and BEGIN is check
   assert.deepEqual(shown(proc('DECLARE CURSOR c (k INT) FOR SELECT code FROM regions WHERE id = :k ORDER BY code;')), []);
   assert.deepEqual(shown('CREATE PROCEDURE p AS\n  CURSOR c FOR SELECT a FROM t;\nBEGIN\n  OPEN c;\n  CLOSE c;\nEND;'), []);
 });
+
+test('HANA-SYN-020/021/024/025/029/040/045: valid clauses inside other statements stay clean, and the errors next to them are found', () => {
+  const errors = (sql: string): string[] =>
+    syntaxDiags('hanasql', sql).filter((d) => d.category === 'syntax').map((d) => `${d.ruleId} ${d.message}`);
+  const inBlock = (statements: string): string => `DO BEGIN\n${statements}\nEND;`;
+  const merge = 'MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (1)';
+  const valid: readonly string[] = [
+    // The END of a CASE expression before a FOR clause of the query
+    'SELECT a FROM t WHERE a = CASE b WHEN 1 THEN 2 END FOR UPDATE;',
+    'SELECT a FROM t WHERE a = CASE b WHEN 1 THEN 2 END FOR UPDATE OF t.a NOWAIT;',
+    'CREATE VIEW v AS SELECT CASE WHEN a = 1 THEN 1 END AS a FROM t ORDER BY CASE WHEN a = 1 THEN 1 END FOR JSON;',
+    inBlock('IF :n = 1 THEN SELECT a FROM t WHERE a = CASE WHEN b = 1 THEN 1 END FOR SHARE LOCK; END IF;'),
+    // MERGE in a branch of a CASE statement, which only the data lake Relational Engine has
+    inBlock(`CASE :n WHEN 1 THEN ${merge}; WHEN 2 THEN ${merge}; ELSE n = 1; END CASE;`),
+    // A query in parentheses after DO, and after a WITH name that is a keyword
+    inBlock('WHILE :n < 2 DO (SELECT a FROM t) UNION ALL (SELECT a FROM u); END WHILE;'),
+    inBlock('WITH SQL STATISTICS INTO st DO (SELECT a FROM t) UNION (SELECT a FROM u);'),
+    'WITH procedure AS (SELECT a FROM t) SELECT a FROM procedure;',
+    "EXPORT t WHERE a IN ((SELECT a FROM u) UNION ALL (SELECT a FROM w)) AS CSV INTO '/tmp/out';",
+    // Line breaks that end no statement
+    inBlock('IF\n:n = 1 THEN n = 2; END IF; WHILE\n:n < 9 DO n = 9; END WHILE;'),
+    inBlock('DECLARE n\nINTEGER := 1; DECLARE a, b CONSTANT\nINTEGER := 2;'),
+    inBlock('DECLARE lt TABLE (a INTEGER) DEFAULT\nSELECT a FROM t WITH COLLATION GERMAN;'),
+    // The block of an SQL FUNCTION in a cursor of the header
+    'CREATE PROCEDURE p AS CURSOR c FOR SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT a FROM t; END; BEGIN OPEN c; CLOSE c; END;',
+    // Variables named like statements
+    inBlock('signal = 1; resignal = 2; explain = 3; signal[1] = 4; resignal[1] = 5; break[1] = 6; continue[1] = 7; retain[1] = 8;'),
+  ];
+  for (const sql of valid) assert.deepEqual(errors(sql), [], sql);
+
+  const invalid: ReadonlyArray<readonly [string, string, string]> = [
+    [inBlock('FOR i IN 1..2 DO n = 1; END FOR UPDATE t SET a = 1;'), 'HANA-SYN-025', "Missing ';' at end of preceding statement before 'UPDATE'."],
+    [inBlock('IF :n = 1 THEN n = 2; END FOR;'), 'HANA-SYN-020', 'IF'],
+    [inBlock(`CASE :n WHEN 1 THEN ${merge} WHEN 2 THEN n = 1; END CASE;`), 'HANA-SYN-025', "before 'WHEN'"],
+    ['DO (IN where INTEGER => 1) BEGIN n = 1; END;', 'HANA-SYN-045', "'WHERE'"],
+    ["EXPORT t WHERE a IN ((SELECT a FROM u) (SELECT a FROM w)) AS CSV INTO '/tmp/out';", 'HANA-SYN-023', "Expected ',' before '('"],
+    [inBlock('DECLARE n INTEGER\nm := 1;'), 'HANA-SYN-025', "before 'm'"],
+    ['CREATE PROCEDURE p AS CURSOR c FOR SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT a FROM t END; BEGIN OPEN c; END;', 'HANA-SYN-025', "before 'END'"],
+    [inBlock('(SELECT a FROM t) UNION ALL;'), 'HANA-SYN-025', "missing query after 'ALL'"],
+    ['(SELECT a, FROM t) UNION ALL (SELECT a FROM u);', 'HANA-SYN-024', "trailing ','"],
+    ['CREATE PROCEDURE p AS CURSOR c FOR SELECT a FROM t BEGIN OPEN c; END;', 'HANA-SYN-040', 'BEGIN'],
+    [inBlock('SIGNAL;'), 'HANA-SYN-025', 'Incomplete SIGNAL statement'],
+    [inBlock('BREAK;'), 'HANA-SYN-029', "'BREAK' is only allowed"],
+    [inBlock('RETRUN;'), 'HANA-SYN-021', "'RETURN'"],
+  ];
+  for (const [sql, rule, message] of invalid) {
+    const found = errors(sql);
+    assert.ok(found.some((d) => d.startsWith(rule) && d.includes(message)), `${sql}\n${found.join('\n')}`);
+  }
+});
