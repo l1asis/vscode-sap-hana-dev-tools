@@ -4,6 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { sqlNameStarts } from '../src/sql/sql-tokens';
 import { codeTokens } from '../src/analyzer/schema-tokens';
 import { readSqlNames } from '../src/analyzer/sql-names';
 
@@ -275,6 +276,18 @@ test('sql names: an incomplete statement is read as far as it goes', () => {
   assert.deepEqual(names('INSERT INTO t (type, date'), ['t:object', 'type:column', 'date:column']);
   assert.deepEqual(names(')) ; SELECT key FROM'), ['key:column']);
   assert.deepEqual(names(''), []);
+});
+
+test('sql names: ONE, MANY and EXACT are columns and aliases, but no part of a cardinality is', () => {
+  const names = (sql: string): string[] => [...sqlNameStarts(sql)].sort((a, b) => a - b).map((at) => /^\w+/.exec(sql.slice(at))![0]);
+  for (const cardinality of ['EXACT ONE TO MANY', 'ONE TO EXACT ONE', 'MANY TO ONE', 'LEFT OUTER EXACT ONE TO ONE']) {
+    assert.deepEqual(names(`SELECT a FROM t ${cardinality} JOIN u ON b = c;`), ['a', 't', 'u', 'b', 'c'], cardinality);
+    for (const alias of ['one', 'many', 'exact']) {
+      if (alias === 'exact' && cardinality.startsWith('ONE')) continue; // `EXACT ONE TO` is one side
+      assert.deepEqual(names(`SELECT a FROM t ${alias} ${cardinality} JOIN u ON b = c;`), ['a', 't', alias, 'u', 'b', 'c'], `${alias} ${cardinality}`);
+    }
+  }
+  assert.deepEqual(names('SELECT 1 one, many FROM t exact JOIN u ONE ON b = many;'), ['one', 'many', 't', 'exact', 'u', 'ONE', 'b', 'many']);
 });
 
 test('sql names: the conditions, columns, tables and alias of a CASE JOIN', () => {
