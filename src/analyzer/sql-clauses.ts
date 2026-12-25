@@ -33,6 +33,7 @@ import { type Token } from '../formatter/tokenizer';
 import {
   assignsAfterCompleteStatement,
   assignsSectionVariable,
+  isMapReduceCall,
   caseExpressionEnd,
   collectSectionVariables,
   hasKeywordBeforeBoundary,
@@ -684,7 +685,7 @@ export function createClauseHooks(
     // `DECLARE v INT` + newline + `v = 1;`: an assignment to a variable of the section, not an operand
     if (assignsSectionVariable(T, k, sectionVariables())) return true;
     // `:a.INSERT((4))` + newline + `c = :a;`: no operand of the statement before, whatever `c` is
-    if (assignsAfterCompleteStatement(T, k)) return true;
+    if (assignsAfterCompleteStatement(T, k) || isMapReduceCall(T, k)) return true;
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
