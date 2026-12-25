@@ -191,6 +191,19 @@ const REGEXPR_PREFIX_WORDS = new Set<string>(Object.values(REGEXPR_CALL_SYNTAX).
 /** Keyword values of any regular expression function clause (`OCCURRENCE ALL`). */
 const REGEXPR_VALUE_WORDS = new Set<string>(Object.values(REGEXPR_CALL_SYNTAX).flatMap((s) => s.clauses.flatMap((c) => c.values)));
 
+/** The index after one side of a join cardinality at `k` (`MANY`, `ONE`, `EXACT ONE`, or an `EXACT` alone), or `k` when there is none. */
+function joinCardinalitySideEnd(T: readonly Token[], k: number, end: number): number {
+  const up = (j: number): string => (j < end && T[j]?.type === 'word' ? T[j].text.toUpperCase() : '');
+  if (up(k) === 'EXACT') return up(k + 1) === 'ONE' ? k + 2 : k + 1;
+  return up(k) === 'MANY' || up(k) === 'ONE' ? k + 1 : k;
+}
+
+/** A join cardinality starts at `k`: one side and its `TO`. Without the `TO`, the word may be a name (`FROM a ONE`). */
+export function isJoinCardinalityAt(T: readonly Token[], k: number, end = T.length): boolean {
+  const to = joinCardinalitySideEnd(T, k, end);
+  return to > k && to < end && T[to].type === 'word' && T[to].text.toUpperCase() === 'TO';
+}
+
 /**
  * Creates the walker hooks that run the clause parsers. `report` receives one issue per statement;
  * `hasDiagnosticIn` tells whether a token range already carries a diagnostic.
@@ -560,25 +573,38 @@ export function createClauseHooks(
     }
   };
 
+  const cardinalitySideEnd = (k: number): number => joinCardinalitySideEnd(T, k, lim);
+  const cardinalityAt = (k: number): boolean => isJoinCardinalityAt(T, k, lim);
+
   /**
-   * `HANA-SYN-025`: the `FROM` at `fromIdx` (`i` is past it) has no source. The source is missing before the end, `)`, a
-   * `,`, a join word (catalog role `join-starter`, not a call such as `LEFT(`), a clause word of
+   * No table reference starts at `i`, where `FROM`, `JOIN` or the `,` of a `FROM` clause needs one: the end, `)`, a `,`, a
+   * join word (catalog role `join-starter`, not a call such as `LEFT(`), a join cardinality, a clause word of
    * `incomplete-from-follow`, or, inside a block, a statement that starts the next line (`lt = SELECT a FROM` + newline +
-   * `lt2 = SELECT ...`): an assignment to a variable of the section, `<v> :=`, or an unambiguous statement word.
+   * `lt2 = SELECT ...`): an assignment to a variable of the section, `<v> :=`, or an unambiguous statement word. A word
+   * that is not reserved may name a table (`FROM one`, `JOIN offset ON ...`): `OFFSET` counts only before its row count.
    */
-  const missingFromSource = (fromIdx: number): void => {
+  const tableMissing = (): boolean => {
     const t = tok(i);
-    const join = t?.type === 'word' && JOIN_STARTERS.includes(up(i)) && tx(i + 1) !== '(';
-    const nextStatement =
+    if (!t || t.text === ')' || t.text === ',') return true;
+    const w = up(i);
+    const next = tok(i + 1);
+    if (JOIN_STARTERS.includes(w) && RESERVED.has(w)) return next?.text !== '(';
+    // `JOIN MANY TO ONE JOIN u`; `FROM one to` is a table with an alias
+    const secondSide = cardinalitySideEnd(i) + 1;
+    if (cardinalityAt(i) && cardinalitySideEnd(secondSide) > secondSide) return true;
+    if (INCOMPLETE_FROM_FOLLOW.has(w) && (RESERVED.has(w) || next?.type === 'number' || next?.type === 'var' || next?.type === 'param')) return true;
+    return (
       blockScope &&
-      !!t &&
       t.nlBefore > 0 &&
-      (((t.type === 'word' || t.type === 'var') && tx(i + 1) === ':=') ||
+      (((t.type === 'word' || t.type === 'var') && next?.text === ':=') ||
         assignsSectionVariable(T, i, sectionVariables()) ||
-        (t.type === 'word' && UNAMBIGUOUS_STMT_START_WORDS.has(up(i))));
-    if (atEnd() || tx(i) === ')' || tx(i) === ',' || join || INCOMPLETE_FROM_FOLLOW.has(up(i)) || nextStatement) {
-      incompleteClause(fromIdx, 'table reference');
-    }
+        (t.type === 'word' && UNAMBIGUOUS_STMT_START_WORDS.has(w)))
+    );
+  };
+
+  /** `HANA-SYN-025`: the `FROM` at `fromIdx` (`i` is past it) has no source ({@link tableMissing}). */
+  const missingFromSource = (fromIdx: number): void => {
+    if (tableMissing()) incompleteClause(fromIdx, 'table reference');
   };
 
   /** `,` at `commaIdx` is followed by the end of its list: `HANA-SYN-024` with `Remove trailing ','`. */
@@ -816,7 +842,9 @@ export function createClauseHooks(
     const t = tok(i);
     if (!t) return null;
     missingSemicolon(); // `FROM t` + newline + `call p(...)`: not an alias
-    if (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && !NON_ALIAS.has(up(i)))) {
+    // `FROM a ONE`: a cardinality word without its `TO` is the alias of a table
+    const cardinalityWord = allowColumnList && cardinalitySideEnd(i) > i && !cardinalityAt(i);
+    if (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && (cardinalityWord || !NON_ALIAS.has(up(i))))) {
       const n = tok(i + 1);
       const nextOk =
         !n ||
@@ -1910,6 +1938,42 @@ export function createClauseHooks(
   };
 
   /**
+   * `{ MANY | ONE | EXACT ONE } TO { MANY | ONE | EXACT ONE }` before the `JOIN` (or the `CASE JOIN`, which is not
+   * modelled). A join type or the `TO` commits to the whole cardinality, and so does a `JOIN` after the first side: a
+   * word that is the alias of the table before it was read with that table. Returns whether it consumed them.
+   */
+  const joinCardinality = (afterJoinType: boolean): boolean => {
+    const first = cardinalitySideEnd(i);
+    if (first === i) return false;
+    // `ON a.x = b.x one = 1`: a column after a complete condition
+    if (!afterJoinType && !cardinalityAt(i) && !isWord(first, 'JOIN')) throw BAIL;
+    const need = (...words: string[]): void => commit(words, 'join');
+    if (eat('EXACT')) need('ONE');
+    else i++;
+    need('TO');
+    if (eat('EXACT')) need('ONE');
+    else need('MANY', 'ONE', 'EXACT ONE');
+    if (isWord(i, 'CASE')) throw BAIL;
+    need('JOIN');
+    return true;
+  };
+
+  /** Moves past the `,` before the next `FROM` item. `HANA-SYN-025` when no table follows it (`FROM a, WHERE`). */
+  const nextFromItem = (): boolean => {
+    if (!eat(',')) return false;
+    if (atEnd() || tx(i) === ')') trailingComma(i - 1);
+    if (tableMissing()) {
+      throw new Stop({
+        ruleId: 'HANA-SYN-025',
+        tokIdx: i - 1,
+        message: "Incomplete 'FROM' clause: missing table reference after ','.",
+        fixes: [removeFix("Remove trailing ','", [i - 1, 'start'], [i - 1, 'end'])],
+      });
+    }
+    return true;
+  };
+
+  /**
    * A `FROM` item with its joins. A join other than `CROSS` / `NATURAL` takes `ON <condition>` or `USING (...)`. A join
    * whose table reference is followed by another join stays open: a nested join (`t JOIN u JOIN v ON c1 ON c2`) gives it
    * the second `ON`. A join that is still open where the joins end misses its `ON` (`joinEndsAt`).
@@ -1930,6 +1994,7 @@ export function createClauseHooks(
         if (open.length > 0 && joinEndsAt(i)) missingOn(open[0]);
         return;
       }
+      const joinStart = i;
       // `NATURAL` and `CROSS` joins take no join condition
       let conditionless = eat('NATURAL');
       if (eat('CROSS')) conditionless = true;
@@ -1938,11 +2003,11 @@ export function createClauseHooks(
       } else if (eat('LEFT') || eat('RIGHT') || eat('FULL')) {
         eat('OUTER');
       }
-      let cardinality = false;
-      while (eat('MANY') || eat('ONE') || eat('EXACT') || eat('TO')) cardinality = true;
-      // A join type commits to `JOIN`. After a cardinality word the slot stays speculative: `ONE` may be meant as an alias.
-      if (cardinality) expect('JOIN');
-      else commit(['JOIN'], 'join');
+      // A join type commits to `JOIN` or a cardinality
+      if (!joinCardinality(i > joinStart)) commit(['JOIN'], 'join');
+      if (tableMissing() || isWord(i, 'ON') || isWord(i, 'USING')) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: "Incomplete join: missing table reference after 'JOIN'." });
+      }
       tableRef(inParens);
       if (isWord(i, 'ON')) {
         // `t JOIN u CROSS JOIN v ON c`: the condition of the open join around the cross join
@@ -2039,7 +2104,7 @@ export function createClauseHooks(
       for (;;) {
         fromItem(inParens);
         boundary(fromFollow(inParens), 'FROM item', inParens);
-        if (!eat(',')) break;
+        if (!nextFromItem()) break;
       }
     }
     if (isWord(i, 'WHERE')) {
@@ -2449,7 +2514,7 @@ export function createClauseHooks(
           missingFromSource(i++);
           for (;;) {
             fromItem(false);
-            if (!eat(',')) break;
+            if (!nextFromItem()) break;
           }
         }
         if (eat('WHERE')) dmlWhere();

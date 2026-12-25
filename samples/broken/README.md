@@ -196,7 +196,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`exec-clauses.hdbprocedure`](syntax/exec-clauses.hdbprocedure) | `HANA-SYN-043` | error | — |
 | [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-025` | error | `Insert 'CONTINUE'`<br>`Insert 'EXIT'` |
 | [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-042` | error | — |
-| [`incomplete-clauses.sql`](syntax/incomplete-clauses.sql) | `HANA-SYN-025` | error | — |
+| [`incomplete-clauses.sql`](syntax/incomplete-clauses.sql) | `HANA-SYN-025` | error | `Insert 'JOIN'`<br>`Remove trailing ','` |
 | [`incomplete-ddl.sql`](syntax/incomplete-ddl.sql) | `HANA-SYN-021` | error | `Replace 'INTEGR' with 'INTEGER'` |
 | [`incomplete-ddl.sql`](syntax/incomplete-ddl.sql) | `HANA-SYN-025` | error | `Enclose the column definitions in parentheses`<br>`Insert 'AS'`<br>`Insert 'HIDDEN'`<br>`Insert 'KEY'`<br>`Insert 'NULL'`<br>`Insert 'ON'`<br>`Insert 'REFERENCES'`<br>`Insert 'TO'` |
 | [`incomplete-dml.sql`](syntax/incomplete-dml.sql) | `HANA-SYN-025` | error | `Enclose the VALUES list in parentheses`<br>`Insert 'SET'`<br>`Insert 'VALUES'` |

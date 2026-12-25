@@ -13,7 +13,7 @@ import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isGeneratedRowEnd } from './sql-lexical';
-import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
+import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { findReservedDeclaredNames } from './reserved-names';
 import { onlyPlatform } from './target-platforms';
@@ -3623,6 +3623,8 @@ function checkSqlExpressionsAndClauses(
         !(up === 'GROUP' && prevUp === 'WITHIN') &&
         // `LEFT(` / `RIGHT(` are string functions; only `LEFT [OUTER] JOIN` / `RIGHT [OUTER] JOIN` end the condition
         !((up === 'LEFT' || up === 'RIGHT') && next?.text === '(')) ||
+      // `ON a.x = b.x MANY TO ONE JOIN c`: the cardinality of the next join
+      (activeExpr.kind === 'on' && isJoinCardinalityAt(codeTokens, i)) ||
       (activeExpr.kind === 'if_cond' && up === 'THEN') ||
       (activeExpr.kind === 'while_cond' && up === 'DO') ||
       (activeExpr.kind === 'set_rhs' &&
