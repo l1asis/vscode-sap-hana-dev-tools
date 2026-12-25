@@ -793,10 +793,6 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         i += 2; // `label:`
         continue;
       }
-      if (T[i]?.type === 'word' && T[i + 1]?.type === 'var' && !T[i + 1].wsBefore) {
-        const lbl = T[i + 1].text.slice(1).toUpperCase(); // `label:FOR` tokenized as word + var
-        if (lbl === 'FOR' || lbl === 'WHILE' || lbl === 'LOOP' || lbl === 'BEGIN') return i + 1;
-      }
       return i;
     }
   };

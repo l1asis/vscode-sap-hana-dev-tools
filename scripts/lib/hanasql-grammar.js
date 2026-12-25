@@ -706,7 +706,8 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           },
           {
             "name": "variable.other.readwrite.hanasql",
-            "match": "(?<![:\\w]):[A-Za-z_#$][\\w#$]*"
+            // not the reserved word after a label: `l :BEGIN`
+            "match": "(?<![:\\w]):(?!(?i:BEGIN|FOR|LOOP|WHILE)(?![\\w#$]))[A-Za-z_#$][\\w#$]*"
           }
         ]
       },
@@ -1011,7 +1012,8 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { name: scope('pragma'), match: `(?i)#\\[(?:${alternation(words('pragma'))})\\]` },
           { name: scope('annotation'), match: `(?i)@(?:${alternation(words('annotation'))})\\b` },
           {
-            "match": "\\b([A-Za-z_][\\w]*)(:)([A-Za-z_][\\w]*)(?=\\s*\\()",
+            // not a labeled loop: `l:WHILE(:i < 3) DO`
+            "match": "\\b([A-Za-z_][\\w]*)(:)(?!(?i:BEGIN|FOR|LOOP|WHILE)\\b)([A-Za-z_][\\w]*)(?=\\s*\\()",
             "captures": {
               "1": {
                 "name": "variable.other.library.hanasql"

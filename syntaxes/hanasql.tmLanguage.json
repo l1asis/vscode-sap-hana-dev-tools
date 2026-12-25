@@ -219,7 +219,7 @@
         },
         {
           "name": "variable.other.readwrite.hanasql",
-          "match": "(?<![:\\w]):[A-Za-z_#$][\\w#$]*"
+          "match": "(?<![:\\w]):(?!(?i:BEGIN|FOR|LOOP|WHILE)(?![\\w#$]))[A-Za-z_#$][\\w#$]*"
         }
       ]
     },
@@ -2657,7 +2657,7 @@
           "match": "(?i)@(?:ANALYZERSUPPRESS|POPSCOPE|PUSHSCOPE|TESTCLASSIFICATION|TESTSETUPCONFIG|TESTSETUPLIBRARY|TESTSETUPTEST|TESTSETUP|TESTTEARDOWNCONFIG|TESTTEARDOWNLIBRARY|TESTTEARDOWNTEST|TESTTEARDOWN|TEST)\\b"
         },
         {
-          "match": "\\b([A-Za-z_][\\w]*)(:)([A-Za-z_][\\w]*)(?=\\s*\\()",
+          "match": "\\b([A-Za-z_][\\w]*)(:)(?!(?i:BEGIN|FOR|LOOP|WHILE)\\b)([A-Za-z_][\\w]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "variable.other.library.hanasql"
