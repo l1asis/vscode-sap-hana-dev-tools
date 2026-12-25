@@ -13,7 +13,7 @@ import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
 import { macroBranches } from './macro-branches';
-import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd, isIdentityCaseAt } from './sql-lexical';
+import { checkSqlLexicalIntegrity, dedupeLexicalCascade, endKindWord, isCaseJoinAt, isGeneratedRowEnd, isIdentityCaseAt } from './sql-lexical';
 import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { findReservedDeclaredNames } from './reserved-names';
@@ -28,6 +28,7 @@ import {
   endsPragma,
   hasKeywordBeforeBoundary,
   isBodyModifier,
+  isDeclaredType,
   isLibraryCallStatement,
   isMapReduceCall,
   opensCompoundAfterMissingSemicolon,
@@ -1209,8 +1210,7 @@ function countTrailingStatements(codeTokens: readonly Token[], startIdx: number)
       continue;
     }
     if (tUp === 'END') {
-      const nextUp = codeTokens[k + 1]?.type === 'word' ? codeTokens[k + 1].text.toUpperCase() : '';
-      if (END_COMPOUND_SUFFIXES.has(nextUp)) {
+      if (END_COMPOUND_SUFFIXES.has(endKindWord(codeTokens, k))) {
         skipNext = true;
         continue;
       }
@@ -1328,8 +1328,7 @@ function checkSingleObjectHdiTrailing(
       continue;
     }
     if (up === 'END') {
-      const nextUp = codeTokens[idx + 1]?.type === 'word' ? codeTokens[idx + 1].text.toUpperCase() : '';
-      if (END_COMPOUND_SUFFIXES.has(nextUp)) {
+      if (END_COMPOUND_SUFFIXES.has(endKindWord(codeTokens, idx))) {
         skipNext = true;
         continue;
       }
@@ -1738,6 +1737,7 @@ function checkSqlScriptBlocks(
         nextText !== '=' &&
         nextText !== '.' &&
         nextText !== '(' &&
+        nextText !== '[' &&
         nextText !== ',' &&
         !BODY_STATEMENT_WORDS.has(up)
       ) {
@@ -1820,9 +1820,9 @@ function checkSqlScriptBlocks(
       const endsFunction = blocks.byEnd.has(i);
       if (endsFunction) parenDepth = queryDepths.pop() ?? 0;
       // After the `END` of an `SQL FUNCTION`, `FOR` starts a clause of the query
-      const nextUp = next?.type === 'word' && !endsFunction ? next.text.toUpperCase() : '';
+      const nextUp = endsFunction ? '' : endKindWord(codeTokens, i);
 
-      if (nextUp === 'IF' || nextUp === 'FOR' || nextUp === 'WHILE' || nextUp === 'LOOP' || nextUp === 'CASE') {
+      if (nextUp) {
         const expectedKind = nextUp as Exclude<BlockKind, 'BEGIN'>;
         const closeEnd = next.end;
         i++; // consume qualifier (`IF`, `FOR`, `WHILE`, `LOOP`, `CASE`)
@@ -2068,6 +2068,8 @@ function isTypeListOpener(codeTokens: readonly Token[], openIdx: number): 'param
   if (isParserTableElementList(codeTokens, openIdx)) return 'columns';
   const before = codeTokens[k];
   const beforeUp = before.type === 'word' ? before.text.toUpperCase() : '';
+  // `WITH procedure AS (SELECT ...)`: `AS` is reserved and names nothing
+  if (beforeUp === 'AS') return null;
   // Anonymous table type of a routine parameter, `RETURNS TABLE (...)` or `DECLARE <v> TABLE (...)`
   if (beforeUp === 'TABLE') return 'columns';
   // Row-type variable `DECLARE <v> [CONSTANT] ROW (<column> <type>, ...)`; a row constructor `ROW(1, 2)` is an expression
@@ -2090,10 +2092,15 @@ function isTypeListOpener(codeTokens: readonly Token[], openIdx: number): 'param
     const hdr = headerIdx >= 0 && codeTokens[headerIdx].type === 'word' ? codeTokens[headerIdx].text.toUpperCase() : '';
     if (hdr === 'PROCEDURE' || hdr === 'FUNCTION' || isCursorParameterList(codeTokens, openIdx)) return 'params';
     if (hdr === 'TABLE') return 'columns';
-    // Handle `DO (IN ...)`
-    if (beforeUp === 'DO') return 'params';
+    // Handle `DO (IN ...)`, but not a query in parentheses: `WHILE ... DO (SELECT ...) UNION ALL ...`
+    if (beforeUp === 'DO') return opensQuery(codeTokens, openIdx) ? null : 'params';
   }
   return null;
+}
+
+/** The `(` at `openIdx` holds a query, not a list of parameters: `(SELECT ...`, `(WITH ...`, `((SELECT ...`. */
+function opensQuery(codeTokens: readonly Token[], openIdx: number): boolean {
+  return /^(?:\(|SELECT|WITH)$/i.test(codeTokens[openIdx + 1]?.text ?? '');
 }
 
 /**
@@ -2102,7 +2109,7 @@ function isTypeListOpener(codeTokens: readonly Token[], openIdx: number): 'param
  */
 function isCursorParameterList(codeTokens: readonly Token[], openIdx: number): boolean {
   const upAt = (k: number): string => (codeTokens[k]?.type === 'word' ? codeTokens[k].text.toUpperCase() : '');
-  if (codeTokens[openIdx + 1]?.text === '(' || /^(?:SELECT|WITH)$/.test(upAt(openIdx + 1))) return false;
+  if (opensQuery(codeTokens, openIdx)) return false;
   return upAt(openIdx - 2) === 'CURSOR' ? upAt(openIdx - 1) !== 'FOR' : upAt(openIdx - 1) === 'CURSOR' && upAt(openIdx - 3) === 'DECLARE';
 }
 
@@ -3351,7 +3358,7 @@ function checkSqlExpressionsAndClauses(
         startsLineAfterOpenStatement(codeTokens, i)
       ) {
         const isAssignmentStart =
-          ((tok.type === 'word' || tok.type === 'var') && codeTokens[i + 1]?.text === ':=') ||
+          ((tok.type === 'word' || tok.type === 'var') && codeTokens[i + 1]?.text === ':=' && !isDeclaredType(codeTokens, i)) ||
           assignsSectionVariable(codeTokens, i, (sectionVariables ??= collectSectionVariables(codeTokens))) ||
           assignsAfterCompleteStatement(codeTokens, i);
         // `... UNION ALL` + newline + `SELECT`: the next block of the query
@@ -3367,7 +3374,8 @@ function checkSqlExpressionsAndClauses(
           isLibraryCallStatement(codeTokens, i) ||
           // `... WHERE a = 1` + newline + `DROP TABLE t`: no expression goes on with a DDL verb
           (DDL_KEYWORDS.has(up) && exprStack.some((e) => e.depth === 0)) ||
-          ((up === 'SELECT' || withStart(codeTokens, i) === 'query') && !stmtAllowsSubSelectAtDepth.get(0) && !afterSetQuantifier) ||
+          // `DECLARE lt TABLE (...) DEFAULT` + newline + `SELECT`: the value of the variable
+          ((up === 'SELECT' || withStart(codeTokens, i) === 'query') && !stmtAllowsSubSelectAtDepth.get(0) && !afterSetQuantifier && prevUp !== 'DEFAULT') ||
           withStart(codeTokens, i) === 'statement';
         const isBlockEndWithoutSemi = up === 'END' && topBlk.hasStmtToken;
         // A pragma `@name[(...)]` prefixes the next statement: no statement goes on with it.
@@ -3407,7 +3415,7 @@ function checkSqlExpressionsAndClauses(
     // `GENERATED ALWAYS AS ROW END` closes nothing.
     if (tok.type === 'word' && up === 'END' && !isGeneratedRowEnd(codeTokens, i)) {
       const topCaseExpr = exprStack[exprStack.length - 1];
-      if (topCaseExpr && topCaseExpr.kind === 'case_when' && topCaseExpr.depth === parenDepth && nextUp !== 'IF' && nextUp !== 'FOR' && nextUp !== 'WHILE' && nextUp !== 'LOOP') {
+      if (topCaseExpr && topCaseExpr.kind === 'case_when' && topCaseExpr.depth === parenDepth && !END_COMPOUND_SUFFIXES.has(endKindWord(codeTokens, i))) {
         checkDanglingBeforeBoundary(exprStack.pop()!, 'END');
         const outer = exprStack[exprStack.length - 1];
         if (outer && outer.depth === parenDepth) {
@@ -3445,8 +3453,9 @@ function checkSqlExpressionsAndClauses(
         popExprsAtDepth(0, 'END');
         stmtAllowsSubSelectAtDepth.set(0, false);
         if (blockStack.length > 0) {
-          if (nextUp === 'IF' || nextUp === 'FOR' || nextUp === 'LOOP' || nextUp === 'WHILE' || nextUp === 'CASE') {
-            const want = nextUp as BlockKind;
+          const kindWord = endKindWord(codeTokens, i);
+          if (kindWord) {
+            const want = kindWord as BlockKind;
             if (blockStack[blockStack.length - 1].kind === want) {
               blockStack.pop();
             }
@@ -3797,8 +3806,8 @@ function checkSqlExpressionsAndClauses(
       (activeExpr.kind === 'on' && isJoinCardinalityAt(codeTokens, i)) ||
       (activeExpr.kind === 'if_cond' && up === 'THEN') ||
       (activeExpr.kind === 'while_cond' && up === 'DO') ||
-      // `RETURN (SELECT ...) UNION (SELECT ...)`: the value is a query, no expression
-      ((activeExpr.kind === 'return' || activeExpr.kind === 'set_rhs') && SET_OPERATORS.has(up) && closesQuery(codeTokens, i - 1)) ||
+      // `RETURN (SELECT ...) UNION (SELECT ...)`, `a IN ((SELECT ...) UNION (SELECT ...))`: the value is a query, no expression
+      ((activeExpr.kind === 'return' || activeExpr.kind === 'set_rhs' || activeExpr.kind === 'paren_expr') && SET_OPERATORS.has(up) && closesQuery(codeTokens, i - 1)) ||
       (activeExpr.kind === 'set_rhs' &&
         // `WHEN`: next `MERGE` branch; `WITH`: `UPDATE ... SET <c> = <v> WITH HINT (...)`
         (up === 'WHERE' || up === 'FROM' || up === 'RETURNING' || up === 'END' || up === 'WHEN' || up === 'WITH'));

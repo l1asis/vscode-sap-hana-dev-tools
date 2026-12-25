@@ -11,6 +11,7 @@ import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import { matchKeywordTypo, matchTypoCase } from './typo';
 import {
   CURSOR_ATTRIBUTES,
+  END_SUFFIXES,
   RESERVED_AFTER_DOT,
   SQLSCRIPT_ANNOTATIONS,
 } from './keyword-sets';
@@ -134,6 +135,24 @@ export function isAnyTableType(tokens: readonly Token[], i: number): boolean {
 export function isGeneratedRowEnd(tokens: readonly Token[], i: number): boolean {
   const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
   return up(i) === 'END' && up(i - 1) === 'ROW' && up(i - 2) === 'AS';
+}
+
+/** The words after the `FOR` of a query clause: `FOR UPDATE`, `FOR JSON`, `FOR SYSTEM_TIME AS OF ...`. */
+export const QUERY_FOR = /^(?:UPDATE|SHARE|JSON|XML|SYSTEM_TIME|APPLICATION_TIME)$/;
+
+/**
+ * The kind word after the `END` at `k` (`IF`, `FOR`, `WHILE`, `LOOP`, `CASE`), or `''` when the `END` stands alone. It
+ * does before a `FOR` clause of the query: `... WHERE a = CASE ... END FOR UPDATE`. After `END FOR` without its `;`, an
+ * `UPDATE` statement names its table: `END FOR UPDATE t SET ...`.
+ */
+export function endKindWord(tokens: readonly Token[], k: number): string {
+  const up = (j: number): string => (tokens[j]?.type === 'word' ? tokens[j].text.toUpperCase() : '');
+  const kind = up(k + 1);
+  if (!END_SUFFIXES.has(kind) && kind !== 'CASE') return '';
+  if (kind !== 'FOR' || !QUERY_FOR.test(up(k + 2))) return kind;
+  const after = tokens[k + 3];
+  const updates = up(k + 2) === 'UPDATE' && !!after && !/^[;)]$/.test(after.text) && !/^(?:OF|WAIT|NOWAIT|IGNORE|WITH)$/.test(up(k + 3));
+  return updates ? kind : '';
 }
 
 /**

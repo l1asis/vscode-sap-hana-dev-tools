@@ -15,7 +15,7 @@
 import { RESERVED } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
-import { isGeneratedRowEnd, isIdentityCaseAt, isTableVariableColumnList } from './sql-lexical';
+import { endKindWord, isGeneratedRowEnd, isIdentityCaseAt, isTableVariableColumnList, QUERY_FOR } from './sql-lexical';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
@@ -330,8 +330,7 @@ export function caseExpressionEnd(tokens: readonly Token[], k: number, end = tok
       if (up === 'BEGIN') return -1;
       if (up === 'CASE') caseDepth++;
       else if (up === 'END') {
-        const next = tokens[j + 1];
-        if (next?.type === 'word' && END_COMPOUND_SUFFIXES.has(next.text.toUpperCase())) return -1;
+        if (END_COMPOUND_SUFFIXES.has(endKindWord(tokens, j))) return -1;
         if (--caseDepth === 0) return j;
       }
     }
@@ -397,9 +396,6 @@ export function isForLoopHeader(tokens: readonly Token[], i: number): boolean {
   const loopWord = tokens[i + 2]?.type === 'word' ? tokens[i + 2].text.toUpperCase() : '';
   return isNameToken(tokens[i + 1]) && (loopWord === 'IN' || loopWord === 'AS');
 }
-
-/** The words after the `FOR` of a query clause: `FOR UPDATE`, `FOR JSON`, `FOR SYSTEM_TIME AS OF ...`. */
-const QUERY_FOR = /^(?:UPDATE|SHARE|JSON|XML|SYSTEM_TIME|APPLICATION_TIME)$/;
 
 /** The block of an `SQL FUNCTION` (`sql-sqlscript.md` §4.1b), as token indexes. */
 export interface SqlFunctionBlock {
@@ -595,6 +591,14 @@ export function assignsAfterCompleteStatement(tokens: readonly Token[], i: numbe
   return true;
 }
 
+/** `tokens[i]` is the type of `DECLARE <name> {, <name>} [CONSTANT] <type>`: `DECLARE n` + newline + `INTEGER := 1;`. */
+export function isDeclaredType(tokens: readonly Token[], i: number): boolean {
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  let k = up(i - 1) === 'CONSTANT' ? i - 2 : i - 1;
+  while (isNameToken(tokens[k]) && tokens[k - 1]?.text === ',') k -= 2;
+  return isNameToken(tokens[k]) && up(k - 1) === 'DECLARE';
+}
+
 /**
  * `tokens[i]` opens a compound statement (`IF ... THEN`, `WHILE ... DO`, `FOR ... DO`, `LOOP`) on a line after a
  * statement whose `;` is missing (`HANA-SYN-025` item 2a). The block trackers open its block as after a `;`, so the
@@ -713,7 +717,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const existingStarts = new Set(diagnostics.map((d) => d.start));
   const embedded = sqlFunctionBlocks(T);
   /** The word that the `END` at `k` names (`END IF`), or `''`. The `END` of an `SQL FUNCTION` names none: `END FOR UPDATE`. */
-  const endSuffix = (k: number): string => (END_SUFFIXES.has(up(k + 1)) && !embedded.byEnd.has(k) ? up(k + 1) : '');
+  const endSuffix = (k: number): string => (embedded.byEnd.has(k) ? '' : endKindWord(T, k));
   /** Missing `;` between top-level statements (`HANA-SYN-025` item 6) is checked where top-level starters are. */
   const topChecks = opts.validateTopLevel;
   /** `T[k]` is a word that starts a top-level statement (see {@link validateStarter}). */
@@ -785,6 +789,9 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     return n - 1;
   };
 
+  /** The `WHEN` at `k` starts a branch of the `MERGE` at `i`, not one of the `CASE` statement around it. */
+  const startsMergeBranch = (k: number, i: number): boolean => up(i) === 'MERGE' && up(up(k + 1) === 'NOT' ? k + 2 : k + 1) === 'MATCHED';
+
   /**
    * Scans from `i` to the end of a simple statement: the `;` (returned index) or a stop word / `BEGIN`
    * (returned index, not consumed) at parenthesis depth 0 outside `CASE ... END` expressions. In a block
@@ -810,7 +817,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         const w = up(k);
         if (w === 'CASE') caseDepth += isIdentityCaseAt(T, k) ? 0 : 1;
         else if (w === 'END' && caseDepth > 0 && !endSuffix(k)) caseDepth--;
-        else if (caseDepth === 0 && k > i && stops.has(w)) return k;
+        else if (caseDepth === 0 && k > i && stops.has(w) && !(w === 'WHEN' && startsMergeBranch(k, i))) return k;
         else if (caseDepth === 0 && k > i && inBlock && opensCompoundAfterMissingSemicolon(T, k)) return k;
         else if (caseDepth === 0 && atTop && startsTopLevelStatement(T, k, i)) return k;
       }
@@ -1145,7 +1152,11 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       if (hdr && !(hdr.isManagementForm && scope === 'top' && topChecks)) {
         part('header', i, hdr.asIdx > i ? hdr.asIdx : hdr.beginIdx > i ? hdr.beginIdx : hdr.nextIdx);
         for (const d of hdr.declarations) {
-          if (d.kind === 'cursor') hooks?.checkHeaderCursor?.(d.startIdx, d.endIdx);
+          if (d.kind === 'cursor') {
+            hooks?.checkHeaderCursor?.(d.startIdx, d.endIdx);
+            // walks the block of an `SQL FUNCTION` in the query
+            scanToEnd(d.startIdx, NO_STOPS, false);
+          }
           part('declaration', d.startIdx, d.endIdx + 1);
         }
         if (hdr.beginIdx < 0) return hdr.nextIdx;
@@ -1249,8 +1260,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     // `HANA-SYN-025` item 6b: the scan ended the top-level statement where the next one starts.
     if (scope === 'top' && topChecks && end < n && text(end) !== ';') missingSemicolonAt(end - 1, end, i, true);
     // `HANA-SYN-025` item 2b: the statement runs into the `END` / `ELSE` / `ELSEIF` / `WHEN` ending its statement
-    // list. A `MERGE` inside a `CASE` statement branch is cut at its own `WHEN [NOT] MATCHED` instead.
-    if (scope === 'block' && end > i && end < n && stops.has(up(end)) && !(w === 'MERGE' && up(end) === 'WHEN')) {
+    // list.
+    if (scope === 'block' && end > i && end < n && stops.has(up(end))) {
       missingSemicolonAt(end - 1, end, i);
     }
     return text(end) === ';' ? end + 1 : Math.max(end, i + 1);

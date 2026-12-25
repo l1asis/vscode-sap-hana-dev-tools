@@ -33,6 +33,7 @@ import { type Token } from '../formatter/tokenizer';
 import {
   assignsAfterCompleteStatement,
   assignsSectionVariable,
+  isDeclaredType,
   isLibraryCallStatement,
   isMapReduceCall,
   caseExpressionEnd,
@@ -686,7 +687,7 @@ export function createClauseHooks(
     if (!blockScope || !t || !p || k <= stmtStart || t.nlBefore === 0) return false;
     if (p.type === 'op' || STATEMENT_CONTINUES_AFTER.has(p.type === 'word' ? p.text.toUpperCase() : p.text)) return false;
     if (depthAt(k) > 0) return false;
-    if ((t.type === 'word' || t.type === 'var') && tx(k + 1) === ':=') return true;
+    if ((t.type === 'word' || t.type === 'var') && tx(k + 1) === ':=' && !isDeclaredType(T, k)) return true;
     // `DECLARE v INT` + newline + `v = 1;`: an assignment to a variable of the section, not an operand
     if (assignsSectionVariable(T, k, sectionVariables())) return true;
     // `:a.INSERT((4))` + newline + `c = :a;`: no operand of the statement before, whatever `c` is
@@ -2657,9 +2658,19 @@ export function createClauseHooks(
     i = end;
   };
 
+  /** The word at `i` is a variable that is assigned to in a block, not a statement: `drop = 1;`, `signal[1] = 2;`. */
+  const assignsName = (scope: StatementScope): boolean => scope === 'block' && ['=', ':=', '[', '.'].includes(tx(i + 1));
+
   const statement = (scope: StatementScope): void => {
     const w = up(i);
     ddlEndsStatement = false;
+    // `(SELECT ...) UNION ALL (SELECT ...);`
+    if (tx(i) === '(' && queryGroupAt(i)) {
+      ddlEndsStatement = true;
+      query(false);
+      finish('query');
+      return;
+    }
     switch (w) {
       case 'WITH':
         // `WITH SQL STATISTICS INTO <row_var> DO <statement>` (collect_statistics_clause)
@@ -2805,6 +2816,7 @@ export function createClauseHooks(
 
       case 'SIGNAL':
       case 'RESIGNAL':
+        if (assignsName(scope)) break;
         ddlEndsStatement = true;
         i++;
         missingSemicolon(); // `RESIGNAL` + newline + `CALL p();`: not a condition name
@@ -2850,7 +2862,7 @@ export function createClauseHooks(
       case 'FETCH':
       case 'CLOSE':
         // `close = 1;`, `open[1] = 2;`: an assignment to a variable of that name
-        if (scope !== 'block' || ['=', ':=', '[', '.'].includes(tx(i + 1))) break;
+        if (scope !== 'block' || assignsName(scope)) break;
         cursorStatement(w);
         return;
       case 'VIEW':
@@ -2891,8 +2903,7 @@ export function createClauseHooks(
       case 'GRANT':
       case 'REVOKE':
       case 'EXPORT':
-        // `drop = 1;`: an assignment to a variable of that name
-        if (scope === 'block' && ['=', ':=', '[', '.'].includes(tx(i + 1))) break;
+        if (assignsName(scope)) break;
         if (w === 'DROP') dropStatement();
         else if (w === 'EXPORT') exportInto();
         else grantOrRevoke(w);
@@ -2902,6 +2913,7 @@ export function createClauseHooks(
         refreshView();
         return;
       case 'EXPLAIN':
+        if (assignsName(scope)) break;
         explainPlan(scope);
         return;
       case 'UNIQUE':

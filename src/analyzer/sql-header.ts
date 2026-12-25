@@ -15,6 +15,7 @@
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import { normalizeNamePart } from './schema-index';
+import { sqlFunctionBlocks } from './sql-statements';
 import { builtinTypeTypo, tableTypeTypos, tableTypeUnknowns, unknownTypeCounterpart, unknownTypeMessage } from './type-typos';
 import { suggestSlotKeyword } from './typo';
 import {
@@ -640,7 +641,11 @@ export function parseRoutineHeader(
     if (TYPES.has(w) || w === 'TABLE' || w === 'CONSTANT' || w === 'CONDITION') return true;
     return !RESERVED.has(w) && !SQL_STATEMENT_STARTERS.has(w) && !SQLSCRIPT_STATEMENT_STARTERS.has(w);
   };
-  /** Index of the `;` that ends a declaration starting at `k`, or `-1` when `BEGIN` / EOF comes first. */
+  const embedded = sqlFunctionBlocks(tokens);
+  /**
+   * Index of the `;` that ends a declaration starting at `k`, or `-1` when `BEGIN` / EOF comes first. The block of an
+   * `SQL FUNCTION` in the query of a cursor is part of the declaration.
+   */
   const declEnd = (k: number): number => {
     let depth = 0;
     for (let j = k; j < tokens.length; j++) {
@@ -648,7 +653,11 @@ export function parseRoutineHeader(
       if (s === '(') depth++;
       else if (s === ')') depth = Math.max(0, depth - 1);
       else if (depth === 0 && s === ';') return j;
-      else if (depth === 0 && up(j) === 'BEGIN') return -1;
+      else if (up(j) === 'BEGIN') {
+        const block = embedded.byBegin.get(j);
+        if (block) j = block.end;
+        else if (depth === 0) return -1;
+      }
     }
     return -1;
   };
@@ -686,6 +695,12 @@ export function parseRoutineHeader(
   };
 
   while (i < tokens.length) {
+    // a declaration without its `;`: the block of its `SQL FUNCTION` holds no clause and no `BEGIN` of the header
+    const block = embedded.byHeader.get(i);
+    if (block) {
+      i = block.end + 1;
+      continue;
+    }
     const t = tokens[i];
     const w = up(i);
 
