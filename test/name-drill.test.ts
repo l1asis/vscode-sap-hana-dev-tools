@@ -22,8 +22,8 @@ const SCOPED_AS_KEYWORD = /^(?:keyword\.(?:other|control)|storage|constant\.lang
 
 /** Words of the samples and fixtures that are keywords, although the catalog does not have them. */
 const KEYWORDS_OUTSIDE_THE_CATALOG: readonly string[] = [
-  'ACTIVATE', 'AUDITING', 'DEACTIVATE', 'FORCE_FIRST_PASSWORD_CHANGE', 'HISTOGRAM', 'INFO', 'MANUAL', 'MESSAGE_TEXT',
-  'OPERATOR', 'PARTITIONS', 'PERSISTENCE', 'RANDOM',
+  'ACTIVATE', 'AUDITING', 'DEACTIVATE', 'FORCE_FIRST_PASSWORD_CHANGE', 'HISTOGRAM', 'HOLD', 'INFO', 'MANUAL',
+  'MESSAGE_TEXT', 'OPERATOR', 'PARTITIONS', 'PERSISTENCE', 'RANDOM',
   // the password of a user
   'INITIAL1234',
 ];

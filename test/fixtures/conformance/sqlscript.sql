@@ -198,6 +198,30 @@ END;
 DROP PROCEDURE get_dept_emps;
 DROP FUNCTION add_tax;
 
+-- @case cursors with a hold clause
+DO BEGIN
+  DECLARE v_id INTEGER;
+  DECLARE CURSOR c_kept WITH HOLD FOR SELECT parcel_id FROM parcels ORDER BY parcel_id;
+  DECLARE CURSOR c_zone (p_zone NVARCHAR(4)) WITHOUT HOLD FOR SELECT parcel_id FROM parcels WHERE zone = :p_zone GROUP BY parcel_id;
+  DECLARE CURSOR c_late WITH HOLD FOR WITH late AS (SELECT parcel_id FROM parcels WHERE days > 3) SELECT parcel_id FROM late;
+  OPEN c_kept;
+  FETCH c_kept INTO v_id;
+  COMMIT;
+  CLOSE c_kept;
+END;
+
+-- @case cursor with a hold clause between AS and BEGIN
+CREATE PROCEDURE close_parcels (IN p_zone NVARCHAR(4))
+LANGUAGE SQLSCRIPT
+AS
+  CURSOR c_open (p_z NVARCHAR(4)) WITH HOLD FOR SELECT parcel_id FROM parcels WHERE zone = :p_z FOR UPDATE;
+BEGIN
+  FOR r AS c_open(:p_zone) DO
+    UPDATE parcels SET state = 'closed' WHERE parcel_id = r.parcel_id;
+    COMMIT;
+  END FOR;
+END;
+
 -- @case positioned update and delete through an updatable cursor
 DO BEGIN
   DECLARE CURSOR c_task FOR SELECT task_id, state FROM tasks FOR UPDATE;

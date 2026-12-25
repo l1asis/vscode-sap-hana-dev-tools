@@ -168,6 +168,19 @@ test('HANA-LINT-425: a cursor for a name', () => {
   for (const other of ['fn_parcels(1)', "'SELECT id FROM parcels'", 'NULL', 'parcels AS p', 'VALUES (1)', 'load.parcels(1)']) assert.deepEqual(declared(other), [], other);
 });
 
+test('HANA-LINT-425: a word close to SELECT is a name or a misspelling, never both', () => {
+  for (const between of ['', '(p INTEGER)', 'WITH HOLD', '(p INTEGER) WITHOUT HOLD']) {
+    const rules = (after: string): string[] =>
+      analyzeDocument({ languageId: 'hanasql', text: `DO BEGIN DECLARE CURSOR c ${between} FOR ${after}; OPEN c; CLOSE c; END;` })
+        .filter((d) => d.severity === 'error')
+        .map((d) => d.ruleId);
+    assert.deepEqual(rules('selct'), ['HANA-LINT-425'], between);
+    assert.deepEqual(rules('selct.parcels'), ['HANA-LINT-425'], between);
+    assert.deepEqual(rules('SELCT id FROM parcels'), ['HANA-SYN-021'], between);
+    assert.deepEqual(rules('SELCT ::ROWCOUNT'), ['HANA-SYN-021'], between);
+  }
+});
+
 test('HANA-LINT-425: each form of a query', () => {
   for (const query of [
     'SELECT id FROM parcels',
