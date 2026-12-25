@@ -11,7 +11,7 @@ const { fileURLToPath } = require('url');
 const { resolveBuild } = require('./builds');
 const { operationsOf } = require('./operations');
 const { fresh } = require('./scale');
-const { KINDS, generate, ROOT } = require('./texts');
+const { KINDS, generate, middleOf, ROOT } = require('./texts');
 
 const LISTED = 20;
 
@@ -63,7 +63,7 @@ function profile({ build: value, file, kb, seconds }, [kind, name]) {
   const index = createIndex();
   addToIndex(index, source);
   index.markComplete?.();
-  const input = { ...source, offsets: [source.text.length >> 1], index };
+  const input = { ...source, offsets: [file ? source.text.length >> 1 : middleOf(kind, source.text)], index };
   const operation = operations[name];
   if (!operation?.reads(input)) throw new Error(`${build.label} has no operation ${name} for ${source.name}`);
   const run = () => operation.run({ ...input, text: fresh(source.text) });

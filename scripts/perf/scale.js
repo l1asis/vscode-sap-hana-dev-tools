@@ -7,7 +7,7 @@
 const { resolveBuild } = require('./builds');
 const { operationsOf } = require('./operations');
 const { connect, runProcess } = require('./process');
-const { KINDS, generate } = require('./texts');
+const { KINDS, generate, middleOf } = require('./texts');
 
 const SIZES_KB = [8, 16, 32, 64, 128];
 /** An operation that takes longer is not run on a larger file. */
@@ -56,7 +56,7 @@ function measureKind({ input: { build, kind, names }, send }) {
   const stopped = new Set();
   SIZES_KB.forEach((size, i) => {
     const text = generate(kind, sizeOf(kind, size));
-    const input = { name: `generated/${kind}.${languageId}`, languageId, text, offsets: [text.length >> 1], index: createIndex() };
+    const input = { name: `generated/${kind}.${languageId}`, languageId, text, offsets: [middleOf(kind, text)], index: createIndex() };
     addToIndex(input.index, input);
     input.index.markComplete?.();
     for (const name of names) {

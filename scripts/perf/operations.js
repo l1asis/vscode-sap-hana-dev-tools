@@ -53,7 +53,7 @@ function operationsOf(build) {
   const atCursor = (sql, xsjs, artifact) => (input) =>
     input.offsets.map((at) => {
       if (isXsjs(input)) return xsjs(input.text, at);
-      return isKeyValue(input) ? artifact(input.languageId, input.text, at) : sql(input.text, at, { schemaIndex: input.index });
+      return isKeyValue(input) ? artifact(input.languageId, input.text, at) : sql(input.text, at, { schemaIndex: input.index, schemaIndexFile: input.name });
     });
   const hasCursor = (input) => isXsjs(input) || isSql(input) || isKeyValue(input);
 
