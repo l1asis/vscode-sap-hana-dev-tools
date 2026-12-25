@@ -142,7 +142,8 @@ export function isClauseWordColumn(code: readonly Token[], k: number): boolean {
   const before = up(prev);
   if (prev.type !== 'op' && prev.text !== ',' && prev.text !== '(' && before !== 'AS' && !COLUMN_SLOT_PREV.has(before)) return false;
   const next = code[k + 1];
-  if (!next || next.type === 'op' || /^[;,).\]]$/.test(next.text)) return true;
+  // `offset[a > 1].b`: an association with a filter
+  if (!next || next.type === 'op' || /^[;,).[\]]$/.test(next.text)) return true;
   const after = up(next);
   if (after === 'FIRST' || after === 'LAST') return false;
   if (followsOperand(after)) return true;
