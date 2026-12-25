@@ -201,8 +201,10 @@ class Words {
     const out: Piece[] = [];
     for (let k = 0; k < code.length; k++) {
       // `lib:type`, a variable of a library
-      if (code[k].type === 'var' && isName(code[k - 1]) && code[k - 1].end === code[k].start && WORDS_SCOPED_EVERYWHERE.has(code[k].text.slice(1).toUpperCase())) {
-        out.push({ start: code[k].start + 1, end: code[k].end, type: 'sqlName', modifiers: NO_MODIFIERS });
+      if (code[k].type === 'var' && isName(code[k - 1]) && code[k - 1].end === code[k].start) {
+        const member = code[k].text.slice(1).toUpperCase();
+        const phrases = PHRASES_BY_WORD.get(member);
+        if (WORDS_SCOPED_EVERYWHERE.has(member) || (phrases && this.isPhraseOnLine(phrases, k))) out.push({ start: code[k].start + 1, end: code[k].end, type: 'sqlName', modifiers: NO_MODIFIERS });
       }
       const w = up(code[k]);
       if (!w) continue;
@@ -255,11 +257,12 @@ class Words {
     let start = 0;
     for (let i = from; i < to; i++) {
       if (i > from && code[i].start > code[i - 1].end) line += ' ';
-      if (i === k) start = line.length;
+      // the word after the `:` of a library variable
+      if (i === k) start = line.length + (code[k].type === 'var' ? 1 : 0);
       // only the quote of a string counts
       line += code[i].type === 'string' ? "''" : code[i].text;
     }
-    const end = start + code[k].text.length;
+    const end = start + code[k].text.length - (code[k].type === 'var' ? 1 : 0);
     return phrases.some((id) => {
       const { match, groups } = CLAUSE_PHRASES[id];
       for (const m of line.matchAll(match)) {

@@ -759,6 +759,21 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:BACKUP|RECOVER)\\s+DATA\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(USING)\\s+(FILE)\\b(?=\\s*\\(\\s*')",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:DATA|LOG|CATALOG)\\s+PATH\\b"
         },
         {
