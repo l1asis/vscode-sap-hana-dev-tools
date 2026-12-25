@@ -276,3 +276,25 @@ test('sql names: an incomplete statement is read as far as it goes', () => {
   assert.deepEqual(names(')) ; SELECT key FROM'), ['key:column']);
   assert.deepEqual(names(''), []);
 });
+
+test('sql names: the conditions, columns, tables and alias of a CASE JOIN', () => {
+  const join = "SELECT p.id, key.text FROM parcels p LEFT OUTER MANY TO ONE CASE JOIN WHEN type = 'A' THEN RETURN (text, date) FROM s.depots ON p.a = depots.id WHEN p.b = 1 THEN RETURN text, date FROM hubs source ON source.id = p.a";
+  const tables = ['relation=parcels', 'relation=s.depots', 'relation=hubs'];
+  for (const end of [' END AS key', ' END key', ' ELSE RETURN (text, date) FROM places ON p.a = places.id END key']) {
+    const more = end.includes('ELSE') ? [...tables, 'relation=places'] : tables;
+    assert.deepEqual(objects(`${join}${end}`), more);
+    assert.deepEqual(objects(`${join}${end} JOIN u ON u.a = key.text WHERE type = 1`), [...more, 'relation=u']);
+    assert.deepEqual(names(`${join}${end}`).slice(-1), ['key:alias']);
+    assert.deepEqual(names(`${join}${end} WHERE type = 1`).slice(-2), ['key:alias', 'type:column']);
+    // the alias of a branch's table, and the columns of the select list and the branches
+    const found = names(`${join}${end};`);
+    assert.ok(found.includes('source:alias') && found.includes('key:alias'), found.join());
+    assert.equal(found.filter((n) => n === 'text:column').length, more.length, found.join());
+    assert.equal(found.filter((n) => n === 'date:column').length, more.length - 1, found.join());
+  }
+  // no alias, a CASE expression in a condition, and a join in a subquery
+  assert.deepEqual(others(`${join} END WHERE type = 1`).includes('TYPE'), false);
+  assert.deepEqual(names(`${join} END ORDER BY date`).slice(-1), ['date:column']);
+  assert.deepEqual(objects('SELECT 1 FROM p MANY TO ONE CASE JOIN WHEN CASE WHEN a = 1 THEN b ELSE c END = 2 THEN RETURN (d) FROM t ON CASE WHEN t.a = 1 THEN 2 END = p.a END k, u'), ['relation=p', 'relation=t', 'relation=u']);
+  assert.deepEqual(objects(`SELECT 1 FROM (${join} END key) x, u`), [...tables, 'relation=u']);
+});
