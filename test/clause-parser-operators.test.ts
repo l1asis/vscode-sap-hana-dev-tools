@@ -227,6 +227,28 @@ test('parser: a join cardinality without one of its parts (HANA-SYN-025 item 7)'
   }
 });
 
+test('parser: a join condition without an operand before a join cardinality (HANA-SYN-025 item 7)', () => {
+  const missing: Array<[string, string]> = [
+    ['ON', "HANA-SYN-025:ON|Incomplete join: missing join condition after 'ON'.|"],
+    ['ON NOT', "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|"],
+    ['ON a.x = b.x AND NOT', "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|"],
+    ['ON EXISTS', "HANA-SYN-025:EXISTS|Incomplete EXISTS predicate: missing subquery after 'EXISTS'.|"],
+  ];
+  const sides = ['MANY', 'ONE', 'EXACT ONE'];
+  for (const [condition, expected] of missing) {
+    for (const left of sides) {
+      for (const right of sides) {
+        for (const next of ['JOIN c ON a.x = c.x', "CASE JOIN WHEN a.k = 'A' THEN RETURN (y) FROM c ON a.x = c.x END d"]) {
+          for (const src of placements(`SELECT a.x FROM a JOIN b ${condition} ${left} TO ${right} ${next}`)) assert.deepEqual(rows(src), [expected], src);
+        }
+      }
+    }
+  }
+  // Without the `TO` the word is a column
+  assert.deepEqual(rows('SELECT a.x FROM a JOIN b ON one = b.x;'), []);
+  assert.deepEqual(rows('SELECT a.x FROM a JOIN b ON NOT many = b.x;'), []);
+});
+
 test('parser: a JOIN or a comma of a FROM clause without a table (HANA-SYN-025 item 7)', () => {
   const join = "HANA-SYN-025:JOIN|Incomplete join: missing table reference after 'JOIN'.|";
   const comma = "HANA-SYN-025:,|Incomplete 'FROM' clause: missing table reference after ','.|Remove trailing ','*";
