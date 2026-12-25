@@ -591,6 +591,10 @@
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))WITH\\s+(?:NO\\s+)?DATA\\b(?!\\s*\\(|\\s+AS\\b)"
         },
         {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))WITH(?:OUT)?\\s+HOLD\\b(?!\\s*\\(|\\s+AS\\b)"
+        },
+        {
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))((?:IMPORT|EXPORT)\\s+DATA)\\b(?:\\s+(INTO)\\s+(STATISTICS)\\b)?",
           "captures": {
             "1": {

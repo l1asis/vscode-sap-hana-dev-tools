@@ -165,6 +165,8 @@ const CLAUSE_PHRASES = [
   String.raw`\b(?:HEADER|DDL)\s+ONLY\b`,
   // CREATE TABLE ... AS (...) WITH [NO] DATA, IMPORT DATA; never the CTE `WITH data AS (...)` / `WITH data (a) AS`
   String.raw`\bWITH\s+(?:NO\s+)?DATA\b(?!\s*\(|\s+AS\b)`,
+  // cursors `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: DECLARE CURSOR c WITH HOLD | WITHOUT HOLD FOR ...; never the CTE `WITH hold AS (...)`
+  String.raw`\bWITH(?:OUT)?\s+HOLD\b(?!\s*\(|\s+AS\b)`,
   // IMPORT DATA INTO STATISTICS s FROM '...' (INTO keeps its own scope)
   { match: String.raw`\b((?:IMPORT|EXPORT)\s+DATA)\b(?:\s+(INTO)\s+(STATISTICS)\b)?`, captures: { 1: 'clause', 2: 'role:dml', 3: 'clause' } },
   String.raw`\b(?:VALID\s+)?FOR\s+DATA\s+DEPENDENCY\b`,
