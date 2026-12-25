@@ -46,6 +46,8 @@ const KNOWN_GAPS: readonly string[] = [
   'sqlscript.sql AMOUNT_T', 'sqlscript.sql AMOUNT_TT',
   // MAP_MERGE(:lt, f(...)), :lt.SEARCH((a), ...)
   'GET_DATA.hdbprocedure FN', 'sqlscript.sql ORDER_ID',
+  // MAP_REDUCE(:lt, f(...) GROUP BY day AS g, p(g.day, g, lt_out)): the mapper, the reducer and the group
+  'sqlscript.sql G', 'sqlscript.sql SPLIT_CALLS', 'sqlscript.sql SUM_CALLS',
 ];
 
 const catalogWords = new Set(

@@ -994,3 +994,24 @@ BEGIN
   n = :n - 1;
 ##endif
 END;
+
+-- @case MAP_REDUCE statement with a procedure as the reducer
+DO BEGIN
+  DECLARE lt_days TABLE (day DATE, calls INT);
+  DECLARE lt_peaks TABLE (day DATE, hour INT);
+  lt_calls = SELECT day, hour FROM calls;
+  MAP_REDUCE(:lt_calls, split_calls(:lt_calls.day, :lt_calls.hour) GROUP BY day AS g, sum_calls(g.day, g, lt_days, lt_peaks));
+  SELECT d.day, d.calls, p.hour FROM :lt_days AS d INNER JOIN :lt_peaks AS p ON p.day = d.day;
+END;
+
+-- @case statement after a SIGNAL that a CONTINUE handler catches
+CREATE PROCEDURE check_stock (IN iv_qty INT, OUT ov_state NVARCHAR(10)) AS
+BEGIN
+  DECLARE low_stock CONDITION FOR SQL_ERROR_CODE 10010;
+  DECLARE CONTINUE HANDLER FOR low_stock ov_state = 'low';
+  ov_state = 'ok';
+  IF :iv_qty < 5 THEN
+    SIGNAL low_stock;
+    INSERT INTO stock_checks VALUES (:iv_qty, :ov_state);
+  END IF;
+END;

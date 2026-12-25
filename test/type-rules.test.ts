@@ -350,6 +350,16 @@ test('HANA-LINT-405: a value that is no table assigned to an undeclared name', (
   assert.deepEqual(writes(around), ['405 lv_a@2', '405 lv_b@3', '405 lv_c@4', '405 lv_d@5', '405 lv_e@6']);
 });
 
+test('HANA-LINT-405: a MAP_REDUCE statement binds the output tables of its reducer, not its input', () => {
+  const block = (input: string, output: string): string =>
+    `DO BEGIN\n  MAP_REDUCE(${input}, split_calls(${input}.day) GROUP BY day AS g, sum_calls(g.day, g, ${output}));\n  SELECT day FROM :lt_days;\nEND;`;
+  const reported = (text: string): string[] =>
+    analyzeDocument({ languageId: 'hanasql', text, options: {} }).filter((d) => d.ruleId === 'HANA-LINT-405').map((d) => text.slice(d.start, d.end));
+  assert.deepEqual(reported(block('calls', 'lt_days')), []);
+  assert.deepEqual(reported(block('calls', ':lt_days')), []);
+  assert.deepEqual(reported(block(':lt_calls', 'lt_days')), ['lt_calls', 'lt_calls']);
+});
+
 test('HANA-LINT-405: declared names, implicit table variables, fields and library members are silent', () => {
   const text = [
     'CREATE PROCEDURE p_ok (IN iv INT, OUT ev INT, OUT et TABLE (n INT), INOUT cv INT) AS lv_h INT; BEGIN',
