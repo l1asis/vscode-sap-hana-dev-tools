@@ -223,8 +223,8 @@ test('misspelled column data types (HANA-SYN-021 item 8)', () => {
     const lang = src.startsWith('TYPE') ? 'hdbtabletype' : 'hanasql';
     assert.deepEqual(rows(lang, src), [`HANA-SYN-021:${typo}|Unknown data type '${typo}' in column definition. Did you mean '${fix}'?|Replace '${typo}' with '${fix}'*`], src);
   }
-  // User-defined types: a word that is no close typo, a short word, a quoted or qualified name
-  assert.deepEqual(rows('hanasql', 'CREATE TABLE t (a my_type, b "INTEGR", c s.INTEGR, d DATS, e TIMS, f amount_t);'), []);
+  // Short type names of the guides, a quoted or qualified name
+  assert.deepEqual(rows('hanasql', 'CREATE TABLE t (b "INTEGR", c s.INTEGR, d DATS, e TIMS);'), []);
   // A short word before `(` cannot name a user-defined type
   assert.deepEqual(rows('hanasql', 'CREATE TABLE t (a CHR(10));'), ["HANA-SYN-021:CHR|Unknown data type 'CHR' in column definition. Did you mean 'CHAR'?|Replace 'CHR' with 'CHAR'*"]);
 });
@@ -263,7 +263,7 @@ test('misspelled data types of parameters, RETURNS, DECLARE, inline table types 
     'CREATE FUNCTION f () RETURNS r my_type AS BEGIN END;',
     'CREATE FUNCTION f () RETURNS TABLE (a s.tt, b INT ARRAY) AS BEGIN RETURN SELECT 1 AS a, 2 AS b FROM DUMMY; END;',
     'DO BEGIN\n  DECLARE a ROW (x INT);\n  DECLARE b TABLE (x INT, y NVARCHAR(5));\n  DECLARE c ROW LIKE :b;\n  DECLARE d AUTO = 1;\n  DECLARE e INT ARRAY;\n  DECLARE f my_tt;\n  DECLARE g "S"."TT";\n  DECLARE k TABLE LIKE t;\n  DECLARE m CS_INT;\n  DECLARE CURSOR c (p my_type) FOR SELECT a FROM t WHERE a = :p;\nEND;',
-    'SELECT CAST(a AS my_type), CAST(b AS "INTEGR"), CAST(c AS DECIMAL(10, 2)), CAST(d AS VARCHAR) FROM t;',
+    'SELECT CAST(a AS s.my_type), CAST(b AS "INTEGR"), CAST(c AS DECIMAL(10, 2)), CAST(d AS VARCHAR) FROM t;',
     // words under five letters without `(` may name user-defined types (and are type names of other engines)
     'CREATE PROCEDURE p (IN a DATS, IN b TIMS, IN c BOOL) AS BEGIN DECLARE x DATS; SELECT CAST(:a AS BOOL) FROM DUMMY; END;',
   ];
@@ -295,7 +295,7 @@ test('complete DDL statements stay clean (negative)', () => {
     'CREATE TABLE t (a INT NOT NULL, b INT NOT HIDDEN, c INT DEFAULT 0 NOT NULL, d INT PRIMARY KEY, e NVARCHAR(10) DEFAULT \'x\');',
     'CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES u (a) ON DELETE CASCADE NOT ENFORCED);',
     'CREATE TABLE t (a INT DEFAULT NOT NULL);',
-    'CREATE TABLE t (a REAL_VECTOR, b DECIMAL(10, 2), c VARCHAR(10), d my_type());',
+    'CREATE TABLE t (a REAL_VECTOR, b DECIMAL(10, 2), c VARCHAR(10), d s.my_type());',
     'CREATE TABLE GROUP g ADD TABLE t1, t2;',
     'ALTER TABLE GROUP g SET MATCH SCHEMA u;',
     'CREATE VIEW v (a, b) AS SELECT 1, 2 FROM DUMMY;',

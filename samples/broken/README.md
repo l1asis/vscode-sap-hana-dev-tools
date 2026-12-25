@@ -232,6 +232,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`unbalanced-delimiters.sql`](syntax/unbalanced-delimiters.sql) | `HANA-SYN-003` | error | — |
 | [`unclosed-blocks.sql`](syntax/unclosed-blocks.sql) | `HANA-SYN-020` | error | `Replace 'END LOOP' with 'END IF'` |
 | [`unconsumed-tokens.sql`](syntax/unconsumed-tokens.sql) | `HANA-SYN-042` | error | — |
+| [`unknown-types.sql`](syntax/unknown-types.sql) | `HANA-SYN-046` | error | `Replace 'IMAGE' with 'BLOB'`<br>`Replace 'INT8' with 'BIGINT'` |
 | [`unterminated-comment.sql`](syntax/unterminated-comment.sql) | `HANA-SYN-002` | error | — |
 | [`unterminated-string.sql`](syntax/unterminated-string.sql) | `HANA-SYN-001` | error | — |
 | [`usergroup-explain.sql`](syntax/usergroup-explain.sql) | `HANA-SYN-021` | error | `Replace 'FRO' with 'FOR'`<br>`Replace 'PARAMETR' with 'PARAMETER'` |
