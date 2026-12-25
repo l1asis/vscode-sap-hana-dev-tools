@@ -156,9 +156,10 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
 };
 
 const at = (code: string): { readonly text: string; readonly offset: number } => ({ text: code.replace('|', ''), offset: code.indexOf('|') });
+/** The card at `|`, without the line of the block that the word belongs to (§2.12). */
 const card = (code: string): string => {
   const { text, offset } = at(code);
-  return getSqlHover(text, offset)?.markdown ?? '';
+  return (getSqlHover(text, offset)?.markdown ?? '').replace(/\n\n(?:Closes|Belongs to) `[^\n]*, line \d+\./, '');
 };
 /** The syntax lines of the forms at `|` in `code`. */
 const fitting = (word: string, code: string): string[] => {
