@@ -88,3 +88,7 @@ DELETE FROM system.data WHERE id = 1;
 -- @case JSON objects as values
 INSERT INTO parcel_docs VALUES ({id: 1, state: 'OPEN', size: {height: 2.5, width: 3}, tags: ['a', 'b'], fragile: TRUE});
 INSERT INTO parcel_docs VALUES ({"id": 2, "state": 'SENT', "note": NULL});
+
+-- @case merge from joined tables
+MERGE INTO orders AS o USING :staged AS s INNER JOIN customers AS c ON s.customer_id = c.id ON c.order_id = o.id AND c.changed = o.changed
+WHEN MATCHED AND c.state = 'OPEN' THEN UPDATE SET o.state = 'DONE';

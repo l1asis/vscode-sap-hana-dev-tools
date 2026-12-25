@@ -550,7 +550,7 @@ test('QuickFix of HANA-PERF-004: not offered when the refactor would not be, or 
     'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM orders o JOIN missing m ON m.id = o.id;\nEND',
     'PROCEDURE p AS\nBEGIN\n  lt = SELECT p.* FROM part p;\nEND',
     'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM "app::CV_SALES";\nEND',
-    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM (SELECT id + 1 FROM orders) d;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM orders, (SELECT id + 1 FROM orders) d;\nEND',
     'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM orders, sales.orders;\nEND',
   ]) {
     const diagnosed = selectStars(text);

@@ -135,7 +135,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`scalar-lookup.hdbfunction`](performance/scalar-lookup.hdbfunction) | `HANA-LINT-003` | information | `Add DEFAULT NULL for every INTO target` |
 | [`scalar-lookup.hdbfunction`](performance/scalar-lookup.hdbfunction) | `HANA-PERF-019` | information | — |
 | [`set-based-violations.hdbprocedure`](performance/set-based-violations.hdbprocedure) | `HANA-LINT-001` | warning | `Add 'RESIGNAL;' to EXIT HANDLER so errors are not silently swallowed` |
-| [`set-based-violations.hdbprocedure`](performance/set-based-violations.hdbprocedure) | `HANA-LINT-008` | information | `Add ':' prefix` |
 | [`set-based-violations.hdbprocedure`](performance/set-based-violations.hdbprocedure) | `HANA-PERF-001` | warning | `Convert 'CE_PROJECTION' to standard SQL SELECT` |
 | [`set-based-violations.hdbprocedure`](performance/set-based-violations.hdbprocedure) | `HANA-PERF-002` | warning | `Convert all supported CE_* operators in block to standard SQL` |
 | [`set-based-violations.hdbprocedure`](performance/set-based-violations.hdbprocedure) | `HANA-PERF-003` | warning | — |
@@ -147,7 +146,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`sorted-view.hdbcds`](performance/sorted-view.hdbcds) | `HANA-PERF-020` | information | `Remove ORDER BY` |
 | [`table-variables.hdbprocedure`](performance/table-variables.hdbprocedure) | `HANA-LINT-004` | warning | `Initialize 'lv_limit' with NULL` |
 | [`table-variables.hdbprocedure`](performance/table-variables.hdbprocedure) | `HANA-LINT-005` | hint | `Remove unused variable 'lv_spare'` |
-| [`table-variables.hdbprocedure`](performance/table-variables.hdbprocedure) | `HANA-PERF-004` | warning | — |
 | [`table-variables.hdbprocedure`](performance/table-variables.hdbprocedure) | `HANA-PERF-007` | information | `Replace with 'RECORD_COUNT(:it_depots)'` |
 | [`table-variables.hdbprocedure`](performance/table-variables.hdbprocedure) | `HANA-PERF-015` | warning | `Replace with ':et_routes.INSERT(:lt_part)'` |
 | [`table-variables.hdbprocedure`](performance/table-variables.hdbprocedure) | `HANA-PERF-016` | information | — |
@@ -208,7 +206,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`incomplete-ddl.sql`](syntax/incomplete-ddl.sql) | `HANA-SYN-025` | error | `Enclose the column definitions in parentheses`<br>`Insert 'AS'`<br>`Insert 'HIDDEN'`<br>`Insert 'KEY'`<br>`Insert 'NULL'`<br>`Insert 'ON'`<br>`Insert 'REFERENCES'`<br>`Insert 'TO'` |
 | [`incomplete-dml.sql`](syntax/incomplete-dml.sql) | `HANA-SYN-025` | error | `Enclose the VALUES list in parentheses`<br>`Insert 'SET'`<br>`Insert 'VALUES'` |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-LINT-005` | hint | `Remove unused variable 'v_total'` |
-| [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-PERF-003` | warning | — |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-SYN-020` | error | `Remove label 'step_one'`<br>`Replace 'step_three' with 'step_two'` |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-SYN-025` | error | `Insert 'FOR'`<br>`Insert 'IN'`<br>`Insert 'INTO'` |
 | [`invalid-characters.sql`](syntax/invalid-characters.sql) | `HANA-SYN-005` | error | `Replace '//' with '--'` |
@@ -320,7 +317,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-423` | warning | — |
 | [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-424` | error | — |
 | [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-424` | warning | — |
-| [`REPORT_STOPS.hdbprocedure`](types/REPORT_STOPS.hdbprocedure) | `HANA-PERF-003` | warning | — |
 | [`REPORT_STOPS.hdbprocedure`](types/REPORT_STOPS.hdbprocedure) | `HANA-LINT-425` | error | `Replace 'c_stop' with 'c_stops'` |
 | [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-PERF-003` | warning | — |
 | [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | error | — |

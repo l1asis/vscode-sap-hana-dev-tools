@@ -99,6 +99,7 @@ test('HANA-LINT-420: qualifiers in statements that change a table', () => {
     ['UPDATE orders o SET a = x.b WHERE y.c = 1;', ['?x', '?y']],
     ['DELETE FROM orders o WHERE o.id IN (SELECT i.id FROM items i WHERE i.a = o.a AND i.b = x.b);', ['?x']],
     ['MERGE INTO t USING u ON t.id = x.id WHEN MATCHED THEN DELETE;', ['?x']],
+    ['MERGE INTO t USING u AS a INNER JOIN v AS b ON a.id = b.id ON t.id = b.id AND t.no = x.no WHEN MATCHED THEN DELETE;', ['?x']],
   ]);
   silent(['UPDATE t SET a = u.b FROM t, u WHERE t.id = u.id;', 'UPDATE t a SET val = b.val FROM t a, u b WHERE a.id = b.id;', 'UPDATE t FROM t, u SET a = u.b WHERE t.id = u.id;', 'DELETE FROM orders WHERE x.a = 1;']);
   assert.deepEqual(messages('DELETE FROM orders o WHERE x.a = 1;'), ['No table of this statement is called X.']);

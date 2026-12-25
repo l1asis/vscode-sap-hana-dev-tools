@@ -402,6 +402,7 @@ test('HANA-LINT-405: declared names, implicit table variables, fields and librar
     '  et = SELECT n FROM :lt1;',
     'END;',
     'CREATE FUNCTION f_ok (a INT) RETURNS r INT AS BEGIN r = :a; END;',
+    'CREATE FUNCTION f_quoted (a INT) RETURNS "rText" NVARCHAR(10), "R_N" INT AS BEGIN "rText" = :a || \'x\'; r_n = LENGTH(:"rText") + 1; END;',
     'CREATE LIBRARY lib LANGUAGE SQLSCRIPT AS BEGIN',
     '  PUBLIC VARIABLE cnt INT;',
     '  PUBLIC PROCEDURE m () AS BEGIN cnt = 1; END;',

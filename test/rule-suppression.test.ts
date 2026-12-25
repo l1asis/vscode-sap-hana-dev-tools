@@ -311,7 +311,7 @@ test('native pragmas end to end: no syntax diagnostics, suppressed rules', () =>
     '  @popscope()',
     "  @AnalyzerSuppress('SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE')",
     '  lt = CE_COLUMN_TABLE("USERS", ["ID"]);',
-    '  SELECT * FROM :lt;',
+    '  SELECT * FROM "USERS";',
     'END;',
   ].join('\n');
   const ids = analyzeDocument({ text: proc, languageId: 'hanasql' }).map((d) => d.ruleId);

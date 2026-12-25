@@ -149,6 +149,55 @@ test('HANA-LINT-103: an anonymization node takes exactly one input', () => {
   assert.equal(arity([]).length, 1);
 });
 
+test('HANA-LINT-103: a union node takes one input or more', () => {
+  const union = (inputs: string[]): string[] =>
+    analyzeDocument({
+      text: scenario('', THREE_TABLES, `<calculationView xsi:type="Calculation:UnionView" id="all_depots">${inputs.map((i) => `<input node="#${i}"/>`).join('')}</calculationView>`, 'all_depots'),
+      languageId: 'hdbcalculationview',
+    })
+      .filter((d) => d.ruleId === 'HANA-LINT-103')
+      .map((d) => d.message);
+  assert.deepEqual(union(['DEPOTS']), []);
+  assert.deepEqual(union(['DEPOTS', 'BINS', 'PALLETS']), []);
+  assert.deepEqual(union([]), ["Node 'all_depots' of type 'Calculation:UnionView' requires at least 1 <input> elements (found 0)."]);
+});
+
+test('HANA-LINT-105: what a mapping of the logical model names', () => {
+  const mapped = (name: string, nodes = ''): string[] =>
+    analyzeDocument({
+      text: `<Calculation:scenario id="CV_BINS" applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE">
+  <dataSources>
+    <DataSource id="bins"><resourceUri>app.db::Depot.Bins</resourceUri></DataSource>
+    <DataSource id="app.db::PALLETS"><columnObject columnObjectName="PALLET_TABLE"/></DataSource>
+  </dataSources>
+  <calculationViews>${nodes}</calculationViews>
+  <logicalModel id="bins"><attributes><attribute id="K"><keyMapping columnObjectName="${name}" columnName="K"/></attribute></attributes></logicalModel>
+</Calculation:scenario>`,
+      languageId: 'hdbcalculationview',
+    })
+      .filter((d) => d.ruleId === 'HANA-LINT-105')
+      .map((d) => d.message);
+  for (const name of ['bins', 'app.db::Depot.Bins', 'Depot.Bins', 'PALLETS', 'app.db::PALLETS', 'PALLET_TABLE', 'CV_BINS']) assert.deepEqual(mapped(name), [], name);
+  assert.deepEqual(mapped('Bins'), ["This mapping reads from 'Bins', but the view has no node or data source of that name."]);
+  // with nodes, the mapping names a node
+  const node = '<calculationView xsi:type="Calculation:ProjectionView" id="Proj"><input node="#bins"/></calculationView>';
+  assert.deepEqual(mapped('Proj', node), []);
+  assert.equal(mapped('Depot.Bins', node).length, 1);
+});
+
+test('HANA-LINT-106: a view without privilege check is information, and the fix is not preferred', () => {
+  const found = (rootAttrs: string) =>
+    analyzeDocument({ text: `<Calculation:scenario id="CV" ${rootAttrs}><logicalModel id="CV"/></Calculation:scenario>`, languageId: 'hdbcalculationview' })
+      .filter((d) => d.ruleId === 'HANA-LINT-106')
+      .map((d) => [d.severity, d.fixes[0].isPreferred, /all rows/.test(d.message)]);
+  assert.deepEqual(found('dataCategory="CUBE" applyPrivilegeType="NONE"'), [['information', false, true]]);
+  assert.deepEqual(found('dataCategory="DIMENSION" applyPrivilegeType="NONE"'), [['information', false, true]]);
+  assert.deepEqual(found('dataCategory="DIMENSION" applyPrivilegeType="ANALYTIC_PRIVILEGE"'), [['warning', true, false]]);
+  assert.deepEqual(found('dataCategory="DIMENSION" checkAnalyticPrivileges="true"'), [['warning', true, false]]);
+  assert.deepEqual(found('dataCategory="DEFAULT" applyPrivilegeType="NONE"'), []);
+  assert.deepEqual(found('dataCategory="CUBE" applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'), []);
+});
+
 test('HANA-LINT-103 [XSC]: a join node of a .calculationview takes exactly two inputs; HDI allows a multi join', () => {
   const join = (inputs: string[]) =>
     scenario(

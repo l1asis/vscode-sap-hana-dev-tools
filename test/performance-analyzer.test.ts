@@ -454,8 +454,150 @@ test('HANA-LINT-003: SELECT INTO that can raise no data found, and its exemption
     '  DECLARE n INT;\n  IF NOT IS_EMPTY(:it) THEN\n    SELECT id INTO n FROM :it;\n  END IF;',
   ];
   for (const body of exempt) assert.equal(only(proc(body), 'HANA-LINT-003', 'hdbprocedure').length, 0, body);
-  // an aggregate grouped by a column can return no row
-  assert.equal(only(proc('  DECLARE n INT;\n  SELECT MAX(id) INTO n FROM :it GROUP BY id;'), 'HANA-LINT-003', 'hdbprocedure').length, 1);
+  // a query that calls an aggregate function without groups returns one row
+  for (const item of ['IFNULL(MAX(id), 0) + 1', 'CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END', 'TO_DECIMAL(SUM(id) / 100, 10, 2) AS s', '1 + SUM(id)', 'SUM(SUM(id)) OVER ()']) {
+    assert.equal(only(proc(`  DECLARE n INT;\n  SELECT ${item} INTO n FROM :it WHERE id > 1;`), 'HANA-LINT-003', 'hdbprocedure').length, 0, item);
+  }
+  assert.equal(only(proc('  DECLARE n INT;\n  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION n = 0;\n  SELECT id INTO n FROM :it;'), 'HANA-LINT-003', 'hdbprocedure').length, 0);
+  // groups, a window function and a subquery with an aggregate function can return no row
+  for (const query of [
+    'SELECT MAX(id) INTO n FROM :it GROUP BY id',
+    'SELECT MAX(id) INTO n FROM :it HAVING COUNT(*) > 1',
+    'SELECT SUM(id) OVER (ORDER BY id) INTO n FROM :it',
+    'SELECT (SELECT MAX(id) FROM t) INTO n FROM :it',
+    'SELECT IFNULL(id, 0) INTO n FROM :it',
+  ]) {
+    assert.equal(only(proc(`  DECLARE n INT;\n  ${query};`), 'HANA-LINT-003', 'hdbprocedure').length, 1, query);
+  }
+});
+
+test('HANA-LINT-001: an error that the handler hands to the caller is information', () => {
+  const header = 'PROCEDURE "app::P" (IN iv INT, OUT ov_code INT, INOUT cv_text NVARCHAR(200), OUT ot TABLE (id INT))';
+  const swallowed = (body: string): [string, boolean | undefined][] =>
+    only(proc(`  DECLARE lv INT;\n  DECLARE EXIT HANDLER FOR SQLEXCEPTION ${body}\n  DELETE FROM t WHERE id = :iv;`, header), 'HANA-LINT-001', 'hdbprocedure').map((d) => [d.severity, d.fixes[0]?.isPreferred]);
+  for (const body of [
+    'ov_code = ::SQL_ERROR_CODE;',
+    'BEGIN\n    ROLLBACK;\n    cv_text = ::SQL_ERROR_MESSAGE;\n  END;',
+    'BEGIN SELECT ::SQL_ERROR_CODE, ::SQL_ERROR_MESSAGE INTO "OV_CODE", cv_text FROM DUMMY; END;',
+    'SELECT ::SQL_ERROR_CODE, ::SQL_ERROR_MESSAGE FROM DUMMY;',
+    'IF ::SQL_ERROR_CODE = 301 THEN ov_code = 1; ELSE lv = 2; END IF;',
+    'CALL "app::fail"(::SQL_ERROR_CODE, ov_code);',
+    'BEGIN INSERT INTO :ot VALUES (1); END;',
+  ]) {
+    assert.deepEqual(swallowed(body), [['information', false]], body);
+  }
+  for (const body of [
+    'BEGIN END;',
+    'lv = ::SQL_ERROR_CODE;',
+    'BEGIN SELECT ::SQL_ERROR_CODE INTO lv FROM DUMMY; END;',
+    'INSERT INTO log SELECT ov_code, :iv FROM DUMMY;',
+    'CALL "app::log"(::SQL_ERROR_CODE, :iv);',
+  ]) {
+    assert.deepEqual(swallowed(body), [['warning', true]], body);
+  }
+  assert.deepEqual(swallowed('BEGIN ov_code = 1; RESIGNAL; END;'), []);
+});
+
+test('HANA-PERF-003: one finding for each loop over the rows of a cursor', () => {
+  const cursor = '  DECLARE x INT;\n  DECLARE CURSOR c FOR SELECT id FROM :it;\n';
+  const at = (body: string): string[] => {
+    const text = proc(cursor + body);
+    return only(text, 'HANA-PERF-003', 'hdbprocedure').map((d) => text.slice(d.start, d.end));
+  };
+  assert.deepEqual(at('  FOR r AS c DO\n    x = r.id;\n  END FOR;'), ['FOR r AS']);
+  assert.deepEqual(at('  FOR r AS c(:x) DO\n    x = r.id;\n  END FOR;'), ['FOR r AS']);
+  assert.deepEqual(at('  OPEN c;\n  FETCH c INTO x;\n  WHILE NOT c::NOTFOUND DO\n    IF x > 1 THEN\n      FETCH c INTO x;\n    ELSE\n      FETCH c INTO x;\n    END IF;\n  END WHILE;\n  CLOSE c;'), ['FETCH c INTO']);
+  assert.deepEqual(at('  OPEN c;\n  LOOP\n    FETCH c INTO x;\n    BREAK;\n  END LOOP;\n  LOOP\n    FETCH c INTO x;\n    BREAK;\n  END LOOP;'), ['FETCH c INTO', 'FETCH c INTO'], 'two loops');
+  // no loop over a cursor
+  assert.deepEqual(at('  OPEN c;\n  FETCH c INTO x;\n  IF NOT c::NOTFOUND THEN\n    x = 1;\n  END IF;\n  CLOSE c;'), []);
+  assert.deepEqual(at('  FOR x IN 1 .. 3 DO\n    ot = SELECT :x AS id FROM DUMMY;\n  END FOR;'), []);
+});
+
+test('HANA-PERF-004: a * over columns that the text lists', () => {
+  const stars = (body: string): string[] => {
+    const text = proc(body);
+    return only(text, 'HANA-PERF-004', 'hdbprocedure').map((d) => text.slice(d.start, d.end));
+  };
+  for (const body of [
+    '  ot = SELECT * FROM :it;',
+    '  ot = SELECT * FROM :it AS a UNION ALL SELECT DISTINCT * FROM :ot;',
+    '  ot = SELECT a.*, b.n FROM :it a JOIN t b ON b.id = a.id;',
+    '  ot = SELECT * FROM (SELECT id FROM t) d;',
+    '  ot = WITH q (id) AS (SELECT no FROM t), "R" AS (SELECT id FROM q) SELECT * FROM q JOIN r ON r.id = q.id;',
+    '  ot = SELECT ROW_NUMBER() OVER () AS n, * FROM :it;',
+  ]) {
+    assert.deepEqual(stars(body), [], body);
+  }
+  assert.deepEqual(stars('  ot = SELECT * FROM (SELECT * FROM t) d;'), ['SELECT * FROM t) d;'.slice(0, 8)], 'only the inner *');
+  assert.deepEqual(stars('  ot = SELECT * FROM :it a, t b;'), ['SELECT *']);
+  assert.deepEqual(stars('  ot = SELECT a.*, b.* FROM :it a, t b;'), ['SELECT a.*, b.*']);
+  assert.deepEqual(stars('  ot = SELECT * FROM "app::f"(:it);'), ['SELECT *']);
+  assert.deepEqual(stars('  ot = WITH q AS (SELECT id FROM t) SELECT * FROM s.q;'), ['SELECT *'], 'a table of a schema');
+});
+
+test('HANA-PERF-007: COUNT(*) that RECORD_COUNT can replace', () => {
+  const counts = (body: string): number => only(proc(`  DECLARE n INT;\n  ${body}`), 'HANA-PERF-007', 'hdbprocedure').length;
+  for (const body of ['SELECT COUNT(*) INTO n FROM :it;', 'SELECT COUNT( * ) AS c INTO n FROM :it AS a;', 'ot = SELECT COUNT(*) AS id FROM :it;']) assert.equal(counts(body), 1, body);
+  for (const body of [
+    'SELECT COUNT(*) INTO n FROM :it WHERE id > 1;',
+    'SELECT COUNT(*) INTO n FROM :it a JOIN t b ON b.id = a.id;',
+    'SELECT COUNT(*) INTO n FROM :it, t;',
+    'ot = SELECT id, COUNT(*) AS n FROM :it GROUP BY id;',
+    'ot = SELECT COUNT(*) AS n FROM :it GROUP BY id;',
+    'SELECT COUNT(DISTINCT id) INTO n FROM :it;',
+    'ot = SELECT COUNT(*) OVER () AS id FROM :it;',
+    'SELECT COUNT(*) INTO n FROM t;',
+  ]) {
+    assert.equal(counts(body), 0, body);
+  }
+});
+
+test('HANA-PERF-015: only a branch that copies the table variable accumulates rows', () => {
+  const inLoop = (statement: string) => only(proc(`  DECLARE i INT;\n  FOR i IN 1 .. 3 DO\n    ${statement}\n  END FOR;`), 'HANA-PERF-015', 'hdbprocedure');
+  for (const statement of [
+    'ot = SELECT id FROM t UNION ALL SELECT id FROM :ot;',
+    'ot = SELECT o.id FROM :ot AS o UNION ALL SELECT id FROM t UNION ALL SELECT id FROM u;',
+    'ot = (SELECT id FROM t) UNION ALL (SELECT id FROM :ot);',
+  ]) {
+    assert.match(inLoop(statement)[0]?.message ?? '', /MAP_MERGE\.$/, statement);
+  }
+  for (const statement of ['ot = SELECT id FROM :ot UNION SELECT id FROM t;', 'ot = SELECT DISTINCT id FROM :ot UNION ALL SELECT id FROM t;']) {
+    assert.match(inLoop(statement)[0]?.message ?? '', /remove them once, after the loop\.$/, statement);
+  }
+  for (const statement of [
+    'ot = SELECT id FROM :ot WHERE id < :i UNION ALL SELECT id FROM t;',
+    'ot = SELECT id + 1 AS id FROM :ot UNION ALL SELECT id FROM t;',
+    'ot = SELECT a.id FROM :ot a JOIN t b ON b.id = a.id UNION ALL SELECT id FROM t;',
+    'ot = SELECT id FROM t WHERE id IN (SELECT id FROM :ot) UNION ALL SELECT id FROM u;',
+    'ot = SELECT id FROM :ot UNION ALL SELECT id FROM t EXCEPT SELECT id FROM u;',
+  ]) {
+    assert.deepEqual(inLoop(statement), [], statement);
+  }
+});
+
+test('HANA-PERF-019: one finding for each statement, and a SELECT that reads no table', () => {
+  const found = (body: string): string[] =>
+    only(`FUNCTION f (a INT) RETURNS r INT LANGUAGE SQLSCRIPT AS\nBEGIN\n${body}\nEND`, 'HANA-PERF-019', 'hdbfunction').map((d) => (/reads no table/.test(d.message) ? 'dummy' : 'table'));
+  assert.deepEqual(found('  SELECT MAX(x) INTO r FROM (SELECT x FROM t UNION SELECT x FROM u) WHERE x IN (SELECT y FROM v);'), ['table']);
+  assert.deepEqual(found('  SELECT MAX(x) INTO r FROM t;\n  IF EXISTS (SELECT 1 FROM u) THEN\n    r = 1;\n  END IF;'), ['table', 'table']);
+  assert.deepEqual(found('  SELECT :a + 1 INTO r FROM DUMMY;'), ['dummy']);
+  assert.deepEqual(found('  SELECT x + 1 INTO r FROM (SELECT :a AS x FROM SYS.DUMMY);'), ['dummy']);
+  assert.deepEqual(found('  SELECT :a + (SELECT MAX(x) FROM t) INTO r FROM DUMMY;'), ['table']);
+});
+
+test('HANA-LINT-004 .. 007: quoted upper-case names, user-defined types, members of a library', () => {
+  const at = (text: string): string[] =>
+    analyzeDocument({ text, languageId: 'hdbprocedure' })
+      .filter((d) => /^HANA-LINT-00[4-7]$/.test(d.ruleId))
+      .map((d) => `${d.ruleId.slice(-3)} ${text.slice(d.start, d.end)}`);
+  // an unquoted name is stored in upper case
+  assert.deepEqual(at('PROCEDURE p (IN "SITE" INT, IN iv_day DATE, OUT "OV_N" INT) AS\nBEGIN\n  DECLARE total INT;\n  SELECT COUNT(*) INTO "TOTAL" FROM t WHERE site = :site AND day = :"IV_DAY";\n  ov_n = :total;\nEND'), []);
+  assert.deepEqual(at('PROCEDURE p (IN "site" INT, OUT "ovN" INT) AS\nBEGIN\n  DECLARE total INT;\n  ovn = :site + :"total";\nEND'), ['005 total', '006 "site"', '007 "ovN"']);
+  // a variable of a table type starts empty
+  assert.deepEqual(at('PROCEDURE p (OUT ot "app::tt") AS\nBEGIN\n  DECLARE a "app::tt";\n  DECLARE b app.tt;\n  DECLARE n INT;\n  ot = SELECT * FROM :a UNION ALL SELECT * FROM :b WHERE id = :n;\nEND'), ['004 n']);
+  for (const callee of ['app_lib:"read"', 'app_lib:read', '"app::lib":"read"', 's.app_lib:read']) {
+    assert.deepEqual(at(`PROCEDURE p (IN iv INT, OUT ot "app::tt") AS\nBEGIN\n  CALL ${callee}(:iv, :ot);\nEND`), [], callee);
+  }
 });
 
 test('HANA-LINT-004 / 005: unassigned and unused variables', () => {
@@ -504,7 +646,7 @@ END;`;
   const at = (rule: string): string[] => diags.filter((d) => d.ruleId === rule).map((d) => src.slice(d.start, d.end));
   assert.deepEqual(at('HANA-LINT-005'), ['lv_unused']);
   assert.deepEqual(at('HANA-LINT-004'), ['lv_never_set']);
-  assert.ok(at('HANA-PERF-003').some((s) => s.startsWith('CURSOR c_codes')));
+  assert.deepEqual(at('HANA-PERF-003'), [], 'one FETCH reads one row');
 
   // The QuickFix removes the whole declaration line.
   const unused = diags.find((d) => d.ruleId === 'HANA-LINT-005');
@@ -793,6 +935,24 @@ test('HANA-LINT-008: bare names inside SQL statements (sql mode, the default)', 
   ]);
   // Negative: the SET target is a column, and `iv_id` is also read as ':iv_id' in that UPDATE, so it is the column.
   assert.ok(!found.some((f) => f.line.startsWith('UPDATE')));
+});
+
+test('HANA-LINT-008: names that are columns or qualifiers', () => {
+  const params = 'IN status INT, IN iv_id INT, OUT ot_res TABLE (id INT)';
+  const at = (body: string): string[] => colonFindings(body, 'sql', params).map((f) => f.name);
+  const table = '  lt = SELECT id, status, qty FROM orders WHERE id = :iv_id;\n';
+  // the tables that the query reads have the column
+  assert.deepEqual(at(`${table}  ot_res = SELECT id FROM :lt WHERE qty > 1 AND status = 1;`), ['status'], 'only the first query reads an unknown table');
+  assert.deepEqual(at(`${table}  ot_res = SELECT id FROM (SELECT id, status FROM :lt) d WHERE status = 1 AND EXISTS (SELECT 1 FROM :ot_res WHERE id = status);`), ['status']);
+  assert.deepEqual(at(`${table}  UPDATE :lt SET qty = 0 WHERE status = 1;\n  DELETE FROM :lt WHERE status = 2;`), ['status']);
+  // compared with itself, one side was meant to be the variable
+  assert.deepEqual(at(`${table}  ot_res = SELECT id FROM :lt l WHERE status = status;`), ['status', 'status', 'status']);
+  assert.deepEqual(at(`${table}  ot_res = SELECT id FROM :lt l WHERE l.status = status;`), ['status', 'status']);
+  assert.deepEqual(at(`${table}  ot_res = SELECT id FROM :lt l WHERE status <> l.status;`), ['status', 'status']);
+  // no table has a column of the name
+  assert.deepEqual(at(`${table}  ot_res = SELECT id FROM :lt WHERE iv_id = 1;`), ['status', 'iv_id']);
+  // a qualifier names a table, an alias or a loop row
+  assert.deepEqual(at('  DECLARE o INT;\n  DECLARE CURSOR c FOR SELECT id FROM t;\n  o = 1;\n  FOR r AS c DO\n    ot_res = SELECT o.id FROM orders o WHERE o.id = r.id;\n  END FOR;'), []);
 });
 
 test('HANA-LINT-008: the QuickFix adds ":" and writes ":\\"Name\\"" for a quoted name', () => {
