@@ -24,14 +24,14 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Define Cursor", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Cursor Holdability", "Supported Error Codes" (`ERR_SQLSCRIPT_NOT_CURSOR` 1296, `ERR_SQLSCRIPT_NUM_FETCH_VALUES` 1297, `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` 1304, `ERR_SQLSCRIPT_CURSOR_NOT_OPENED` 1354)
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none.
 
 ## 1. Principles
 
 1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type that the index or a statement of the text gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
-2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
+2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1), and one that an object of the database may prevent (`HANA-LINT-427`, §28.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
 5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` and `HANA-LINT-420` read the queries that `HANA-LINT-415` reads (§20.2, §21.2). `HANA-LINT-422` reads the table definitions that `HANA-LINT-417` reads, and `.hdbconstraint` files (§23.2).
@@ -67,6 +67,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-424` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name with more than 127 characters, or an alias with more than 128. A name with more than 127 bytes in UTF-8, but not more characters, is a `Warning`, unless SAP HANA Cloud is the only target platform. |
 | `HANA-LINT-425` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop over a name that is no cursor or is not declared, and a `FETCH` into another number of variables than the cursor's query has columns. |
 | `HANA-LINT-426` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | `OPEN` of a cursor that is open on every path to it, and `FETCH` from one that is open on none. A `FOR` loop over an open cursor is a `Warning`. |
+| `HANA-LINT-427` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | The literal `NULL` as the value of a `NOT NULL` column or a column of the primary key, in the `VALUES` of `INSERT`, `UPSERT` and `REPLACE` or in `UPDATE ... SET`. |
 
 ## 3. Writes
 
@@ -1318,10 +1319,10 @@ REPLACE <table> [( <columns> )] { VALUES ( <values> ) | <query> }
 
 **Read with care**, in favour of no finding (§1 rule 2):
 
-- **Generated columns.** The examples leave a `GENERATED ALWAYS` column out of `VALUES`. The guides do not say whether a statement may give a value for it, nor what holds for `BY DEFAULT`, for `AS <expression>` and for a query. So the number may be anything from the columns that are not `generated` (`workspace-index.md` §1.1) to all columns. The message then names both: `"app::log" has 2 columns, 1 of them generated, and this insert gives 3 values.` The values are checked against their columns when they are as many as either.
+- **Generated columns.** The examples leave a `GENERATED ALWAYS` column out of `VALUES`. SAP HANA rejects a value for a `GENERATED ALWAYS` identity column (§28.1), but the guides name neither the error nor what holds for the other generated columns and for a query. So the number may be anything from the columns that are not `generated` (`workspace-index.md` §1.1) to all columns. The message then names both: `"app::log" has 2 columns, 1 of them generated, and this insert gives 3 values.` The values are checked against their columns when they are as many as either.
 - **Hidden columns and queries.** The guide names only `VALUES`. A query without a column list may return a column for a `HIDDEN` one or none; the message then says `1 of them hidden`, or `generated or hidden` for a table with both.
 - **CDS entities.** Their columns have no certain order (§6.4), so they are checked only with a column list.
-- **Required columns.** A `NOT NULL` column without a default that the column list leaves out (287, `ERR_SQL_NOT_NULL`) is not reported: a `BEFORE INSERT` trigger may fill it, and the index holds no defaults.
+- **Required columns.** A `NOT NULL` column without a default that the column list leaves out (287, `ERR_SQL_NOT_NULL`) is not reported: a `BEFORE INSERT` trigger may fill it, and the index holds no defaults. A `NULL` that the statement writes is `HANA-LINT-427`'s (§28).
 
 **Not reported:** `MERGE INTO`; a view without a column list; a value list with a missing `,` (`HANA-SYN-023`), an empty item or a client's placeholder (§11.5), or with a row variable among its values, and the same for a select list; a table whose name may be a table variable; routines with conditional compilation (§9.2), dynamic SQL.
 
@@ -2483,4 +2484,64 @@ BEGIN
   END IF;
   OPEN c_stops;                             -- no finding: closed on one of the two paths
 END;
+```
+
+## 28. NULL for a Required Column
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes" (`ERR_SQL_NOT_NULL` 287), "CREATE TABLE Statement (Data Definition)", "ALTER TABLE Statement (Data Definition)" § `<col_gen_as_ident>`, "CREATE TRIGGER Statement (Data Definition)"; SAP HANA Troubleshooting and Performance Analysis Guide, "SQL Error Reference"; SAP HANA Cloud, the same topics
+
+### 28.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 287, `ERR_SQL_NOT_NULL`: a `NULL` that an insert or an update writes to a column with a `NOT NULL` or primary key constraint | "SQL Error Codes", "SQL Error Reference" |
+| A primary key is a `NOT NULL` and a `UNIQUE` constraint in one | "CREATE TABLE Statement (Data Definition)" |
+| A `BEFORE` trigger runs before the statement changes the table, and may change the values of the new row, but not those of a generated column | "CREATE TRIGGER Statement (Data Definition)" |
+| SAP HANA rejects a value for a `GENERATED ALWAYS` identity column. A `GENERATED BY DEFAULT` one takes the value of the statement, and the next one of its sequence when the column list leaves it out | "ALTER TABLE Statement (Data Definition)" |
+
+**Read with care:**
+
+- **Triggers.** No guide says whether SAP HANA checks the constraint before or after a `BEFORE` trigger has run (`EXTERNAL_SOURCES.md` S21). A trigger may therefore replace the `NULL`, and it may exist only in the database. The rule is a `warning` (§1 rule 2).
+- **Generated columns.** No guide says what a written `NULL` does in an identity column. It may stand for the next value, so it is not reported.
+- **Dropped keys.** No guide says whether the columns of a dropped primary key stay `NOT NULL`. They count as columns that take `NULL` (`workspace-index.md` §2.10).
+
+### 28.2 Statements
+
+| Written | Column of the `NULL` |
+| :--- | :--- |
+| `INSERT`, `UPSERT`, `REPLACE` with a column list and `VALUES` | the listed one at its position |
+| the same without a column list | the one at its position in the table, when the order of the columns is certain (§13.4) |
+| `UPDATE <table> SET <column> = NULL` | the assigned one, with or without the name or alias of the table before it |
+
+The table is certain and no view, and its columns are known in full, as for the inserts of §13.4: from the index, or from the text that creates it (§6.4). A column is required when it is `notNull` in the index (`workspace-index.md` §1.1), which a column of the primary key always is.
+
+### 28.3 `HANA-LINT-427` — NULL for a Required Column
+
+- **Trigger:** the literal `NULL` alone as the value of a required column of §28.2 that is not `generated`.
+- **Severity:** `warning`.
+- **Span:** the `NULL`; each one is reported.
+- **Message:** `Column zone of PARCELS is NOT NULL: SAP HANA rejects this NULL, unless a BEFORE trigger replaces it.` For a column of the primary key: `Column id of PARCELS is part of the primary key: SAP HANA rejects this NULL, unless a BEFORE trigger replaces it.` The column is shown as the statement writes it, else by its normalized name.
+- **QuickFix:** none. The right value is the author's choice.
+- **`HANA-LINT-427` and no more rows of `HANA-LINT-412`:** every finding of that rule is an error about an insert. This one is a warning, also covers `UPDATE`, and can be turned off alone.
+- **Not reported:**
+  - an expression or a variable that may be `NULL`, `CAST(NULL AS ...)` and `(NULL)` included, and the columns of a query;
+  - a required column that the column list leaves out (§13.4);
+  - an insert with a finding of `HANA-LINT-412` rows 2 – 4 or of `HANA-LINT-415` in its column list, whose values have no certain columns;
+  - table variables: whether the `NOT NULL` of their columns counts depends on the configuration of the database (1353, `error-codes.md` §5);
+  - `MERGE INTO`, `UPDATE ... FROM`, `SET (<columns>) = (<query>)`;
+  - a routine that names 287 after `SQL_ERROR_CODE`, since it expects the error;
+  - the cases that §13.4 does not check: a client's placeholder in the value list, a table whose name may be a table variable, routines with conditional compilation, dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE parcels (id INTEGER PRIMARY KEY, zone NVARCHAR(2) NOT NULL, note NVARCHAR(50));
+CREATE COLUMN TABLE scans (nr BIGINT NOT NULL GENERATED BY DEFAULT AS IDENTITY, place NVARCHAR(20));
+
+INSERT INTO parcels VALUES (1, NULL, 'fragile');            -- HANA-LINT-427: ZONE is NOT NULL
+INSERT INTO parcels (id, zone) VALUES (NULL, 'N');          -- HANA-LINT-427: id is the primary key
+UPDATE parcels SET zone = NULL WHERE id = 1;                -- HANA-LINT-427: zone is NOT NULL
+
+INSERT INTO parcels VALUES (1, 'N', NULL);                  -- no finding: note takes NULL
+INSERT INTO parcels (id) VALUES (2);                        -- no finding: a trigger may fill zone
+INSERT INTO scans VALUES (NULL, 'dock');                    -- no finding: nr is an identity column
 ```
