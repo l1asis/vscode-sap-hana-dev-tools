@@ -22,6 +22,7 @@ import {
 } from './sql-catalog';
 import { KNOWN_LANGUAGES } from '../analyzer/keyword-sets';
 import { type CaseMode } from '../formatter/options';
+import { isLabeledWord } from '../formatter/tokenizer';
 import { getConfigCompletions, getConfigHover } from './config-intellisense';
 import {
   getBareSystemObjectCompletions,
@@ -1055,8 +1056,8 @@ export function getSqlHover(
     return null;
   }
 
-  // 2. Colon context: `<libAlias>:<member>` or `:<localVar>`
-  if (start >= 1 && masked[start - 1] === ':') {
+  // 2. Colon context: `<libAlias>:<member>` or `:<localVar>`; `<label>:BEGIN` is neither
+  if (start >= 1 && masked[start - 1] === ':' && !isLabeledWord(masked, start)) {
     const colonPos = start - 1;
     if (colonPos > 0 && SQL_IDENT_RE.test(masked[colonPos - 1])) {
       let aliasStart = colonPos;

@@ -261,7 +261,7 @@ test('valid code: every END of a block or CASE has the line, and the named line 
       }
       count++;
       const [, quoted, n] = /^Closes `+ ?(.*?) ?`+, line (\d+)\.$/.exec(line)!;
-      assert.ok(sourceLines[Number(n) - 1].includes(quoted.split(/[ (…]/)[0]), `${name}: ${line}`);
+      assert.ok(sourceLines[Number(n) - 1].includes(quoted.split(/[ (:…]/)[0]), `${name}: ${line}`);
       const opener = opened.get(m.index);
       if (opener) assert.equal(/^CASE\b/i.test(quoted), opener.word === 'CASE', `${name}: ${line}`);
       if (opener?.word === 'CASE' || quoted === 'BEGIN') assert.equal(Number(n), opener?.line, `${name}: ${line}`);

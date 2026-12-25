@@ -28,8 +28,11 @@ interface CaseExpression {
 
 /** The source of the tokens `[a, b)` without comments, on one line, cut to {@link MAX_START} characters. */
 function source(code: Tokens, a: number, b: number): string {
+  // `l:BEGIN` and `l :BEGIN` as `l: BEGIN`
+  const label = code[a + 1]?.text === ':' && code[a + 2]?.type === 'word';
+  const spaced = (k: number): boolean => (label && k <= a + 2 ? k === a + 2 : code[k].start > code[k - 1].end);
   let out = code[a].text;
-  for (let k = a + 1; k < b && out.length <= MAX_START; k++) out += (code[k].start > code[k - 1].end ? ' ' : '') + code[k].text;
+  for (let k = a + 1; k < b && out.length <= MAX_START; k++) out += (spaced(k) ? ' ' : '') + code[k].text;
   out = out.replace(/\s+/g, ' ');
   return out.length > MAX_START ? `${out.slice(0, MAX_START - 1)}…` : out;
 }

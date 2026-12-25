@@ -732,6 +732,7 @@ test_annotation   ::= "@" ( "Test" | "TestClassification" | "TestSetUp" | "TestT
                           | "TestTearDownLibrary" ) "(" [ string_literal { "," string_literal } ] ")" ;
 ```
 
+- **Label without a space:** `l:BEGIN` and `l :BEGIN` read as `l: BEGIN`; the same before `FOR`, `LOOP` and `WHILE` (`l:WHILE(:i < 3) DO` is no library call). The four words are reserved (§3.1), so none of them names a variable or a library member without double quotes. The guides' examples have a space after the `:`. The tokenizer (`isLabelColon`, `src/formatter/tokenizer.ts`) splits the `:` from the word after a name at the start of a statement, also where the `;` before it is missing. Only a label named like a keyword with a space before the `:` (`load :BEGIN`) needs the `;`, because it looks like `LIKE :begin`. `:BEGIN` anywhere else, as in `WHERE d > :begin`, stays one variable token.
 - The formatter writes no blank before or after the `:` of a library member or a variable (`lib:rowcount`, `lib:"get_rate"(1)`, `:"my var"`).
 - `c:ISCLOSED` (one `:`) on a declared cursor is a cursor attribute written wrong, not a library member (`HANA-SYN-024`, QuickFix `Replace ':' with '::'`).
 - Test annotations belong only to `LANGUAGE SQLSCRIPT TEST` libraries, and only to member procedures without parameters (`HANA-SYN-029`). A test library may also hold members without annotations (helpers), and those may take parameters.
