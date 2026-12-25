@@ -684,6 +684,7 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
         return;
       }
       if (tx(j) === '(') j = close(j) + 1;
+      if (['WITH', 'WITHOUT'].includes(up(j)) && up(j + 1) === 'HOLD') j += 2;
       if (up(j) === 'FOR' && (['SELECT', 'WITH'].includes(up(j + 1)) || tx(j + 1) === '(')) site('drop-cursor-for', j, j);
     }
   });
@@ -1266,6 +1267,7 @@ test('mutation sweep: SQLScript site scan', () => {
     'drop-condition-code: DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE; FETCH c INTO a; END;',
     'drop-fetch-into: DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c a; END;',
   ]);
+  assert.deepEqual(dropped('DO BEGIN DECLARE CURSOR c WITH HOLD FOR SELECT 1 FROM DUMMY; END;'), ['drop-cursor-for: DO BEGIN DECLARE CURSOR c WITH HOLD SELECT 1 FROM DUMMY; END;']);
   assert.deepEqual(dropped("CREATE PROCEDURE p (IN a INTEGER, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;"), [
     "drop-param-type: CREATE PROCEDURE p (IN a, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;",
     "misspell-type: CREATE PROCEDURE p (IN a INTEGR, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;",

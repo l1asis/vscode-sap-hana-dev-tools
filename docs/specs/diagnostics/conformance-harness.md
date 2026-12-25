@@ -217,7 +217,7 @@ Each mutant applies one operator at one site of one source. Mutants are enumerat
 | `drop-for-in` | The `IN` of `FOR <v> IN [REVERSE] <a> .. <b> DO` | exactly one `error` of category `syntax` |
 | `drop-for-range-dots` | The `..` of that range | exactly one `error` of category `syntax` |
 | `drop-for-as` | The `AS` of `FOR <r> AS <cursor> [(<args>)] DO` | exactly one `error` of category `syntax` |
-| `drop-cursor-for` | The `FOR` of `DECLARE CURSOR <c> [(<params>)] FOR` or `DECLARE <c> CURSOR [(<params>)] FOR` before `SELECT`, `WITH` or `(` | exactly one `error` of category `syntax` |
+| `drop-cursor-for` | The `FOR` of `DECLARE CURSOR <c> [(<params>)] [{ WITH \| WITHOUT } HOLD] FOR` or of the same with `DECLARE <c> CURSOR` before `SELECT`, `WITH` or `(` | exactly one `error` of category `syntax` |
 | `drop-fetch-into` | The `INTO` of `FETCH <c> INTO` | exactly one `error` of category `syntax` |
 | `drop-condition-code` | The number after `SQL_ERROR_CODE` in `DECLARE <c> CONDITION FOR SQL_ERROR_CODE <n>` | exactly one `error` of category `syntax` |
 | `drop-param-type` | The type of a routine parameter `[IN \| OUT \| INOUT] <name> <type>`, up to its `DEFAULT`, `,` or `)` (`[CREATE] PROCEDURE \| FUNCTION <name> (` at the top level) | exactly one `error` of category `syntax` |

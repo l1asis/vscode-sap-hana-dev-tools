@@ -3060,26 +3060,47 @@ export function createClauseHooks(
   };
 
   /**
-   * `[(<params>)] FOR <query>` after the cursor name. Before a query or the statement end, `FOR` is committed
-   * (`HANA-SYN-025` item 9); before any other word it stays speculative.
+   * `[(<params>)] [{ WITH | WITHOUT } HOLD] FOR <query>` after the cursor name. Before a query or the statement end,
+   * `FOR` is committed (`HANA-SYN-025` item 9); before any other word it stays speculative.
    */
   const cursorTail = (): void => {
     if (tx(i) === '(') {
       typeTypo(i);
       skipGroup();
     }
+    // `WITH hold AS (...)`, `WITH hold (a) AS (...)`: a common table expression with this name
+    const hold = (isWord(i, 'WITH') || isWord(i, 'WITHOUT')) && isWord(i + 1, 'HOLD') && !isWord(i + 2, 'AS') && (tx(i + 2) !== '(' || queryGroupAt(i + 2));
+    if (hold) i += 2;
     if (!eat('FOR')) {
       const last = i - 1;
       if (isWord(i, 'SELECT') || (isWord(i, 'WITH') && withStart(T, i) === 'query') || (tx(i) === '(' && queryGroupAt(i))) {
         throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: last, message: `Incomplete cursor declaration: missing 'FOR' after '${tx(last)}'.`, insert: { afterTok: last, text: ' FOR' } });
       }
       if (atEnd()) missing("'FOR <query>'", 'cursor declaration');
-      slotTypo(i, ['FOR'], `after cursor '${tx(last)}'`);
+      slotTypo(i, ['FOR'], `after ${hold ? '' : 'cursor '}'${tx(last)}'`);
       throw BAIL;
     }
     if (atEnd()) missing('query', 'cursor declaration');
+    if (!nameOrCallAt(i)) slotTypo(i, ['SELECT'], "after 'FOR'");
     query(false);
     finish('cursor query');
+  };
+
+  /**
+   * The word at `k` reads as a name or a call, not as a misspelled `SELECT` (`HANA-SYN-021` item 4): nothing follows it
+   * in the statement, or `.`, a glued `::`, `AS`, or a `(` without a `FROM` after its group.
+   */
+  const nameOrCallAt = (k: number): boolean => {
+    const next = tok(k + 1);
+    if (!next || next.text === '.' || (next.type === 'sysvar' && !next.wsBefore) || isWord(k + 1, 'AS') || statementStartsAt(k + 1)) return true;
+    if (next.text !== '(') return false;
+    let depth = 0;
+    for (let j = k + 1; j < lim; j++) {
+      if (T[j].text === '(') depth++;
+      else if (T[j].text === ')') depth--;
+      else if (depth === 0 && isWord(j, 'FROM')) return false;
+    }
+    return true;
   };
 
   /**

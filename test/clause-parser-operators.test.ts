@@ -716,6 +716,78 @@ test('walker: an end label names the label of its block (HANA-SYN-020)', () => {
   ]);
 });
 
+/** Between the name of a cursor and its `FOR`. */
+const CURSOR_HEADS = ['', '(p INT)', 'WITH HOLD', 'WITHOUT HOLD', '(p INT) WITH HOLD', '(p INT, q NVARCHAR(5)) without hold'];
+
+/** Each form of a declaration of the cursor `d`, with `rest` after its name; `DECLARE d CURSOR` without parameters. */
+const cursorForms = (rest: string): string[] => [
+  block(`  DECLARE CURSOR d ${rest};`),
+  ...(rest.startsWith('(') ? [] : [block(`  DECLARE d CURSOR ${rest};`)]),
+  `CREATE PROCEDURE p AS\n  CURSOR d ${rest};\nBEGIN\n  OPEN d;\nEND;`,
+];
+
+test('parser: the query of a cursor with parameters and a HOLD clause', () => {
+  const cases: Array<[string, string]> = [
+    ['SELECT id FROM parcels ORDER id', "HANA-SYN-025:ORDER|Incomplete query: missing 'BY' after 'ORDER'.|Insert 'BY'*"],
+    ['SELECT id FROM parcels GROUP id', "HANA-SYN-025:GROUP|Incomplete query: missing 'BY' after 'GROUP'.|Insert 'BY'*"],
+    ['SELCT id FROM parcels', "HANA-SYN-021:SELCT|Unknown keyword 'SELCT' after 'FOR'. Did you mean 'SELECT'?|Replace 'SELCT' with 'SELECT'*"],
+    ['', "HANA-SYN-025:FOR|Incomplete cursor declaration: missing query after 'FOR'.|"],
+  ];
+  for (const head of CURSOR_HEADS) {
+    for (const [query, expected] of cases) for (const src of cursorForms(`${head} FOR ${query}`)) assert.deepEqual(rows(src), [expected], src);
+    for (const src of cursorForms(`${head} FOR SELECT id FORM parcels`)) {
+      assert.ok(rows(src).includes("HANA-SYN-021:FORM|Unknown keyword 'FORM' after select item. Did you mean 'FROM'?|Replace 'FORM' with 'FROM'*"), src);
+    }
+    for (const query of [
+      'SELECT id FROM parcels ORDER BY id',
+      'WITH q AS (SELECT id FROM parcels) SELECT id FROM q',
+      'SELECT id FROM parcels FOR UPDATE',
+    ]) {
+      for (const src of cursorForms(`${head} FOR ${query}`)) assert.deepEqual(rows(src), [], src);
+    }
+    assert.deepEqual(rows(block(`  DECLARE CURSOR d ${head} FOR (SELECT id FROM parcels);`)), [], head);
+  }
+});
+
+test('parser: a cursor declaration that ends or continues with a query after its HOLD clause', () => {
+  const missingFor = "HANA-SYN-025:HOLD|Incomplete cursor declaration: missing 'FOR' after 'HOLD'.|Insert 'FOR'*";
+  const cases: Array<[string, string]> = [
+    ['WITH HOLD', "HANA-SYN-025:HOLD|Incomplete cursor declaration: missing 'FOR <query>' after 'HOLD'.|"],
+    ['(p INT) WITHOUT HOLD SELECT x FROM t', missingFor],
+    ['WITH HOLD (SELECT x FROM t)', missingFor],
+    ['WITH HOLD WITH q AS (SELECT x FROM t) SELECT x FROM q', missingFor],
+    ['WITH HOLD FRO SELECT x FROM t', "HANA-SYN-021:FRO|Unknown keyword 'FRO' after 'HOLD'. Did you mean 'FOR'?|Replace 'FRO' with 'FOR'*"],
+    // a common table expression with the name `hold`
+    ['WITH hold AS (SELECT 1 AS x FROM DUMMY) SELECT x FROM hold', "HANA-SYN-025:d|Incomplete cursor declaration: missing 'FOR' after 'd'.|Insert 'FOR'*"],
+    ['WITH hold (x) AS (SELECT 1 FROM DUMMY) SELECT x FROM hold', "HANA-SYN-025:d|Incomplete cursor declaration: missing 'FOR' after 'd'.|Insert 'FOR'*"],
+  ];
+  for (const [rest, expected] of cases) assert.deepEqual(rows(block(`  DECLARE CURSOR d ${rest};`)), [expected], rest);
+});
+
+test('parser: a misspelled SELECT after the FOR of a cursor', () => {
+  const typos = (query: string): string[] => rows(block(`  DECLARE CURSOR d FOR ${query};`)).filter((r) => r.startsWith('HANA-SYN-021'));
+  for (const query of [
+    'SELEC * FROM t',
+    'selct\n    x\n  FROM t',
+    'SELETC DISTINCT x FROM t',
+    "SLECT 'x' FROM DUMMY",
+    'SELCT :a FROM DUMMY',
+    'SELCT ::ROWCOUNT AS n FROM DUMMY',
+    'SELCT (x + y) AS n FROM t',
+    'SELCT (SELECT 1 FROM DUMMY) AS n FROM t',
+    // one finding, by the check of a word after `(`
+    '(SELCT x FROM t)',
+  ]) {
+    assert.equal(typos(query).length, 1, query);
+  }
+  // names, calls and words that are not close to SELECT
+  for (const query of ['selct', '(selct)', 'selct.parcels', 'selct AS p', 'selct(1)', 'selct((1), 2)', '"SELCT" x', ':selct', "'SELCT x FROM t'", 'parcels p', 'fn_parcels(1)']) {
+    assert.deepEqual(typos(query), [], query);
+  }
+  // the statement after a missing `;` is no select list
+  assert.deepEqual(rows(block('  DECLARE CURSOR d FOR selct\n  OPEN d;')), ["HANA-SYN-025:OPEN|Missing ';' at end of preceding statement before 'OPEN'.|Insert ';'*"]);
+});
+
 test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
   const fixed = (src: string): string => {
     const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
@@ -724,6 +796,8 @@ test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
   };
   const cases: Array<[string, string]> = [
     [block('  DECLARE CURSOR d SELECT x FROM t;'), block('  DECLARE CURSOR d FOR SELECT x FROM t;')],
+    [block('  DECLARE CURSOR d WITH HOLD SELECT x FROM t;'), block('  DECLARE CURSOR d WITH HOLD FOR SELECT x FROM t;')],
+    [block('  DECLARE CURSOR d WITHOUT HOLD FOR SELCT x FROM t;'), block('  DECLARE CURSOR d WITHOUT HOLD FOR SELECT x FROM t;')],
     [block('  FETCH c a;'), block('  FETCH c INTO a;')],
     [block('  FOR i 1..3 DO a = :i; END FOR;'), block('  FOR i IN 1..3 DO a = :i; END FOR;')],
     [block('  FOR r c DO a = 1; END FOR;'), block('  FOR r AS c DO a = 1; END FOR;')],
