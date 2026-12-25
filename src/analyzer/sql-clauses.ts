@@ -6,8 +6,7 @@
  * statement extents, and these parsers validate the tokens of one statement `[start, end)`.
  *
  * Covered statements: queries (`SELECT`, `WITH ... SELECT`, `( query )`, set operations), `INSERT`, `UPDATE`,
- * `UPSERT` / `REPLACE`, `DELETE`, `MERGE INTO` up to its `ON` condition, its branch headers and `CASE`
- * expressions, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
+ * `UPSERT` / `REPLACE`, `DELETE`, `MERGE INTO`, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
  * `SIGNAL` / `RESIGNAL`, `IF` / `ELSEIF` / `WHILE` conditions, HDI / catalog `VIEW` and `SEQUENCE` DDL, table DDL
  * (`[<table_type>] TABLE`, `TYPE ... AS TABLE`, `ALTER TABLE ... ADD | ALTER | DROP`, index / statistics / graph workspace
  * column lists, `PARTITION BY` column lists, window specifications: `sql-sqlscript.md` §4.12), `CREATE | ALTER USERGROUP`
@@ -351,6 +350,8 @@ export function createClauseHooks(
   /** First token of the current statement, and whether it is a statement of a `BEGIN ... END` block. */
   let stmtStart = 0;
   let blockScope = false;
+  /** The current statement already carried a diagnostic: its own issues are dropped as a cascade. */
+  let priorDiagnostic = false;
   /** The current statement is a statement of a top-level SQL section. */
   let topScope = false;
   /**
@@ -544,17 +545,16 @@ export function createClauseHooks(
   };
 
   /**
-   * The `CASE` expressions of the branches of a `MERGE` from `i`, after its `ON` condition. When that condition or the
-   * source was not `read` ({@link mergeSource}), `i` is at `USING` and the search starts at the first `ON` at depth 0.
-   * Throws the missing `WHEN` or `THEN` of the first incomplete one ({@link missingCaseWord}). The statement around them
-   * is not parsed, so every other mistake inside them is left to the token heuristics, which also keep the tokens from `i`
-   * to the reported expression.
+   * The `CASE` expressions of a part of a `MERGE` that uses syntax that is not modelled ({@link mergeStatement}): from
+   * `i`, in the source part from the first `ON` at depth 0. Throws the missing `WHEN` or `THEN` of the first incomplete one
+   * ({@link missingCaseWord}). Every other mistake in the part is left to the token heuristics, which also keep the tokens
+   * before the reported expression.
    */
-  const mergeCaseExpressions = (read: boolean): void => {
+  const mergeCaseExpressions = (source: boolean): void => {
     const from = i;
     let depth = 0;
     let k = from;
-    for (; !read && k < lim && !(depth === 0 && isWord(k, 'ON')); k++) {
+    for (; source && k < lim && !(depth === 0 && isWord(k, 'ON')); k++) {
       if (tx(k) === '(') depth++;
       else if (tx(k) === ')') depth--;
     }
@@ -2140,42 +2140,34 @@ export function createClauseHooks(
 
   /**
    * `USING <table reference> ON <condition>` of a `MERGE` into `target` (its alias or name) from `i`: the source is read
-   * like a `FROM` item (`HANA-SYN-025` item 8). Moves to the first branch and returns `true`; returns `false` with `i`
-   * unchanged when the source or the condition uses syntax that is not modelled.
+   * like a `FROM` item (`HANA-SYN-025` item 8).
    *
    * A source that ends with a join has two `ON`: the join's and the statement's. With one of them only, a condition that
    * names the target is the statement's, since the source cannot refer to the target: the join misses its `ON`.
    */
-  const mergeSource = (target: string): boolean => {
+  const mergeSource = (target: string): void => {
     const using = i;
     /** `orders`, `ORDERS` and `"ORDERS"` are the same name. */
     const nameKey = (name: string): string => (name.startsWith('"') ? name.slice(1, -1) : name.toUpperCase());
-    try {
-      i++;
-      if (tableMissing() || tx(i) === ';' || isWord(i, 'ON') || isWord(i, 'USING') || BLOCK_STOPS.has(up(i))) {
-        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: using, message: "Incomplete MERGE statement: missing table reference after 'USING'." });
-      }
-      const join = fromItem(false, true);
-      if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
-        if (join) {
-          for (let k = join.on + 1; k < i; k++) {
-            if (tx(k + 1) === '.' && nameKey(tx(k)) === nameKey(target)) missingOn(join.table, i - 1);
-          }
-        }
-        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete MERGE statement: missing 'ON' after '${tx(i - 1)}'.`, insert: { afterTok: i - 1, text: ' ON' } });
-      }
-      if (tx(i) === ',') throw BAIL;
-      boundary(['ON', ...JOIN_STARTERS], 'MERGE source', false);
-      expect('ON');
-      needOperand(i - 1, 'MERGE statement', 'condition');
-      condition();
-      boundary(['AND', 'OR', ';', ...BLOCK_STOPS], 'MERGE condition', false, 'cond');
-      return true;
-    } catch (e) {
-      if (!(e instanceof Bail)) throw e;
-      i = using;
-      return false;
+    i++;
+    if (tableMissing() || tx(i) === ';' || isWord(i, 'ON') || isWord(i, 'USING') || BLOCK_STOPS.has(up(i))) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: using, message: "Incomplete MERGE statement: missing table reference after 'USING'." });
     }
+    const join = fromItem(false, true);
+    if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
+      if (join) {
+        for (let k = join.on + 1; k < i; k++) {
+          if (tx(k + 1) === '.' && nameKey(tx(k)) === nameKey(target)) missingOn(join.table, i - 1);
+        }
+      }
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete MERGE statement: missing 'ON' after '${tx(i - 1)}'.`, insert: { afterTok: i - 1, text: ' ON' } });
+    }
+    if (tx(i) === ',') throw BAIL;
+    boundary(['ON', ...JOIN_STARTERS], 'MERGE source', false);
+    expect('ON');
+    needOperand(i - 1, 'MERGE statement', 'condition');
+    condition();
+    boundary(['AND', 'OR', ';', ...BLOCK_STOPS], 'MERGE condition', false, 'cond');
   };
 
   /** A condition (`WHERE`, `ON`, `HAVING`, `IF`, `WHILE`): a comparison read in it makes a further operand a missing `AND` / `OR`. */
@@ -2526,6 +2518,145 @@ export function createClauseHooks(
     }
   };
 
+  /**
+   * `[(<columns>)] VALUES (<values>)` after the target of an `INSERT`, `UPSERT` or `REPLACE`, or after the `INSERT` of a
+   * `MERGE` branch. Returns `false` before anything but `VALUES`, such as a query.
+   */
+  const insertValues = (verb: string): boolean => {
+    const merge = verb === 'MERGE';
+    const target = i - 1;
+    if (tx(i) === '(' && !queryGroupAt(i)) {
+      const skippedBefore = skipped.length;
+      insertColumns();
+      // A column list holds names only and is followed by the values or the query; any other group holds values,
+      // unless the values or the query follow it (a broken column list: `t () VALUES ()`, `(a KEY) VALUES (...)`)
+      const columns = skipped.length === skippedBefore;
+      const listFollows = isWord(i, 'VALUES') || isWord(i, 'SELECT') || isWord(i, 'WITH') || tx(i) === '(';
+      if (!columns && !listFollows) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: target, message: `Incomplete ${verb} statement: missing 'VALUES' after '${tx(target)}'.`, insert: { afterTok: target, text: ' VALUES' } });
+      }
+      if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${verb} statement: missing ${merge ? 'a VALUES list' : 'a VALUES list or a query'} after ')'.` });
+      }
+      // `INSERT INTO t (a, b) (1, 2)`: a value list right after the column list
+      if (columns && tx(i) === '(' && !queryGroupAt(i)) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${verb} statement: missing 'VALUES' after ')'.`, insert: { afterTok: i - 1, text: ' VALUES' } });
+      }
+    }
+    if (!isWord(i, 'VALUES') && !isWord(i, 'SELECT') && !isWord(i, 'WITH') && tx(i) !== '(') {
+      slotTypo(i, merge ? ['VALUES'] : ['VALUES', 'SELECT'], merge ? "after 'INSERT'" : `after the ${verb} target`);
+    }
+    if (!eat('VALUES')) return false;
+    if (tx(i) !== '(') valuesWithoutParens(`${verb} statement`);
+    primary();
+    return true;
+  };
+
+  /** `SET <column> = <value>, ...` of an `UPDATE` or of a `MERGE` branch. */
+  const setAssignments = (verb: string): void => {
+    /** `SET a = 1 b = 2`: a column and its `=` right after a complete value start the next assignment (`HANA-SYN-023`). */
+    const setTargetAfterValue = (): void => {
+      if (!isNameTok(i) || KEYWORDS.has(up(i))) return;
+      let k = i + 1;
+      while (tx(k) === '.' && (tok(k + 1)?.type === 'word' || tok(k + 1)?.type === 'qident')) k += 2;
+      if (tx(k) !== '=') return;
+      throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${tx(i)}' in SET list.`, insertCommaAfter: i - 1 });
+    };
+    expect('SET');
+    // `SET` before the end, a clause word or `,`: the first assignment is missing (`SET (<subquery>)` is the other form)
+    if (atEnd() || [';', ','].includes(tx(i)) || BLOCK_STOPS.has(up(i)) || ['WHERE', 'FROM', 'WITH'].includes(up(i))) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${verb} statement: missing an assignment after 'SET'.` });
+    }
+    for (;;) {
+      if (tx(i) === '(') throw BAIL;
+      targetName();
+      expect('=');
+      expr(0);
+      setTargetAfterValue();
+      boundary([',', 'FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS], 'SET assignment', false, 'expr');
+      if (!eat(',')) break;
+      listComma(['FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS]);
+    }
+  };
+
+  /** The branch `WHEN [NOT] MATCHED [AND <condition>] THEN <operation>` of a `MERGE` at `i`, which ends at `lim`. */
+  const mergeBranch = (): void => {
+    const production = 'MERGE statement';
+    expect('WHEN');
+    const matched = !eat('NOT');
+    expect('MATCHED');
+    if (eat('AND')) {
+      needOperand(i - 1, production, 'condition');
+      condition();
+      boundary(['AND', 'OR', 'THEN'], 'WHEN condition', false, 'cond');
+    }
+    expect('THEN');
+    const operations = matched ? ['UPDATE', 'DELETE'] : ['INSERT'];
+    if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${production}: missing ${operations.map((w) => `'${w}'`).join(' or ')} after 'THEN'.` });
+    }
+    slotTypo(i, operations, "after 'THEN'");
+    if (eat('UPDATE')) {
+      // `UPDATE` and `INSERT` alone are valid in data lake Relational Engine
+      if (tx(i) === '=' || tx(i + 1) === '=' || tx(i + 1) === '.') commit(['SET'], production);
+      if (!isWord(i, 'SET')) {
+        slotTypo(i, ['SET'], "after 'UPDATE'");
+        throw BAIL;
+      }
+      setAssignments('MERGE');
+    } else if (eat('INSERT')) {
+      if (!insertValues('MERGE')) throw BAIL;
+    } else {
+      expect('DELETE');
+    }
+    finish('MERGE operation');
+  };
+
+  /**
+   * A `MERGE` into `target` from its `USING` at `i`. Its parts, the source with the `ON` condition and each branch, are
+   * checked on their own: after a mistake, or syntax that is not modelled, checking goes on with the next branch
+   * (`HANA-SYN-025` item 8). The last issue ends the statement; the ones before it are reported here.
+   */
+  const mergeStatement = (target: string): void => {
+    const end = lim;
+    const starts = [i];
+    let depth = 0;
+    for (let k = i; k < end; k++) {
+      const x = T[k].text;
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') depth--;
+      else if (isWord(k, 'CASE')) k = Math.max(k, caseExpressionEnd(T, k, end));
+      else if (depth === 0 && isWord(k, 'WHEN') && isWord(isWord(k + 1, 'NOT') ? k + 2 : k + 1, 'MATCHED')) starts.push(k);
+    }
+    let last: Stop | null = null;
+    starts.forEach((start, part) => {
+      const source = part === 0;
+      i = start;
+      lim = starts[part + 1] ?? end;
+      try {
+        mergeBranchKeywords();
+        try {
+          if (source) mergeSource(target);
+          else mergeBranch();
+        } catch (e) {
+          if (!(e instanceof Bail)) throw e;
+          i = start;
+          mergeCaseExpressions(source);
+          skipped.push([start, lim]);
+        }
+      } catch (e) {
+        if (!(e instanceof Stop) || priorDiagnostic) throw e;
+        if (last) report(last.issue);
+        last = e;
+        const { tokIdx, endTokIdx = tokIdx, checkedTo = tokIdx } = e.issue;
+        skipped.push([Math.max(tokIdx, endTokIdx, checkedTo) + 1, lim]);
+      }
+    });
+    lim = end;
+    if (last) throw last;
+    i = end;
+  };
+
   const statement = (scope: StatementScope): void => {
     const w = up(i);
     ddlEndsStatement = false;
@@ -2567,31 +2698,7 @@ export function createClauseHooks(
         eat('INTO');
         missingDmlTarget(`${w} statement`);
         targetName();
-        const target = i - 1;
-        if (tx(i) === '(' && !queryGroupAt(i)) {
-          const skippedBefore = skipped.length;
-          insertColumns();
-          // A column list holds names only and is followed by the values or the query; any other group holds values,
-          // unless the values or the query follow it (a broken column list: `t () VALUES ()`, `(a KEY) VALUES (...)`)
-          const columns = skipped.length === skippedBefore;
-          const listFollows = isWord(i, 'VALUES') || isWord(i, 'SELECT') || isWord(i, 'WITH') || tx(i) === '(';
-          if (!columns && !listFollows) {
-            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: target, message: `Incomplete ${w} statement: missing 'VALUES' after '${tx(target)}'.`, insert: { afterTok: target, text: ' VALUES' } });
-          }
-          if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
-            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${w} statement: missing a VALUES list or a query after ')'.` });
-          }
-          // `INSERT INTO t (a, b) (1, 2)`: a value list right after the column list
-          if (columns && tx(i) === '(' && !queryGroupAt(i)) {
-            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${w} statement: missing 'VALUES' after ')'.`, insert: { afterTok: i - 1, text: ' VALUES' } });
-          }
-        }
-        if (!isWord(i, 'VALUES') && !isWord(i, 'SELECT') && !isWord(i, 'WITH') && tx(i) !== '(') {
-          slotTypo(i, ['VALUES', 'SELECT'], `after the ${w} target`);
-        }
-        if (eat('VALUES')) {
-          if (tx(i) !== '(') valuesWithoutParens(`${w} statement`);
-          primary();
+        if (insertValues(w)) {
           if (w !== 'INSERT') {
             if (eat('WHERE')) {
               condition();
@@ -2614,14 +2721,6 @@ export function createClauseHooks(
       }
       case 'UPDATE': {
         ddlEndsStatement = true;
-        /** `SET a = 1 b = 2`: a column and its `=` right after a complete value start the next assignment (`HANA-SYN-023`). */
-        const setTargetAfterValue = (): void => {
-          if (!isNameTok(i) || KEYWORDS.has(up(i))) return;
-          let k = i + 1;
-          while (tx(k) === '.' && (tok(k + 1)?.type === 'word' || tok(k + 1)?.type === 'qident')) k += 2;
-          if (tx(k) !== '=') return;
-          throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${tx(i)}' in SET list.`, insertCommaAfter: i - 1 });
-        };
         i++;
         targetName();
         const aliasAt = i;
@@ -2635,21 +2734,7 @@ export function createClauseHooks(
           updateWithoutSet();
           throw BAIL;
         }
-        expect('SET');
-        // `SET` before the end, a clause word or `,`: the first assignment is missing (`SET (<subquery>)` is the other form)
-        if (atEnd() || [';', ','].includes(tx(i)) || BLOCK_STOPS.has(up(i)) || ['WHERE', 'FROM', 'WITH'].includes(up(i))) {
-          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: "Incomplete UPDATE statement: missing an assignment after 'SET'." });
-        }
-        for (;;) {
-          if (tx(i) === '(') throw BAIL;
-          targetName();
-          expect('=');
-          expr(0);
-          setTargetAfterValue();
-          boundary([',', 'FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS], 'SET assignment', false, 'expr');
-          if (!eat(',')) break;
-          listComma(['FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS]);
-        }
+        setAssignments('UPDATE');
         if (isWord(i, 'FROM')) {
           missingFromSource(i++);
           for (;;) {
@@ -2679,8 +2764,8 @@ export function createClauseHooks(
         return;
       }
       case 'MERGE': {
-        // `MERGE INTO <target> [PARTITION (<n>)] [[AS] <alias>] USING <source> ON <condition> ...`; `MERGE DELTA` is
-        // another statement. In the branches, only the headers and the `CASE` expressions are checked; the rest is long tail.
+        // `MERGE INTO <target> [PARTITION (<n>)] [[AS] <alias>] USING <source> ON <condition> <branches>`; `MERGE DELTA` is
+        // another statement.
         if (!isWord(i + 1, 'INTO')) throw BAIL;
         ddlEndsStatement = true;
         i += 2;
@@ -2693,9 +2778,8 @@ export function createClauseHooks(
         }
         const targetAlias = alias(['USING'], 'MERGE target', false);
         if (isWord(i, 'USING')) {
-          mergeBranchKeywords();
-          mergeCaseExpressions(mergeSource(targetAlias ?? target));
-          throw BAIL;
+          mergeStatement(targetAlias ?? target);
+          return;
         }
         // `MERGE INTO t ON ...`, `MERGE INTO t x s ON ...`: no clause but `USING` follows the target and its alias
         const t = tok(i);
@@ -4608,6 +4692,7 @@ export function createClauseHooks(
     // A statement with a diagnostic is still parsed for its recovered hierarchy-call issues, but its boundary
     // error is dropped: it is likely a cascade of the existing diagnostic.
     const prior = hasDiagnosticIn(start, end);
+    priorDiagnostic = prior;
     lim = end;
     i = start;
     soft = [];
