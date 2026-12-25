@@ -300,6 +300,9 @@ Both generate `src/sql/schema-objects.ts` (`npm run build:reference-catalogs`). 
       "arguments": [{ "min": 1, "max": 34 }, { "min": 0, "max": "precision" }],  // in order, all mandatory; passed on to the SQL type
       "optionalArguments": true,                    // the arguments may be left out (SRID of a spatial type, length of String)
       "platforms": ["XSC", "XSA", "HDI"], "source": "..." }
+  ],
+  "otherDatabaseTypes": [                           // types SAP HANA does not have, with exactly one counterpart without arguments
+    { "name": "INT8", "type": "BIGINT", "source": "..." }  // type: a name of `types` on every platform; the QuickFix of HANA-SYN-046
   ]
 }
 ```

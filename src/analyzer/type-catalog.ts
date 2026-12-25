@@ -426,3 +426,15 @@ export const CDS_TYPES: readonly CdsTypeEntry[] = [
   {"name":"hana.TEXT","platforms":["XSA","HDI"]},
   {"name":"hana.BINTEXT","platforms":["XSA","HDI"]},
 ];
+
+/** Types of other databases with exactly one counterpart in SAP HANA, by name (`syntax-rules.md` `HANA-SYN-046`). */
+export const OTHER_DATABASE_TYPES: ReadonlyMap<string, string> = new Map([
+  ['BINARY_DOUBLE', 'DOUBLE'],
+  ['BINARY_FLOAT', 'REAL'],
+  ['DATETIME2', 'TIMESTAMP'],
+  ['IMAGE', 'BLOB'],
+  ['INT2', 'SMALLINT'],
+  ['INT4', 'INTEGER'],
+  ['INT8', 'BIGINT'],
+  ['SMALLFLOAT', 'REAL'],
+]);

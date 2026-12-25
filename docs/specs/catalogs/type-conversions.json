@@ -309,5 +309,23 @@
     { "name": "hana.BINTEXT", "platforms": ["XSA", "HDI"],
       "source": "SAP HANA Core Data Services (CDS) Reference, \"CDS Entity Syntax Options in XS Advanced\" § technical configuration",
       "note": "Listed with the CDS types of multi-store tables, without a SQL type." }
+  ],
+  "otherDatabaseTypes": [
+    { "name": "BINARY_DOUBLE", "type": "DOUBLE",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Oracle to SAP HANA Data Type Mapping\"" },
+    { "name": "BINARY_FLOAT", "type": "REAL",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Oracle to SAP HANA Data Type Mapping\"" },
+    { "name": "DATETIME2", "type": "TIMESTAMP",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Microsoft SQL Server to SAP HANA Data Type Mapping\"" },
+    { "name": "IMAGE", "type": "BLOB",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Microsoft SQL Server to SAP HANA Data Type Mapping\"" },
+    { "name": "INT2", "type": "SMALLINT",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Data Type Mapping\"" },
+    { "name": "INT4", "type": "INTEGER",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Data Type Mapping\"" },
+    { "name": "INT8", "type": "BIGINT",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Camel Informix to SAP HANA Data Type Mapping\"" },
+    { "name": "SMALLFLOAT", "type": "REAL",
+      "source": "SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, \"Camel Informix to SAP HANA Data Type Mapping\"" }
   ]
 }
