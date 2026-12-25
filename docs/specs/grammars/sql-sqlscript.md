@@ -373,25 +373,49 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 | :--- | :--- |
 | A part of a qualified name, unless `(` follows the last part; the name before `.*`, `.(` or a library member | `t.`**`type`**, **`data`**`.orders`, **`type`**`.*`, **`lib`**`:f()` |
 | An operand of a select list, `WHERE`, `HAVING`, `ON`, `GROUP BY`, `ORDER BY`, `PARTITION BY` of a window, `SET` or `VALUES`, between two tokens that only an operand can stand between (the test of `HANA-LINT-415`, `docs/specs/diagnostics/type-rules.md` §16) | `SELECT `**`date`**`, n`, `WHERE `**`type`**` = 1` |
-| The argument of `CAST`, of a user-defined function, and of a built-in function outside a query; a filter or an index in `[...]`; an item of `GROUPING SETS` | `RANGE (YEAR(`**`date`**`))`, `t[`**`type`**` < 5]` |
-| The text of a search function with `IN` | `SCORE('x' IN `**`content`**` EXACT)` |
+| The argument of `CAST`, of a user-defined function, and of a built-in function outside a query; a filter or an index in `[...]`; an item of `GROUPING SETS`, `ROLLUP` or `CUBE`, also after their options (`BEST`, `WITH TOTAL`, `STRUCTURED RESULT`, `PREFIX`) | `RANGE (YEAR(`**`date`**`))`, `t[`**`type`**` < 5]` |
+| The columns that a search function names after `IN`, alone or in a list with search options | `SCORE('x' IN `**`content`**` EXACT)`, `GROUP_SCORE('x' IN (`**`text`**` FUZZY MINIMAL SCORE 0.7))` |
 | An alias of a select item, a table reference or a `WITH` query, with or without `AS` | `SUM(n) AS `**`key`**, `FROM t `**`source`**` WHERE` |
-| An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, `ROW (...)`, `COLUMNS (...)` of `JSON_TABLE`, `PERIOD FOR ... (...)`, `MASK (...)`, `LEVELS (...)`, `PRELOAD (...)`, `ADD \| ALTER \| DROP (...)`, `:lt.(...)`, the columns of an index, a view (and its parameters) or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
+| An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, `ROW (...)`, `COLUMNS (...)` of `JSON_TABLE`, `PERIOD FOR ... (...)`, `MASK (...)`, `LEVELS (...)`, `PRELOAD (...)`, `ADD \| ALTER \| DROP (...)`, `:lt.(...)`, `LOAD t (...)`, the first argument of `:lt.SEARCH(...)`, the partitions of `DROP PARTITION WITH NAME (...)`, the columns of an index, of each table of `STATISTICS ON`, a view (and its parameters) or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
 | A column or parameter of `WITH ANNOTATIONS (...)`; a column of `XMLTABLE` after its `COLUMNS`; a key of a JSON object in `{...}` | `COLUMN `**`key`**` SET 'a' = 'b'`, `COLUMNS `**`date`**` DATE PATH 'd'`, `VALUES ({`**`type`**`: 1})` |
 | An association that `WITH ASSOCIATIONS (...)` passes on, with its qualifier, and its alias | `WITH ASSOCIATIONS (o.`**`key`**` AS `**`type`**`)` |
 | The label of an argument; the label of a block and its repetition after `END` | `SET (`**`LOCATION`**` => 'worker')`, **`load`**`: BEGIN` |
 | The object of `ALTER`, `DROP`, `RENAME ... TO`, `SET SCHEMA` and `COMMENT ON`, when its kind is one of catalog role `drop-name-noun`, `CLASS`, `DATABASE`, `EXCHANGER`, `FILTER`, `MAPPING`, `POLICY`, `PROVIDER`, `SOURCE` or `WORKSPACE`; a constraint; a library variable or routine. A keyword counts as the name only when the end, `(`, `,` or a word that follows a name comes next (`DROP TABLE type;`, not `CREATE TABLE TYPE t`) | `DROP TABLE `**`type`**`;`, `ALTER TABLE `**`key`**` ADD (...)` |
 | The users and roles after `TO` and `FROM` of `GRANT` and `REVOKE`, and the object after their `ON` | `GRANT SELECT ON t TO `**`user`** |
+| The names of administration statements and options in the list below | `GRANT `**`key`**` TO u`, `FOR SAML PROVIDER `**`text`** |
+| The mapper, the group and the reducer of `MAP_REDUCE`, the mapper of `MAP_MERGE` | `MAP_REDUCE(t, `**`type`**`(t.a) GROUP BY b AS `**`key`**`, r(key.b, key))` |
 | The transition row or table of a trigger; the cursor of `WHERE CURRENT OF`; the targets of `SELECT ... INTO` | `REFERENCING NEW ROW `**`key`** |
 | A database object (§3.4.7), an argument of `CALL` that is a name alone, a local symbol (§3.4.5) | `CALL p (`**`result`**`)` |
 
 The block of an `SQL FUNCTION` (§4.1b) is a table reference. The reader keeps the clauses of the query around it from its `BEGIN` to the matching `END` and goes on with them there, so the word after `END` or `END AS` is an alias (`END AS `**`type`**` WHERE`) under the same conditions as after a table name. `WHERE`, `ORDER BY`, a set operator or `FOR UPDATE` after the `END` stays a keyword.
 
+**Administration statements and options.** The words before these names leave no other reading. `TO`, `DEFAULT` and the `LEVEL` of an audit policy stay keywords there.
+
+| Statement | Names |
+| :--- | :--- |
+| `GRANT` and `REVOKE` without `ON` | Each item that is one name: a role. The privileges `EXPORT` and `IMPORT` are none, and neither is a privilege of several words (`ROLE ADMIN`) |
+| `GRANT \| REVOKE \| ALTER \| DROP \| CREATE STRUCTURED PRIVILEGE` | The privilege. The same words as an audited action, or before `CHECK`, announce no name |
+| `FOR { JWT \| LDAP \| SAML \| X509 } PROVIDER`, `CONDITION PROVIDER`, `COLUMN PROVIDER` | The provider or the procedure |
+| `[ON] REMOTE SOURCE`, `AT <source>.'<path>'` | The remote source |
+| `CONNECT RESTRICTION` | The restrictions, in a list with or without parentheses. An item that starts with `IP`, `AUTHENTICATION` or `APPLICATION` and its values has no name |
+| `SET ROLEGROUP`, `SET USERGROUP`, `ON \| SET \| MATCH SCHEMA`, `OWNED BY`, `CREATE SCHEMA SYNONYM s FOR`, `CONNECT ... PASSWORD` | The group, the schema or the user |
+| `ALTER SYSTEM ... USER`; `PLACEMENT (...)` and `UNSET (...)` of `ALTER SYSTEM ALTER TABLE PLACEMENT` | The users; the parameters without a value |
+| `BACKUP ... FOR`, `RECOVER ... FOR` | The database |
+| `FOR SELECT ON` of a structured filter, privilege or column mask | The objects |
+| `TABLE GROUP g ... ADD \| REMOVE \| MATCH TABLE`, `REFRESH VIEW`, `LOAD`, `UNLOAD` | The tables or the view. `LOAD TABLE t` is a statement of the data lake Relational Engine |
+| `CLIENTSIDE ENCRYPTION ON WITH` | The column encryption key |
+| `WITH HINT (ROUTE_BY(...), ROUTE_BY_CARDINALITY(...))` | The tables |
+| `WITH DEFAULT FILTER` of an association | The operands of its condition |
+
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "GRANT Statement (Access Control)", "ALTER USER Statement (Access Control)", "CREATE USERGROUP Statement (Access Control)", "ALTER USERGROUP Statement (Access Control)", "CREATE STRUCTURED FILTER Statement (Data Definition)", "CREATE STRUCTURED PRIVILEGE Statement (Access Control)", "CREATE STRUCTURED COLUMN MASK Statement (Data Definition)", "CREATE TABLE GROUP Statement (Data Definition)", "ALTER TABLE GROUP Statement (Data Definition)", "REFRESH STATISTICS Statement (Data Definition)", "LOAD Statement (Data Manipulation)", "UNLOAD Statement (Data Manipulation)" § Syntax
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE SCHEMA Statement (Data Definition)", "CREATE SCHEMA SYNONYM Statement (Data Definition)", "CONNECT Statement (Session Management)", "ALTER SYSTEM {START|STOP|SAVE|CLEAR} KERNEL PROFILER Statement (System Management)", "ALTER SYSTEM ALTER TABLE PLACEMENT Statement (System Management)", "BACKUP DATA Statement (Backup and Recovery)", "RECOVER DATABASE Statement (Backup and Recovery)", "SELECT Statement (Data Manipulation)" § Syntax
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Map Reduce Operator", "Map Merge Operator", "Search in Table Variables"
+
 **`CASE JOIN`.** Its `CASE` is no expression (`docs/specs/diagnostics/syntax-rules.md` `HANA-SYN-025` item 7): the operands of the `WHEN` and `ON` conditions and the names after `RETURN` are columns, the name after the `FROM` of each branch is a table reference (§3.4.7), and the word after `END` or `END AS` is an alias under the same conditions as after a table name.
 
 **Association lists.** Each `,` of `WITH ASSOCIATIONS (...)` starts another association, not another table reference as in a `FROM` list. An association names a database object only after `JOIN`, so the `MANY`, `TO` and `ONE` before it are keywords in every association of the list, and an association without `JOIN` names no table.
 
-Every other word stays undecided: it is a keyword, or a name at a place that the table does not list (a connection restriction, a structured filter). The renaming drill (`docs/specs/diagnostics/conformance-harness.md` §4) measures how many names stay undecided and lists those of the samples and fixtures.
+Every other word stays undecided: it is a keyword, or a name at a place that the tables do not list. A table type named like a built-in type (`IN it_rows date`) is that type. The renaming drill (`docs/specs/diagnostics/conformance-harness.md` §4) measures how many names stay undecided and lists those of the samples and fixtures.
 
 **Tokens.**
 
@@ -1566,7 +1590,7 @@ ordinality            ::= column_name "FOR" "ORDINALITY" | "UNNEST" "(" ... ")" 
 | Context | Phrases (each word is a keyword only next to the neighbour shown) |
 | :--- | :--- |
 | Import / export `[XSA]` `[HDI]` `[CLOUD]` | `CSV\|PARQUET\|JSON\|CONTROL FILE`, `FILE` before `'` or `COLUMN LIST`, `THREADS` before a number, `WITH CREDENTIAL` (not a CTE: not before `(` or `AS`), `CREDENTIAL` before `'`, `PSE` after a string, `MANAGED PSE`, `ERROR LOG`, `TOKEN EXCHANGE[R]`, `TARGET` before `'`, `IMPORT DATA INTO STATISTICS` |
-| Backup and recovery `[XSC]` `[XSA]` `[HDI]` | `ACCESS USING FILE`, `DATA\|LOG\|CATALOG PATH`, `CATALOG BACKINT`, `UNTIL LOG POSITION <n> AT VOLUME`, `CLEAR LOG`, `SOURCE` before `'`, `UNTIL` before `'`, `TIMESTAMP` or `FOREVER` |
+| Backup and recovery `[XSC]` `[XSA]` `[HDI]` | `BACKUP\|RECOVER DATA`, `ACCESS USING FILE`, `USING FILE` before `(` and a string, `DATA\|LOG\|CATALOG PATH`, `CATALOG BACKINT`, `UNTIL LOG POSITION <n> AT VOLUME`, `CLEAR LOG`, `SOURCE` before `'`, `UNTIL` before `'`, `TIMESTAMP` or `FOREVER` |
 | Users, providers, PSEs, keys | `ENABLE\|DISABLE PASSWORD [LIFETIME]\|SAML\|X509\|JWT\|LDAP\|KERBEROS\|PROVIDER\|DELTA\|[A]SYNCHRONOUS REPLICA\|USER CREATION\|ROLE ADMIN`, `ENABLE\|DISABLE` before `PROCEDURE` or `;`, `FOR SAML\|JWT\|X509\|LDAP [PROVIDER]` (not the loop `FOR ldap IN` / `AS`), `USERGROUP <name>` after `LDAP`, `STANDARD`, `RESTRICTED`, `PRINCIPALS` or `,`, `LDAP GROUP` before `'`, `VALID UNTIL`, `VALID FROM` before `'` or `NOW`, `FORCE PASSWORD CHANGE\|REBUILD`, `FORCE` before `;`, `RESET` before `CONNECT ATTEMPTS`, `TRAIL TYPE`, `RETENTION` or `;`, `APPLICATION USER`, `APPLICATIONUSER <name> APPLICATION`, `ADD\|DROP PROVIDER\|CERTIFICATE`, `ENCRYPTED WITH KEYPAIR`, `COLUMN PROVIDER` |
 | Result caches | `STATIC\|DYNAMIC [RESULT] CACHE [ENTRY]`, `RESULT CACHE [ENTRY]`, `ADD\|ALTER\|DROP CACHE`, `CACHE` before `RETENTION`, `NAME`, `ENTRY` or a number (sequence `CACHE 100`), `RETENTION` before a number or after `SET` (not `SET retention =`), `ENTRY` after a string before `(`, `WITH RESULT VIEW`, `STRUCTURED RESULT`, region `#variable-cache` |
 | Replicas, extended storage, tenants | `ADD\|DROP\|ALTER\|MOVE\|FINALIZE\|CANCEL\|ASYNCHRONOUS\|SYNCHRONOUS REPLICA`, `REPLICA` before `AT`, `PARTITION`, `GROUP` or `NAME`, `LIKE <table> REPLICA`, `ADD\|DROP\|ALTER\|EMPTY FILE <name>` and the next `FILE <name>` of the list, `LOCAL\|SOURCE\|SYSTEM\|LINKED DATABASE`, `AT DATABASE`, `DATABASE PROCEDURE`, `SYSTEM USER PASSWORD`, `REMOVE` before `'`, `FALLBACK SNAPSHOT`, `LOG ENCRYPTION`, `ENCRYPTION\|MANAGEMENT CONFIGURATION`, `SYSTEM REPLICATION`, `REMOTE HOST`, `LOCATION` before `'` or `('` |

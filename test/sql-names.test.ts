@@ -196,6 +196,85 @@ test('sql names: the words of a statement head are no names', () => {
   }
 });
 
+test('sql names: roles, providers, restrictions and schemas of administration statements', () => {
+  for (const [sql, expected] of [
+    ['GRANT type, s.key TO u', ['type:object', 's:object', 'key:object', 'u:object']],
+    ['GRANT EXPORT, IMPORT, ROLE ADMIN, text TO u', ['text:object', 'u:object']],
+    ['GRANT SELECT, EXECUTE ON p TO u', ['p:object', 'u:object']],
+    ['GRANT OPERATOR ON USERGROUP admin TO u', ['admin:object', 'u:object']],
+    ['GRANT CREATE REMOTE SOURCE, CREATE SAML PROVIDER TO enable', ['enable:object']],
+    ['GRANT CREATE SCHEMA TO enable', ['enable:object']],
+    ['GRANT CREATE ANY ON SCHEMA date TO u', ['date:object', 'u:object']],
+    ['GRANT LINKED DATABASE ON REMOTE SOURCE key TO u', ['key:object', 'u:object']],
+    ['GRANT STRUCTURED PRIVILEGE type TO u', ['type:object', 'u:object']],
+    ['CREATE USER u WITH IDENTITY ANY FOR SAML PROVIDER text', ['u:definition', 'text:object']],
+    ['ALTER USERGROUP g DROP CONNECT RESTRICTION a, key', ['g:object', 'a:object', 'key:object']],
+    ["ALTER USERGROUP g ADD CONNECT RESTRICTION (IP '1', APPLICATION DENY 'x', application APPLICATION 'x')", ['g:object', 'application:object']],
+    ['ALTER USERGROUP g DROP CONNECT RESTRICTION ALL', ['g:object']],
+    ['CREATE ROLE r SET ROLEGROUP type', ['r:definition', 'type:object']],
+    ['ALTER USER u SET USERGROUP DEFAULT', ['u:object']],
+    ['ALTER USER key DEACTIVATE USER NOW', ['key:object']],
+    ['CREATE SCHEMA s OWNED BY system', ['s:definition', 'system:object']],
+    ['CREATE SCHEMA SYNONYM s FOR system', ['s:object', 'system:object']],
+    ['CREATE OR REPLACE SCHEMA SYNONYM type FOR system', ['type:object', 'system:object']],
+    ['CONNECT system PASSWORD secret', ['system:object']],
+    ['ALTER SYSTEM START KERNEL PROFILER USER system MEMORY LIMIT 1', ['system:object']],
+    ["ALTER SYSTEM ALTER TABLE PLACEMENT (SCHEMA_NAME => 'S') UNSET (LOCATION)", ['SCHEMA_NAME:label', 'LOCATION:label']],
+    ["BACKUP DATA FOR type USING FILE ('x')", ['type:object']],
+    ['BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT', []],
+    // the words of an audit policy
+    ['CREATE AUDIT POLICY p AUDITING ALL CREATE TABLE ON SCHEMA type LEVEL INFO', ['p:object', 'type:object']],
+    ['CREATE AUDIT POLICY p AUDITING ALL CREATE SAML PROVIDER, DROP SAML PROVIDER LEVEL INFO', ['p:object']],
+    ['CREATE AUDIT POLICY p AUDITING ALL DROP STRUCTURED PRIVILEGE LEVEL INFO', ['p:object']],
+    ['CREATE AUDIT POLICY p AUDITING ALL DROP PSE LEVEL INFO TRAIL TYPE TABLE RETENTION 180', ['p:object']],
+  ] as const) {
+    assert.deepEqual(names(sql), expected, sql);
+  }
+});
+
+test('sql names: filters, table groups, statistics, partitions and hints', () => {
+  for (const [sql, expected] of [
+    ['CREATE STRUCTURED FILTER f FOR SELECT ON type, s.key WHERE date = 1', ['f:object', 'type:object', 's:object', 'key:object', 'date:column']],
+    ['CREATE STRUCTURED FILTER f FOR SELECT ON v CONDITION PROVIDER text', ['f:object', 'v:object', 'text:object']],
+    ['CREATE STRUCTURED COLUMN MASK m FOR SELECT ON v COLUMN PROVIDER text', ['v:object', 'text:object']],
+    ['ALTER VIEW v ADD STRUCTURED PRIVILEGE CHECK', ['v:object']],
+    ['CREATE TABLE GROUP language ADD TABLE t, key', ['language:object', 't:object', 'key:object']],
+    ['ALTER TABLE GROUP g SET MATCH SCHEMA type', ['g:object', 'type:object']],
+    ['REFRESH VIEW date ANONYMIZATION', ['date:object']],
+    ['REFRESH STATISTICS ON t (a) EXACT, key (type) HAVING TYPE SIMPLE', ['t:object', 'a:column', 'key:object', 'type:column']],
+    ['CREATE STATISTICS ON t (a) TYPE SIMPLE REFRESH TYPE MANUAL', ['t:object', 'a:column']],
+    ['ALTER TABLE t DROP PARTITION WITH NAME (key)', ['t:object', 'key:column']],
+    ['CREATE TABLE t (a INT CLIENTSIDE ENCRYPTION ON WITH key RANDOM)', ['t:definition', 'a:column', 'key:object']],
+    ["CREATE VIRTUAL TABLE t AT text.'/lake/' AS PARQUET", ['t:definition', 'text:object']],
+    ['LOAD type (key, date); UNLOAD key PARTITION (1)', ['type:object', 'key:column', 'date:column', 'key:object']],
+    ['LOAD TABLE t (a)', ['t:definition', 'a:column']],
+    ['ALTER TABLE t (a INT) UNLOAD PRIORITY 5', ['t:object', 'a:column']],
+    ['SELECT a FROM t WITH HINT (ROUTE_BY(type), ROUTE_TO(1))', ['a:column', 't:object', 'type:object']],
+    ['CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (JOIN u ON u.a = a WITH DEFAULT FILTER type = 1 AND key > 2, JOIN w ON w.a = a)',
+      ['v:definition', 'a:column', 't:object', 'u:object', 'u:column', 'a:column', 'a:column', 'type:column', 'key:column', 'w:object', 'w:column', 'a:column', 'a:column']],
+  ] as const) {
+    assert.deepEqual(names(sql), expected, sql);
+  }
+  assert.deepEqual(objects('REFRESH STATISTICS ON t (a), s.u (b)'), ['relation=t', 'relation=s.u']);
+});
+
+test('sql names: search lists, grouping sets with options, MAP_MERGE and MAP_REDUCE', () => {
+  for (const [sql, expected] of [
+    ["SELECT GROUP_SCORE('x' IN (text FUZZY MINIMAL SCORE 0.7, key EXACT)) FROM t", ['text:column', 'key:column', 't:object']],
+    ['SELECT a FROM t GROUP BY GROUPING SETS BEST 3 LIMIT 2 WITH TOTAL ((type), (b)), key ORDER BY date', ['a:column', 't:object', 'type:column', 'b:column', 'key:column', 'date:column']],
+    ['SELECT a FROM t GROUP BY GROUPING SETS STRUCTURED RESULT WITH OVERVIEW PREFIX #p ((type))', ['a:column', 't:object', 'type:column']],
+    ['n = :lt.SEARCH((key, date), (1, 2))', ['key:column', 'date:column']],
+    ['n = :lt.SEARCH(key, 1)', ['key:column']],
+    ['x = MAP_MERGE(:lt, type(:lt.a))', ['type:object', 'a:column']],
+    ['x = MAP_REDUCE(:lt, type(:lt.a) GROUP BY day, date AS key, s.text(key.day, key, :n))',
+      ['type:object', 'a:column', 'day:column', 'date:column', 'key:alias', 's:object', 'text:object', 'key:column', 'day:column', 'key:alias']],
+    ['x = MAP_REDUCE(:lt, type(', ['type:object']],
+    ['SELECT a FROM t WHERE b = 1 AND NOT offset = 0', ['a:column', 't:object', 'b:column', 'offset:column']],
+  ] as const) {
+    assert.deepEqual(names(sql), expected, sql);
+  }
+});
+
 test('sql names: block labels, cursors and the members of a library', () => {
   assert.deepEqual(names('key: BEGIN a = 1; END key;'), ['key:label', 'key:label']);
   assert.deepEqual(names('UPDATE t SET a = 1 WHERE CURRENT OF type').slice(-1), ['type:object']);
