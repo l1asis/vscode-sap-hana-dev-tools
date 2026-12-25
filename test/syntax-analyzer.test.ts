@@ -1394,6 +1394,51 @@ test('HANA-SYN-028: SQLScript routine header, USING, block declaration ordering,
   assert.equal(unreachDiags.length, 2);
   assert.ok(unreachDiags.every((d) => d.severity === 'warning' && d.tags?.includes('unnecessary')));
 
+  // A CONTINUE handler of the block, or of one around it, may catch a SIGNAL: the next statement runs
+  const afterSignal = (handler: string, signal: string): number =>
+    syn28(
+      'hanasql',
+      `DO BEGIN
+         DECLARE late CONDITION FOR SQL_ERROR_CODE 10002;
+         DECLARE early CONDITION FOR SQL_ERROR_CODE 10003;
+         DECLARE other CONDITION;
+         DECLARE ${handler} BEGIN END;
+         IF 1 = 1 THEN ${signal}; SELECT 1 AS n FROM dummy; END IF;
+       END;`
+    ).filter((d) => d.message.startsWith('Unreachable')).length;
+  for (const [handler, signal] of [
+    ['CONTINUE HANDLER FOR SQLEXCEPTION', 'SIGNAL SQL_ERROR_CODE 10001'],
+    ['CONTINUE HANDLER FOR SQL_ERROR_CODE 10003, SQL_ERROR_CODE 10001', "SIGNAL SQL_ERROR_CODE 10001 SET MESSAGE_TEXT = 'late'"],
+    ['CONTINUE HANDLER FOR late', 'SIGNAL late'],
+    ['CONTINUE HANDLER FOR late', 'SIGNAL SQL_ERROR_CODE 10002'],
+    ['CONTINUE HANDLER FOR SQL_ERROR_CODE 10002', 'SIGNAL "LATE"'],
+    ['CONTINUE HANDLER FOR early, late', 'SIGNAL late'],
+    // The code of the condition is not known
+    ['CONTINUE HANDLER FOR other', 'SIGNAL late'],
+    ['CONTINUE HANDLER FOR late', 'SIGNAL other'],
+    ['CONTINUE HANDLER FOR late', 'SIGNAL undeclared'],
+  ]) {
+    assert.equal(afterSignal(handler, signal), 0, `${handler}: ${signal}`);
+  }
+  for (const [handler, signal] of [
+    ['CONTINUE HANDLER FOR SQL_ERROR_CODE 10003', 'SIGNAL SQL_ERROR_CODE 10001'],
+    ['CONTINUE HANDLER FOR SQL_ERROR_CODE 10003', 'SIGNAL late'],
+    ['CONTINUE HANDLER FOR early', 'SIGNAL late'],
+    ['CONTINUE HANDLER FOR late', 'SIGNAL SQL_ERROR_CODE 10001'],
+    ['EXIT HANDLER FOR SQLEXCEPTION', 'SIGNAL SQL_ERROR_CODE 10001'],
+    ['CONTINUE HANDLER FOR SQLEXCEPTION', 'RETURN'],
+  ]) {
+    assert.equal(afterSignal(handler, signal), 1, `${handler}: ${signal}`);
+  }
+  // A name means the declaration of the innermost block
+  const shadowed =
+    'DO BEGIN DECLARE c CONDITION FOR SQL_ERROR_CODE 10001; DECLARE CONTINUE HANDLER FOR c BEGIN END; ' +
+    'BEGIN DECLARE c CONDITION FOR SQL_ERROR_CODE 10002; SIGNAL c; SELECT 1 AS n FROM dummy; END; END;';
+  assert.equal(syn28('hanasql', shadowed).length, 1);
+  // A handler whose block has ended catches nothing
+  const ended = 'DO BEGIN BEGIN DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END; END; SIGNAL SQL_ERROR_CODE 10001; SELECT 1 AS n FROM dummy; END;';
+  assert.equal(syn28('hanasql', ended).length, 1);
+
   // 7. Negative checks: complex valid SAP HANA SQLScript must yield 0 diagnostics
   const validComplexProc = `
     CREATE PROCEDURE "demo::complex_proc" (IN iv_flag INT, OUT ov_res INT)

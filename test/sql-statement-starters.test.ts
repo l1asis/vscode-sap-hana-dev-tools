@@ -143,6 +143,32 @@ test('HANA-SYN-041: valid imperative statements, assignments, labels and pragmas
   assert.deepEqual(starterDiags('hanasql', lib), []);
 });
 
+test('HANA-SYN-041: MAP_REDUCE is a statement when its reducer is a procedure', () => {
+  const call = 'MAP_REDUCE(:lt_calls, split_calls(:lt_calls.day) GROUP BY day AS g, sum_calls(g.day, g, lt_days))';
+  const inBlock = (statement: string): string => `DO BEGIN\n  DECLARE lt_days TABLE (day DATE, calls INT);\n  lt_calls = SELECT day FROM calls;\n  ${statement}\nEND;`;
+  for (const statement of [`${call};`, `${call} WITH HINT (MAP_REDUCE_CONCURRENCY(4));`, `IF 1 = 1 THEN ${call}; END IF;`]) {
+    assert.deepEqual(syntaxDiags('hanasql', inBlock(statement)), [], statement);
+  }
+
+  // Negative: outside a block, without its arguments, and the operator that takes only a table function
+  assert.deepEqual(blamed(`${call};`, starterDiags('hanasql', `${call};`)), ['MAP_REDUCE']);
+  for (const [statement, name] of [['MAP_REDUCE;', 'MAP_REDUCE'], ['MAP_MERGE(:lt_calls, split_calls(:lt_calls.day));', 'MAP_MERGE']]) {
+    assert.deepEqual(blamed(inBlock(statement), starterDiags('hanasql', inBlock(statement))), [name], statement);
+  }
+  // A missing `;` before it, whatever the statement before is; after `=` it is a value
+  for (const before of ['lt_a = SELECT day FROM calls', 'SELECT day FROM calls AS c', 'SELECT day FROM calls WHERE day = 1', 'DECLARE n INT = 1', 'CALL p(1)', 'IF 1 = 1 THEN COMMIT; END IF']) {
+    const text = `DO BEGIN\n  ${before}\n  ${call.replaceAll(':lt_calls', 'calls')};\nEND;`;
+    const d = syntaxDiags('hanasql', text);
+    assert.deepEqual(d.map((x) => x.ruleId), ['HANA-SYN-025'], before);
+    assert.deepEqual(blamed(text, d), ['MAP_REDUCE'], before);
+  }
+  assert.deepEqual(syntaxDiags('hanasql', 'DO BEGIN\n  lt_a =\n    MAP_REDUCE(calls, split_calls(calls.day) GROUP BY day AS g, f_sum(g.day, g));\nEND;'), []);
+  // Mistakes around the statement are still reported
+  const missing = inBlock(`${call}\n  SELECT day FROM :lt_days;`);
+  assert.deepEqual(syntaxDiags('hanasql', missing).map((d) => d.ruleId), ['HANA-SYN-025']);
+  assert.deepEqual(syntaxDiags('hanasql', inBlock(`${call.replace('g, lt_days', 'g, , lt_days')};`)).map((d) => d.ruleId), ['HANA-SYN-024']);
+});
+
 test('HANA-SYN-041: blocks nested inside statements and trigger / library bodies', () => {
   const sqlFunction = [
     'SELECT SUM(a) FROM SQL FUNCTION RETURNS TABLE (a INT)',

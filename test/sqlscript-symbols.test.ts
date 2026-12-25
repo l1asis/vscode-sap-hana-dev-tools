@@ -393,6 +393,35 @@ test('row 7: bare whole arguments of CALL and EXEC ... USING are writes', () => 
   assert.equal(table.roles.get(at(text, 'p_y')), 'object');
 });
 
+test('row 7: the output tables of a MAP_REDUCE statement are writes', () => {
+  for (const hint of ['', ' WITH HINT (MAP_REDUCE_CONCURRENCY(2))']) {
+    const text = proc(
+      [
+        '  DECLARE g INT = 1;',
+        '  MAP_REDUCE(calls, split_calls(calls.day, :g) GROUP BY day AS g, demo.sum_calls(g.day, g, iv_min, ot_days, lt_new))' + hint + ';',
+        '  ot_rest = SELECT day FROM :lt_new;',
+      ].join('\n'),
+      'IN iv_min INT, OUT ot_days TABLE (day DATE), OUT ot_rest TABLE (day DATE)'
+    );
+    const table = resolveSqlScriptSymbols(text);
+    expectOcc(table, 'ot_days', 1, 7, 'definite', 'write');
+    // Not declared: the statement binds it, as `CALL` does
+    expectOcc(table, 'lt_new', 0, 1, 'definite', 'write');
+    expectOcc(table, ':lt_new', 0, 2, 'definite', 'read');
+    // A reducer has no scalar outputs
+    expectOcc(table, 'iv_min', 1, 6, 'definite', 'read');
+    // Negative: the input table and the reducer are database objects, and `g` is the group, not the variable
+    expectNone(table, 'calls,');
+    expectNone(table, 'sum_calls');
+    assert.equal(table.roles.get(at(text, 'sum_calls')), 'object');
+    for (const group of ['g, demo', 'g.day', 'g, iv_min']) expectNone(table, group);
+    expectOcc(table, ':g)', 0, 2, 'definite', 'read');
+  }
+  // The assigned form has a table function as the reducer: its arguments are read
+  const assigned = proc('  ot_days = MAP_REDUCE(calls, split_calls(calls.day) GROUP BY day AS g, f_sum(g.day, g, iv_min));', 'IN iv_min INT, OUT ot_days TABLE (day DATE)');
+  expectOcc(resolveSqlScriptSymbols(assigned), 'iv_min', 1, 6, 'definite', 'read');
+});
+
 test('row 8: cursor names', () => {
   const text = proc([
     '  DECLARE CURSOR c_o FOR SELECT id FROM orders;',

@@ -135,6 +135,10 @@ interface BlockScope {
   terminatedBy: string;
   handlerKind: 'EXIT' | 'CONTINUE' | null;
   readonly seenConditions: Set<string>;
+  /** The error codes that the handlers of the block catch; `undefined` for one that may catch any code. */
+  readonly caughtCodes: Set<string | undefined>;
+  /** The conditions that the block declares, with their error codes (`undefined` without one). */
+  readonly conditionCodes: Map<string, string | undefined>;
   firstMemberStart?: number;
   /** Start offset of the block's first `DECLARE ... HANDLER` (the target of a misplaced declaration). */
   firstHandlerStart?: number;
@@ -193,6 +197,11 @@ function calleeLibraryMember(codeTokens: readonly Token[], k: number): { readonl
 
 function wordUpper(tok: Token | undefined): string {
   return tok && tok.type === 'word' ? tok.text.toUpperCase() : '';
+}
+
+/** The name of a condition as SAP HANA compares it: upper case unless quoted. */
+function conditionName(tok: Token): string {
+  return tok.type === 'qident' ? tok.text.slice(1, -1).replace(/""/g, '"') : tok.text.toUpperCase();
 }
 
 function isSimpleIdOrIdent(tok: Token | undefined): boolean {
@@ -827,6 +836,23 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
   };
 
   /**
+   * The error code of the condition at `k` (`SQL_ERROR_CODE <n>`, or a name that an open block of the routine declares with
+   * a code), or `undefined` when it is not known.
+   */
+  const errorCodeAt = (k: number, scopeStack: readonly BlockScope[]): string | undefined => {
+    const tok = codeTokens[k];
+    if (wordUpper(tok) === 'SQL_ERROR_CODE') return codeTokens[k + 1]?.text;
+    if (!tok) return undefined;
+    const name = conditionName(tok);
+    for (let s = scopeStack.length - 1; s >= 0; s--) {
+      const { conditionCodes, isRoutineRoot } = scopeStack[s];
+      if (conditionCodes.has(name)) return conditionCodes.get(name);
+      if (isRoutineRoot) break;
+    }
+    return undefined;
+  };
+
+  /**
    * Parses `DECLARE [EXIT | CONTINUE] HANDLER FOR <cond_list>` starting at `FOR`,
    * validates scope handler kind conflicts and duplicates, and returns token index of handler body start.
    */
@@ -873,6 +899,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       const condUp = wordUpper(condTok);
       let condKey: string | undefined;
       let condDisplay: string | undefined;
+      const code = errorCodeAt(j, scopeStack);
 
       if (condUp === 'SQLEXCEPTION') {
         condKey = 'SQLEXCEPTION';
@@ -893,6 +920,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       }
 
       if (condKey && condDisplay && curScope) {
+        curScope.caughtCodes.add(code);
         if (curScope.seenConditions.has(condKey)) {
           emitDiag(condTok, 'HANA-SYN-028', `Duplicate condition handler for '${condDisplay}' in this scope.`);
         } else {
@@ -938,7 +966,23 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       terminatedBy: '',
       handlerKind: null,
       seenConditions: new Set<string>(),
+      caughtCodes: new Set(),
+      conditionCodes: new Map(),
     });
+  };
+
+  /**
+   * `true` when a `CONTINUE` handler of an open block of the routine may catch the `SIGNAL` at `k`: the statement after it
+   * runs then. Only two known, different error codes do not match.
+   */
+  const mayContinueAfterSignal = (k: number): boolean => {
+    const code = errorCodeAt(k + 1, scopeStack);
+    for (let s = scopeStack.length - 1; s >= 0; s--) {
+      const { handlerKind, caughtCodes, isRoutineRoot } = scopeStack[s];
+      if (handlerKind === 'CONTINUE' && (!code || caughtCodes.has(code) || caughtCodes.has(undefined))) return true;
+      if (isRoutineRoot) break;
+    }
+    return false;
   };
 
   /** The `END` at `endTok` closes `scope`, the body of a table function without a `RETURN` of a table. */
@@ -978,6 +1022,8 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     scope.terminatedBy = '';
     scope.handlerKind = null;
     scope.seenConditions.clear();
+    scope.caughtCodes.clear();
+    scope.conditionCodes.clear();
   };
 
   const embedded = sqlFunctionBlocks(codeTokens);
@@ -1603,6 +1649,10 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       } else {
         topScope.phase = BlockPhase.DECL;
       }
+      if (nextTok && wordUpper(codeTokens[i + 2]) === 'CONDITION') {
+        const hasCode = wordUpper(codeTokens[i + 3]) === 'FOR' && wordUpper(codeTokens[i + 4]) === 'SQL_ERROR_CODE';
+        topScope.conditionCodes.set(conditionName(nextTok), hasCode ? codeTokens[i + 5]?.text : undefined);
+      }
       reportConstantTables(i + 1);
       atStmtStart = false;
       i++;
@@ -1795,8 +1845,10 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
 
     // Terminator keywords (`RETURN`, `SIGNAL`, `RESIGNAL`, `BREAK`, `CONTINUE`)
     if (TERMINATOR_KEYWORDS.has(up) && notAssigned) {
-      topScope.terminated = true;
-      topScope.terminatedBy = up;
+      if (up !== 'SIGNAL' || !mayContinueAfterSignal(i)) {
+        topScope.terminated = true;
+        topScope.terminatedBy = up;
+      }
       atStmtStart = false;
       i++;
       continue;

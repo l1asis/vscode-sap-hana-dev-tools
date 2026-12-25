@@ -198,7 +198,7 @@ END;
 - **Severity:** `error`, on the name.
 - **Messages:** `'zz' is not declared: declare it with DECLARE before assigning a value to it.` and `'zz' is not declared: declare it, or add a parameter, before using it.`
 - **Reads that are not reported:**
-  - a name that the routine writes without a declaration (an assignment, an `INTO` list, a multiple assignment, a whole argument of a `CALL`): the write is the finding, or the name is a table variable. An argument written `:<name>` counts too: `CALL p(:lt_in, :lt_out)` binds the output table `lt_out`. The same holds for a table variable that a later statement declares;
+  - a name that the routine writes without a declaration (an assignment, an `INTO` list, a multiple assignment, a whole argument of a `CALL`): the write is the finding, or the name is a table variable. An argument written `:<name>` counts too: `CALL p(:lt_in, :lt_out)` binds the output table `lt_out`, and so do the arguments of the reducer of a `MAP_REDUCE` statement (`sql-intellisense.md` §8.3), but not its input table and the arguments of its mapper. The same holds for a table variable that a later statement declares;
   - a loop variable after its loop;
   - a bare name alone on the right side of an assignment, unless the target is declared with a built-in scalar type, and a bare name after `RETURN` or as an argument of a user-defined function or a `CALL`: it may name a table;
   - a name that a statement after a missing `;` declares or writes, since that statement is read as part of the one before it: a `DECLARE`, a `FOR` loop, an `INTO` list, a procedure call, or `<name> =` on a new line. The missing `;` is the finding (`syntax-rules.md` `HANA-SYN-025`);

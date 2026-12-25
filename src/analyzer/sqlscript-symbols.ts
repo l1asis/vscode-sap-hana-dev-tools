@@ -134,7 +134,7 @@ export interface SqlScriptSymbolDetail {
 }
 
 /** The statement behind a write (§8.8 last write). */
-export type SqlScriptWriteSource = 'SELECT ... INTO' | 'FETCH ... INTO' | 'EXEC ... INTO' | 'CALL' | 'EXEC ... USING' | 'FOR';
+export type SqlScriptWriteSource = 'SELECT ... INTO' | 'FETCH ... INTO' | 'EXEC ... INTO' | 'CALL' | 'MAP_REDUCE' | 'EXEC ... USING' | 'FOR';
 
 export interface SqlScriptSymbol {
   readonly id: number;
@@ -905,7 +905,7 @@ class Resolver {
   /**
    * The names that a statement at `k` declares or writes, also when it did not read as one because the `;` before it is
    * missing: `DECLARE`, `FOR <name>`, `INTO`, the whole arguments of a `CALL`, and on a new line `<name> =` and a call without
-   * `CALL`.
+   * `CALL`. The arguments of `MAP_REDUCE` itself are read: its reducer binds the outputs.
    */
   private mayWrite(k: number): number[] {
     const list = (from: number): number[] => {
@@ -920,7 +920,7 @@ class Resolver {
     if (w === 'DECLARE') return list(this.up(k + 1) === 'CURSOR' ? k + 2 : k + 1);
     if (w === 'INTO') return list(k + 1);
     if (w === 'FOR') return this.isName(k + 1) && this.is(k + 2, /^(?:IN|AS)$/) ? [k + 1] : [];
-    const startsLine = this.startsLine(k);
+    const startsLine = w !== 'MAP_REDUCE' && this.startsLine(k);
     if (w === 'CALL' || startsLine) {
       let open = w === 'CALL' ? k + 1 : k;
       if (startsLine && (this.text(k + 1) === '=' || this.text(k + 1) === ':=')) return [k];
@@ -1539,6 +1539,10 @@ class Resolver {
     const w = this.up(i);
 
     if (this.assignment(i, end)) return end;
+    if (w === 'MAP_REDUCE' && this.text(i + 1) === '(') {
+      this.mapReduce(i, end);
+      return end;
+    }
     // A procedure call without `CALL`: `demo.p_load(:a, lt_out);`, `"SCHEMA"."lib::proc"(...)`, `lib:check(...)`.
     if (this.isBareCall(i, end)) {
       this.call(i, end);
@@ -1785,6 +1789,38 @@ class Resolver {
       this.argument(a, b, 'CALL', statement, statement?.end, { callee, index, parameter, ...(site ? { site } : {}) });
     });
     if (site) this.calls.push(site);
+  }
+
+  /**
+   * `MAP_REDUCE(<input>, <mapper>(...) GROUP BY ... AS <alias>, <reducer>(...))` as a statement: the reducer is a
+   * procedure, and its bare whole arguments are the output tables (§8.3 row 7). `<alias>` names the group.
+   */
+  private mapReduce(i: number, end: number): void {
+    const [, mapper, reducer] = this.segments(i + 2, this.matchClose(i + 1, end));
+    const open = reducer ? this.objectName(reducer[0]) : end;
+    const as = mapper ? mapper[1] - 2 : end;
+    if (!reducer || this.text(open) !== '(' || this.up(as) !== 'AS' || !this.isName(as + 1)) {
+      this.walk(i + 2, end, 'imperative');
+      return;
+    }
+    this.walk(i + 2, as, 'imperative');
+    const alias = normalizeSqlScriptName(this.code[as + 1]);
+    const statement = this.span(i, end - 1);
+    const close = this.matchClose(open, end);
+    for (const [a, b] of this.segments(open + 1, close)) {
+      if (!this.isName(a) || (b - a > 1 && this.text(a + 1) !== '.')) {
+        this.walk(a, b, 'imperative');
+        // `:lt_out` may bind an output table, as in a `CALL`
+        if ((b - a === 1 && this.t(a)?.type === 'var') || (b - a === 2 && this.isColonQident(a))) this.writesUndeclared(this.code[b - 1]);
+        continue;
+      }
+      if (normalizeSqlScriptName(this.code[a]) === alias) continue;
+      const sym = this.lookupBare(a);
+      if (b - a > 1 || (sym && this.hasScalarType(sym))) this.walk(a, b, 'imperative');
+      else if (sym) this.record(sym, a, 7, 'definite', 'write', false, { via: 'MAP_REDUCE', effectiveAt: statement?.end });
+      else this.declare('table-variable', a, this.root, { definition: statement, boundByCall: true });
+    }
+    this.walk(close + 1, end, 'imperative');
   }
 
   /** One argument of `CALL` or `EXEC ... USING`; returns the symbol it names when it is a whole name. */

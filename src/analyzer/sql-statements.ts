@@ -117,6 +117,11 @@ export interface SqlStatementOptions {
   readonly isHeuristic?: (d: AnalyzerDiagnostic) => boolean;
 }
 
+/** `tokens[i]` starts `MAP_REDUCE(...)`, which is a statement when its reducer is a procedure with output tables. */
+export function isMapReduceCall(tokens: readonly Token[], i: number): boolean {
+  return tokens[i]?.type === 'word' && tokens[i].text.toUpperCase() === 'MAP_REDUCE' && tokens[i + 1]?.text === '(';
+}
+
 /** Returns `true` when `tokens[i]` starts an imperative assignment / method-call target. */
 export function isImperativeTarget(tokens: readonly Token[], i: number): boolean {
   const t = tokens[i];
@@ -1238,6 +1243,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     } else {
       if (SQL_STATEMENT_STARTERS.has(w) || SQLSCRIPT_STATEMENT_STARTERS.has(w)) return;
       if (isImperativeTarget(T, i)) return;
+      if (isMapReduceCall(T, i)) return;
       if (w === 'END' || w === 'ELSE' || w === 'ELSEIF' || w === 'WHEN') return; // block structure (HANA-SYN-020)
     }
     if (tok.text === '(' && (up(i + 1) === 'SELECT' || up(i + 1) === 'WITH' || text(i + 1) === '(')) return;

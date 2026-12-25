@@ -446,6 +446,8 @@ test('variable hover: last write above, but not from the statement being read', 
   assert.ok(!/Last/.test(hoverMd(hoverProc, ':lv_tax *', 2)!));
   const linked = 'CREATE PROCEDURE p () AS BEGIN\n  DECLARE i INT = 0;\n  FOR i IN 1 .. 3 DO\n    SELECT 1 FROM DUMMY;\n  END FOR;\n  SELECT :i FROM DUMMY;\nEND;';
   assert.match(hoverMd(linked, ':i FROM', 2)!, /\(DECLARE\) :i INT = 0\n```\n\nLast write above, line 3: the `FOR` loop$/);
+  const reduced = 'DO BEGIN\n  DECLARE lt_days TABLE (day DATE);\n  MAP_REDUCE(calls, split_calls(calls.day) GROUP BY day AS g, sum_calls(g.day, g, lt_days));\n  SELECT day FROM :lt_days;\nEND;';
+  assert.match(hoverMd(reduced, ':lt_days', 2)!, /Last write above, line 3: an output of `MAP_REDUCE`$/);
 });
 
 test('variable hover: scopes, cut values, and what gets no variable card', () => {

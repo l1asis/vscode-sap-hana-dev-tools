@@ -137,6 +137,7 @@ const VIA_TEXT: Readonly<Record<string, string>> = {
   'FETCH ... INTO': '`FETCH ... INTO`',
   'EXEC ... INTO': '`EXEC ... INTO`',
   CALL: 'an argument of `CALL`',
+  MAP_REDUCE: 'an output of `MAP_REDUCE`',
   'EXEC ... USING': 'an argument of `EXEC ... USING`',
   FOR: 'the `FOR` loop',
 };
