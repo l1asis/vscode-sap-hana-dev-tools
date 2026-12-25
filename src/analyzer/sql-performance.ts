@@ -168,6 +168,22 @@ function qualifiers(side: readonly Token[]): Set<string> {
 const isCalculated = (side: readonly Token[]): boolean =>
   side.some((t, i) => (t.type === 'op' && ARITHMETIC_OPS.has(t.text)) || (isIdent(t) && side[i + 1]?.text === '('));
 
+/**
+ * `side` without the content of its subqueries: `(SELECT ...)` and `(WITH ...)` become `()`. A subquery is a query of its
+ * own, so its columns, operators and calls are no part of the comparison around it (§3 `HANA-PERF-011`, `HANA-PERF-012`).
+ */
+function withoutSubqueries(side: readonly Token[]): readonly Token[] {
+  const out: Token[] = [];
+  for (let i = 0; i < side.length; i++) {
+    out.push(side[i]);
+    if (side[i].text !== '(' || (!isWord(side[i + 1], 'SELECT') && !isWord(side[i + 1], 'WITH'))) continue;
+    const close = matchClose(side, i);
+    if (close === -1) break;
+    i = close - 1;
+  }
+  return out;
+}
+
 /** Whether a side is only `ident(.ident)*`. */
 function isPlainColumn(side: readonly Token[]): boolean {
   if (side.length === 0 || side.length % 2 === 0) return false;
@@ -307,7 +323,9 @@ function checkPredicates(toks: readonly Token[], out: AnalyzerDiagnostic[]): voi
     let reportedOr = false;
     for (const c of comps) {
       const span = { start: c.tokens[0].start, end: c.tokens[c.tokens.length - 1].end };
-      const joinPredicate = hasColumnRef(c.left) && hasColumnRef(c.right);
+      const left = withoutSubqueries(c.left);
+      const right = withoutSubqueries(c.right);
+      const joinPredicate = hasColumnRef(left) && hasColumnRef(right);
 
       // HANA-PERF-011
       if (cond.kind === 'ON' && cond.outerJoin && joinPredicate) {
@@ -324,12 +342,12 @@ function checkPredicates(toks: readonly Token[], out: AnalyzerDiagnostic[]): voi
       }
 
       // HANA-PERF-012
-      if (cond.kind === 'ON' && joinPredicate && c.op === '=' && (isCalculated(c.left) || isCalculated(c.right))) {
+      if (cond.kind === 'ON' && joinPredicate && c.op === '=' && (isCalculated(left) || isCalculated(right))) {
         push(out, 'HANA-PERF-012', 'information',
           'Join predicate computes a value from columns. Intermediate results are materialized; compare plain columns, for example through a generated column.',
           span.start, span.end);
       } else if (cond.kind !== 'ON') {
-        const multiTable = [c.left, c.right].some((s) => isCalculated(s) && qualifiers(s).size >= 2);
+        const multiTable = [left, right].some((s) => isCalculated(s) && qualifiers(s).size >= 2);
         if (multiTable) {
           push(out, 'HANA-PERF-012', 'information',
             'Filter expression combines columns of several tables on one side of the comparison, which leaves a filter above a cross product. Move terms to the other side so that each side refers to one table.',
