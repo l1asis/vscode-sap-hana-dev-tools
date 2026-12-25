@@ -2467,7 +2467,7 @@ A cursor is declared by `DECLARE CURSOR`, or by `CURSOR` between `AS` and `BEGIN
   - `UPDATE` and `DELETE ... WHERE CURRENT OF <name>`;
   - row 3 for a cursor of row 4 or 5;
   - rows 4 and 5 when the text after `FOR` has a syntax error (`HANA-SYN-*`), such as a missing `;`;
-  - what follows a common table expression (`WITH q AS (...) DELETE ...`), and a function call, a string or an unknown word after `FOR`;
+  - what follows a common table expression (`WITH q AS (...) DELETE ...`), and a function call, a string or an unknown word after `FOR` (a misspelled `SELECT` there is `HANA-SYN-021`);
   - names that two declarations of one scope share, and routines with `##IF` / `##ifdef`.
 
 ```sql
