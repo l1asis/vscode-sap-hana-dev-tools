@@ -10,6 +10,7 @@
 import type { Token } from '../formatter/tokenizer';
 import { tokensWithin } from '../formatter/token-search';
 import { firstSelect } from './query-shape';
+import { namesErrorCode } from './sqlscript-handlers';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
   normalizeSqlScriptName,
@@ -309,16 +310,11 @@ class CursorChecker {
   // ---- HANA-LINT-426 (§27) -----------------------------------------------------------------------------------------
 
   private state(flow: SqlScriptCursorFlow, use: SqlScriptCursorUse, open: boolean): void {
-    if (open === (use.verb === 'FETCH') || this.handles(flow, open ? '1304' : '1354')) return;
+    if (open === (use.verb === 'FETCH') || namesErrorCode(this.code, flow.routine, open ? '1304' : '1354')) return;
     const name = this.text.slice(use.start, use.end);
     if (use.verb === 'FETCH') this.add('HANA-LINT-426', 'error', use, `Cursor '${name}' is not open at this FETCH: open it first with OPEN ${name}.`);
     else if (use.verb === 'OPEN') this.add('HANA-LINT-426', 'error', use, `Cursor '${name}' is already open at this OPEN: close it first with CLOSE ${name}.`);
     else this.add('HANA-LINT-426', 'warning', use, `Cursor '${name}' is already open, and this FOR loop opens it, too: remove the OPEN, or close the cursor first.`);
-  }
-
-  /** `true` when the routine names the error code in a condition or handler: it expects the error. */
-  private handles({ routine }: SqlScriptCursorFlow, code: string): boolean {
-    return tokensWithin(this.code, routine.start, routine.end).some((t, k, all) => t.text === code && all[k - 1]?.text.toUpperCase() === 'SQL_ERROR_CODE');
   }
 }
 

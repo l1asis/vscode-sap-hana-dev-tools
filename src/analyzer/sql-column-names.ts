@@ -12,7 +12,8 @@
  * select list, and the numbers of columns of a union and of a view. It hands every query to `sql-grouping.ts` for
  * `HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, with what its names stand for. A name without a
  * qualifier that several tables have is `HANA-LINT-421` (`ambiguous-columns.ts`). The values and the query of an
- * `INSERT`, `UPSERT` or `REPLACE` go to `table-inserts.ts` for `HANA-LINT-412`.
+ * `INSERT`, `UPSERT` or `REPLACE` go to `table-inserts.ts` for `HANA-LINT-412`, and the values of `UPDATE` to
+ * `null-writes.ts` for `HANA-LINT-427`.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §16, §21, §22. Pure TypeScript, no `vscode` import.
  */
@@ -36,6 +37,7 @@ import {
   SELECT_PREFIX_OP_WORDS,
   SET_OPERATORS,
 } from './keyword-sets';
+import { NullWriteChecker, type WrittenTable } from './null-writes';
 import { cteColumns, queryColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryShape, type QuerySource, type ResultColumns, type SelectItem, type SelectShape } from './query-columns';
 import { fromSources, isAlias, isQuery, readCtes, readQuery, readSelect, readSource } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
@@ -143,6 +145,7 @@ class ColumnNameChecker {
   /** The tables next to each subquery of a `FROM` clause around the current one, which it does not read without `LATERAL`. */
   private readonly beside: (readonly QuerySource[])[] = [];
   private readonly inserts: TableInsertChecker;
+  private readonly nulls: NullWriteChecker;
 
   constructor(
     private readonly table: SqlScriptSymbolTable,
@@ -154,7 +157,8 @@ class ColumnNameChecker {
     this.queries = new SqlScriptQueries(table, source);
     this.callees = this.queries.callees;
     const count = (a: number, b: number): number | undefined => this.columnCount(readQuery(this.code, a, b) ?? undefined, NO_CTES);
-    this.inserts = new TableInsertChecker(table, platforms, this.callees, this.code, { count, end: (k) => this.queryEnd(k) }, out);
+    this.nulls = new NullWriteChecker(table, this.code, out);
+    this.inserts = new TableInsertChecker(table, platforms, this.callees, this.code, { count, end: (k) => this.queryEnd(k) }, this.nulls, out);
   }
 
   // ---- queries -------------------------------------------------------------------------------------------------------
@@ -501,7 +505,7 @@ class ColumnNameChecker {
         if (!target) return undefined;
         const scope = this.changing([target.source]);
         if (checked) {
-          this.inserts.check({ shown: this.label(target.source), start: target.next, result: this.columnsOf(target.source, scope), object: this.queries.tableOf(target.source) });
+          this.inserts.check({ ...this.written(target.source, scope), start: target.next });
         }
         let j = target.next;
         if (code[j]?.text === '(' && !isQuery(code, j + 1, closeOf(code, j))) {
@@ -614,27 +618,36 @@ class ColumnNameChecker {
     return { source, next: j };
   }
 
+  /** The table `source` that a statement writes, with what is certain of it. */
+  private written(source: QuerySource, scope: Scope): WrittenTable {
+    return { shown: this.label(source), result: this.columnsOf(source, scope), object: this.queries.tableOf(source) };
+  }
+
   /** The assignments `<column> = <value>, ...` of `SET` in `[a, b)`; `values`: the values are checked as well. */
   private assignments(a: number, b: number, scope: Scope, checked: boolean, values: boolean): void {
     const { code } = this;
     if (!checked) return;
+    const [target] = scope.sources;
     for (const [s, e] of splitTop(code, a, b)) {
       let eq = s;
       while (eq < e && code[eq].text !== '=') eq++;
       // `SET (<query>)`
       if (eq >= e || code[s].text === '(') continue;
-      this.assigned(s, eq, scope);
-      if (values) this.expression(eq + 1, e, [scope], 'all', false, false);
+      const column = this.assigned(s, eq, scope);
+      if (!values) continue;
+      if (column && target.ref) this.nulls.check(this.written(target, scope), normalizeNamePart(column.text), column.text, eq + 1, e);
+      this.expression(eq + 1, e, [scope], 'all', false, false);
     }
   }
 
-  /** The column `[a, b)` of the changed table: `c`, or `a.c` with the name or alias of the table. */
-  private assigned(a: number, b: number, scope: Scope): void {
+  /** Checks the column `[a, b)` of the changed table: `c`, or `a.c` with the name or alias of the table; returns its name. */
+  private assigned(a: number, b: number, scope: Scope): Token | undefined {
     const { code } = this;
     const [target] = scope.sources;
-    if (b - a === 3 && code[a + 1].text === '.' && isName(code[a]) && isName(code[a + 2])) {
-      if (sourcesNamed([target], normalizeNamePart(code[a].text)).length === 1) this.listed(code[a + 2], target, scope);
-    } else if (b - a === 1 && isName(code[a])) this.listed(code[a], target, scope);
+    const qualified = b - a === 3 && code[a + 1].text === '.' && isName(code[a]) && isName(code[a + 2]) && sourcesNamed([target], normalizeNamePart(code[a].text)).length === 1;
+    const name = qualified ? code[a + 2] : b - a === 1 && isName(code[a]) ? code[a] : undefined;
+    if (name) this.listed(name, target, scope);
+    return name;
   }
 
   /** The column `name` of the changed table, where nothing but a column of it may stand. */
@@ -908,7 +921,7 @@ class ColumnNameChecker {
 
 /**
  * Adds the `HANA-LINT-415` and `HANA-LINT-419` – `421` findings of `text` to `out` (type-rules.md §16, §20 – §22), and
- * those of `HANA-LINT-412`, `408` and `409` for inserts into tables (§13.4). `source`: the workspace schema index, for
+ * those of `HANA-LINT-412`, `408` and `409` for inserts into tables (§13.4) and of `HANA-LINT-427` (§28). `source`: the workspace schema index, for
  * the tables, views and table functions of other files (§6.4).
  */
 export function checkColumnNames(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {

@@ -254,12 +254,13 @@ export class CdsTypeTable {
   /** The columns of the objects of one name, without what no reader of another file uses. */
   private columnKey(name: string): string {
     const objects = (this.objects.get(name) ?? []).map((o) => this.expand(o));
-    return JSON.stringify(objects.map((o) => [o.columns?.map((c) => [c.name, c.type, c.sqlType ?? null]), o.columnsComplete, o.columnsOrdered]));
+    return JSON.stringify(objects.map((o) => [o.columns?.map((c) => [c.name, c.type, c.sqlType ?? null, c.notNull]), o.columnsComplete, o.columnsOrdered]));
   }
 
-  /** `{ ...from, ...fields }` with the origins `origins` gives from those of `from`. */
+  /** `{ ...from, ...fields }` with the origins `origins` gives from those of `from`; the database does not fill it. */
   private derived(from: IndexedColumn, fields: Partial<IndexedColumn>, origins: (of: ColumnOrigins) => ColumnOrigins): IndexedColumn {
-    const out = { ...from, ...fields };
+    const { generated: _, ...kept } = from;
+    const out = { ...kept, ...fields };
     this.origins.set(out, origins(this.origins.get(from) ?? from.name.split('.').map(() => [])));
     return out;
   }

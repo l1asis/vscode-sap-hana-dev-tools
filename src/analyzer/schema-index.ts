@@ -88,7 +88,7 @@ export interface IndexedColumn {
   readonly notNull: boolean;
   /** A column of a SQL table that a `*` does not give (`HIDDEN`, §2.1). */
   readonly hidden?: true;
-  /** A column of a SQL table that the database fills: `GENERATED ...` or `AS <expression>` (§2.1). */
+  /** A column of a SQL table or CDS entity that the database fills: `GENERATED ...` or an expression (§2.1, §2.4). */
   readonly generated?: true;
   /** The name in the file; absent when the column comes from a string. */
   readonly nameStart?: number;
@@ -1330,7 +1330,7 @@ function parameterKey(params: readonly IndexedParameter[] | undefined, complete:
   return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault, p.order ?? null]), complete !== false];
 }
 
-/** A column list without offsets and `NOT NULL`: what the diagnostics read of it. `keys`: with the key columns. */
+/** A column list without offsets: what the diagnostics read of it. `keys`: with the key and `NOT NULL` columns. */
 const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false): unknown =>
   columns?.map((c) => [
     c.name,
@@ -1339,6 +1339,7 @@ const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false):
     c.typeRef ? [c.typeRef.name, c.typeRef.of === true] : null,
     c.association ? [c.association.target, c.association.elements?.map((e) => [e.path, e.as ?? null]) ?? null] : null,
     keys && c.key,
+    keys && c.notNull,
     c.hidden === true,
     c.generated === true,
   ]) ?? null;
@@ -1373,7 +1374,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     }
   }
   for (const t of content?.types ?? []) {
-    add(t.name, ['type', t.namespace, columnKey(t.columns), t.columnsComplete !== false, columnKey(t.derived && [t.derived])]);
+    add(t.name, ['type', t.namespace, columnKey(t.columns, true), t.columnsComplete !== false, columnKey(t.derived && [t.derived])]);
   }
   for (const e of content?.extensions ?? []) add(splitFullName(e.name).name, ['extension', e.schema, e.name]);
   for (const k of content?.uniqueKeys ?? []) add(splitFullName(k.table.name).name, ['unique', k.table.schema, k.table.name, k.columns]);
