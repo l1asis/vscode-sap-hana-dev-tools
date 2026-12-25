@@ -439,10 +439,10 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Inserting Table Variables into Other Table Variables", "MAP_MERGE Operator"
 
 - **Severity:** `Warning`
-- **AST / Lexical Trigger:** inside `FOR ... DO` / `WHILE ... DO`, an assignment `<v> = <query>` whose query contains `UNION` (with or without `ALL`) at its top level, and one of whose branches is `SELECT <columns> FROM :<v>`, with `*` or a list of columns and without any other clause: the rows of `<v>` stay, and the other branches add to them. A branch that reads `:<v>` in a join, with a `WHERE` or in an expression computes rows from it, which `INSERT` cannot do.
+- **AST / Lexical Trigger:** inside `FOR ... DO` / `WHILE ... DO`, an assignment `<v> = <query>` whose query contains `UNION` (with or without `ALL`) at its top level, and one of whose branches is `SELECT [DISTINCT] <columns> FROM :<v>`, in parentheses or not, with `*` or a list of columns and without any other clause: the rows of `<v>` stay, and the other branches add to them. A branch that reads `:<v>` in a join, with a `WHERE` or in an expression computes rows from it, which `INSERT` cannot do.
 - **Diagnostic Span & Message:** `<v> = … UNION`.
   - `UNION ALL`: `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE.`
-  - with a `UNION` without `ALL`: `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE. Both keep duplicates: remove them once, after the loop.`
+  - with a `UNION` without `ALL`, or `DISTINCT` in that branch: `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE. Both keep duplicates: remove them once, after the loop.`
 - **QuickFix:** `Replace with ':<v>.INSERT(:<rows>)'` (preferred), only for the exact forms `<v> = SELECT * FROM :<rows> UNION ALL SELECT * FROM :<v>` and `<v> = SELECT * FROM :<v> UNION ALL SELECT * FROM :<rows>`. A `UNION` without `ALL` also drops duplicates, so it gets no QuickFix. The `INSERT` table variable operator needs matching column types `[XSA]` `[HDI]` `[CLOUD]` (SAP HANA 2.0).
   - **Before:**
 
