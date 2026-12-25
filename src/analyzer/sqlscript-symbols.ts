@@ -18,7 +18,7 @@ import { CE_FUNCTIONS, EXPR_INFIX_DIRECT, HEADER_WORDS, SQL_STATEMENT_STARTERS, 
 import { withoutMacroLines } from './macro-branches';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { endKindWord, isGeneratedRowEnd } from './sql-lexical';
-import { sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
+import { isEndLabelAt, sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
 
 export type SqlScriptSymbolKind =
   | 'parameter'
@@ -1274,6 +1274,7 @@ class Resolver {
           this.expect(open > 0 && open === frames.length - 1);
           while (open > 0 && frames.length > open) close(i + 1);
           i += 2;
+          if (isEndLabelAt(this.code, i)) i++;
         } else {
           this.expect(top().kind === 'begin');
           if (frames.length === 1) break;

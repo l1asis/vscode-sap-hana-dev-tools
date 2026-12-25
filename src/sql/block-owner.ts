@@ -7,7 +7,7 @@
  */
 import { up } from '../analyzer/schema-tokens';
 import { isGeneratedRowEnd, isIdentityCaseAt } from '../analyzer/sql-lexical';
-import { sqlFunctionBlocks, startsHandlerAction, type StatementBlock } from '../analyzer/sql-statements';
+import { isLabelAt, sqlFunctionBlocks, startsHandlerAction, type StatementBlock } from '../analyzer/sql-statements';
 import type { Token } from '../formatter/tokenizer';
 import { nameEnd } from './keyword-forms';
 import { readStructure, type SqlStructure } from './sql-structure';
@@ -157,7 +157,7 @@ function blockStart(code: Tokens, begin: number, head: number): readonly [number
     while (k > 0 && word(k) !== 'DECLARE') k--;
     return [k, begin];
   }
-  return [code[begin - 1]?.text === ':' && code[begin - 2]?.type === 'word' ? begin - 2 : begin, begin + 1];
+  return [isLabelAt(code, begin - 2) ? begin - 2 : begin, begin + 1];
 }
 
 /** The structure of `text`, with the `SQL FUNCTION` blocks in conditions, which the statement walker passes over. */

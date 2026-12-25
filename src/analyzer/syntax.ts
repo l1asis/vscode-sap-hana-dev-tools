@@ -31,6 +31,7 @@ import {
   isDeclaredType,
   isLibraryCallStatement,
   isMapReduceCall,
+  leavesLoopAfterMissingSemicolon,
   opensCompoundAfterMissingSemicolon,
   opensCompoundWithoutKeyword,
   sqlFunctionBlocks,
@@ -3369,6 +3370,7 @@ function checkSqlExpressionsAndClauses(
           (up === 'UPDATE' && !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
           (up === 'DELETE' && !['ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
           opensCompoundAfterMissingSemicolon(codeTokens, i) ||
+          leavesLoopAfterMissingSemicolon(codeTokens, i) ||
           // the `MAP_REDUCE(...)` statement: no clause goes on with it on a new line
           isMapReduceCall(codeTokens, i) ||
           isLibraryCallStatement(codeTokens, i) ||

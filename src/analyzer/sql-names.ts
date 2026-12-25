@@ -35,7 +35,7 @@ import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 import { isJoinCardinalityAt } from './sql-clauses';
 import { isCaseJoinAt } from './sql-lexical';
-import { endsBlockModifier, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
+import { endsBlockModifier, isEndLabelAt, isLabelAt, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
 /**
  * `label`: of an argument (`f(x => 1)`) or a block (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
@@ -504,11 +504,10 @@ class NameReader {
     return code[k].type === 'word' ? this.keyword(k, up(code[k]), top) : k;
   }
 
-  /** `<label>: BEGIN`, `END <label>;`; the word after the `END` of an `SQL FUNCTION` is an alias. */
+  /** `<label>: BEGIN`, `END <label>;`, `END LOOP <label>;`; the word after the `END` of an `SQL FUNCTION` is an alias. */
   private isBlockLabel(k: number): boolean {
     const { code } = this;
-    if (code[k + 1]?.text === ':') return /^(?:BEGIN|LOOP|WHILE|FOR)$/.test(up(code[k + 2]));
-    return code[k + 1]?.text === ';' && up(code[k - 1]) === 'END' && this.top().itemEnd !== k - 1 && this.top().cases === 0 && !/^(?:IF|LOOP|WHILE|FOR|CASE)$/.test(up(code[k]));
+    return isLabelAt(code, k) || (isEndLabelAt(code, k) && this.top().itemEnd !== k - 1 && this.top().cases === 0);
   }
 
   /** `<part>.<part>` outside an object position: a column with its qualifier, a sequence value, or a function. */
