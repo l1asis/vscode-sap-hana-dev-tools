@@ -1220,7 +1220,7 @@ The position comes from a walk over the code tokens before the typed word. It fo
 - **Statement start:** one of these positions, outside parentheses and `CASE`:
   - the first token of the file;
   - after `;` or `BEGIN`;
-  - after a block option (`BEGIN AUTONOMOUS TRANSACTION`, `DO SEQUENTIAL EXECUTION`, and the other `BLOCK_MODIFIERS` of `sql-statements.ts`);
+  - after a block option (`BEGIN AUTONOMOUS TRANSACTION`, `DO SEQUENTIAL EXECUTION`, `THEN SEQUENTIAL EXECUTION`, and the other `BLOCK_MODIFIERS` of `sql-statements.ts`);
   - after `THEN` or `ELSE` of an `IF`, `DO` of a `WHILE` or `FOR`, or `LOOP`.
 
   These words come from the catalog role `compound-boundary-prev`. `THEN` and `ELSE` of a `CASE` expression are no statement start. Neither are `ELSEIF` and `IF`, which a condition follows, nor `DO` at the top level, which the anonymous block's `BEGIN` follows.

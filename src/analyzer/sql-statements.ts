@@ -53,6 +53,15 @@ export const BLOCK_MODIFIERS: ReadonlyArray<readonly [string, string]> = [
   ['AUTONOMOUS', 'TRANSACTION'],
 ];
 
+/**
+ * `tokens[k]` is the last word of a block modifier (`BEGIN SEQUENTIAL EXECUTION`): a statement starts after it, on the same
+ * line or the next, without a `;` before it (`HANA-SYN-020` *Block modifier*).
+ */
+export function endsBlockModifier(tokens: readonly Token[], k: number): boolean {
+  const is = (j: number, word: string): boolean => tokens[j]?.type === 'word' && tokens[j].text.toUpperCase() === word;
+  return BLOCK_MODIFIERS.some(([a, b]) => is(k, b) && is(k - 1, a));
+}
+
 /** `tokens[i]` and the word after it are `SEQUENTIAL EXECUTION`, the one modifier of a branch or loop body. */
 export function isBodyModifier(tokens: readonly Token[], i: number): boolean {
   const is = (k: number, word: string): boolean => tokens[k]?.type === 'word' && tokens[k].text.toUpperCase() === word;
@@ -519,9 +528,9 @@ const CONTINUES_ON_NEXT_LINE = new Set<string>([';', ',', '(', '[', '.', '::', '
 
 /**
  * `tokens[i]` starts a line, and the token before it is no operator, punctuation, word of catalog role
- * `block-end-stop-prev`, pragma or handler header: the statement on the previous line is not continued. The kind word
- * of `END FOR | IF | LOOP | WHILE` (catalog role `end-compound-suffix`) ends its statement. A statement starter here
- * begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
+ * `block-end-stop-prev`, pragma, block modifier or handler header: the statement on the previous line is not continued.
+ * The kind word of `END FOR | IF | LOOP | WHILE` (catalog role `end-compound-suffix`) ends its statement. A statement
+ * starter here begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
  */
 export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number): boolean {
   const tok = tokens[i];
@@ -529,7 +538,8 @@ export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number
   if (!tok || !prev || tok.nlBefore === 0 || prev.type === 'op') return false;
   const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : prev.text;
   const endsCompound = END_COMPOUND_SUFFIXES.has(prevUp) && tokens[i - 2]?.type === 'word' && tokens[i - 2].text.toUpperCase() === 'END';
-  return (endsCompound || !CONTINUES_ON_NEXT_LINE.has(prevUp)) && !endsPragma(tokens, i - 1) && !startsHandlerAction(tokens, i);
+  if (!endsCompound && CONTINUES_ON_NEXT_LINE.has(prevUp)) return false;
+  return !endsPragma(tokens, i - 1) && !endsBlockModifier(tokens, i - 1) && !startsHandlerAction(tokens, i);
 }
 
 /**
