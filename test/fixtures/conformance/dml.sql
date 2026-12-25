@@ -84,3 +84,7 @@ WHEN NOT MATCHED THEN INSERT (order_id, ref) VALUES (s.order_id, SUBSTR_REGEXPR(
 INSERT INTO target SELECT id, amount FROM result;
 UPDATE target SET amount = 0 WHERE id = 1;
 DELETE FROM system.data WHERE id = 1;
+
+-- @case JSON objects as values
+INSERT INTO parcel_docs VALUES ({id: 1, state: 'OPEN', size: {height: 2.5, width: 3}, tags: ['a', 'b'], fragile: TRUE});
+INSERT INTO parcel_docs VALUES ({"id": 2, "state": 'SENT', "note": NULL});

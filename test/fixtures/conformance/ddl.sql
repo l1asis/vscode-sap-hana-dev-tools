@@ -311,3 +311,18 @@ DROP VIEW v_open_orders CASCADE;
 
 -- @case data types that the guides use without listing them
 CREATE COLUMN TABLE baskets (basket_id INTEGER, filled_on DATETIME, fee NUMERIC(6, 2) NOT NULL, note NTEXT NULL);
+
+-- @case annotations of a table, a view and a projection view
+CREATE COLUMN TABLE parcels (id INT, note NVARCHAR(50)) WITH ANNOTATIONS (SET 'team' = 'north', 'floor' = '2' COLUMN id SET 'label' = 'No.' COLUMN note SET 'label' = 'Note');
+CREATE VIEW parcel_list AS SELECT id, note FROM parcels WITH ANNOTATIONS (SET 'team' = 'north' COLUMN id SET 'label' = 'No.', 'unit' = 'x');
+CREATE PROJECTION VIEW parcel_ids AS SELECT id FROM parcels WITH ANNOTATIONS (COLUMN id SET 'label' = 'No.');
+
+-- @case changed annotations of a view
+ALTER VIEW parcel_list WITH ANNOTATIONS (UNSET 'team', 'floor' SET 'owner' = 'south' COLUMN id UNSET 'unit' SET 'label' = 'Number');
+
+-- @case options of a flexible table
+CREATE COLUMN TABLE parcel_props (id INT) WITH SCHEMA FLEXIBILITY (NO RECLAIM DEFAULT DATA TYPE NVARCHAR(100) AUTO DATA TYPE PROMOTION);
+CREATE COLUMN TABLE parcel_tags (id INT) WITH SCHEMA FLEXIBILITY (RECLAIM DEFAULT DATA TYPE * NO AUTO DATA TYPE PROMOTION);
+
+-- @case audited columns of a virtual table
+CREATE VIRTUAL TABLE v_parcels (id INT AUDIT READ, weight DECIMAL(9, 2) AUDIT NONE, note NVARCHAR(50) AUDIT READ) AT "depot_src"."NULL"."DEPOT"."PARCELS" WITH REMOTE;

@@ -1060,3 +1060,36 @@ test('parser: GRANT and REVOKE without ON, a comma or a grantee (HANA-SYN-023, H
     assert.deepEqual(rows(src), [], src);
   }
 });
+
+test('comma check: clauses whose parts have no comma between them (HANA-SYN-023, Keyword lists)', () => {
+  const series = 'SERIES (PERIOD FOR SERIES (d) EQUIDISTANT INCREMENT BY INTERVAL 1 DAY)';
+  const valid = [
+    "ALTER VIEW v WITH ANNOTATIONS (UNSET 'a', 'b' SET 'c' = 'x', 'd' = 'y' COLUMN c1 SET 'e' = 'z' PARAMETER p1 UNSET 'f');",
+    "ALTER TABLE t WITH ANNOTATIONS (COLUMN \"C 1\" SET 'e' = 'z');",
+    "CREATE COLUMN TABLE t (a INT) WITH SCHEMA FLEXIBILITY (RECLAIM NO DEFAULT DATA TYPE AUTO DATA TYPE PROMOTION);",
+    `SELECT AUTO_CORR(v, 8 ${series}) FROM t;`,
+    `SELECT DFT(v, 4 ${series}).REAL FROM t;`,
+    "SELECT a FROM t WITH HINT (VECTOR_INDEX (s.t.c OPTIONS '{}'), COLUMN_VIEW_ESTIMATION (RECORD COUNT));",
+    "SELECT * FROM XMLTABLE (XMLNAMESPACE ('u' AS 'a', 'w' AS 'b' DEFAULT 'x'), '/r' PASSING t.c COLUMNS a INT PATH 'a') AS x;",
+    'INSERT INTO t VALUES ({a: 1, b: {c: :v, d:w}, "e": [1, 2]});',
+    'INSERT INTO t VALUES({a:1,b:NULL});',
+    block('  :lt.DELETE(:a + 1 .. :b);\n  :lt.DELETE(1..2);'),
+    'CREATE VIRTUAL TABLE v (a INT AUDIT READ, b DECIMAL(3, 2) AUDIT NONE, audit INT) AT "s"."d"."o"."t";',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  const missing = (at: string, name = ''): string => `HANA-SYN-023:${at}|Expected ',' before ${name}'${at}'.|Insert ','*`;
+  const broken: Array<[string, string]> = [
+    ["ALTER VIEW v WITH ANNOTATIONS (SET 'a' = 'x' 'b' = 'y');", missing("'b'")],
+    ["ALTER VIEW v WITH ANNOTATIONS (UNSET 'a' 'b');", missing("'b'")],
+    [`SELECT AUTO_CORR(v 8 ${series}) FROM t;`, missing('8')],
+    ['SELECT a FROM t WITH HINT (COLUMN_VIEW_ESTIMATION (RECORD COUNT) NO_CS_JOIN);', missing('NO_CS_JOIN')],
+    ['SELECT a FROM t WITH HINT (ROUTE_TO (1 2));', missing('2')],
+    ["SELECT * FROM XMLTABLE (XMLNAMESPACE ('u' AS 'a' 'w' AS 'b'), '/r' PASSING t.c COLUMNS a INT PATH 'a') AS x;", missing("'w'")],
+    ['INSERT INTO t VALUES ({a: 1 b: 2});', missing('b')],
+    ['INSERT INTO t VALUES ({a: 1} {a: 2});', missing('{')],
+    ['CREATE VIRTUAL TABLE v (a INT AUDIT READ b INT) AT "s"."d"."o"."t";', missing('b', 'column ')],
+    ['CREATE VIRTUAL TABLE v (a INT audit INT) AT "s"."d"."o"."t";', missing('audit', 'column ')],
+  ];
+  for (const [src, expected] of broken) assert.deepEqual(rows(src), [expected], src);
+});
