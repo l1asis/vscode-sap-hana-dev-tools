@@ -18,6 +18,7 @@ import {
   type SqlFunctionEntry,
   type SqlFunctionParamDoc,
   type SqlKeywordEntry,
+  type SqlKeywordForm,
 } from './sql-catalog';
 import { KNOWN_LANGUAGES } from '../analyzer/keyword-sets';
 import { type CaseMode } from '../formatter/options';
@@ -43,6 +44,7 @@ import {
   type WorkspaceCompletion,
 } from './workspace-intellisense';
 import { typeFactsMarkdown } from './type-facts';
+import { keywordFormsAt } from './keyword-forms';
 import { getSqlScriptSymbolHover, getSqlScriptVariables, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
@@ -539,7 +541,15 @@ function previousWordUpper(masked: string, pos: number): string {
   return masked.slice(start, end).toUpperCase();
 }
 
-function formatKeywordMarkdown(entry: SqlKeywordEntry, options?: SqlIntelliSenseOptions): string {
+/**
+ * The card of a keyword, type, constant or system variable (sql-intellisense.md §2.10). `forms`: the forms that fit the
+ * place of the word (§2.11); all of them when left out.
+ */
+function formatKeywordMarkdown(
+  entry: SqlKeywordEntry,
+  options?: SqlIntelliSenseOptions,
+  forms: readonly SqlKeywordForm[] = entry.forms ?? []
+): string {
   const platforms = entry.platforms.map((p) => `\`[${p}]\``).join(' ');
   const label =
     entry.kind === 'type'
@@ -558,9 +568,11 @@ function formatKeywordMarkdown(entry: SqlKeywordEntry, options?: SqlIntelliSense
                 ? 'built-in function'
                 : `${entry.category} keyword`;
   const displayName = entry.kind === 'sysvar' ? `::${entry.name}` : entry.name;
-  const code = entry.syntax?.length ? entry.syntax.join('\n') : displayName;
+  const code = (forms.length > 0 ? forms.map((f) => f.syntax) : (entry.syntax ?? [displayName])).join('\n');
   const parts = [`\`\`\`sql\n${code}\n\`\`\``];
-  if (entry.description) parts.push(entry.description);
+  const fitting = forms.length < (entry.forms?.length ?? 0) ? forms : [];
+  if (fitting.length > 0) parts.push(...fitting.map((f) => f.description));
+  else if (entry.description) parts.push(entry.description);
   const facts = entry.kind === 'type' ? typeFactsMarkdown(entry.name, options?.targetPlatforms) : undefined;
   if (facts) parts.push(facts);
   const category = entry.hintCategory ? ` · ${entry.hintCategory}` : '';
@@ -1029,7 +1041,7 @@ export function getSqlHover(
       const sysvar = SQL_SYSTEM_VARIABLES.find((v) => v.name.toUpperCase() === identUpper);
       if (sysvar) {
         return {
-          markdown: formatKeywordMarkdown(sysvar, options),
+          markdown: formatKeywordMarkdown(sysvar, options, keywordFormsAt(sysvar, text, start)),
           start: start - 2,
           end,
         };
@@ -1133,7 +1145,7 @@ export function getSqlHover(
   if (kw && kw.kind === 'hint' && !isInHintList(masked, start)) return null;
   if (kw) {
     return {
-      markdown: formatKeywordMarkdown(kw, options),
+      markdown: formatKeywordMarkdown(kw, options, keywordFormsAt(kw, text, start)),
       start,
       end,
     };

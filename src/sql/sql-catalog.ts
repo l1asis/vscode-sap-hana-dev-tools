@@ -3,6 +3,14 @@
 
 export type SqlKeywordKind = 'keyword' | 'type' | 'constant' | 'sysvar' | 'pragma' | 'hint' | 'function';
 
+/** One use of a word that has several (sql-intellisense.md §2.11). */
+export interface SqlKeywordForm {
+  readonly syntax: string;
+  readonly description: string;
+  /** Patterns of the places where the form fits. */
+  readonly when: readonly string[];
+}
+
 export interface SqlKeywordEntry {
   readonly name: string;
   readonly kind: SqlKeywordKind;
@@ -14,6 +22,8 @@ export interface SqlKeywordEntry {
   readonly description?: string;
   readonly hintCategory?: string;
   readonly syntax?: readonly string[];
+  /** The forms of a word with several uses, in place of `syntax`. */
+  readonly forms?: readonly SqlKeywordForm[];
   readonly deprecated?: boolean;
 }
 
@@ -351,9 +361,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Keeps duplicate rows in `UNION ALL`. In a comparison, requires it to hold for every value.",
-    "syntax": [
-      "UNION ALL",
-      "<expression> <operator> ALL (<list or subquery>)"
+    "forms": [
+      {
+        "syntax": "UNION ALL",
+        "description": "Keeps the duplicate rows; `UNION` alone removes them.",
+        "when": [
+          "UNION ALL"
+        ]
+      },
+      {
+        "syntax": "<expression> <operator> ALL (<list or subquery>)",
+        "description": "The comparison has to hold for every value of the list or subquery.",
+        "when": [
+          "<operator> ALL",
+          "= ALL"
+        ]
+      }
     ]
   },
   {
@@ -479,8 +502,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "True when both conditions are true. It binds tighter than `OR`.",
-    "syntax": [
-      "<condition> AND <condition>"
+    "forms": [
+      {
+        "syntax": "<condition> AND <condition>",
+        "description": "True when both conditions are true. It binds tighter than `OR`.",
+        "when": [
+          "!BETWEEN .. AND"
+        ]
+      },
+      {
+        "syntax": "<expression> [NOT] BETWEEN <low> AND <high>",
+        "description": "Separates the two ends of the range. Both belong to the range.",
+        "when": [
+          "BETWEEN .. AND",
+          "!ROWS/GROUPS BETWEEN .. AND"
+        ]
+      },
+      {
+        "syntax": "ROWS BETWEEN <start> AND <end>",
+        "description": "Separates the first and the last row of the window frame.",
+        "when": [
+          "ROWS/GROUPS BETWEEN .. AND"
+        ]
+      }
     ]
   },
   {
@@ -495,9 +539,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Attaches key-value pairs to an object, column or parameter.",
-    "syntax": [
-      "ANNOTATE <object> SET '<key>' = '<value>'",
-      "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'"
+    "forms": [
+      {
+        "syntax": "ANNOTATE <object> SET '<key>' = '<value>'",
+        "description": "Attaches a key-value pair to an object.",
+        "when": [
+          "ANNOTATE ... SET",
+          "!ANNOTATE COLUMN"
+        ]
+      },
+      {
+        "syntax": "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'",
+        "description": "Attaches a key-value pair to a column.",
+        "when": [
+          "ANNOTATE COLUMN"
+        ]
+      }
     ]
   },
   {
@@ -528,9 +585,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Makes a view return anonymized data, by k-anonymity or differential privacy for example.",
-    "syntax": [
-      "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
-      "REFRESH VIEW <view> ANONYMIZATION"
+    "forms": [
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
+        "description": "Makes the view return anonymized data, by k-anonymity or differential privacy for example.",
+        "when": [
+          "WITH ANONYMIZATION"
+        ]
+      },
+      {
+        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
+        "description": "Computes the anonymized data of the view, which can be read only after that.",
+        "when": [
+          "REFRESH VIEW ... ANONYMIZATION"
+        ]
+      }
     ]
   },
   {
@@ -561,9 +630,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Client application, for example in connect restrictions, or the encryption of application data.",
-    "syntax": [
-      "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
-      "ALTER SYSTEM APPLICATION ENCRYPTION ..."
+    "forms": [
+      {
+        "syntax": "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
+        "description": "Client applications that a connect restriction allows or denies.",
+        "when": [
+          "APPLICATION ALLOW/DENY",
+          "APPLICATION ("
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM APPLICATION ENCRYPTION ...",
+        "description": "Manages the keys that encrypt application data.",
+        "when": [
+          "APPLICATION ENCRYPTION"
+        ]
+      }
     ]
   },
   {
@@ -594,9 +676,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
-    "syntax": [
-      "<type> ARRAY",
-      "ARRAY(<value>[, <value> ...])"
+    "forms": [
+      {
+        "syntax": "<type> ARRAY",
+        "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
+        "when": [
+          "!ARRAY ("
+        ]
+      },
+      {
+        "syntax": "ARRAY(<value>[, <value> ...])",
+        "description": "Makes an array of the values in parentheses.",
+        "when": [
+          "ARRAY ("
+        ]
+      }
     ]
   },
   {
@@ -704,9 +798,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Records security-relevant actions in the audit trail.",
-    "syntax": [
-      "CREATE AUDIT POLICY <name> AUDITING ...",
-      "ALTER SYSTEM CLEAR AUDIT LOG ..."
+    "forms": [
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING ...",
+        "description": "An audit policy says which actions go to the audit trail.",
+        "when": [
+          "AUDIT POLICY"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR AUDIT LOG ...",
+        "description": "Deletes entries of the audit trail.",
+        "when": [
+          "CLEAR AUDIT LOG"
+        ]
+      }
     ]
   },
   {
@@ -1006,9 +1112,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Keeps results or values in memory for reuse: query results, SQL plans, sequence numbers or hierarchies.",
-    "syntax": [
-      "CREATE SEQUENCE <name> CACHE <n>",
-      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
+    "forms": [
+      {
+        "syntax": "CREATE SEQUENCE <name> CACHE <n>",
+        "description": "Keeps this many numbers of the sequence in memory, ready to be given out.",
+        "when": [
+          "CACHE <number>"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+        "description": "Keeps compiled SQL statements for reuse. `CLEAR` removes those that are not in use.",
+        "when": [
+          "SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "{ STATIC | DYNAMIC } CACHE [RETENTION <minutes>]",
+        "description": "Keeps the result of a view or function. A static cache may be as old as its retention, a dynamic one follows the changes of its tables.",
+        "when": [
+          "STATIC/DYNAMIC CACHE"
+        ]
+      }
     ]
   },
   {
@@ -1070,9 +1195,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Extends the action to dependent objects, or to the rows that refer to a deleted or updated key.",
-    "syntax": [
-      "DROP TABLE <table> CASCADE",
-      "ON DELETE CASCADE"
+    "forms": [
+      {
+        "syntax": "DROP TABLE <table> CASCADE",
+        "description": "Also drops the objects that depend on this one.",
+        "when": [
+          "DROP ... CASCADE",
+          "!STATISTICS ... CASCADE"
+        ]
+      },
+      {
+        "syntax": "ON DELETE CASCADE",
+        "description": "The action on the key also reaches the rows that refer to it.",
+        "when": [
+          "ON DELETE/UPDATE CASCADE"
+        ]
+      }
     ]
   },
   {
@@ -1087,9 +1225,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Returns the value of the first branch that matches, or NULL when none does and there is no `ELSE`.",
-    "syntax": [
-      "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
-      "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END"
+    "forms": [
+      {
+        "syntax": "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
+        "description": "Returns the value of the first branch whose condition is true, or NULL when none is and there is no `ELSE`.",
+        "when": [
+          "CASE WHEN"
+        ]
+      },
+      {
+        "syntax": "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END",
+        "description": "Compares the expression with the value of each branch and returns the result of the first equal one, or NULL when none is and there is no `ELSE`.",
+        "when": [
+          "CASE ... WHEN",
+          "!CASE WHEN",
+          "!END CASE"
+        ]
+      }
     ]
   },
   {
@@ -1199,9 +1351,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Empties a cache, trace or log.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+        "description": "Removes the plans that are not in use from the SQL plan cache.",
+        "when": [
+          "CLEAR SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
+        "description": "Clears the trace files of the given types.",
+        "when": [
+          "CLEAR TRACES"
+        ]
+      }
     ]
   },
   {
@@ -1308,8 +1472,35 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Column of a table. `COLUMN TABLE` stores the data column by column, which suits aggregation and scans of many rows.",
-    "syntax": [
-      "CREATE COLUMN TABLE <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE COLUMN TABLE <table> (<columns>)",
+        "description": "A column table stores its data column by column, which suits aggregation and scans of many rows.",
+        "when": [
+          "COLUMN TABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ADD (<column> <type>[, ...])",
+        "description": "Adds columns to a table. SAP HANA wants the new columns in parentheses and does not accept the word `COLUMN` here.",
+        "when": [
+          "ALTER TABLE <name> ADD COLUMN"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON COLUMN <table>.<column> IS '<text>'",
+        "description": "Sets the comment of a column of a table or view.",
+        "when": [
+          "COMMENT ON COLUMN"
+        ]
+      },
+      {
+        "syntax": "RENAME COLUMN <table>.<old name> TO <new name>",
+        "description": "Gives a column another name.",
+        "when": [
+          "RENAME COLUMN"
+        ]
+      }
     ]
   },
   {
@@ -1559,9 +1750,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Skips to the next iteration of the innermost loop. In `DECLARE CONTINUE HANDLER`, execution goes on after the failed statement.",
-    "syntax": [
-      "CONTINUE",
-      "DECLARE CONTINUE HANDLER FOR <condition> <statement>"
+    "forms": [
+      {
+        "syntax": "CONTINUE",
+        "description": "Skips to the next iteration of the innermost loop.",
+        "when": [
+          "^ CONTINUE"
+        ]
+      },
+      {
+        "syntax": "DECLARE CONTINUE HANDLER FOR <condition> <statement>",
+        "description": "Handles an error and goes on after the failed statement.",
+        "when": [
+          "DECLARE CONTINUE HANDLER"
+        ]
+      }
     ]
   },
   {
@@ -2312,9 +2515,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "For a sequence, starts again after the last number. For a hierarchy, says what to do when a node is its own ancestor.",
-    "syntax": [
-      "[NO] CYCLE",
-      "CYCLE { BREAKUP | ERROR }"
+    "forms": [
+      {
+        "syntax": "[NO] CYCLE",
+        "description": "Starts the sequence again after its last number. With `NO`, there is an error instead.",
+        "when": [
+          "NO CYCLE",
+          "SEQUENCE ... CYCLE",
+          "!CYCLE BREAKUP/ERROR"
+        ]
+      },
+      {
+        "syntax": "CYCLE { BREAKUP | ERROR }",
+        "description": "Says what to do when a node of the hierarchy is its own ancestor.",
+        "when": [
+          "CYCLE BREAKUP/ERROR"
+        ]
+      }
     ]
   },
   {
@@ -2343,10 +2560,30 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "HDI",
       "CLOUD"
     ],
-    "description": "Data of the database, as in `READS SQL DATA` or the space of the data files.",
-    "syntax": [
-      "READS SQL DATA",
-      "ALTER SYSTEM RECLAIM DATA SPACE"
+    "description": "Data of the database, as in `READS SQL DATA` or `CREATE TABLE ... WITH DATA`.",
+    "forms": [
+      {
+        "syntax": "READS SQL DATA",
+        "description": "Declares that the routine only reads data and changes nothing.",
+        "when": [
+          "SQL DATA"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM RECLAIM DATA SPACE",
+        "description": "Reorganizes the memory of the row store.",
+        "when": [
+          "RECLAIM DATA SPACE"
+        ]
+      },
+      {
+        "syntax": "WITH [NO] DATA",
+        "description": "Fills the new table with the rows of its source. With `NO`, the table starts empty.",
+        "when": [
+          "WITH DATA",
+          "WITH NO DATA"
+        ]
+      }
     ]
   },
   {
@@ -2395,9 +2632,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
-    "syntax": [
-      "DATE",
-      "DATE '<YYYY-MM-DD>'"
+    "forms": [
+      {
+        "syntax": "DATE",
+        "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
+        "when": [
+          "!DATE <string>"
+        ]
+      },
+      {
+        "syntax": "DATE '<YYYY-MM-DD>'",
+        "description": "Date literal: a fixed value of the type `DATE`.",
+        "when": [
+          "DATE <string>"
+        ]
+      }
     ]
   },
   {
@@ -2553,8 +2802,46 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
-    "syntax": [
-      "DELETE FROM <table> [WHERE <condition>]"
+    "forms": [
+      {
+        "syntax": "DELETE FROM <table> [WHERE <condition>]",
+        "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
+        "when": [
+          "^ DELETE",
+          "DELETE FROM",
+          "!MATCHED ... THEN DELETE"
+        ]
+      },
+      {
+        "syntax": "WHEN MATCHED [AND <condition>] THEN DELETE",
+        "description": "Deletes the matched row of the merge target.",
+        "when": [
+          "MATCHED ... THEN DELETE"
+        ]
+      },
+      {
+        "syntax": "ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
+        "description": "Says what happens to the referring rows when the row they refer to is deleted.",
+        "when": [
+          "ON DELETE"
+        ]
+      },
+      {
+        "syntax": "GRANT DELETE ON <object> TO <grantee>",
+        "description": "Privilege to delete rows of the object.",
+        "when": [
+          "GRANT/REVOKE DELETE",
+          "GRANT/REVOKE ... , DELETE",
+          "OPTION FOR DELETE"
+        ]
+      },
+      {
+        "syntax": "{ BEFORE | AFTER | INSTEAD OF } DELETE ON <table>",
+        "description": "Trigger event: the trigger runs for each `DELETE` on the table.",
+        "when": [
+          "TRIGGER ... DELETE"
+        ]
+      }
     ]
   },
   {
@@ -2738,9 +3025,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Removes duplicate rows, or aggregates each distinct value once.",
-    "syntax": [
-      "SELECT DISTINCT <columns>",
-      "COUNT(DISTINCT <expression>)"
+    "forms": [
+      {
+        "syntax": "SELECT DISTINCT <columns>",
+        "description": "Removes duplicate rows from the result.",
+        "when": [
+          "SELECT DISTINCT",
+          "SELECT TOP * DISTINCT"
+        ]
+      },
+      {
+        "syntax": "COUNT(DISTINCT <expression>)",
+        "description": "Aggregates each distinct value once.",
+        "when": [
+          "<name> ( DISTINCT"
+        ]
+      }
     ]
   },
   {
@@ -2875,9 +3175,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "A dynamic result cache follows the changes of its tables; a dynamic range partition is split as it fills up.",
-    "syntax": [
-      "ADD DYNAMIC CACHE",
-      "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]"
+    "forms": [
+      {
+        "syntax": "ADD DYNAMIC CACHE",
+        "description": "A dynamic result cache follows the changes of its tables.",
+        "when": [
+          "DYNAMIC CACHE"
+        ]
+      },
+      {
+        "syntax": "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]",
+        "description": "Splits the last range partition as it fills up.",
+        "when": [
+          "PARTITION OTHERS DYNAMIC"
+        ]
+      }
     ]
   },
   {
@@ -3018,9 +3330,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Closes a block, loop, `IF` or `CASE`.",
-    "syntax": [
-      "END",
-      "END { IF | LOOP | WHILE | FOR | CASE }"
+    "forms": [
+      {
+        "syntax": "END",
+        "description": "Closes a block or a `CASE` expression.",
+        "when": [
+          "!END IF/LOOP/WHILE/FOR/CASE"
+        ]
+      },
+      {
+        "syntax": "END { IF | LOOP | WHILE | FOR | CASE }",
+        "description": "Closes the statement that the word after `END` names.",
+        "when": [
+          "END IF/LOOP/WHILE/FOR/CASE"
+        ]
+      }
     ]
   },
   {
@@ -3300,9 +3624,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Exact search in `CONTAINS`, or a join cardinality that promises one match for every row.",
-    "syntax": [
-      "CONTAINS(<columns>, '<search string>', EXACT)",
-      "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>"
+    "forms": [
+      {
+        "syntax": "CONTAINS(<columns>, '<search string>', EXACT)",
+        "description": "Exact search: a value has to contain the search terms as they are written.",
+        "when": [
+          "CONTAINS ( ... EXACT"
+        ]
+      },
+      {
+        "syntax": "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>",
+        "description": "Join cardinality that promises one match for every row.",
+        "when": [
+          "EXACT ONE"
+        ]
+      }
     ]
   },
   {
@@ -3659,9 +3995,52 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Loops over a range of numbers or the rows of a cursor. Elsewhere it introduces the target of a clause, such as `FOR UPDATE` or `FOR EACH ROW`.",
-    "syntax": [
-      "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
-      "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR"
+    "forms": [
+      {
+        "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
+        "description": "Runs the statements once for each number of the range.",
+        "when": [
+          "FOR <name> IN",
+          "END FOR"
+        ]
+      },
+      {
+        "syntax": "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR",
+        "description": "Runs the statements once for each row of the cursor.",
+        "when": [
+          "FOR <name> AS",
+          "END FOR"
+        ]
+      },
+      {
+        "syntax": "SELECT ... FOR UPDATE [OF <columns>]",
+        "description": "Locks the rows that the query reads until the transaction ends.",
+        "when": [
+          "FOR UPDATE"
+        ]
+      },
+      {
+        "syntax": "DECLARE CURSOR <cursor>[(<parameters>)] FOR <query>",
+        "description": "Gives the query of the cursor.",
+        "when": [
+          "CURSOR <name> FOR",
+          "CURSOR <name> () FOR"
+        ]
+      },
+      {
+        "syntax": "DECLARE { EXIT | CONTINUE } HANDLER FOR <condition>[, ...] <statement>",
+        "description": "Gives the errors that the handler takes care of.",
+        "when": [
+          "HANDLER FOR"
+        ]
+      },
+      {
+        "syntax": "FOR EACH { ROW | STATEMENT }",
+        "description": "Runs the trigger once for each changed row, or once for the whole statement.",
+        "when": [
+          "FOR EACH ROW/STATEMENT"
+        ]
+      }
     ]
   },
   {
@@ -3676,9 +4055,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Carries out the action even where it would normally be refused or skipped.",
-    "syntax": [
-      "CACHE FORCE",
-      "ALTER USER <user> FORCE PASSWORD CHANGE"
+    "forms": [
+      {
+        "syntax": "CACHE FORCE",
+        "description": "Adds a static result cache to a calculation view without checking that its results can be cached.",
+        "when": [
+          "CACHE FORCE"
+        ]
+      },
+      {
+        "syntax": "ALTER USER <user> FORCE PASSWORD CHANGE",
+        "description": "Makes the user choose a new password at the next logon.",
+        "when": [
+          "FORCE PASSWORD"
+        ]
+      }
     ]
   },
   {
@@ -3773,9 +4164,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Search that also finds similar strings, such as names with typing errors.",
-    "syntax": [
-      "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
-      "FUZZY SEARCH INDEX { ON | OFF }"
+    "forms": [
+      {
+        "syntax": "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
+        "description": "Also finds similar strings, such as names with typing errors. The number says how similar they have to be.",
+        "when": [
+          "CONTAINS ( ... FUZZY"
+        ]
+      },
+      {
+        "syntax": "FUZZY SEARCH INDEX { ON | OFF }",
+        "description": "Turns the index that speeds up fuzzy searches on the column on or off.",
+        "when": [
+          "FUZZY SEARCH INDEX ON/OFF"
+        ]
+      }
     ]
   },
   {
@@ -3790,9 +4193,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Column whose value comes from an expression or an identity sequence.",
-    "syntax": [
-      "<column> <type> GENERATED ALWAYS AS <expression>",
-      "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY"
+    "forms": [
+      {
+        "syntax": "<column> <type> GENERATED ALWAYS AS <expression>",
+        "description": "Column whose value is computed from an expression.",
+        "when": [
+          "GENERATED ALWAYS AS",
+          "!GENERATED ALWAYS AS IDENTITY",
+          "!GENERATED ALWAYS AS ROW"
+        ]
+      },
+      {
+        "syntax": "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY",
+        "description": "Column that takes its values from an identity sequence.",
+        "when": [
+          "GENERATED ... AS IDENTITY"
+        ]
+      }
     ]
   },
   {
@@ -4479,9 +4896,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.",
-    "syntax": [
-      "EXECUTE IMMEDIATE '<statement>'",
-      "INITIALLY IMMEDIATE"
+    "forms": [
+      {
+        "syntax": "EXECUTE IMMEDIATE '<statement>'",
+        "description": "Runs the SQL statement in the string.",
+        "when": [
+          "EXECUTE IMMEDIATE"
+        ]
+      },
+      {
+        "syntax": "INITIALLY IMMEDIATE",
+        "description": "Checks the foreign key during each statement, not at the end of the transaction.",
+        "when": [
+          "INITIALLY IMMEDIATE"
+        ]
+      }
     ]
   },
   {
@@ -4496,9 +4925,38 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Tests whether a value is in a list or subquery. Before a parameter, marks it as input.",
-    "syntax": [
-      "<expression> [NOT] IN (<list or subquery>)",
-      "IN <param> <type>"
+    "forms": [
+      {
+        "syntax": "<expression> [NOT] IN (<list or subquery>)",
+        "description": "Tests whether a value is in a list or in the result of a subquery.",
+        "when": [
+          "IN (",
+          "!FOR <name> IN"
+        ]
+      },
+      {
+        "syntax": "IN <param> <type>",
+        "description": "Marks an input parameter: the caller gives its value.",
+        "when": [
+          "( IN <name> *",
+          ", IN <name> *",
+          "!LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
+        ]
+      },
+      {
+        "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
+        "description": "Gives the range of numbers that the loop goes through, both ends included.",
+        "when": [
+          "FOR <name> IN"
+        ]
+      },
+      {
+        "syntax": "SUBSTRING_REGEXPR(<pattern> IN <string>)",
+        "description": "Separates the pattern of a regular expression function from the string it searches.",
+        "when": [
+          "LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
+        ]
+      }
     ]
   },
   {
@@ -4670,8 +5128,39 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Adds rows to a table.",
-    "syntax": [
-      "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }"
+    "forms": [
+      {
+        "syntax": "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }",
+        "description": "Adds rows to a table.",
+        "when": [
+          "^ INSERT",
+          "INSERT INTO",
+          "!MATCHED ... THEN INSERT"
+        ]
+      },
+      {
+        "syntax": "WHEN NOT MATCHED THEN INSERT [(<columns>)] VALUES (<values>)",
+        "description": "Adds the source row that has no match to the merge target.",
+        "when": [
+          "MATCHED ... THEN INSERT"
+        ]
+      },
+      {
+        "syntax": "GRANT INSERT ON <object> TO <grantee>",
+        "description": "Privilege to add rows to the object.",
+        "when": [
+          "GRANT/REVOKE INSERT",
+          "GRANT/REVOKE ... , INSERT",
+          "OPTION FOR INSERT"
+        ]
+      },
+      {
+        "syntax": "{ BEFORE | AFTER | INSTEAD OF } INSERT ON <table>",
+        "description": "Trigger event: the trigger runs for each `INSERT` on the table.",
+        "when": [
+          "TRIGGER ... INSERT"
+        ]
+      }
     ]
   },
   {
@@ -4744,9 +5233,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Names the target of an insert or merge, or the variables that receive a query result.",
-    "syntax": [
-      "INSERT INTO <table> ...",
-      "SELECT <columns> INTO <variables> FROM ..."
+    "forms": [
+      {
+        "syntax": "INSERT INTO <table> ...",
+        "description": "Names the table that receives the rows.",
+        "when": [
+          "INSERT INTO"
+        ]
+      },
+      {
+        "syntax": "SELECT <columns> INTO <variables> FROM ...",
+        "description": "Names the variables that receive the row of the query.",
+        "when": [
+          "SELECT ... INTO",
+          "!INSERT/MERGE INTO",
+          "!FETCH <name> INTO"
+        ]
+      },
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition> ...",
+        "description": "Names the table whose rows the merge changes.",
+        "when": [
+          "MERGE INTO"
+        ]
+      },
+      {
+        "syntax": "FETCH <cursor> INTO <variables>",
+        "description": "Names the variables that receive the next row of the cursor.",
+        "when": [
+          "FETCH <name> INTO"
+        ]
+      }
     ]
   },
   {
@@ -5380,9 +5897,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Audit log, or the redo log that recovery replays.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR AUDIT LOG ...",
-      "ALTER SYSTEM RECLAIM LOG"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR AUDIT LOG ...",
+        "description": "Audit log: the recorded actions of the audit policies.",
+        "when": [
+          "AUDIT LOG"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM RECLAIM LOG",
+        "description": "Frees space of redo log files that are no longer needed.",
+        "when": [
+          "RECLAIM LOG"
+        ]
+      }
     ]
   },
   {
@@ -5455,9 +5984,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Join cardinality: any number of matching rows on this side.",
-    "syntax": [
-      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
-      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
+    "forms": [
+      {
+        "syntax": "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+        "description": "Join cardinality: any number of matching rows on this side.",
+        "when": [
+          "MANY TO",
+          "TO MANY",
+          "!ASSOCIATIONS ( ... MANY"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)",
+        "description": "Cardinality of an association: any number of matching rows on this side.",
+        "when": [
+          "ASSOCIATIONS ( ... MANY"
+        ]
+      }
     ]
   },
   {
@@ -5659,9 +6202,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches. `MERGE DELTA OF` moves the delta store of a column table into its main store.",
-    "syntax": [
-      "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
-      "MERGE DELTA OF <table>"
+    "forms": [
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
+        "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches.",
+        "when": [
+          "MERGE INTO"
+        ]
+      },
+      {
+        "syntax": "MERGE DELTA OF <table>",
+        "description": "Moves the delta store of a column table into its main store.",
+        "when": [
+          "MERGE DELTA"
+        ]
+      }
     ]
   },
   {
@@ -5676,9 +6231,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Format of the documents in a full-text index, such as `text/xml`.",
-    "syntax": [
-      "MIME TYPE '<type>'",
-      "MIME TYPE COLUMN <column>"
+    "forms": [
+      {
+        "syntax": "MIME TYPE '<type>'",
+        "description": "Format of all documents in the full-text index, such as `text/xml`.",
+        "when": [
+          "MIME TYPE <string>"
+        ]
+      },
+      {
+        "syntax": "MIME TYPE COLUMN <column>",
+        "description": "Column that holds the format of each document in the full-text index.",
+        "when": [
+          "MIME TYPE COLUMN"
+        ]
+      }
     ]
   },
   {
@@ -7721,9 +8288,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Says where NULL values go in the sort order, or whether a function skips them.",
-    "syntax": [
-      "NULLS { FIRST | LAST }",
-      "{ RESPECT | IGNORE } NULLS"
+    "forms": [
+      {
+        "syntax": "NULLS { FIRST | LAST }",
+        "description": "Puts the NULL values at the start or the end of the sort order.",
+        "when": [
+          "NULLS FIRST/LAST"
+        ]
+      },
+      {
+        "syntax": "{ RESPECT | IGNORE } NULLS",
+        "description": "Says whether the function takes NULL values into account or skips them.",
+        "when": [
+          "RESPECT/IGNORE NULLS"
+        ]
+      }
     ]
   },
   {
@@ -7862,8 +8441,60 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives the condition of a join, or the object a statement works on.",
-    "syntax": [
-      "JOIN <table> ON <condition>"
+    "forms": [
+      {
+        "syntax": "JOIN <table> ON <condition>",
+        "description": "Gives the condition that joined rows have to meet.",
+        "when": [
+          "JOIN .. ON",
+          "!COMMENT ON",
+          "!TRIGGER .. ON"
+        ]
+      },
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition>",
+        "description": "Gives the condition under which a source row matches a row of the target.",
+        "when": [
+          "MERGE ... USING .. ON",
+          "!JOIN .. ON"
+        ]
+      },
+      {
+        "syntax": "CREATE INDEX <index> ON <table> (<columns>)",
+        "description": "Names the table and the columns of the index.",
+        "when": [
+          "INDEX <name> ON"
+        ]
+      },
+      {
+        "syntax": "GRANT <privilege>[, ...] ON <object> TO <grantee>",
+        "description": "Names the object that the privilege is for.",
+        "when": [
+          "GRANT/REVOKE .. ON",
+          "!JOIN .. ON"
+        ]
+      },
+      {
+        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER } <event> ON <table> ...",
+        "description": "Names the table whose changes run the trigger.",
+        "when": [
+          "TRIGGER .. ON"
+        ]
+      },
+      {
+        "syntax": "ON { DELETE | UPDATE } { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
+        "description": "Says what happens to the referring rows when the key they refer to is deleted or changed.",
+        "when": [
+          "ON DELETE/UPDATE"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON <object kind> <object> IS '<text>'",
+        "description": "Names the object that the comment describes.",
+        "when": [
+          "COMMENT ON"
+        ]
+      }
     ]
   },
   {
@@ -7878,9 +8509,24 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
-    "syntax": [
-      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
-      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
+    "forms": [
+      {
+        "syntax": "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+        "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
+        "when": [
+          "ONE TO",
+          "TO ONE",
+          "EXACT ONE",
+          "!ASSOCIATIONS ( ... ONE"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)",
+        "description": "Cardinality of an association: at most one matching row on this side; `EXACT ONE` promises one.",
+        "when": [
+          "ASSOCIATIONS ( ... ONE"
+        ]
+      }
     ]
   },
   {
@@ -8022,9 +8668,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Adds a column that numbers the rows.",
-    "syntax": [
-      "<name> FOR ORDINALITY",
-      "UNNEST(<arrays>) WITH ORDINALITY"
+    "forms": [
+      {
+        "syntax": "<name> FOR ORDINALITY",
+        "description": "Column that numbers the rows of the table function.",
+        "when": [
+          "FOR ORDINALITY"
+        ]
+      },
+      {
+        "syntax": "UNNEST(<arrays>) WITH ORDINALITY",
+        "description": "Adds a column with the position of each element in its array.",
+        "when": [
+          "WITH ORDINALITY"
+        ]
+      }
     ]
   },
   {
@@ -8248,9 +8906,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Splits the rows of a window function into groups, or the data of a table into partitions.",
-    "syntax": [
-      "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
-      "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }"
+    "forms": [
+      {
+        "syntax": "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
+        "description": "Splits the rows of a window function into groups. The function starts anew for each group.",
+        "when": [
+          "OVER ( PARTITION BY",
+          "AS ( PARTITION BY"
+        ]
+      },
+      {
+        "syntax": "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }",
+        "description": "Splits the data of the table into partitions.",
+        "when": [
+          "PARTITION BY HASH/RANGE/ROUNDROBIN",
+          "!( PARTITION BY"
+        ]
+      }
     ]
   },
   {
@@ -8376,9 +9048,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Execution plan of a SQL statement.",
-    "syntax": [
-      "EXPLAIN PLAN FOR <statement>",
-      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
+    "forms": [
+      {
+        "syntax": "EXPLAIN PLAN FOR <statement>",
+        "description": "Writes the execution plan of the statement to `EXPLAIN_PLAN_TABLE`, without running it.",
+        "when": [
+          "EXPLAIN PLAN"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+        "description": "The plan cache keeps compiled SQL statements for reuse.",
+        "when": [
+          "PLAN CACHE"
+        ]
+      }
     ]
   },
   {
@@ -8739,9 +9423,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Records where time is spent, in the server or in SQLScript plans.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
-      "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
+        "description": "Records where the server processes spend their time.",
+        "when": [
+          "KERNEL PROFILER"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER",
+        "description": "Records where SQLScript procedures and functions spend their time.",
+        "when": [
+          "PLAN PROFILER"
+        ]
+      }
     ]
   },
   {
@@ -9005,9 +9701,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Compiles a cached plan or a routine again.",
-    "syntax": [
-      "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
-      "ALTER PROCEDURE <procedure> RECOMPILE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
+        "description": "Makes a cached plan invalid, so that it is compiled again when it is next used.",
+        "when": [
+          "SYSTEM RECOMPILE"
+        ]
+      },
+      {
+        "syntax": "ALTER PROCEDURE <procedure> RECOMPILE",
+        "description": "Compiles the procedure again.",
+        "when": [
+          "PROCEDURE <name> RECOMPILE"
+        ]
+      }
     ]
   },
   {
@@ -9086,9 +9794,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Brings derived data up to date, such as statistics or an anonymized view.",
-    "syntax": [
-      "REFRESH STATISTICS ON <table>",
-      "REFRESH VIEW <view> ANONYMIZATION"
+    "forms": [
+      {
+        "syntax": "REFRESH STATISTICS ON <table>",
+        "description": "Collects the statistics that the optimizer uses again.",
+        "when": [
+          "REFRESH STATISTICS"
+        ]
+      },
+      {
+        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
+        "description": "Computes the anonymized data of the view, which can be read only after that.",
+        "when": [
+          "REFRESH VIEW"
+        ]
+      }
     ]
   },
   {
@@ -9251,9 +9971,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Deletes cache entries, traces or plans.",
-    "syntax": [
-      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
-      "ALTER SYSTEM REMOVE TRACES (...)"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
+        "description": "Deletes one plan from the cache.",
+        "when": [
+          "REMOVE SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM REMOVE TRACES (...)",
+        "description": "Deletes trace files.",
+        "when": [
+          "REMOVE TRACES"
+        ]
+      }
     ]
   },
   {
@@ -9268,9 +10000,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives an object another name.",
-    "syntax": [
-      "RENAME TABLE <old name> TO <new name>",
-      "RENAME COLUMN <table>.<old name> TO <new name>"
+    "forms": [
+      {
+        "syntax": "RENAME TABLE <old name> TO <new name>",
+        "description": "Gives a table another name.",
+        "when": [
+          "RENAME TABLE"
+        ]
+      },
+      {
+        "syntax": "RENAME COLUMN <table>.<old name> TO <new name>",
+        "description": "Gives a column another name.",
+        "when": [
+          "RENAME COLUMN"
+        ]
+      }
     ]
   },
   {
@@ -9285,9 +10029,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "As a statement, synonym of `UPSERT`: updates the matching rows or inserts a new one. In `CREATE OR REPLACE`, redefines an existing object.",
-    "syntax": [
-      "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
-      "CREATE OR REPLACE ..."
+    "forms": [
+      {
+        "syntax": "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
+        "description": "Synonym of `UPSERT`: updates the matching rows or inserts a new one.",
+        "when": [
+          "^ REPLACE"
+        ]
+      },
+      {
+        "syntax": "CREATE OR REPLACE ...",
+        "description": "Redefines the object when it already exists.",
+        "when": [
+          "OR REPLACE"
+        ]
+      }
     ]
   },
   {
@@ -9302,9 +10058,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Copy of a table that the database keeps up to date, for faster local reads.",
-    "syntax": [
-      "ALTER TABLE <table> ADD REPLICA",
-      "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA"
+    "forms": [
+      {
+        "syntax": "ALTER TABLE <table> ADD REPLICA",
+        "description": "Copy of the table that the database keeps up to date, for faster local reads.",
+        "when": [
+          "ALTER TABLE ... REPLICA"
+        ]
+      },
+      {
+        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA",
+        "description": "Local copy of the data of the virtual table, for faster reads.",
+        "when": [
+          "VIRTUAL TABLE ... REPLICA"
+        ]
+      }
     ]
   },
   {
@@ -9787,9 +10555,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "hint": true,
     "description": "Routes the query to the given volume IDs or service type.",
     "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "ROUTE_TO(<volume_id> [, ...])",
-      "ROUTE_TO(<route_target_string>)"
+    "forms": [
+      {
+        "syntax": "ROUTE_TO(<volume_id> [, ...])",
+        "description": "Routes the query to the given volume IDs.",
+        "when": [
+          "ROUTE_TO ( <number>"
+        ]
+      },
+      {
+        "syntax": "ROUTE_TO(<route_target_string>)",
+        "description": "Routes the query to the given service type.",
+        "when": [
+          "ROUTE_TO ( <string>"
+        ]
+      }
     ]
   },
   {
@@ -9804,9 +10584,35 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "`ROW TABLE` stores the data row by row. In SQLScript, `ROW` declares a variable that holds one row; in a trigger, `FOR EACH ROW` runs it once per changed row.",
-    "syntax": [
-      "CREATE ROW TABLE <table> (<columns>)",
-      "DECLARE <name> ROW LIKE <table>"
+    "forms": [
+      {
+        "syntax": "CREATE ROW TABLE <table> (<columns>)",
+        "description": "A row table stores its data row by row, which suits reads and writes of whole rows.",
+        "when": [
+          "ROW TABLE"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> ROW LIKE <table>",
+        "description": "Variable that holds one row.",
+        "when": [
+          "DECLARE ... ROW"
+        ]
+      },
+      {
+        "syntax": "FOR EACH ROW",
+        "description": "Runs the trigger once for each changed row.",
+        "when": [
+          "FOR EACH ROW"
+        ]
+      },
+      {
+        "syntax": "ROWS BETWEEN <start> AND CURRENT ROW",
+        "description": "The row for which the window function is computed.",
+        "when": [
+          "CURRENT ROW"
+        ]
+      }
     ]
   },
   {
@@ -9821,9 +10627,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
-    "syntax": [
-      "::ROWCOUNT",
-      "<cursor>::ROWCOUNT"
+    "forms": [
+      {
+        "syntax": "::ROWCOUNT",
+        "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for.",
+        "when": [
+          "!<name> ::ROWCOUNT"
+        ]
+      },
+      {
+        "syntax": "<cursor>::ROWCOUNT",
+        "description": "Number of rows fetched from the cursor so far.",
+        "when": [
+          "<name> ::ROWCOUNT"
+        ]
+      }
     ]
   },
   {
@@ -9931,10 +10749,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Marks a point in the transaction that a later rollback can return to.",
-    "syntax": [
-      "SAVEPOINT <name>",
-      "ROLLBACK TO SAVEPOINT <name>",
-      "RELEASE SAVEPOINT <name>"
+    "forms": [
+      {
+        "syntax": "SAVEPOINT <name>",
+        "description": "Marks a point in the transaction that a later rollback can return to.",
+        "when": [
+          "^ SAVEPOINT"
+        ]
+      },
+      {
+        "syntax": "ROLLBACK TO SAVEPOINT <name>",
+        "description": "Undoes the changes made since the savepoint. The transaction stays open.",
+        "when": [
+          "ROLLBACK TO SAVEPOINT"
+        ]
+      },
+      {
+        "syntax": "RELEASE SAVEPOINT <name>",
+        "description": "Removes the savepoint and keeps the changes made since.",
+        "when": [
+          "RELEASE SAVEPOINT"
+        ]
+      }
     ]
   },
   {
@@ -9965,9 +10801,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Container that holds tables, views, routines and other objects.",
-    "syntax": [
-      "CREATE SCHEMA <name> [OWNED BY <user>]",
-      "SET SCHEMA <name>"
+    "forms": [
+      {
+        "syntax": "CREATE SCHEMA <name> [OWNED BY <user>]",
+        "description": "Creates a container for tables, views, routines and other objects.",
+        "when": [
+          "CREATE SCHEMA"
+        ]
+      },
+      {
+        "syntax": "SET SCHEMA <name>",
+        "description": "Sets the schema of the session, where names without a schema are looked up.",
+        "when": [
+          "SET SCHEMA"
+        ]
+      }
     ]
   },
   {
@@ -10043,8 +10891,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Reads rows from tables, views, functions and subqueries.",
-    "syntax": [
-      "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]"
+    "forms": [
+      {
+        "syntax": "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]",
+        "description": "Reads rows from tables, views, functions and subqueries.",
+        "when": [
+          "^ SELECT",
+          "( SELECT",
+          "() SELECT",
+          "AS SELECT",
+          "= SELECT",
+          "RETURN SELECT",
+          "UNION/ALL/DISTINCT/EXCEPT/INTERSECT/MINUS SELECT",
+          "INSERT/UPSERT/REPLACE INTO <name> SELECT",
+          "UPSERT/REPLACE <name> SELECT",
+          "PLAN ... FOR SELECT",
+          "CURSOR ... FOR SELECT",
+          "HINT ... FOR SELECT",
+          "DEFAULT SELECT",
+          "RESET BY SELECT",
+          "!GRANT/REVOKE ... SELECT"
+        ]
+      },
+      {
+        "syntax": "GRANT SELECT ON <object> TO <grantee>",
+        "description": "Privilege to read the rows of the object.",
+        "when": [
+          "GRANT/REVOKE SELECT",
+          "GRANT/REVOKE ... , SELECT",
+          "OPTION FOR SELECT"
+        ]
+      }
     ]
   },
   {
@@ -10195,10 +11072,31 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Assigns columns in an `UPDATE`, or sets a session variable, the current schema or an option.",
-    "syntax": [
-      "UPDATE <table> SET <column> = <expression>",
-      "SET SCHEMA <schema>",
-      "SET '<variable>' = '<value>'"
+    "forms": [
+      {
+        "syntax": "UPDATE <table> SET <column> = <expression>",
+        "description": "Gives columns new values.",
+        "when": [
+          "UPDATE ... SET",
+          "!^ SET",
+          "!UPDATE ... ON DELETE/UPDATE SET"
+        ]
+      },
+      {
+        "syntax": "SET SCHEMA <schema>",
+        "description": "Sets the schema of the session, where names without a schema are looked up.",
+        "when": [
+          "SET SCHEMA"
+        ]
+      },
+      {
+        "syntax": "SET '<variable>' = '<value>'",
+        "description": "Sets a session variable, which `SESSION_CONTEXT` reads.",
+        "when": [
+          "^ SET <string>",
+          "SET SESSION <string>"
+        ]
+      }
     ]
   },
   {
@@ -10347,9 +11245,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "State of the data at one point in time: a replica that is refreshed on request, or a data snapshot for recovery.",
-    "syntax": [
-      "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
-      "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT"
+    "forms": [
+      {
+        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
+        "description": "Replica that is refreshed on request and does not follow each change.",
+        "when": [
+          "SNAPSHOT REPLICA"
+        ]
+      },
+      {
+        "syntax": "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT",
+        "description": "Keeps the state of the database at one point in time, for recovery.",
+        "when": [
+          "CREATE SNAPSHOT"
+        ]
+      }
     ]
   },
   {
@@ -10380,10 +11290,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Origin of data: a remote source, the start vertex column of graph edges, or the input of a hierarchy.",
-    "syntax": [
-      "CREATE REMOTE SOURCE <name> ...",
-      "SOURCE COLUMN <column>",
-      "HIERARCHY(SOURCE <query or table> ...)"
+    "forms": [
+      {
+        "syntax": "CREATE REMOTE SOURCE <name> ...",
+        "description": "Connection to another database or system, whose tables become virtual tables.",
+        "when": [
+          "REMOTE SOURCE"
+        ]
+      },
+      {
+        "syntax": "SOURCE COLUMN <column>",
+        "description": "Column of the edge table with the vertex where the edge starts.",
+        "when": [
+          "SOURCE COLUMN"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY(SOURCE <query or table> ...)",
+        "description": "Gives the rows from which the hierarchy is built.",
+        "when": [
+          "HIERARCHY ( SOURCE"
+        ]
+      }
     ]
   },
   {
@@ -10430,9 +11358,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Part of `SQL SECURITY` and `READS SQL DATA`.",
-    "syntax": [
-      "SQL SECURITY { DEFINER | INVOKER }",
-      "READS SQL DATA"
+    "forms": [
+      {
+        "syntax": "SQL SECURITY { DEFINER | INVOKER }",
+        "description": "Says whose privileges the routine uses: those of its owner or those of the caller.",
+        "when": [
+          "SQL SECURITY"
+        ]
+      },
+      {
+        "syntax": "READS SQL DATA",
+        "description": "Declares that the routine only reads data and changes nothing.",
+        "when": [
+          "SQL DATA"
+        ]
+      }
     ]
   },
   {
@@ -10447,9 +11387,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
-    "syntax": [
-      "::SQL_ERROR_CODE",
-      "FOR SQL_ERROR_CODE <code>"
+    "forms": [
+      {
+        "syntax": "::SQL_ERROR_CODE",
+        "description": "Code of the error being handled, read in an exit or continue handler.",
+        "when": [
+          "::SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "FOR SQL_ERROR_CODE <code>",
+        "description": "Names an error by its code. User-defined codes go from 10000 to 19999.",
+        "when": [
+          "SQL_ERROR_CODE <number>"
+        ]
+      }
     ]
   },
   {
@@ -10746,9 +11698,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "First word of clauses such as `START WITH` (first number of a sequence) and `START WHERE` (start nodes of a hierarchy), and the action that starts a trace or service.",
-    "syntax": [
-      "START WITH <n>",
-      "START WHERE <condition>"
+    "forms": [
+      {
+        "syntax": "START WITH <n>",
+        "description": "Gives the first number of the sequence.",
+        "when": [
+          "START WITH"
+        ]
+      },
+      {
+        "syntax": "START WHERE <condition>",
+        "description": "Selects the start nodes of the hierarchy.",
+        "when": [
+          "START WHERE"
+        ]
+      }
     ]
   },
   {
@@ -10811,9 +11775,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Ends a service, database, trace or recording.",
-    "syntax": [
-      "ALTER SYSTEM STOP DATABASE <database>",
-      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM STOP DATABASE <database>",
+        "description": "Stops a tenant database.",
+        "when": [
+          "STOP DATABASE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM STOP SERVICE '<host>:<port>'",
+        "description": "Stops one service of the database.",
+        "when": [
+          "STOP SERVICE"
+        ]
+      }
     ]
   },
   {
@@ -10923,9 +11899,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "The database as a whole, or a value that the system sets.",
-    "syntax": [
-      "ALTER SYSTEM ...",
-      "OVERRIDING SYSTEM VALUE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM ...",
+        "description": "Changes the configuration or the state of the whole database.",
+        "when": [
+          "ALTER SYSTEM"
+        ]
+      },
+      {
+        "syntax": "OVERRIDING SYSTEM VALUE",
+        "description": "The identity column takes the value that the query gives, not a generated one.",
+        "when": [
+          "OVERRIDING SYSTEM VALUE"
+        ]
+      }
     ]
   },
   {
@@ -10968,9 +11956,33 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Table that stores rows, or a table-typed parameter or variable.",
-    "syntax": [
-      "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
-      "DECLARE <name> TABLE (<column> <type>[, ...])"
+    "forms": [
+      {
+        "syntax": "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
+        "description": "Creates a table that stores rows.",
+        "when": [
+          "CREATE TABLE",
+          "CREATE ... COLUMN/ROW/TEMPORARY TABLE",
+          "^ TABLE",
+          "^ COLUMN/ROW TABLE",
+          "!RETURNS ... TABLE"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> TABLE (<column> <type>[, ...])",
+        "description": "Variable or parameter that holds rows with the given columns.",
+        "when": [
+          "DECLARE ... TABLE",
+          "IN/OUT/INOUT <name> TABLE"
+        ]
+      },
+      {
+        "syntax": "RETURNS TABLE (<column> <type>[, ...])",
+        "description": "Gives the columns of the rows that the function returns.",
+        "when": [
+          "RETURNS TABLE"
+        ]
+      }
     ]
   },
   {
@@ -11019,9 +12031,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "End point: the vertex a graph edge leads to, or the table that receives the changes of a remote subscription.",
-    "syntax": [
-      "TARGET COLUMN <column>",
-      "TARGET TABLE <table>"
+    "forms": [
+      {
+        "syntax": "TARGET COLUMN <column>",
+        "description": "Column of the edge table with the vertex where the edge ends.",
+        "when": [
+          "TARGET COLUMN"
+        ]
+      },
+      {
+        "syntax": "TARGET TABLE <table>",
+        "description": "Table that receives the changes of the remote subscription.",
+        "when": [
+          "TARGET TABLE"
+        ]
+      }
     ]
   },
   {
@@ -11283,9 +12307,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Time of day to the second, by default written `HH24:MI:SS`.",
-    "syntax": [
-      "TIME",
-      "TIME '<HH24:MI:SS>'"
+    "forms": [
+      {
+        "syntax": "TIME",
+        "description": "Time of day to the second, by default written `HH24:MI:SS`.",
+        "when": [
+          "!TIME <string>"
+        ]
+      },
+      {
+        "syntax": "TIME '<HH24:MI:SS>'",
+        "description": "Time literal: a fixed value of the type `TIME`.",
+        "when": [
+          "TIME <string>"
+        ]
+      }
     ]
   },
   {
@@ -11300,9 +12336,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
-    "syntax": [
-      "TIMESTAMP",
-      "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'"
+    "forms": [
+      {
+        "syntax": "TIMESTAMP",
+        "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
+        "when": [
+          "!TIMESTAMP <string>"
+        ]
+      },
+      {
+        "syntax": "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'",
+        "description": "Timestamp literal: a fixed value of the type `TIMESTAMP`.",
+        "when": [
+          "TIMESTAMP <string>"
+        ]
+      }
     ]
   },
   {
@@ -11407,9 +12455,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Trace files of the services.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
-      "ALTER SYSTEM REMOVE TRACES (...)"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
+        "description": "Clears the trace files of the given types.",
+        "when": [
+          "CLEAR TRACES"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM REMOVE TRACES (...)",
+        "description": "Deletes trace files.",
+        "when": [
+          "REMOVE TRACES"
+        ]
+      }
     ]
   },
   {
@@ -11440,9 +12500,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Transaction: changes that are committed or rolled back together.",
-    "syntax": [
-      "BEGIN AUTONOMOUS TRANSACTION ... END",
-      "SET TRANSACTION ISOLATION LEVEL <level>"
+    "forms": [
+      {
+        "syntax": "BEGIN AUTONOMOUS TRANSACTION ... END",
+        "description": "The block commits or rolls back its own changes, apart from those of the caller.",
+        "when": [
+          "AUTONOMOUS TRANSACTION"
+        ]
+      },
+      {
+        "syntax": "SET TRANSACTION ISOLATION LEVEL <level>",
+        "description": "Sets how the transaction sees the changes of others.",
+        "when": [
+          "SET TRANSACTION ISOLATION"
+        ]
+      }
     ]
   },
   {
@@ -11626,9 +12698,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Rejects rows with the same values in the columns.",
-    "syntax": [
-      "UNIQUE (<columns>)",
-      "CREATE UNIQUE INDEX <index> ON <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "UNIQUE (<columns>)",
+        "description": "Rejects rows with the same values in the columns.",
+        "when": [
+          "UNIQUE ("
+        ]
+      },
+      {
+        "syntax": "CREATE UNIQUE INDEX <index> ON <table> (<columns>)",
+        "description": "The index also rejects rows with the same values in its columns.",
+        "when": [
+          "UNIQUE INDEX",
+          "UNIQUE <name> INDEX",
+          "UNIQUE INVERTED * INDEX"
+        ]
+      }
     ]
   },
   {
@@ -11719,9 +12805,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Time without use after which data may be unloaded, or predefined spatial reference systems that nothing uses.",
-    "syntax": [
-      "UNUSED RETENTION PERIOD <period>",
-      "DROP UNUSED SPATIAL REFERENCE SYSTEMS"
+    "forms": [
+      {
+        "syntax": "UNUSED RETENTION PERIOD <period>",
+        "description": "Time without use after which the data of the table may be unloaded.",
+        "when": [
+          "UNUSED RETENTION PERIOD"
+        ]
+      },
+      {
+        "syntax": "DROP UNUSED SPATIAL REFERENCE SYSTEMS",
+        "description": "Deletes the predefined spatial reference systems that nothing uses.",
+        "when": [
+          "DROP UNUSED"
+        ]
+      }
     ]
   },
   {
@@ -11736,8 +12834,54 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
-    "syntax": [
-      "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]"
+    "forms": [
+      {
+        "syntax": "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]",
+        "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
+        "when": [
+          "^ UPDATE",
+          "UPDATE <name> SET",
+          "!MATCHED ... THEN UPDATE"
+        ]
+      },
+      {
+        "syntax": "SELECT ... FOR UPDATE [OF <columns>] [WAIT <seconds> | NOWAIT | IGNORE LOCKED]",
+        "description": "Locks the rows that the query reads until the transaction ends, so that others cannot change them.",
+        "when": [
+          "FOR UPDATE",
+          "!OPTION FOR UPDATE"
+        ]
+      },
+      {
+        "syntax": "WHEN MATCHED [AND <condition>] THEN UPDATE SET <column> = <expression>[, ...]",
+        "description": "Changes the matched row of the merge target.",
+        "when": [
+          "MATCHED ... THEN UPDATE"
+        ]
+      },
+      {
+        "syntax": "ON UPDATE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
+        "description": "Says what happens to the referring rows when the key they refer to changes.",
+        "when": [
+          "ON UPDATE"
+        ]
+      },
+      {
+        "syntax": "GRANT UPDATE ON <object> TO <grantee>",
+        "description": "Privilege to change the rows of the object.",
+        "when": [
+          "GRANT/REVOKE UPDATE",
+          "GRANT/REVOKE ... , UPDATE",
+          "OPTION FOR UPDATE"
+        ]
+      },
+      {
+        "syntax": "{ BEFORE | AFTER | INSTEAD OF } UPDATE [OF <columns>] ON <table>",
+        "description": "Trigger event: the trigger runs for each `UPDATE` on the table.",
+        "when": [
+          "TRIGGER ... UPDATE"
+        ]
+      }
     ]
   },
   {
@@ -11872,10 +13016,30 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives the source of `MERGE`, the parameters of dynamic SQL, or the alias of a SQLScript library.",
-    "syntax": [
-      "MERGE INTO <target> USING <source> ON <condition>",
-      "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
-      "USING <library> AS <alias>"
+    "forms": [
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition>",
+        "description": "Gives the rows that are merged into the target.",
+        "when": [
+          "MERGE ... USING"
+        ]
+      },
+      {
+        "syntax": "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
+        "description": "Gives the values of the `?` placeholders in the statement.",
+        "when": [
+          "IMMEDIATE .. USING"
+        ]
+      },
+      {
+        "syntax": "USING <library> AS <alias>",
+        "description": "Makes the members of a SQLScript library available under a short name.",
+        "when": [
+          "USING <name> AS",
+          "!MERGE ... USING",
+          "!IMMEDIATE .. USING"
+        ]
+      }
     ]
   },
   {
@@ -11890,9 +13054,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Names the UTC time at which a history table is read; for the current time, use `CURRENT_UTCTIMESTAMP`.",
-    "syntax": [
-      "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
-      "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'"
+    "forms": [
+      {
+        "syntax": "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
+        "description": "Reads the history table as it was at this UTC time.",
+        "when": [
+          "OF UTCTIMESTAMP"
+        ]
+      },
+      {
+        "syntax": "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'",
+        "description": "Makes the session read history tables as they were at this UTC time.",
+        "when": [
+          "TO UTCTIMESTAMP"
+        ]
+      }
     ]
   },
   {
@@ -12174,9 +13350,58 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Names subqueries for the statement that follows, or adds options and hints to a statement.",
-    "syntax": [
-      "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
-      "WITH HINT (<hint>[, ...])"
+    "forms": [
+      {
+        "syntax": "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
+        "description": "Names subqueries, which the statement that follows reads like tables.",
+        "when": [
+          "WITH <name> AS (",
+          "WITH <name> () AS ("
+        ]
+      },
+      {
+        "syntax": "WITH HINT (<hint>[, ...])",
+        "description": "Gives the optimizer hints for this statement.",
+        "when": [
+          "WITH HINT ("
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH READ ONLY",
+        "description": "The view can only be read: `INSERT`, `UPDATE` and `DELETE` on it are rejected.",
+        "when": [
+          "WITH READ ONLY"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH CHECK OPTION",
+        "description": "Rejects rows written through the view that its `WHERE` condition leaves out.",
+        "when": [
+          "WITH CHECK OPTION"
+        ]
+      },
+      {
+        "syntax": "GRANT ... TO <grantee> WITH { GRANT | ADMIN } OPTION",
+        "description": "Lets the grantee pass the privilege or role on to others.",
+        "when": [
+          "WITH GRANT/ADMIN OPTION"
+        ]
+      },
+      {
+        "syntax": "WITH [NO] DATA",
+        "description": "Fills the new table with the rows of its source. With `NO`, the table starts empty.",
+        "when": [
+          "WITH DATA",
+          "WITH NO DATA"
+        ]
+      },
+      {
+        "syntax": "UPSERT <table> VALUES (<values>) WITH PRIMARY KEY",
+        "description": "Finds the row to update by the primary key.",
+        "when": [
+          "WITH PRIMARY KEY"
+        ]
+      }
     ]
   },
   {
@@ -12191,9 +13416,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Work of the sessions on the system, limited through workload classes.",
-    "syntax": [
-      "CREATE WORKLOAD CLASS <name> ...",
-      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ..."
+    "forms": [
+      {
+        "syntax": "CREATE WORKLOAD CLASS <name> ...",
+        "description": "Sets the limits and the priority of the sessions that belong to the class.",
+        "when": [
+          "CREATE/ALTER/DROP WORKLOAD CLASS"
+        ]
+      },
+      {
+        "syntax": "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ...",
+        "description": "Says which sessions belong to a workload class, by user or application for example.",
+        "when": [
+          "WORKLOAD MAPPING",
+          "MAPPING ... WORKLOAD CLASS"
+        ]
+      }
     ]
   },
   {
@@ -12504,9 +13742,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Keeps duplicate rows in `UNION ALL`. In a comparison, requires it to hold for every value.",
-    "syntax": [
-      "UNION ALL",
-      "<expression> <operator> ALL (<list or subquery>)"
+    "forms": [
+      {
+        "syntax": "UNION ALL",
+        "description": "Keeps the duplicate rows; `UNION` alone removes them.",
+        "when": [
+          "UNION ALL"
+        ]
+      },
+      {
+        "syntax": "<expression> <operator> ALL (<list or subquery>)",
+        "description": "The comparison has to hold for every value of the list or subquery.",
+        "when": [
+          "<operator> ALL",
+          "= ALL"
+        ]
+      }
     ]
   },
   "ALLOW": {
@@ -12632,8 +13883,29 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "True when both conditions are true. It binds tighter than `OR`.",
-    "syntax": [
-      "<condition> AND <condition>"
+    "forms": [
+      {
+        "syntax": "<condition> AND <condition>",
+        "description": "True when both conditions are true. It binds tighter than `OR`.",
+        "when": [
+          "!BETWEEN .. AND"
+        ]
+      },
+      {
+        "syntax": "<expression> [NOT] BETWEEN <low> AND <high>",
+        "description": "Separates the two ends of the range. Both belong to the range.",
+        "when": [
+          "BETWEEN .. AND",
+          "!ROWS/GROUPS BETWEEN .. AND"
+        ]
+      },
+      {
+        "syntax": "ROWS BETWEEN <start> AND <end>",
+        "description": "Separates the first and the last row of the window frame.",
+        "when": [
+          "ROWS/GROUPS BETWEEN .. AND"
+        ]
+      }
     ]
   },
   "ANNOTATE": {
@@ -12648,9 +13920,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Attaches key-value pairs to an object, column or parameter.",
-    "syntax": [
-      "ANNOTATE <object> SET '<key>' = '<value>'",
-      "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'"
+    "forms": [
+      {
+        "syntax": "ANNOTATE <object> SET '<key>' = '<value>'",
+        "description": "Attaches a key-value pair to an object.",
+        "when": [
+          "ANNOTATE ... SET",
+          "!ANNOTATE COLUMN"
+        ]
+      },
+      {
+        "syntax": "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'",
+        "description": "Attaches a key-value pair to a column.",
+        "when": [
+          "ANNOTATE COLUMN"
+        ]
+      }
     ]
   },
   "ANNOTATIONS": {
@@ -12681,9 +13966,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Makes a view return anonymized data, by k-anonymity or differential privacy for example.",
-    "syntax": [
-      "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
-      "REFRESH VIEW <view> ANONYMIZATION"
+    "forms": [
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
+        "description": "Makes the view return anonymized data, by k-anonymity or differential privacy for example.",
+        "when": [
+          "WITH ANONYMIZATION"
+        ]
+      },
+      {
+        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
+        "description": "Computes the anonymized data of the view, which can be read only after that.",
+        "when": [
+          "REFRESH VIEW ... ANONYMIZATION"
+        ]
+      }
     ]
   },
   "ANY": {
@@ -12714,9 +14011,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Client application, for example in connect restrictions, or the encryption of application data.",
-    "syntax": [
-      "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
-      "ALTER SYSTEM APPLICATION ENCRYPTION ..."
+    "forms": [
+      {
+        "syntax": "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
+        "description": "Client applications that a connect restriction allows or denies.",
+        "when": [
+          "APPLICATION ALLOW/DENY",
+          "APPLICATION ("
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM APPLICATION ENCRYPTION ...",
+        "description": "Manages the keys that encrypt application data.",
+        "when": [
+          "APPLICATION ENCRYPTION"
+        ]
+      }
     ]
   },
   "APPLY": {
@@ -12747,9 +14057,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
-    "syntax": [
-      "<type> ARRAY",
-      "ARRAY(<value>[, <value> ...])"
+    "forms": [
+      {
+        "syntax": "<type> ARRAY",
+        "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
+        "when": [
+          "!ARRAY ("
+        ]
+      },
+      {
+        "syntax": "ARRAY(<value>[, <value> ...])",
+        "description": "Makes an array of the values in parentheses.",
+        "when": [
+          "ARRAY ("
+        ]
+      }
     ]
   },
   "AS": {
@@ -12857,9 +14179,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Records security-relevant actions in the audit trail.",
-    "syntax": [
-      "CREATE AUDIT POLICY <name> AUDITING ...",
-      "ALTER SYSTEM CLEAR AUDIT LOG ..."
+    "forms": [
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING ...",
+        "description": "An audit policy says which actions go to the audit trail.",
+        "when": [
+          "AUDIT POLICY"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR AUDIT LOG ...",
+        "description": "Deletes entries of the audit trail.",
+        "when": [
+          "CLEAR AUDIT LOG"
+        ]
+      }
     ]
   },
   "AUTO": {
@@ -13159,9 +14493,28 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Keeps results or values in memory for reuse: query results, SQL plans, sequence numbers or hierarchies.",
-    "syntax": [
-      "CREATE SEQUENCE <name> CACHE <n>",
-      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
+    "forms": [
+      {
+        "syntax": "CREATE SEQUENCE <name> CACHE <n>",
+        "description": "Keeps this many numbers of the sequence in memory, ready to be given out.",
+        "when": [
+          "CACHE <number>"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+        "description": "Keeps compiled SQL statements for reuse. `CLEAR` removes those that are not in use.",
+        "when": [
+          "SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "{ STATIC | DYNAMIC } CACHE [RETENTION <minutes>]",
+        "description": "Keeps the result of a view or function. A static cache may be as old as its retention, a dynamic one follows the changes of its tables.",
+        "when": [
+          "STATIC/DYNAMIC CACHE"
+        ]
+      }
     ]
   },
   "CALC_VIEW_UNFOLDING": {
@@ -13223,9 +14576,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Extends the action to dependent objects, or to the rows that refer to a deleted or updated key.",
-    "syntax": [
-      "DROP TABLE <table> CASCADE",
-      "ON DELETE CASCADE"
+    "forms": [
+      {
+        "syntax": "DROP TABLE <table> CASCADE",
+        "description": "Also drops the objects that depend on this one.",
+        "when": [
+          "DROP ... CASCADE",
+          "!STATISTICS ... CASCADE"
+        ]
+      },
+      {
+        "syntax": "ON DELETE CASCADE",
+        "description": "The action on the key also reaches the rows that refer to it.",
+        "when": [
+          "ON DELETE/UPDATE CASCADE"
+        ]
+      }
     ]
   },
   "CASE": {
@@ -13240,9 +14606,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Returns the value of the first branch that matches, or NULL when none does and there is no `ELSE`.",
-    "syntax": [
-      "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
-      "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END"
+    "forms": [
+      {
+        "syntax": "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
+        "description": "Returns the value of the first branch whose condition is true, or NULL when none is and there is no `ELSE`.",
+        "when": [
+          "CASE WHEN"
+        ]
+      },
+      {
+        "syntax": "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END",
+        "description": "Compares the expression with the value of each branch and returns the result of the first equal one, or NULL when none is and there is no `ELSE`.",
+        "when": [
+          "CASE ... WHEN",
+          "!CASE WHEN",
+          "!END CASE"
+        ]
+      }
     ]
   },
   "CELLS": {
@@ -13352,9 +14732,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Empties a cache, trace or log.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+        "description": "Removes the plans that are not in use from the SQL plan cache.",
+        "when": [
+          "CLEAR SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
+        "description": "Clears the trace files of the given types.",
+        "when": [
+          "CLEAR TRACES"
+        ]
+      }
     ]
   },
   "CLIENTSIDE": {
@@ -13461,8 +14853,35 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Column of a table. `COLUMN TABLE` stores the data column by column, which suits aggregation and scans of many rows.",
-    "syntax": [
-      "CREATE COLUMN TABLE <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE COLUMN TABLE <table> (<columns>)",
+        "description": "A column table stores its data column by column, which suits aggregation and scans of many rows.",
+        "when": [
+          "COLUMN TABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ADD (<column> <type>[, ...])",
+        "description": "Adds columns to a table. SAP HANA wants the new columns in parentheses and does not accept the word `COLUMN` here.",
+        "when": [
+          "ALTER TABLE <name> ADD COLUMN"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON COLUMN <table>.<column> IS '<text>'",
+        "description": "Sets the comment of a column of a table or view.",
+        "when": [
+          "COMMENT ON COLUMN"
+        ]
+      },
+      {
+        "syntax": "RENAME COLUMN <table>.<old name> TO <new name>",
+        "description": "Gives a column another name.",
+        "when": [
+          "RENAME COLUMN"
+        ]
+      }
     ]
   },
   "COLUMN_VIEW_ESTIMATION": {
@@ -13712,9 +15131,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Skips to the next iteration of the innermost loop. In `DECLARE CONTINUE HANDLER`, execution goes on after the failed statement.",
-    "syntax": [
-      "CONTINUE",
-      "DECLARE CONTINUE HANDLER FOR <condition> <statement>"
+    "forms": [
+      {
+        "syntax": "CONTINUE",
+        "description": "Skips to the next iteration of the innermost loop.",
+        "when": [
+          "^ CONTINUE"
+        ]
+      },
+      {
+        "syntax": "DECLARE CONTINUE HANDLER FOR <condition> <statement>",
+        "description": "Handles an error and goes on after the failed statement.",
+        "when": [
+          "DECLARE CONTINUE HANDLER"
+        ]
+      }
     ]
   },
   "CPBTREE": {
@@ -14465,9 +15896,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "For a sequence, starts again after the last number. For a hierarchy, says what to do when a node is its own ancestor.",
-    "syntax": [
-      "[NO] CYCLE",
-      "CYCLE { BREAKUP | ERROR }"
+    "forms": [
+      {
+        "syntax": "[NO] CYCLE",
+        "description": "Starts the sequence again after its last number. With `NO`, there is an error instead.",
+        "when": [
+          "NO CYCLE",
+          "SEQUENCE ... CYCLE",
+          "!CYCLE BREAKUP/ERROR"
+        ]
+      },
+      {
+        "syntax": "CYCLE { BREAKUP | ERROR }",
+        "description": "Says what to do when a node of the hierarchy is its own ancestor.",
+        "when": [
+          "CYCLE BREAKUP/ERROR"
+        ]
+      }
     ]
   },
   "CYCLIC_JOIN": {
@@ -14496,10 +15941,30 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "HDI",
       "CLOUD"
     ],
-    "description": "Data of the database, as in `READS SQL DATA` or the space of the data files.",
-    "syntax": [
-      "READS SQL DATA",
-      "ALTER SYSTEM RECLAIM DATA SPACE"
+    "description": "Data of the database, as in `READS SQL DATA` or `CREATE TABLE ... WITH DATA`.",
+    "forms": [
+      {
+        "syntax": "READS SQL DATA",
+        "description": "Declares that the routine only reads data and changes nothing.",
+        "when": [
+          "SQL DATA"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM RECLAIM DATA SPACE",
+        "description": "Reorganizes the memory of the row store.",
+        "when": [
+          "RECLAIM DATA SPACE"
+        ]
+      },
+      {
+        "syntax": "WITH [NO] DATA",
+        "description": "Fills the new table with the rows of its source. With `NO`, the table starts empty.",
+        "when": [
+          "WITH DATA",
+          "WITH NO DATA"
+        ]
+      }
     ]
   },
   "DATA_TRANSFER_COST": {
@@ -14548,9 +16013,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
-    "syntax": [
-      "DATE",
-      "DATE '<YYYY-MM-DD>'"
+    "forms": [
+      {
+        "syntax": "DATE",
+        "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
+        "when": [
+          "!DATE <string>"
+        ]
+      },
+      {
+        "syntax": "DATE '<YYYY-MM-DD>'",
+        "description": "Date literal: a fixed value of the type `DATE`.",
+        "when": [
+          "DATE <string>"
+        ]
+      }
     ]
   },
   "DAYDATE": {
@@ -14706,8 +16183,46 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
-    "syntax": [
-      "DELETE FROM <table> [WHERE <condition>]"
+    "forms": [
+      {
+        "syntax": "DELETE FROM <table> [WHERE <condition>]",
+        "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
+        "when": [
+          "^ DELETE",
+          "DELETE FROM",
+          "!MATCHED ... THEN DELETE"
+        ]
+      },
+      {
+        "syntax": "WHEN MATCHED [AND <condition>] THEN DELETE",
+        "description": "Deletes the matched row of the merge target.",
+        "when": [
+          "MATCHED ... THEN DELETE"
+        ]
+      },
+      {
+        "syntax": "ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
+        "description": "Says what happens to the referring rows when the row they refer to is deleted.",
+        "when": [
+          "ON DELETE"
+        ]
+      },
+      {
+        "syntax": "GRANT DELETE ON <object> TO <grantee>",
+        "description": "Privilege to delete rows of the object.",
+        "when": [
+          "GRANT/REVOKE DELETE",
+          "GRANT/REVOKE ... , DELETE",
+          "OPTION FOR DELETE"
+        ]
+      },
+      {
+        "syntax": "{ BEFORE | AFTER | INSTEAD OF } DELETE ON <table>",
+        "description": "Trigger event: the trigger runs for each `DELETE` on the table.",
+        "when": [
+          "TRIGGER ... DELETE"
+        ]
+      }
     ]
   },
   "DELTA": {
@@ -14891,9 +16406,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Removes duplicate rows, or aggregates each distinct value once.",
-    "syntax": [
-      "SELECT DISTINCT <columns>",
-      "COUNT(DISTINCT <expression>)"
+    "forms": [
+      {
+        "syntax": "SELECT DISTINCT <columns>",
+        "description": "Removes duplicate rows from the result.",
+        "when": [
+          "SELECT DISTINCT",
+          "SELECT TOP * DISTINCT"
+        ]
+      },
+      {
+        "syntax": "COUNT(DISTINCT <expression>)",
+        "description": "Aggregates each distinct value once.",
+        "when": [
+          "<name> ( DISTINCT"
+        ]
+      }
     ]
   },
   "DISTINCT_INTO_DISTINCT": {
@@ -15028,9 +16556,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "A dynamic result cache follows the changes of its tables; a dynamic range partition is split as it fills up.",
-    "syntax": [
-      "ADD DYNAMIC CACHE",
-      "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]"
+    "forms": [
+      {
+        "syntax": "ADD DYNAMIC CACHE",
+        "description": "A dynamic result cache follows the changes of its tables.",
+        "when": [
+          "DYNAMIC CACHE"
+        ]
+      },
+      {
+        "syntax": "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]",
+        "description": "Splits the last range partition as it fills up.",
+        "when": [
+          "PARTITION OTHERS DYNAMIC"
+        ]
+      }
     ]
   },
   "DYNAMIC_RESULT_CACHE": {
@@ -15171,9 +16711,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Closes a block, loop, `IF` or `CASE`.",
-    "syntax": [
-      "END",
-      "END { IF | LOOP | WHILE | FOR | CASE }"
+    "forms": [
+      {
+        "syntax": "END",
+        "description": "Closes a block or a `CASE` expression.",
+        "when": [
+          "!END IF/LOOP/WHILE/FOR/CASE"
+        ]
+      },
+      {
+        "syntax": "END { IF | LOOP | WHILE | FOR | CASE }",
+        "description": "Closes the statement that the word after `END` names.",
+        "when": [
+          "END IF/LOOP/WHILE/FOR/CASE"
+        ]
+      }
     ]
   },
   "ENFORCED": {
@@ -15453,9 +17005,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Exact search in `CONTAINS`, or a join cardinality that promises one match for every row.",
-    "syntax": [
-      "CONTAINS(<columns>, '<search string>', EXACT)",
-      "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>"
+    "forms": [
+      {
+        "syntax": "CONTAINS(<columns>, '<search string>', EXACT)",
+        "description": "Exact search: a value has to contain the search terms as they are written.",
+        "when": [
+          "CONTAINS ( ... EXACT"
+        ]
+      },
+      {
+        "syntax": "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>",
+        "description": "Join cardinality that promises one match for every row.",
+        "when": [
+          "EXACT ONE"
+        ]
+      }
     ]
   },
   "EXCEPT": {
@@ -15812,9 +17376,52 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Loops over a range of numbers or the rows of a cursor. Elsewhere it introduces the target of a clause, such as `FOR UPDATE` or `FOR EACH ROW`.",
-    "syntax": [
-      "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
-      "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR"
+    "forms": [
+      {
+        "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
+        "description": "Runs the statements once for each number of the range.",
+        "when": [
+          "FOR <name> IN",
+          "END FOR"
+        ]
+      },
+      {
+        "syntax": "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR",
+        "description": "Runs the statements once for each row of the cursor.",
+        "when": [
+          "FOR <name> AS",
+          "END FOR"
+        ]
+      },
+      {
+        "syntax": "SELECT ... FOR UPDATE [OF <columns>]",
+        "description": "Locks the rows that the query reads until the transaction ends.",
+        "when": [
+          "FOR UPDATE"
+        ]
+      },
+      {
+        "syntax": "DECLARE CURSOR <cursor>[(<parameters>)] FOR <query>",
+        "description": "Gives the query of the cursor.",
+        "when": [
+          "CURSOR <name> FOR",
+          "CURSOR <name> () FOR"
+        ]
+      },
+      {
+        "syntax": "DECLARE { EXIT | CONTINUE } HANDLER FOR <condition>[, ...] <statement>",
+        "description": "Gives the errors that the handler takes care of.",
+        "when": [
+          "HANDLER FOR"
+        ]
+      },
+      {
+        "syntax": "FOR EACH { ROW | STATEMENT }",
+        "description": "Runs the trigger once for each changed row, or once for the whole statement.",
+        "when": [
+          "FOR EACH ROW/STATEMENT"
+        ]
+      }
     ]
   },
   "FORCE": {
@@ -15829,9 +17436,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Carries out the action even where it would normally be refused or skipped.",
-    "syntax": [
-      "CACHE FORCE",
-      "ALTER USER <user> FORCE PASSWORD CHANGE"
+    "forms": [
+      {
+        "syntax": "CACHE FORCE",
+        "description": "Adds a static result cache to a calculation view without checking that its results can be cached.",
+        "when": [
+          "CACHE FORCE"
+        ]
+      },
+      {
+        "syntax": "ALTER USER <user> FORCE PASSWORD CHANGE",
+        "description": "Makes the user choose a new password at the next logon.",
+        "when": [
+          "FORCE PASSWORD"
+        ]
+      }
     ]
   },
   "FOREACH": {
@@ -15926,9 +17545,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Search that also finds similar strings, such as names with typing errors.",
-    "syntax": [
-      "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
-      "FUZZY SEARCH INDEX { ON | OFF }"
+    "forms": [
+      {
+        "syntax": "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
+        "description": "Also finds similar strings, such as names with typing errors. The number says how similar they have to be.",
+        "when": [
+          "CONTAINS ( ... FUZZY"
+        ]
+      },
+      {
+        "syntax": "FUZZY SEARCH INDEX { ON | OFF }",
+        "description": "Turns the index that speeds up fuzzy searches on the column on or off.",
+        "when": [
+          "FUZZY SEARCH INDEX ON/OFF"
+        ]
+      }
     ]
   },
   "GENERATED": {
@@ -15943,9 +17574,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Column whose value comes from an expression or an identity sequence.",
-    "syntax": [
-      "<column> <type> GENERATED ALWAYS AS <expression>",
-      "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY"
+    "forms": [
+      {
+        "syntax": "<column> <type> GENERATED ALWAYS AS <expression>",
+        "description": "Column whose value is computed from an expression.",
+        "when": [
+          "GENERATED ALWAYS AS",
+          "!GENERATED ALWAYS AS IDENTITY",
+          "!GENERATED ALWAYS AS ROW"
+        ]
+      },
+      {
+        "syntax": "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY",
+        "description": "Column that takes its values from an identity sequence.",
+        "when": [
+          "GENERATED ... AS IDENTITY"
+        ]
+      }
     ]
   },
   "GEOCODE": {
@@ -16632,9 +18277,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.",
-    "syntax": [
-      "EXECUTE IMMEDIATE '<statement>'",
-      "INITIALLY IMMEDIATE"
+    "forms": [
+      {
+        "syntax": "EXECUTE IMMEDIATE '<statement>'",
+        "description": "Runs the SQL statement in the string.",
+        "when": [
+          "EXECUTE IMMEDIATE"
+        ]
+      },
+      {
+        "syntax": "INITIALLY IMMEDIATE",
+        "description": "Checks the foreign key during each statement, not at the end of the transaction.",
+        "when": [
+          "INITIALLY IMMEDIATE"
+        ]
+      }
     ]
   },
   "IN": {
@@ -16649,9 +18306,38 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Tests whether a value is in a list or subquery. Before a parameter, marks it as input.",
-    "syntax": [
-      "<expression> [NOT] IN (<list or subquery>)",
-      "IN <param> <type>"
+    "forms": [
+      {
+        "syntax": "<expression> [NOT] IN (<list or subquery>)",
+        "description": "Tests whether a value is in a list or in the result of a subquery.",
+        "when": [
+          "IN (",
+          "!FOR <name> IN"
+        ]
+      },
+      {
+        "syntax": "IN <param> <type>",
+        "description": "Marks an input parameter: the caller gives its value.",
+        "when": [
+          "( IN <name> *",
+          ", IN <name> *",
+          "!LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
+        ]
+      },
+      {
+        "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
+        "description": "Gives the range of numbers that the loop goes through, both ends included.",
+        "when": [
+          "FOR <name> IN"
+        ]
+      },
+      {
+        "syntax": "SUBSTRING_REGEXPR(<pattern> IN <string>)",
+        "description": "Separates the pattern of a regular expression function from the string it searches.",
+        "when": [
+          "LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
+        ]
+      }
     ]
   },
   "INCREMENT": {
@@ -16823,8 +18509,39 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Adds rows to a table.",
-    "syntax": [
-      "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }"
+    "forms": [
+      {
+        "syntax": "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }",
+        "description": "Adds rows to a table.",
+        "when": [
+          "^ INSERT",
+          "INSERT INTO",
+          "!MATCHED ... THEN INSERT"
+        ]
+      },
+      {
+        "syntax": "WHEN NOT MATCHED THEN INSERT [(<columns>)] VALUES (<values>)",
+        "description": "Adds the source row that has no match to the merge target.",
+        "when": [
+          "MATCHED ... THEN INSERT"
+        ]
+      },
+      {
+        "syntax": "GRANT INSERT ON <object> TO <grantee>",
+        "description": "Privilege to add rows to the object.",
+        "when": [
+          "GRANT/REVOKE INSERT",
+          "GRANT/REVOKE ... , INSERT",
+          "OPTION FOR INSERT"
+        ]
+      },
+      {
+        "syntax": "{ BEFORE | AFTER | INSTEAD OF } INSERT ON <table>",
+        "description": "Trigger event: the trigger runs for each `INSERT` on the table.",
+        "when": [
+          "TRIGGER ... INSERT"
+        ]
+      }
     ]
   },
   "INSTEAD": {
@@ -16897,9 +18614,37 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Names the target of an insert or merge, or the variables that receive a query result.",
-    "syntax": [
-      "INSERT INTO <table> ...",
-      "SELECT <columns> INTO <variables> FROM ..."
+    "forms": [
+      {
+        "syntax": "INSERT INTO <table> ...",
+        "description": "Names the table that receives the rows.",
+        "when": [
+          "INSERT INTO"
+        ]
+      },
+      {
+        "syntax": "SELECT <columns> INTO <variables> FROM ...",
+        "description": "Names the variables that receive the row of the query.",
+        "when": [
+          "SELECT ... INTO",
+          "!INSERT/MERGE INTO",
+          "!FETCH <name> INTO"
+        ]
+      },
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition> ...",
+        "description": "Names the table whose rows the merge changes.",
+        "when": [
+          "MERGE INTO"
+        ]
+      },
+      {
+        "syntax": "FETCH <cursor> INTO <variables>",
+        "description": "Names the variables that receive the next row of the cursor.",
+        "when": [
+          "FETCH <name> INTO"
+        ]
+      }
     ]
   },
   "INVERTED": {
@@ -17533,9 +19278,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Audit log, or the redo log that recovery replays.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR AUDIT LOG ...",
-      "ALTER SYSTEM RECLAIM LOG"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR AUDIT LOG ...",
+        "description": "Audit log: the recorded actions of the audit policies.",
+        "when": [
+          "AUDIT LOG"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM RECLAIM LOG",
+        "description": "Frees space of redo log files that are no longer needed.",
+        "when": [
+          "RECLAIM LOG"
+        ]
+      }
     ]
   },
   "LOGIN": {
@@ -17608,9 +19365,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Join cardinality: any number of matching rows on this side.",
-    "syntax": [
-      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
-      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
+    "forms": [
+      {
+        "syntax": "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+        "description": "Join cardinality: any number of matching rows on this side.",
+        "when": [
+          "MANY TO",
+          "TO MANY",
+          "!ASSOCIATIONS ( ... MANY"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)",
+        "description": "Cardinality of an association: any number of matching rows on this side.",
+        "when": [
+          "ASSOCIATIONS ( ... MANY"
+        ]
+      }
     ]
   },
   "MAP_MERGE_CONCURRENCY": {
@@ -17812,9 +19583,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches. `MERGE DELTA OF` moves the delta store of a column table into its main store.",
-    "syntax": [
-      "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
-      "MERGE DELTA OF <table>"
+    "forms": [
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
+        "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches.",
+        "when": [
+          "MERGE INTO"
+        ]
+      },
+      {
+        "syntax": "MERGE DELTA OF <table>",
+        "description": "Moves the delta store of a column table into its main store.",
+        "when": [
+          "MERGE DELTA"
+        ]
+      }
     ]
   },
   "MIME": {
@@ -17829,9 +19612,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Format of the documents in a full-text index, such as `text/xml`.",
-    "syntax": [
-      "MIME TYPE '<type>'",
-      "MIME TYPE COLUMN <column>"
+    "forms": [
+      {
+        "syntax": "MIME TYPE '<type>'",
+        "description": "Format of all documents in the full-text index, such as `text/xml`.",
+        "when": [
+          "MIME TYPE <string>"
+        ]
+      },
+      {
+        "syntax": "MIME TYPE COLUMN <column>",
+        "description": "Column that holds the format of each document in the full-text index.",
+        "when": [
+          "MIME TYPE COLUMN"
+        ]
+      }
     ]
   },
   "MINPTS": {
@@ -19874,9 +21669,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Says where NULL values go in the sort order, or whether a function skips them.",
-    "syntax": [
-      "NULLS { FIRST | LAST }",
-      "{ RESPECT | IGNORE } NULLS"
+    "forms": [
+      {
+        "syntax": "NULLS { FIRST | LAST }",
+        "description": "Puts the NULL values at the start or the end of the sort order.",
+        "when": [
+          "NULLS FIRST/LAST"
+        ]
+      },
+      {
+        "syntax": "{ RESPECT | IGNORE } NULLS",
+        "description": "Says whether the function takes NULL values into account or skips them.",
+        "when": [
+          "RESPECT/IGNORE NULLS"
+        ]
+      }
     ]
   },
   "NVARCHAR": {
@@ -20015,8 +21822,60 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Gives the condition of a join, or the object a statement works on.",
-    "syntax": [
-      "JOIN <table> ON <condition>"
+    "forms": [
+      {
+        "syntax": "JOIN <table> ON <condition>",
+        "description": "Gives the condition that joined rows have to meet.",
+        "when": [
+          "JOIN .. ON",
+          "!COMMENT ON",
+          "!TRIGGER .. ON"
+        ]
+      },
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition>",
+        "description": "Gives the condition under which a source row matches a row of the target.",
+        "when": [
+          "MERGE ... USING .. ON",
+          "!JOIN .. ON"
+        ]
+      },
+      {
+        "syntax": "CREATE INDEX <index> ON <table> (<columns>)",
+        "description": "Names the table and the columns of the index.",
+        "when": [
+          "INDEX <name> ON"
+        ]
+      },
+      {
+        "syntax": "GRANT <privilege>[, ...] ON <object> TO <grantee>",
+        "description": "Names the object that the privilege is for.",
+        "when": [
+          "GRANT/REVOKE .. ON",
+          "!JOIN .. ON"
+        ]
+      },
+      {
+        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER } <event> ON <table> ...",
+        "description": "Names the table whose changes run the trigger.",
+        "when": [
+          "TRIGGER .. ON"
+        ]
+      },
+      {
+        "syntax": "ON { DELETE | UPDATE } { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
+        "description": "Says what happens to the referring rows when the key they refer to is deleted or changed.",
+        "when": [
+          "ON DELETE/UPDATE"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON <object kind> <object> IS '<text>'",
+        "description": "Names the object that the comment describes.",
+        "when": [
+          "COMMENT ON"
+        ]
+      }
     ]
   },
   "ONE": {
@@ -20031,9 +21890,24 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
-    "syntax": [
-      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
-      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
+    "forms": [
+      {
+        "syntax": "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+        "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
+        "when": [
+          "ONE TO",
+          "TO ONE",
+          "EXACT ONE",
+          "!ASSOCIATIONS ( ... ONE"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)",
+        "description": "Cardinality of an association: at most one matching row on this side; `EXACT ONE` promises one.",
+        "when": [
+          "ASSOCIATIONS ( ... ONE"
+        ]
+      }
     ]
   },
   "ONLINE": {
@@ -20175,9 +22049,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Adds a column that numbers the rows.",
-    "syntax": [
-      "<name> FOR ORDINALITY",
-      "UNNEST(<arrays>) WITH ORDINALITY"
+    "forms": [
+      {
+        "syntax": "<name> FOR ORDINALITY",
+        "description": "Column that numbers the rows of the table function.",
+        "when": [
+          "FOR ORDINALITY"
+        ]
+      },
+      {
+        "syntax": "UNNEST(<arrays>) WITH ORDINALITY",
+        "description": "Adds a column with the position of each element in its array.",
+        "when": [
+          "WITH ORDINALITY"
+        ]
+      }
     ]
   },
   "ORPHAN": {
@@ -20401,9 +22287,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Splits the rows of a window function into groups, or the data of a table into partitions.",
-    "syntax": [
-      "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
-      "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }"
+    "forms": [
+      {
+        "syntax": "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
+        "description": "Splits the rows of a window function into groups. The function starts anew for each group.",
+        "when": [
+          "OVER ( PARTITION BY",
+          "AS ( PARTITION BY"
+        ]
+      },
+      {
+        "syntax": "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }",
+        "description": "Splits the data of the table into partitions.",
+        "when": [
+          "PARTITION BY HASH/RANGE/ROUNDROBIN",
+          "!( PARTITION BY"
+        ]
+      }
     ]
   },
   "PARTITION_PRUNING": {
@@ -20529,9 +22429,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Execution plan of a SQL statement.",
-    "syntax": [
-      "EXPLAIN PLAN FOR <statement>",
-      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
+    "forms": [
+      {
+        "syntax": "EXPLAIN PLAN FOR <statement>",
+        "description": "Writes the execution plan of the statement to `EXPLAIN_PLAN_TABLE`, without running it.",
+        "when": [
+          "EXPLAIN PLAN"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+        "description": "The plan cache keeps compiled SQL statements for reuse.",
+        "when": [
+          "PLAN CACHE"
+        ]
+      }
     ]
   },
   "PLAN_VARIANT": {
@@ -20892,9 +22804,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Records where time is spent, in the server or in SQLScript plans.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
-      "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
+        "description": "Records where the server processes spend their time.",
+        "when": [
+          "KERNEL PROFILER"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER",
+        "description": "Records where SQLScript procedures and functions spend their time.",
+        "when": [
+          "PLAN PROFILER"
+        ]
+      }
     ]
   },
   "PROJECTION": {
@@ -21158,9 +23082,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Compiles a cached plan or a routine again.",
-    "syntax": [
-      "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
-      "ALTER PROCEDURE <procedure> RECOMPILE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
+        "description": "Makes a cached plan invalid, so that it is compiled again when it is next used.",
+        "when": [
+          "SYSTEM RECOMPILE"
+        ]
+      },
+      {
+        "syntax": "ALTER PROCEDURE <procedure> RECOMPILE",
+        "description": "Compiles the procedure again.",
+        "when": [
+          "PROCEDURE <name> RECOMPILE"
+        ]
+      }
     ]
   },
   "RECOMPILED": {
@@ -21239,9 +23175,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Brings derived data up to date, such as statistics or an anonymized view.",
-    "syntax": [
-      "REFRESH STATISTICS ON <table>",
-      "REFRESH VIEW <view> ANONYMIZATION"
+    "forms": [
+      {
+        "syntax": "REFRESH STATISTICS ON <table>",
+        "description": "Collects the statistics that the optimizer uses again.",
+        "when": [
+          "REFRESH STATISTICS"
+        ]
+      },
+      {
+        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
+        "description": "Computes the anonymized data of the view, which can be read only after that.",
+        "when": [
+          "REFRESH VIEW"
+        ]
+      }
     ]
   },
   "REMOTE": {
@@ -21404,9 +23352,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Deletes cache entries, traces or plans.",
-    "syntax": [
-      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
-      "ALTER SYSTEM REMOVE TRACES (...)"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
+        "description": "Deletes one plan from the cache.",
+        "when": [
+          "REMOVE SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM REMOVE TRACES (...)",
+        "description": "Deletes trace files.",
+        "when": [
+          "REMOVE TRACES"
+        ]
+      }
     ]
   },
   "RENAME": {
@@ -21421,9 +23381,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Gives an object another name.",
-    "syntax": [
-      "RENAME TABLE <old name> TO <new name>",
-      "RENAME COLUMN <table>.<old name> TO <new name>"
+    "forms": [
+      {
+        "syntax": "RENAME TABLE <old name> TO <new name>",
+        "description": "Gives a table another name.",
+        "when": [
+          "RENAME TABLE"
+        ]
+      },
+      {
+        "syntax": "RENAME COLUMN <table>.<old name> TO <new name>",
+        "description": "Gives a column another name.",
+        "when": [
+          "RENAME COLUMN"
+        ]
+      }
     ]
   },
   "REPLACE": {
@@ -21438,9 +23410,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "As a statement, synonym of `UPSERT`: updates the matching rows or inserts a new one. In `CREATE OR REPLACE`, redefines an existing object.",
-    "syntax": [
-      "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
-      "CREATE OR REPLACE ..."
+    "forms": [
+      {
+        "syntax": "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
+        "description": "Synonym of `UPSERT`: updates the matching rows or inserts a new one.",
+        "when": [
+          "^ REPLACE"
+        ]
+      },
+      {
+        "syntax": "CREATE OR REPLACE ...",
+        "description": "Redefines the object when it already exists.",
+        "when": [
+          "OR REPLACE"
+        ]
+      }
     ]
   },
   "REPLICA": {
@@ -21455,9 +23439,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Copy of a table that the database keeps up to date, for faster local reads.",
-    "syntax": [
-      "ALTER TABLE <table> ADD REPLICA",
-      "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA"
+    "forms": [
+      {
+        "syntax": "ALTER TABLE <table> ADD REPLICA",
+        "description": "Copy of the table that the database keeps up to date, for faster local reads.",
+        "when": [
+          "ALTER TABLE ... REPLICA"
+        ]
+      },
+      {
+        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA",
+        "description": "Local copy of the data of the virtual table, for faster reads.",
+        "when": [
+          "VIRTUAL TABLE ... REPLICA"
+        ]
+      }
     ]
   },
   "RESET": {
@@ -21940,9 +23936,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "hint": true,
     "description": "Routes the query to the given volume IDs or service type.",
     "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "ROUTE_TO(<volume_id> [, ...])",
-      "ROUTE_TO(<route_target_string>)"
+    "forms": [
+      {
+        "syntax": "ROUTE_TO(<volume_id> [, ...])",
+        "description": "Routes the query to the given volume IDs.",
+        "when": [
+          "ROUTE_TO ( <number>"
+        ]
+      },
+      {
+        "syntax": "ROUTE_TO(<route_target_string>)",
+        "description": "Routes the query to the given service type.",
+        "when": [
+          "ROUTE_TO ( <string>"
+        ]
+      }
     ]
   },
   "ROW": {
@@ -21957,9 +23965,35 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "`ROW TABLE` stores the data row by row. In SQLScript, `ROW` declares a variable that holds one row; in a trigger, `FOR EACH ROW` runs it once per changed row.",
-    "syntax": [
-      "CREATE ROW TABLE <table> (<columns>)",
-      "DECLARE <name> ROW LIKE <table>"
+    "forms": [
+      {
+        "syntax": "CREATE ROW TABLE <table> (<columns>)",
+        "description": "A row table stores its data row by row, which suits reads and writes of whole rows.",
+        "when": [
+          "ROW TABLE"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> ROW LIKE <table>",
+        "description": "Variable that holds one row.",
+        "when": [
+          "DECLARE ... ROW"
+        ]
+      },
+      {
+        "syntax": "FOR EACH ROW",
+        "description": "Runs the trigger once for each changed row.",
+        "when": [
+          "FOR EACH ROW"
+        ]
+      },
+      {
+        "syntax": "ROWS BETWEEN <start> AND CURRENT ROW",
+        "description": "The row for which the window function is computed.",
+        "when": [
+          "CURRENT ROW"
+        ]
+      }
     ]
   },
   "ROWCOUNT": {
@@ -21974,9 +24008,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
-    "syntax": [
-      "::ROWCOUNT",
-      "<cursor>::ROWCOUNT"
+    "forms": [
+      {
+        "syntax": "::ROWCOUNT",
+        "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for.",
+        "when": [
+          "!<name> ::ROWCOUNT"
+        ]
+      },
+      {
+        "syntax": "<cursor>::ROWCOUNT",
+        "description": "Number of rows fetched from the cursor so far.",
+        "when": [
+          "<name> ::ROWCOUNT"
+        ]
+      }
     ]
   },
   "ROWID": {
@@ -22084,10 +24130,28 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Marks a point in the transaction that a later rollback can return to.",
-    "syntax": [
-      "SAVEPOINT <name>",
-      "ROLLBACK TO SAVEPOINT <name>",
-      "RELEASE SAVEPOINT <name>"
+    "forms": [
+      {
+        "syntax": "SAVEPOINT <name>",
+        "description": "Marks a point in the transaction that a later rollback can return to.",
+        "when": [
+          "^ SAVEPOINT"
+        ]
+      },
+      {
+        "syntax": "ROLLBACK TO SAVEPOINT <name>",
+        "description": "Undoes the changes made since the savepoint. The transaction stays open.",
+        "when": [
+          "ROLLBACK TO SAVEPOINT"
+        ]
+      },
+      {
+        "syntax": "RELEASE SAVEPOINT <name>",
+        "description": "Removes the savepoint and keeps the changes made since.",
+        "when": [
+          "RELEASE SAVEPOINT"
+        ]
+      }
     ]
   },
   "SCHEDULER": {
@@ -22118,9 +24182,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Container that holds tables, views, routines and other objects.",
-    "syntax": [
-      "CREATE SCHEMA <name> [OWNED BY <user>]",
-      "SET SCHEMA <name>"
+    "forms": [
+      {
+        "syntax": "CREATE SCHEMA <name> [OWNED BY <user>]",
+        "description": "Creates a container for tables, views, routines and other objects.",
+        "when": [
+          "CREATE SCHEMA"
+        ]
+      },
+      {
+        "syntax": "SET SCHEMA <name>",
+        "description": "Sets the schema of the session, where names without a schema are looked up.",
+        "when": [
+          "SET SCHEMA"
+        ]
+      }
     ]
   },
   "SEARCH": {
@@ -22196,8 +24272,37 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Reads rows from tables, views, functions and subqueries.",
-    "syntax": [
-      "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]"
+    "forms": [
+      {
+        "syntax": "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]",
+        "description": "Reads rows from tables, views, functions and subqueries.",
+        "when": [
+          "^ SELECT",
+          "( SELECT",
+          "() SELECT",
+          "AS SELECT",
+          "= SELECT",
+          "RETURN SELECT",
+          "UNION/ALL/DISTINCT/EXCEPT/INTERSECT/MINUS SELECT",
+          "INSERT/UPSERT/REPLACE INTO <name> SELECT",
+          "UPSERT/REPLACE <name> SELECT",
+          "PLAN ... FOR SELECT",
+          "CURSOR ... FOR SELECT",
+          "HINT ... FOR SELECT",
+          "DEFAULT SELECT",
+          "RESET BY SELECT",
+          "!GRANT/REVOKE ... SELECT"
+        ]
+      },
+      {
+        "syntax": "GRANT SELECT ON <object> TO <grantee>",
+        "description": "Privilege to read the rows of the object.",
+        "when": [
+          "GRANT/REVOKE SELECT",
+          "GRANT/REVOKE ... , SELECT",
+          "OPTION FOR SELECT"
+        ]
+      }
     ]
   },
   "SELF_JOIN_REMOVAL": {
@@ -22348,10 +24453,31 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Assigns columns in an `UPDATE`, or sets a session variable, the current schema or an option.",
-    "syntax": [
-      "UPDATE <table> SET <column> = <expression>",
-      "SET SCHEMA <schema>",
-      "SET '<variable>' = '<value>'"
+    "forms": [
+      {
+        "syntax": "UPDATE <table> SET <column> = <expression>",
+        "description": "Gives columns new values.",
+        "when": [
+          "UPDATE ... SET",
+          "!^ SET",
+          "!UPDATE ... ON DELETE/UPDATE SET"
+        ]
+      },
+      {
+        "syntax": "SET SCHEMA <schema>",
+        "description": "Sets the schema of the session, where names without a schema are looked up.",
+        "when": [
+          "SET SCHEMA"
+        ]
+      },
+      {
+        "syntax": "SET '<variable>' = '<value>'",
+        "description": "Sets a session variable, which `SESSION_CONTEXT` reads.",
+        "when": [
+          "^ SET <string>",
+          "SET SESSION <string>"
+        ]
+      }
     ]
   },
   "SETS": {
@@ -22500,9 +24626,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "State of the data at one point in time: a replica that is refreshed on request, or a data snapshot for recovery.",
-    "syntax": [
-      "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
-      "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT"
+    "forms": [
+      {
+        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
+        "description": "Replica that is refreshed on request and does not follow each change.",
+        "when": [
+          "SNAPSHOT REPLICA"
+        ]
+      },
+      {
+        "syntax": "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT",
+        "description": "Keeps the state of the database at one point in time, for recovery.",
+        "when": [
+          "CREATE SNAPSHOT"
+        ]
+      }
     ]
   },
   "SOME": {
@@ -22533,10 +24671,28 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Origin of data: a remote source, the start vertex column of graph edges, or the input of a hierarchy.",
-    "syntax": [
-      "CREATE REMOTE SOURCE <name> ...",
-      "SOURCE COLUMN <column>",
-      "HIERARCHY(SOURCE <query or table> ...)"
+    "forms": [
+      {
+        "syntax": "CREATE REMOTE SOURCE <name> ...",
+        "description": "Connection to another database or system, whose tables become virtual tables.",
+        "when": [
+          "REMOTE SOURCE"
+        ]
+      },
+      {
+        "syntax": "SOURCE COLUMN <column>",
+        "description": "Column of the edge table with the vertex where the edge starts.",
+        "when": [
+          "SOURCE COLUMN"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY(SOURCE <query or table> ...)",
+        "description": "Gives the rows from which the hierarchy is built.",
+        "when": [
+          "HIERARCHY ( SOURCE"
+        ]
+      }
     ]
   },
   "SPACE": {
@@ -22583,9 +24739,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Part of `SQL SECURITY` and `READS SQL DATA`.",
-    "syntax": [
-      "SQL SECURITY { DEFINER | INVOKER }",
-      "READS SQL DATA"
+    "forms": [
+      {
+        "syntax": "SQL SECURITY { DEFINER | INVOKER }",
+        "description": "Says whose privileges the routine uses: those of its owner or those of the caller.",
+        "when": [
+          "SQL SECURITY"
+        ]
+      },
+      {
+        "syntax": "READS SQL DATA",
+        "description": "Declares that the routine only reads data and changes nothing.",
+        "when": [
+          "SQL DATA"
+        ]
+      }
     ]
   },
   "SQL_ERROR_CODE": {
@@ -22600,9 +24768,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
-    "syntax": [
-      "::SQL_ERROR_CODE",
-      "FOR SQL_ERROR_CODE <code>"
+    "forms": [
+      {
+        "syntax": "::SQL_ERROR_CODE",
+        "description": "Code of the error being handled, read in an exit or continue handler.",
+        "when": [
+          "::SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "FOR SQL_ERROR_CODE <code>",
+        "description": "Names an error by its code. User-defined codes go from 10000 to 19999.",
+        "when": [
+          "SQL_ERROR_CODE <number>"
+        ]
+      }
     ]
   },
   "SQL_ERROR_MESSAGE": {
@@ -22899,9 +25079,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "First word of clauses such as `START WITH` (first number of a sequence) and `START WHERE` (start nodes of a hierarchy), and the action that starts a trace or service.",
-    "syntax": [
-      "START WITH <n>",
-      "START WHERE <condition>"
+    "forms": [
+      {
+        "syntax": "START WITH <n>",
+        "description": "Gives the first number of the sequence.",
+        "when": [
+          "START WITH"
+        ]
+      },
+      {
+        "syntax": "START WHERE <condition>",
+        "description": "Selects the start nodes of the hierarchy.",
+        "when": [
+          "START WHERE"
+        ]
+      }
     ]
   },
   "STATEMENT": {
@@ -22964,9 +25156,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Ends a service, database, trace or recording.",
-    "syntax": [
-      "ALTER SYSTEM STOP DATABASE <database>",
-      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM STOP DATABASE <database>",
+        "description": "Stops a tenant database.",
+        "when": [
+          "STOP DATABASE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM STOP SERVICE '<host>:<port>'",
+        "description": "Stops one service of the database.",
+        "when": [
+          "STOP SERVICE"
+        ]
+      }
     ]
   },
   "STORAGE": {
@@ -23076,9 +25280,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "The database as a whole, or a value that the system sets.",
-    "syntax": [
-      "ALTER SYSTEM ...",
-      "OVERRIDING SYSTEM VALUE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM ...",
+        "description": "Changes the configuration or the state of the whole database.",
+        "when": [
+          "ALTER SYSTEM"
+        ]
+      },
+      {
+        "syntax": "OVERRIDING SYSTEM VALUE",
+        "description": "The identity column takes the value that the query gives, not a generated one.",
+        "when": [
+          "OVERRIDING SYSTEM VALUE"
+        ]
+      }
     ]
   },
   "SYSTEMS": {
@@ -23121,9 +25337,33 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Table that stores rows, or a table-typed parameter or variable.",
-    "syntax": [
-      "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
-      "DECLARE <name> TABLE (<column> <type>[, ...])"
+    "forms": [
+      {
+        "syntax": "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
+        "description": "Creates a table that stores rows.",
+        "when": [
+          "CREATE TABLE",
+          "CREATE ... COLUMN/ROW/TEMPORARY TABLE",
+          "^ TABLE",
+          "^ COLUMN/ROW TABLE",
+          "!RETURNS ... TABLE"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> TABLE (<column> <type>[, ...])",
+        "description": "Variable or parameter that holds rows with the given columns.",
+        "when": [
+          "DECLARE ... TABLE",
+          "IN/OUT/INOUT <name> TABLE"
+        ]
+      },
+      {
+        "syntax": "RETURNS TABLE (<column> <type>[, ...])",
+        "description": "Gives the columns of the rows that the function returns.",
+        "when": [
+          "RETURNS TABLE"
+        ]
+      }
     ]
   },
   "TABLE_FILTER_ESTIMATION": {
@@ -23172,9 +25412,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "End point: the vertex a graph edge leads to, or the table that receives the changes of a remote subscription.",
-    "syntax": [
-      "TARGET COLUMN <column>",
-      "TARGET TABLE <table>"
+    "forms": [
+      {
+        "syntax": "TARGET COLUMN <column>",
+        "description": "Column of the edge table with the vertex where the edge ends.",
+        "when": [
+          "TARGET COLUMN"
+        ]
+      },
+      {
+        "syntax": "TARGET TABLE <table>",
+        "description": "Table that receives the changes of the remote subscription.",
+        "when": [
+          "TARGET TABLE"
+        ]
+      }
     ]
   },
   "TEMPORARY": {
@@ -23436,9 +25688,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Time of day to the second, by default written `HH24:MI:SS`.",
-    "syntax": [
-      "TIME",
-      "TIME '<HH24:MI:SS>'"
+    "forms": [
+      {
+        "syntax": "TIME",
+        "description": "Time of day to the second, by default written `HH24:MI:SS`.",
+        "when": [
+          "!TIME <string>"
+        ]
+      },
+      {
+        "syntax": "TIME '<HH24:MI:SS>'",
+        "description": "Time literal: a fixed value of the type `TIME`.",
+        "when": [
+          "TIME <string>"
+        ]
+      }
     ]
   },
   "TIMESTAMP": {
@@ -23453,9 +25717,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
-    "syntax": [
-      "TIMESTAMP",
-      "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'"
+    "forms": [
+      {
+        "syntax": "TIMESTAMP",
+        "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
+        "when": [
+          "!TIMESTAMP <string>"
+        ]
+      },
+      {
+        "syntax": "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'",
+        "description": "Timestamp literal: a fixed value of the type `TIMESTAMP`.",
+        "when": [
+          "TIMESTAMP <string>"
+        ]
+      }
     ]
   },
   "TIMEZONE": {
@@ -23560,9 +25836,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Trace files of the services.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
-      "ALTER SYSTEM REMOVE TRACES (...)"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
+        "description": "Clears the trace files of the given types.",
+        "when": [
+          "CLEAR TRACES"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM REMOVE TRACES (...)",
+        "description": "Deletes trace files.",
+        "when": [
+          "REMOVE TRACES"
+        ]
+      }
     ]
   },
   "TRAILING": {
@@ -23593,9 +25881,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Transaction: changes that are committed or rolled back together.",
-    "syntax": [
-      "BEGIN AUTONOMOUS TRANSACTION ... END",
-      "SET TRANSACTION ISOLATION LEVEL <level>"
+    "forms": [
+      {
+        "syntax": "BEGIN AUTONOMOUS TRANSACTION ... END",
+        "description": "The block commits or rolls back its own changes, apart from those of the caller.",
+        "when": [
+          "AUTONOMOUS TRANSACTION"
+        ]
+      },
+      {
+        "syntax": "SET TRANSACTION ISOLATION LEVEL <level>",
+        "description": "Sets how the transaction sees the changes of others.",
+        "when": [
+          "SET TRANSACTION ISOLATION"
+        ]
+      }
     ]
   },
   "TRAVERSE": {
@@ -23779,9 +26079,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Rejects rows with the same values in the columns.",
-    "syntax": [
-      "UNIQUE (<columns>)",
-      "CREATE UNIQUE INDEX <index> ON <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "UNIQUE (<columns>)",
+        "description": "Rejects rows with the same values in the columns.",
+        "when": [
+          "UNIQUE ("
+        ]
+      },
+      {
+        "syntax": "CREATE UNIQUE INDEX <index> ON <table> (<columns>)",
+        "description": "The index also rejects rows with the same values in its columns.",
+        "when": [
+          "UNIQUE INDEX",
+          "UNIQUE <name> INDEX",
+          "UNIQUE INVERTED * INDEX"
+        ]
+      }
     ]
   },
   "UNIT": {
@@ -23872,9 +26186,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Time without use after which data may be unloaded, or predefined spatial reference systems that nothing uses.",
-    "syntax": [
-      "UNUSED RETENTION PERIOD <period>",
-      "DROP UNUSED SPATIAL REFERENCE SYSTEMS"
+    "forms": [
+      {
+        "syntax": "UNUSED RETENTION PERIOD <period>",
+        "description": "Time without use after which the data of the table may be unloaded.",
+        "when": [
+          "UNUSED RETENTION PERIOD"
+        ]
+      },
+      {
+        "syntax": "DROP UNUSED SPATIAL REFERENCE SYSTEMS",
+        "description": "Deletes the predefined spatial reference systems that nothing uses.",
+        "when": [
+          "DROP UNUSED"
+        ]
+      }
     ]
   },
   "UPDATE": {
@@ -23889,8 +26215,54 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
-    "syntax": [
-      "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]"
+    "forms": [
+      {
+        "syntax": "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]",
+        "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
+        "when": [
+          "^ UPDATE",
+          "UPDATE <name> SET",
+          "!MATCHED ... THEN UPDATE"
+        ]
+      },
+      {
+        "syntax": "SELECT ... FOR UPDATE [OF <columns>] [WAIT <seconds> | NOWAIT | IGNORE LOCKED]",
+        "description": "Locks the rows that the query reads until the transaction ends, so that others cannot change them.",
+        "when": [
+          "FOR UPDATE",
+          "!OPTION FOR UPDATE"
+        ]
+      },
+      {
+        "syntax": "WHEN MATCHED [AND <condition>] THEN UPDATE SET <column> = <expression>[, ...]",
+        "description": "Changes the matched row of the merge target.",
+        "when": [
+          "MATCHED ... THEN UPDATE"
+        ]
+      },
+      {
+        "syntax": "ON UPDATE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
+        "description": "Says what happens to the referring rows when the key they refer to changes.",
+        "when": [
+          "ON UPDATE"
+        ]
+      },
+      {
+        "syntax": "GRANT UPDATE ON <object> TO <grantee>",
+        "description": "Privilege to change the rows of the object.",
+        "when": [
+          "GRANT/REVOKE UPDATE",
+          "GRANT/REVOKE ... , UPDATE",
+          "OPTION FOR UPDATE"
+        ]
+      },
+      {
+        "syntax": "{ BEFORE | AFTER | INSTEAD OF } UPDATE [OF <columns>] ON <table>",
+        "description": "Trigger event: the trigger runs for each `UPDATE` on the table.",
+        "when": [
+          "TRIGGER ... UPDATE"
+        ]
+      }
     ]
   },
   "UPSERT": {
@@ -24025,10 +26397,30 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Gives the source of `MERGE`, the parameters of dynamic SQL, or the alias of a SQLScript library.",
-    "syntax": [
-      "MERGE INTO <target> USING <source> ON <condition>",
-      "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
-      "USING <library> AS <alias>"
+    "forms": [
+      {
+        "syntax": "MERGE INTO <target> USING <source> ON <condition>",
+        "description": "Gives the rows that are merged into the target.",
+        "when": [
+          "MERGE ... USING"
+        ]
+      },
+      {
+        "syntax": "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
+        "description": "Gives the values of the `?` placeholders in the statement.",
+        "when": [
+          "IMMEDIATE .. USING"
+        ]
+      },
+      {
+        "syntax": "USING <library> AS <alias>",
+        "description": "Makes the members of a SQLScript library available under a short name.",
+        "when": [
+          "USING <name> AS",
+          "!MERGE ... USING",
+          "!IMMEDIATE .. USING"
+        ]
+      }
     ]
   },
   "UTCTIMESTAMP": {
@@ -24043,9 +26435,21 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Names the UTC time at which a history table is read; for the current time, use `CURRENT_UTCTIMESTAMP`.",
-    "syntax": [
-      "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
-      "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'"
+    "forms": [
+      {
+        "syntax": "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
+        "description": "Reads the history table as it was at this UTC time.",
+        "when": [
+          "OF UTCTIMESTAMP"
+        ]
+      },
+      {
+        "syntax": "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'",
+        "description": "Makes the session read history tables as they were at this UTC time.",
+        "when": [
+          "TO UTCTIMESTAMP"
+        ]
+      }
     ]
   },
   "VALID": {
@@ -24327,9 +26731,58 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Names subqueries for the statement that follows, or adds options and hints to a statement.",
-    "syntax": [
-      "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
-      "WITH HINT (<hint>[, ...])"
+    "forms": [
+      {
+        "syntax": "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
+        "description": "Names subqueries, which the statement that follows reads like tables.",
+        "when": [
+          "WITH <name> AS (",
+          "WITH <name> () AS ("
+        ]
+      },
+      {
+        "syntax": "WITH HINT (<hint>[, ...])",
+        "description": "Gives the optimizer hints for this statement.",
+        "when": [
+          "WITH HINT ("
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH READ ONLY",
+        "description": "The view can only be read: `INSERT`, `UPDATE` and `DELETE` on it are rejected.",
+        "when": [
+          "WITH READ ONLY"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH CHECK OPTION",
+        "description": "Rejects rows written through the view that its `WHERE` condition leaves out.",
+        "when": [
+          "WITH CHECK OPTION"
+        ]
+      },
+      {
+        "syntax": "GRANT ... TO <grantee> WITH { GRANT | ADMIN } OPTION",
+        "description": "Lets the grantee pass the privilege or role on to others.",
+        "when": [
+          "WITH GRANT/ADMIN OPTION"
+        ]
+      },
+      {
+        "syntax": "WITH [NO] DATA",
+        "description": "Fills the new table with the rows of its source. With `NO`, the table starts empty.",
+        "when": [
+          "WITH DATA",
+          "WITH NO DATA"
+        ]
+      },
+      {
+        "syntax": "UPSERT <table> VALUES (<values>) WITH PRIMARY KEY",
+        "description": "Finds the row to update by the primary key.",
+        "when": [
+          "WITH PRIMARY KEY"
+        ]
+      }
     ]
   },
   "WORKLOAD": {
@@ -24344,9 +26797,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ],
     "description": "Work of the sessions on the system, limited through workload classes.",
-    "syntax": [
-      "CREATE WORKLOAD CLASS <name> ...",
-      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ..."
+    "forms": [
+      {
+        "syntax": "CREATE WORKLOAD CLASS <name> ...",
+        "description": "Sets the limits and the priority of the sessions that belong to the class.",
+        "when": [
+          "CREATE/ALTER/DROP WORKLOAD CLASS"
+        ]
+      },
+      {
+        "syntax": "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ...",
+        "description": "Says which sessions belong to a workload class, by user or application for example.",
+        "when": [
+          "WORKLOAD MAPPING",
+          "MAPPING ... WORKLOAD CLASS"
+        ]
+      }
     ]
   },
   "WORKLOAD_CLASS": {
@@ -24493,9 +26959,21 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
-    "syntax": [
-      "::ROWCOUNT",
-      "<cursor>::ROWCOUNT"
+    "forms": [
+      {
+        "syntax": "::ROWCOUNT",
+        "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for.",
+        "when": [
+          "!<name> ::ROWCOUNT"
+        ]
+      },
+      {
+        "syntax": "<cursor>::ROWCOUNT",
+        "description": "Number of rows fetched from the cursor so far.",
+        "when": [
+          "<name> ::ROWCOUNT"
+        ]
+      }
     ]
   },
   {
@@ -24510,9 +26988,21 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
-    "syntax": [
-      "::SQL_ERROR_CODE",
-      "FOR SQL_ERROR_CODE <code>"
+    "forms": [
+      {
+        "syntax": "::SQL_ERROR_CODE",
+        "description": "Code of the error being handled, read in an exit or continue handler.",
+        "when": [
+          "::SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "FOR SQL_ERROR_CODE <code>",
+        "description": "Names an error by its code. User-defined codes go from 10000 to 19999.",
+        "when": [
+          "SQL_ERROR_CODE <number>"
+        ]
+      }
     ]
   },
   {
