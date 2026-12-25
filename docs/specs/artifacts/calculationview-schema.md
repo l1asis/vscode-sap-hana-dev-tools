@@ -131,10 +131,11 @@
 | :--- | :--- | :---: | :--- | :--- |
 | `HANA-LINT-101` | `Error` | No | XML syntax error (unclosed/mismatched tag), missing `<Calculation:scenario>` root, or missing root `id` attribute. | `Malformed calculation view XML: <detail>.` |
 | `HANA-LINT-102` | `Error` | No | `<input node="#X">` points to undefined DataSource/calculationView ID, missing `node` attribute, or cyclic/self input reference. | `Unresolved or cyclic node input '#<X>' in calculationView '<id>'.` |
-| `HANA-LINT-103` | `Error` | No | Node `<input>` count violates arity rules (e.g., `ProjectionView`/`AggregationView`/`RankView`/`AnonymizeView` != 1 input; `JoinView`/`UnionView`/`IntersectView`/`MinusView` < 2 inputs). `[XSC]` `.calculationview`: `JoinView` != 2 inputs (§6.2). | `Node '<id>' of type '<xsi:type>' requires <expected> <input> elements (found <actual>).` |
+| `HANA-LINT-103` | `Error` | No | Node `<input>` count violates arity rules (e.g., `ProjectionView`/`AggregationView`/`RankView`/`AnonymizeView` != 1 input; `JoinView`/`IntersectView`/`MinusView` < 2 inputs, `UnionView` without input). `[XSC]` `.calculationview`: `JoinView` != 2 inputs (§6.2). | `Node '<id>' of type '<xsi:type>' requires <expected> <input> elements (found <actual>).` |
 | `HANA-LINT-104` | `Error` / `Warning` | No | Missing `<logicalModel>` or `logicalModel@id` does not match any `<calculationView id>`; OR `dataCategory="CUBE"` defines 0 measures; OR `dataCategory="DIMENSION"` defines measures; OR the data category does not allow what the view has (§6.3: a star join with `DIMENSION`, and in `[XSC]` with anything but `CUBE`; `[XSC]` `ScriptView` with `DIMENSION`). | `LogicalModel validation error: <detail>.` |
-| `HANA-LINT-105` | `Warning` | No | Duplicate `id` across `<DataSource>`/`<calculationView>`/`<attribute>`/`<measure>`, OR `<keyMapping>`/`<measureMapping>` `columnObjectName` does not match any view node or DataSource ID. | `Duplicate ID '<id>' or unknown columnObjectName '<name>' in mapping.` |
-| `HANA-LINT-106` | `Warning` | Yes | `applyPrivilegeType="ANALYTIC_PRIVILEGE"`, `checkAnalyticPrivileges="true"`, or `applyPrivilegeType="NONE"` on `CUBE`/`DIMENSION` view. QuickFix updates to `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"`. | `Calculation view uses legacy/missing analytic privilege setting ('<val>'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.` |
+| `HANA-LINT-105` | `Warning` | No | Duplicate `id` across `<DataSource>`/`<calculationView>`/`<attribute>`/`<measure>`, OR `<keyMapping>`/`<measureMapping>` `columnObjectName` names neither a view node nor a data source (§5.2). | `Duplicate ID '<id>' across DataSource/calculationView nodes.`, `Duplicate ID '<id>' in logicalModel attributes/measures.`, `This mapping reads from '<name>', but the view has no node or data source of that name.` |
+| `HANA-LINT-106` | `Warning` | Yes | `applyPrivilegeType="ANALYTIC_PRIVILEGE"` or `checkAnalyticPrivileges="true"`. QuickFix updates to `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"`. | `Calculation view uses legacy analytic privilege setting ('<val>'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.` |
+| `HANA-LINT-106` | `Information` | Yes | `applyPrivilegeType="NONE"` on `CUBE`/`DIMENSION` view. It is a valid choice for data that everyone may see, so the QuickFix is not preferred: with `SQL_ANALYTIC_PRIVILEGE`, a user without an analytic privilege for the view sees no rows. | `The view checks no analytic privilege: whoever may select from it sees all rows. To restrict rows, set applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE" and grant analytic privileges.` |
 | `HANA-LINT-107` | `Warning` | Yes | `.hdbcalculationview` contains XSC `<columnObject schemaName="..."/>`, `defaultSchema="..."`, or deprecated `Calculation:ScriptView`. QuickFix strips `schemaName`/`defaultSchema` where applicable. | `XSC-only construct ('<attr>') found in HDI .hdbcalculationview. Use schema-agnostic <resourceUri> and Table Functions.` |
 | `HANA-LINT-108` | `Error` | Yes | A node or the semantics node reads a column from a data source whose object does not have it (§5.1). Needs the workspace index. | `Table "<object>" has no column "<name>".` |
 
@@ -195,6 +196,15 @@ After:
 
 **Tests:** `test/calculationview-sources.test.ts`: a mapping, a column without a mapping, a join, a union, a view without nodes; tables, CDS entities with structured elements, SQL views, table functions, repository tables `[XSC]`; synonyms; each row of the table above; two objects of one name with equal and different columns; both QuickFixes; settings and suppression; the names that a view reads; a changed table; XML cut at every offset.
 
+### 5.2 `HANA-LINT-105` – what a mapping of the logical model names
+
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the mappings of its `.hdbcalculationview` files without nodes
+
+The `columnObjectName` of a `<keyMapping>` or `<measureMapping>` names what the column comes from:
+
+- the `id` of a view node or of a data source, or the `id` of the view;
+- in a view without nodes, also the object of a data source: the `columnObjectName` of its `<columnObject>`, or its `<resourceUri>`. The name counts in full and without its namespace (the part after the last `::`): a view over the entity `app.db::Orders.Header` maps `columnObjectName="Orders.Header"` or `"app.db::Orders.Header"`.
+
 ---
 
 ## 6. XS Classic `.calculationview` (SAP HANA Studio and Web Workbench) `[XSC]`
@@ -242,7 +252,7 @@ Script-based views:
 | Aggregation | `Calculation:AggregationView` | 1 | 1 | Default node of Cube views. The node table names `sum`, `min`, `max` as aggregation types |
 | Rank | `Calculation:RankView` | 1 | 1 | |
 | Join | `Calculation:JoinView` | **exactly 2** | 2 or more (multi join) | The first source added is the left table. _Swap Left and Right Tables_ exchanges them |
-| Union | `Calculation:UnionView` | 2 or more | 2 or more | An unmapped target column can take a constant; a new constant column is null by default |
+| Union | `Calculation:UnionView` | 1 or more | 1 or more | An unmapped target column can take a constant; a new constant column is null by default. A union with one input is valid: a node that splits the data for parallel processing has only one data source (SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Web IDE Full-Stack, "Control Parallelization") |
 | Star join | that of its output node, with shared dimensions (§12). `Calculation:StarJoinView` is read too | those of the output node; `StarJoinView`: 1 or more | same | Chosen at creation (_With Star Join_), only for data category Cube (§6.3) |
 | Script | `Calculation:ScriptView` | 0 | not supported | Only node of a script-based view (§6.1) |
 
