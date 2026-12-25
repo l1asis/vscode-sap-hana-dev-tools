@@ -326,7 +326,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Non-Equijoin Predicates in Outer Joins"
 
 - **Severity:** `Information`
-- **AST / Lexical Trigger:** the `ON` condition of a `LEFT` / `RIGHT` / `FULL [OUTER] JOIN` is split at `AND` / `OR` (through parentheses; the `AND` of `BETWEEN` stays in its predicate). A _join predicate_ is a comparison whose two sides both contain a column reference (a word or quoted identifier not followed by `(`, not a reserved operand such as `NULL` or `CURRENT_DATE`). A subquery `(SELECT ...)` or `(WITH ...)` in a side is a query of its own: its columns do not count, so `b.x > (SELECT MAX(c.y) FROM c)` is no join predicate. Its own conditions are checked separately. Reported when:
+- **AST / Lexical Trigger:** the `ON` condition of a `LEFT` / `RIGHT` / `FULL [OUTER] JOIN` is split at `AND` / `OR` (through parentheses; the `AND` of `BETWEEN` stays in its predicate). A _join predicate_ is a comparison whose two sides both contain a column reference (a word or quoted identifier not followed by `(`, not a reserved operand such as `NULL` or `CURRENT_DATE`). A subquery `(SELECT ...)` or `(WITH ...)` in a side is a query of its own: its columns do not count, so `b.x > (SELECT MAX(c.y) FROM c)` is no join predicate. Its own conditions are checked separately. The cardinality of the next join ends the condition: `ON a.x = b.x AND b.q > 5 MANY TO ONE JOIN c` has no column `MANY`. Reported when:
   - a join predicate compares with `<`, `>`, `<=`, `>=`, `<>`, `!=`, `BETWEEN` or `LIKE`; or
   - an `OR` has a join predicate among its operands.
   
