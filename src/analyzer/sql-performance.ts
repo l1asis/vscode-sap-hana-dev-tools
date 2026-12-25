@@ -7,6 +7,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { isClauseWordColumn } from './clause-columns';
+import { isJoinCardinalityAt } from './sql-clauses';
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { tokensWithin } from '../formatter/token-search';
 import type { AnalyzerDiagnostic, CodeFixSuggestion, TextEditSpan } from './types';
@@ -299,6 +300,7 @@ function conditions(toks: readonly Token[]): Condition[] {
       if (caseDepth > 0 || t.type !== 'word') continue;
       if ((w === 'LEFT' || w === 'RIGHT') && toks[end + 1]?.text === '(') continue;
       if ((EXPR_CLAUSE_TERMINATORS.has(w) && !isClauseWordColumn(toks, end)) || w === 'WHERE' || w === 'ON') break;
+      if (u === 'ON' && isJoinCardinalityAt(toks, end)) break; // `ON a.x = b.x MANY TO ONE JOIN c`
     }
     out.push({ kind: u as Condition['kind'], outerJoin, tokens: toks.slice(i + 1, end) });
   }
