@@ -12,7 +12,8 @@ import { parseJsonAstWithErrors } from './json-parser';
 import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
-import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd } from './sql-lexical';
+import { macroBranches } from './macro-branches';
+import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd, isIdentityCaseAt } from './sql-lexical';
 import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { findReservedDeclaredNames } from './reserved-names';
@@ -78,6 +79,8 @@ import {
   MIGRATION_TABLE_ROOTS,
   ON_TARGET_DDL_NOUNS,
   PARAM_MODES,
+  KEYWORD_LIST_PARENS,
+  KEYWORD_LIST_WORDS,
   PARSER_OWNED_PARENS,
   CLAUSE_SYNTAX_CALLS,
   PAREN_EXPRESSION_PREV,
@@ -566,9 +569,18 @@ function analyzeSqlDelimiters(
   };
 }
 
+/** The diagnostics of a SQL section. With `##ifdef` macros, those of the text that each platform reads (§1 item 7). */
 function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
   // R and GraphScript routine bodies are blank (§1 item 6)
   const slice = maskForeignBodies(source);
+  const branches = macroBranches(slice);
+  if (!branches) return analyzeSqlText(slice, opts);
+  const diagnostics = analyzeSqlText(branches[0], opts);
+  const seen = new Set(diagnostics.map((d) => `${d.ruleId}:${d.start}`));
+  return [...diagnostics, ...analyzeSqlText(branches[1], opts).filter((d) => !seen.has(`${d.ruleId}:${d.start}`))];
+}
+
+function analyzeSqlText(slice: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
   const { baseOffset, languageId, checkBlocks, checkHeaderRoots, cloudOnly = false } = opts;
   const diagnostics: AnalyzerDiagnostic[] = [];
   // `//` is NOT a SQL/SQLScript comment (only `--` and `/* ... */` are). The tokenizer still recognizes it so a
@@ -741,7 +753,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const structureBroken = diagnostics.some(
     (d) => (d.ruleId === 'HANA-SYN-020' || d.ruleId === 'HANA-SYN-003') && d.start >= sectionStart && d.start <= sectionEnd
   );
-  // `##IF` / `##ifdef` ... `##else` ... `##endif` conditional compilation interleaves alternative code paths.
+  // `##` lines that `macroBranches` could not pair: the text interleaves alternative code paths.
   const hasConditionalCompilation = codeTokens.some((t) => t.type === 'word' && t.text.startsWith('##'));
   const parserTokenCount = codeTokens.length;
   const clauseParserRuns = parserTokenCount > 0 && !structureBroken && !hasConditionalCompilation;
@@ -1748,7 +1760,7 @@ function checkSqlScriptBlocks(
       continue;
     }
 
-    if (up === 'CASE' && prevTextNotMember(prev) && prevUp !== 'END') {
+    if (up === 'CASE' && prevTextNotMember(prev) && prevUp !== 'END' && !isIdentityCaseAt(codeTokens, i)) {
       stack.push({ kind: 'CASE', start: tok.start, end: tok.end });
       continue;
     }
@@ -2098,6 +2110,11 @@ function isInViewHeader(codeTokens: readonly Token[], openIdx: number): boolean 
   return false;
 }
 
+/** `(` at `openIdx` opens the range of `:<table_variable>.DELETE(<start>..<end>)`. */
+function isRangeCall(codeTokens: readonly Token[], openIdx: number): boolean {
+  return codeTokens[openIdx - 1]?.text.toUpperCase() === 'DELETE' && codeTokens[openIdx - 2]?.text === '.';
+}
+
 function classifyParenFrame(
   codeTokens: readonly Token[],
   openIdx: number,
@@ -2181,6 +2198,15 @@ interface DeclParenFrame {
   readonly jsonClauseCall: boolean;
   /** `WITH HINT ( ... )`: a hint may carry the pushdown modifier `REMOTE` (`USE_OLAP_PLAN REMOTE`). */
   readonly hintCall: boolean;
+  /** The parameters of a hint: `VECTOR_INDEX (<column> OPTIONS '<json>')`, `COLUMN_VIEW_ESTIMATION (RECORD COUNT)`. */
+  readonly hintParameters: boolean;
+  /** Parts that start with a word have no `,` between them (`WITH ANNOTATIONS (SET 'k' = 'v' COLUMN c SET ...)`). */
+  readonly keywordList: boolean;
+  /** `:<table_variable>.DELETE(<start>..<end>)`. */
+  readonly rangeCall: boolean;
+  /** Open `{` of JSON objects in the list (`VALUES ({id: 1})`), and whether the last operand is a key without its `:`. */
+  jsonDepth: number;
+  jsonKey: boolean;
   // For 'json_columns' frames (`JSON_TABLE ... COLUMNS (...)`):
   // `start` (before an entry), `entry` (inside `<col> <type> PATH`/`NESTED ...`), `complete` (entry ended,
   // only trailing behavior/wrapper clauses may follow), `value` (awaiting a `DEFAULT <value>` operand).
@@ -2471,6 +2497,11 @@ function checkSqlMissingCommas(
         parserOwned: kind === 'columns' && i < parserTokenCount && isParserTableElementList(codeTokens, i),
         jsonClauseCall: kind === 'call' && prev?.type === 'word' && JSON_CLAUSE_CALL_NAMES.has(prev.text.toUpperCase()),
         hintCall: kind === 'call' && prevUp === 'HINT',
+        hintParameters: kind === 'call' && topParen?.hintCall === true,
+        keywordList: kind === 'call' && KEYWORD_LIST_PARENS.has(prevUp),
+        rangeCall: kind === 'call' && isRangeCall(codeTokens, i),
+        jsonDepth: 0,
+        jsonKey: false,
         jsonPhase: 'start',
         jsonNested: false,
         declPhase: 'start',
@@ -2639,6 +2670,12 @@ function checkSqlMissingCommas(
             topParen.lastItemEnd = tok.end;
             continue;
           }
+          // `<column> <type> AUDIT { READ | NONE }` of a virtual table
+          if (topParen.kind === 'columns' && up === 'AUDIT' && /^(?:READ|NONE)$/i.test(codeTokens[i + 1]?.text ?? '')) {
+            i++;
+            topParen.lastItemEnd = codeTokens[i].end;
+            continue;
+          }
           // Non-modifier word or quoted identifier after `<col> <type>` -> missing comma!
           if ((tok.type === 'word' || tok.type === 'qident') && !isOnBrokenLine(tok)) {
             emitMissingComma(
@@ -2689,13 +2726,48 @@ function checkSqlMissingCommas(
           continue;
         }
 
+        // JSON object literals (`VALUES ({id: 1, "state": :s, tag:t})`)
+        if (tok.text === '{') {
+          if (!topParen.callExpectOperand && prev?.text === '}' && !isOnBrokenLine(tok)) {
+            emitMissingComma(topParen.callPrevOperandEnd, tok, "Expected ',' before '{'.");
+          }
+          topParen.jsonDepth++;
+          topParen.jsonKey = false;
+          topParen.callExpectOperand = true;
+          continue;
+        }
+        if (tok.text === '}') {
+          topParen.jsonDepth = Math.max(0, topParen.jsonDepth - 1);
+          topParen.jsonKey = false;
+          topParen.callExpectOperand = false;
+          topParen.callPrevOperandEnd = tok.end;
+          continue;
+        }
+        if (topParen.jsonDepth > 0 && topParen.jsonKey) {
+          topParen.jsonKey = false;
+          if (tok.text === ':' || (tok.type === 'var' && !topParen.callExpectOperand)) {
+            topParen.callExpectOperand = tok.text === ':';
+            topParen.callPrevOperandEnd = tok.end;
+            continue;
+          }
+        }
+
         if (tok.text === ',') {
           topParen.callExpectOperand = true;
           topParen.callPrevOperandEnd = tok.end;
           continue;
         }
-        if (up === 'ORDER' || up === 'GROUP' || up === 'PARTITION') {
+        // `AUTO_CORR(<value>, <lag> SERIES ( ... ))`: the order of the series, in place of `ORDER BY`
+        const seriesOrder = up === 'SERIES' && codeTokens[i + 1]?.text === '(' && !topParen.callExpectOperand;
+        if (up === 'ORDER' || up === 'GROUP' || up === 'PARTITION' || seriesOrder) {
           topParen.callDisabled = true;
+          continue;
+        }
+        const hintWord =
+          topParen.hintParameters &&
+          ((up === 'OPTIONS' && codeTokens[i + 1]?.type === 'string') || (up === 'RECORD' && codeTokens[i + 1]?.text.toUpperCase() === 'COUNT'));
+        if (hintWord || (topParen.keywordList && KEYWORD_LIST_WORDS.has(up)) || (topParen.rangeCall && tok.text === '..')) {
+          topParen.callExpectOperand = true;
           continue;
         }
         if (tok.type === 'op' || tok.text === '.' || tok.text === '::' || tok.text === ']') {
@@ -2710,6 +2782,7 @@ function checkSqlMissingCommas(
           if (!topParen.callExpectOperand && !isOnBrokenLine(tok)) {
             emitMissingComma(topParen.callPrevOperandEnd, tok, `Expected ',' before '${tok.text}'.`);
           }
+          topParen.jsonKey = topParen.jsonDepth > 0 && (prev?.text === '{' || prev?.text === ',' || !topParen.callExpectOperand);
           topParen.callExpectOperand = false;
           topParen.callPrevOperandEnd = tok.end;
         }
@@ -3112,6 +3185,11 @@ function checkSqlExpressionsAndClauses(
   let sectionVariables: ReadonlySet<string> | null = null;
   /** First token of the current top-level statement (`HANA-SYN-025` item 6b). */
   let topStmtStart = 0;
+  /** `at`: first word of the current top-level statement (0), or one that follows it. */
+  const topStmtWord = (at: number): string => {
+    const t = codeTokens[topStmtStart + at];
+    return t?.type === 'word' ? t.text.toUpperCase() : '';
+  };
   /** Ends the expression contexts of the statement before a `;` or a statement start. */
   const endStatement = (boundary: string): void => {
     while (exprStack.length > 0) {
@@ -3366,7 +3444,7 @@ function checkSqlExpressionsAndClauses(
           continue;
         }
       }
-      if (up === 'CASE' && prevUp !== 'END' && exprStack.length === 0) {
+      if (up === 'CASE' && prevUp !== 'END' && exprStack.length === 0 && !isIdentityCaseAt(codeTokens, i)) {
         blockStack.push({ kind: 'CASE', isLibraryRoot: false, hasStmtToken: false });
         continue;
       }
@@ -3534,7 +3612,7 @@ function checkSqlExpressionsAndClauses(
             continue;
           }
         }
-        if (INCOMPLETE_WHERE_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')') {
+        if (INCOMPLETE_WHERE_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')' || (nextUp === 'AS' && topStmtWord(0) === 'EXPORT')) {
           pushExprErr('HANA-SYN-025', tok, `Incomplete 'WHERE' clause: missing condition predicate before '${next?.text ?? 'EOF'}'.`);
         }
         pushExprAtDepth('where', parenDepth);
@@ -3542,7 +3620,9 @@ function checkSqlExpressionsAndClauses(
       }
       if (up === 'HAVING') {
         popExprsAtDepth(parenDepth, 'HAVING');
-        if (INCOMPLETE_HAVING_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')') {
+        // `DROP STATISTICS ON t HAVING TYPE HISTOGRAM`: properties of the statistics, not a condition
+        if (topStmtWord(1) === 'STATISTICS') continue;
+        if (INCOMPLETE_HAVING_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')' || (nextUp === 'AS' && topStmtWord(0) === 'EXPORT')) {
           pushExprErr('HANA-SYN-025', tok, `Incomplete 'HAVING' clause: missing condition predicate before '${next?.text ?? 'EOF'}'.`);
         }
         pushExprAtDepth('having', parenDepth);
@@ -3560,7 +3640,8 @@ function checkSqlExpressionsAndClauses(
           continue;
         }
       }
-      if (up === 'UNTIL') {
+      // `RECOVER DATABASE UNTIL TIMESTAMP '...' | UNTIL LOG POSITION <n>` names a point in time, not a condition
+      if (up === 'UNTIL' && topStmtWord(0) !== 'RECOVER') {
         pushExprAtDepth('until_cond', parenDepth);
         continue;
       }
@@ -3661,6 +3742,8 @@ function checkSqlExpressionsAndClauses(
         !(up === 'GROUP' && prevUp === 'WITHIN') &&
         // `LEFT(` / `RIGHT(` are string functions; only `LEFT [OUTER] JOIN` / `RIGHT [OUTER] JOIN` end the condition
         !((up === 'LEFT' || up === 'RIGHT') && next?.text === '(')) ||
+      // `EXPORT t WHERE a > 1 AS CSV INTO ...`: the format follows the condition
+      ((activeExpr.kind === 'where' || activeExpr.kind === 'having') && up === 'AS' && topStmtWord(0) === 'EXPORT') ||
       // `ON a.x = b.x MANY TO ONE JOIN c`: the cardinality of the next join
       (activeExpr.kind === 'on' && isJoinCardinalityAt(codeTokens, i)) ||
       (activeExpr.kind === 'if_cond' && up === 'THEN') ||

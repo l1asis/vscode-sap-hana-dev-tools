@@ -148,6 +148,15 @@ export function isCaseJoinAt(T: readonly Token[], k: number): boolean {
   return (side === 'MANY' || side === 'ONE') && up(side === 'ONE' && up(k - 2) === 'EXACT' ? k - 3 : k - 2) === 'TO';
 }
 
+/**
+ * The `CASE` at `k` belongs to `CASE SENSITIVE | INSENSITIVE IDENTITY` of an identity provider (`HANA-SYN-020`): it opens
+ * no block and has no `END`.
+ */
+export function isIdentityCaseAt(T: readonly Token[], k: number): boolean {
+  const up = (j: number): string => (T[j]?.type === 'word' ? T[j].text.toUpperCase() : '');
+  return up(k) === 'CASE' && (up(k + 1) === 'SENSITIVE' || up(k + 1) === 'INSENSITIVE') && up(k + 2) === 'IDENTITY';
+}
+
 /** Returns `true` for tokens that may legally appear on the right of a member-access `.`. */
 function isDotOperandRight(t: Token | undefined): boolean {
   if (!t) return false;

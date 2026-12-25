@@ -15,6 +15,7 @@ import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { foreignBodySpans, tokenize, type Token } from '../formatter/tokenizer';
 import { isScalarFunction, takesKeyword } from './function-signatures';
 import { CE_FUNCTIONS, EXPR_INFIX_DIRECT, HEADER_WORDS, SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
+import { withoutMacroLines } from './macro-branches';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
 import { sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
@@ -2232,7 +2233,7 @@ class Resolver {
  */
 export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
   const tokens = tokenize(text, { collapseFormatOff: false });
-  const code = tokens.filter((t) => !isComment(t));
+  const code = withoutMacroLines(tokens.filter((t) => !isComment(t)));
   const resolver = new Resolver(code);
   const libraries = resolveRoutines(code, resolver);
   const occurrences = [...resolver.occurrences].sort((a, b) => a.start - b.start);

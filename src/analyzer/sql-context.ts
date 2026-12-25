@@ -1,6 +1,7 @@
 import { type Token } from '../formatter/tokenizer';
 import { closeOf, findTop, isName, isNamedType, readName, splitTop, tokText, up as wordOf } from './schema-tokens';
 import { parseRoutineHeader } from './sql-header';
+import { isIdentityCaseAt } from './sql-lexical';
 import { findLineNumber } from './sql-order';
 import { collectSectionVariables, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
@@ -1065,7 +1066,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       i++;
       continue;
     }
-    if (up === 'CASE') {
+    if (up === 'CASE' && !isIdentityCaseAt(codeTokens, i)) {
       caseDepth++;
       atStmtStart = false;
       i++;

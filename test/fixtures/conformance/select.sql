@@ -269,3 +269,33 @@ WHERE one > 1 AND many IN (2, 3)
 GROUP BY t.one, many
 HAVING many > 2
 ORDER BY one, many DESC;
+
+-- @case series order in aggregate functions
+SELECT depot, AUTO_CORR(weight, 5 SERIES (PERIOD FOR SERIES (day) EQUIDISTANT INCREMENT BY INTERVAL 1 DAY MISSING ELEMENTS NOT ALLOWED)) AS lags FROM parcels GROUP BY depot;
+SELECT CROSS_CORR(weight, volume, 5 SERIES (PERIOD FOR SERIES (day) EQUIDISTANT INCREMENT BY INTERVAL 1 DAY)).POSITIVE_LAGS AS lags FROM parcels;
+SELECT DFT(weight, 4 SERIES (EQUIDISTANT INCREMENT BY 1 PERIOD FOR SERIES (seq_no))).REAL AS waves FROM parcels;
+
+-- @case hints with keyword parameters
+SELECT id FROM parcels AS p WITH HINT (VECTOR_INDEX (p.vec OPTIONS '{"efSearch": 90}'), NO_CS_JOIN);
+SELECT id FROM parcel_list WITH HINT (COLUMN_VIEW_ESTIMATION (RECORD COUNT), NO_CS_JOIN);
+
+-- @case default XML namespace
+SELECT x.id FROM XMLTABLE (XMLNAMESPACE ('http://a.example' AS 'a' DEFAULT 'http://b.example'), '/a:depot/parcel' PASSING docs.body COLUMNS id INT PATH 'id') AS x;
+SELECT x.id FROM XMLTABLE (XMLNAMESPACE (DEFAULT 'http://b.example'), '/depot/parcel' PASSING docs.body COLUMNS id INT PATH 'id') AS x;
+
+-- @case set operation whose last query is in parentheses: ORDER BY, LIMIT and hints of the whole operation
+SELECT id, amount FROM orders UNION ALL (SELECT id, amount FROM archived_orders) ORDER BY amount DESC LIMIT 10 OFFSET 5;
+SELECT id FROM orders UNION (SELECT id FROM items) EXCEPT (SELECT id FROM archived_orders) WITH HINT (NO_USE_OLAP_PLAN);
+
+-- @case HANA_CLOUD macro: columns, tables and conditions by platform
+SELECT id,
+##ifdef HANA_CLOUD
+COSINE_SIMILARITY(a, b) AS score
+##else
+0 AS score
+##endif
+FROM parcels
+##ifdef HANA_CLOUD
+WHERE weight > 5
+##endif
+ORDER BY id;

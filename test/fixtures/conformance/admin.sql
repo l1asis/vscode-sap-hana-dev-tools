@@ -133,3 +133,20 @@ REVOKE OPERATOR ON USERGROUP grp_analysts FROM team_lead;
 GRANT USAGE ON PSE pse_trust TO app_user;
 GRANT USAGE ON JWT PROVIDER idp_jwt TO app_user;
 GRANT STRUCTURED PRIVILEGE sp_region TO app_user;
+
+-- @case identity providers: comparison of user names with or without upper and lower case
+CREATE SAML PROVIDER staff_idp WITH SUBJECT 'CN=login' ISSUER 'CN=root' CASE SENSITIVE IDENTITY;
+ALTER JWT PROVIDER portal_idp SET CASE INSENSITIVE IDENTITY;
+SELECT CASE WHEN qty > 0 THEN 'in' ELSE 'out' END FROM stock;
+
+-- @case EXPORT: conditions on the rows of a table and on the exported objects
+EXPORT shop.orders WHERE amount > 10 AND region = 'EU', shop.items WHERE qty < 3 AS PARQUET INTO '/export/shop' WITH REPLACE THREADS 4;
+EXPORT ALL HAVING schema_name = 'SHOP' AND object_name LIKE 'ORD%' AS CSV INTO '/export/shop';
+
+-- @case RECOVER DATABASE: point in time, log position and backup locations
+RECOVER DATABASE FOR shop UNTIL TIMESTAMP '2026-03-01 08:30:00' CLEAR LOG USING CATALOG PATH ('/backup/catalog') USING DATA PATH ('/backup/data') CHECK ACCESS ALL;
+RECOVER DATABASE UNTIL LOG POSITION 5120 AT VOLUME 3;
+RECOVER DATABASE FOR shop UNTIL TIMESTAMP '2026-03-01 08:30:00' USING SOURCE 'shop_old@H02' USING CATALOG BACKINT;
+
+-- @case statement hints: placeholders for literals
+ALTER SYSTEM ADD STATEMENT HINT (NO_USE_OLAP_PLAN) FOR SELECT qty FROM stock WHERE region = $$?$$ AND id IN ($$LIST$$) AND qty > 5;

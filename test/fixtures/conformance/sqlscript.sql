@@ -972,3 +972,25 @@ DO BEGIN
   WHILE EXISTS (SELECT id FROM orders WHERE id > :n) DO n = n + 1; END WHILE;
   DROP TABLE old_orders IF EXISTS;
 END;
+
+-- @case range of a table variable operator
+CREATE PROCEDURE drop_ranges (IN it_ranges TABLE (low INT, high INT), OUT et_parcels TABLE (id INT)) AS
+BEGIN
+  DECLARE i INT;
+  et_parcels = SELECT id FROM parcels;
+  FOR i IN 1..RECORD_COUNT(:it_ranges) DO
+    :et_parcels.DELETE(:it_ranges.low[i] .. :it_ranges.high[i]);
+  END FOR;
+  :et_parcels.DELETE(1..3);
+END;
+
+-- @case HANA_CLOUD macro: statements by platform
+CREATE PROCEDURE count_parcels (OUT n INT) AS
+BEGIN
+  SELECT COUNT(*) INTO n FROM parcels;
+##ifdef HANA_CLOUD
+  n = :n + 1;
+##else
+  n = :n - 1;
+##endif
+END;

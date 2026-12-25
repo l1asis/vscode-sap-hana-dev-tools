@@ -77,7 +77,8 @@ export function drillSamples(): DrillSource[] {
 /** The samples and every conformance fixture case. */
 export function drillSources(): DrillSource[] {
   const fixtures = loadFixtureCases().map((c) => ({ id: `${c.file}#${c.title}`, text: c.text, languageId: c.languageId }));
-  return [...drillSamples(), ...fixtures];
+  // a macro line ends at its line break, so other white space is another text
+  return [...drillSamples(), ...fixtures.filter((f) => !/^##/m.test(f.text))];
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +286,7 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
     if (first && text in BLOCK_OPENERS) {
       push(BLOCK_OPENERS[text], i, text !== 'LOOP');
       if (text === 'LOOP') starting = true;
-    } else if (text === 'CASE') {
+    } else if (text === 'CASE' && !(/^(?:IN)?SENSITIVE$/.test(code[i + 1]?.text ?? '') && code[i + 2]?.text === 'IDENTITY')) {
       push('case-expression', i, false);
     } else if (text === 'BEGIN') {
       const outer = parens;
@@ -837,6 +838,11 @@ function clauseStarts(direct: readonly number[], code: readonly DrillToken[], in
     if (inCase[i]) return;
     // the next common table expression: its line starts with the comma or right after it
     if (clause === 'WITH' && (word === ',' || previous === ',')) start(i, 'WITH');
+    // `UNION ALL (SELECT ...)`: the query in parentheses stands at the level of the operator, like a `SELECT`
+    if (word === '(' && SET_OPERATORS.has(clause)) {
+      query = true;
+      start(i, word);
+    }
     if (code[i].kind !== 'word' || previous === '.' || next === '.') return;
     const words = direct.slice(k, k + 8).map((d) => code[d].text);
     const cardinality = k > phraseEnd && CARDINALITY.test(words.join(' '));

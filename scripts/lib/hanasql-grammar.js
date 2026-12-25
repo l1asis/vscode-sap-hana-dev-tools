@@ -221,7 +221,10 @@ const CLAUSE_PHRASES = [
   // backup and recovery `[XSC]` `[XSA]` `[HDI]`: RECOVER DATABASE ... UNTIL TIMESTAMP '...' CLEAR LOG USING LOG PATH ('...')
   // USING DATA PATH ('...') USING SOURCE 'db', BACKUP CHECK ACCESS USING FILE ('...')
   { match: String.raw`\b(ACCESS)\s+(USING)\s+(FILE)\b`, captures: { 1: 'clause', 2: 'role:dml', 3: 'clause' } },
-  String.raw`\b(?:DATA|LOG)\s+PATH\b`,
+  // UNTIL LOG POSITION 5120 AT VOLUME 3, USING CATALOG PATH ('...'), USING CATALOG BACKINT
+  String.raw`\b(?:DATA|LOG|CATALOG)\s+PATH\b`,
+  String.raw`\bCATALOG\s+BACKINT\b`,
+  { match: String.raw`\b(UNTIL\s+LOG\s+POSITION)\s+(\d+)\s+(AT\s+VOLUME)\b`, captures: { 1: 'clause', 2: 'constant.numeric.hanasql', 3: 'clause' } },
   String.raw`\bCLEAR\s+LOG\b`,
   String.raw`\bSOURCE\b(?=\s*')`,
   String.raw`\bUNTIL\b(?=\s*'|\s+(?:TIMESTAMP|FOREVER)\b)`,
@@ -341,6 +344,10 @@ const CLAUSE_PHRASES = [
   { match: String.raw`\b(DYNAMIC\s+RANGE)\s+(CHECK)\b`, captures: { 1: 'clause', 2: 'role:ddl' } },
   // WITH SCHEMA FLEXIBILITY (DEFAULT DATA TYPE * AUTO DATA TYPE PROMOTION)
   String.raw`(?<=DEFAULT\s|AUTO\s)DATA\b(?=\s+TYPE\b)`,
+  String.raw`(?<=DATA\sTYPE\s)PROMOTION\b`,
+  // ... ([NO] RECLAIM ...); a column list `(reclaim)` holds a name
+  String.raw`(?<=FLEXIBILITY\s\(|FLEXIBILITY\(|FLEXIBILITY\s\(NO\s|FLEXIBILITY\(NO\s|PROMOTION\s|PROMOTION\sNO\s)RECLAIM\b`,
+  String.raw`\bRECLAIM\b(?=\s+(?:NO\s+)?(?:DEFAULT|AUTO)\s+DATA\s+TYPE\b)`,
   // ALTER PROCEDURE p RECOMPILE [WITH PLAN]; SET TRANSACTION DDL OFF
   String.raw`\bRECOMPILE\b(?=\s*;|\s+WITH\s+PLAN\b)`,
   String.raw`\bDDL\b(?=\s+(?:ON|OFF)\b)`,

@@ -182,7 +182,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Sequences | `INCREMENT BY`, `RESET BY`, `NO CYCLE\|MINVALUE\|MAXVALUE`, `MINVALUE\|MAXVALUE` before a number |
 | `NO` option | `NO` before a word that is not a `non-alias` or `word-operator` word (`NO PRIMARY KEY`, `NO FORCE_FIRST_PASSWORD_CHANGE`, but not `no FROM`, `no IS NULL`) |
 | Administration | `WITH RECONFIGURE`, `SERIES TABLE` |
-| Column attributes, table options (§4.12) | `FUZZY SEARCH INDEX\|MODE`, `SEARCH MODE`, `AUDIT READ\|NONE`, `DEFAULT LOADABLE`, `MEMORY THRESHOLD`, `CLIENTSIDE ENCRYPTION`, `NUMA NODE`, `PERSISTENT MEMORY [ON\|OFF\|DEFAULT [IMMEDIATE\|DEFERRED]]`, `[ENABLE\|DISABLE\|WITH] SCHEMA FLEXIBILITY`, `THRESHOLD` before a number, `IMMEDIATE\|DEFERRED\|ENFORCED\|VALIDATED` right after `)` (`NUMA NODE ('1') IMMEDIATE`, `REFERENCES p (a) ENFORCED`) |
+| Column attributes, table options (§4.12) | `FUZZY SEARCH INDEX\|MODE`, `SEARCH MODE`, `AUDIT READ\|NONE`, `DEFAULT LOADABLE`, `MEMORY THRESHOLD`, `CLIENTSIDE ENCRYPTION`, `NUMA NODE`, `PERSISTENT MEMORY [ON\|OFF\|DEFAULT [IMMEDIATE\|DEFERRED]]`, `[ENABLE\|DISABLE\|WITH] SCHEMA FLEXIBILITY` and its options `[NO] RECLAIM` and `AUTO DATA TYPE PROMOTION`, `THRESHOLD` before a number, `IMMEDIATE\|DEFERRED\|ENFORCED\|VALIDATED` right after `)` (`NUMA NODE ('1') IMMEDIATE`, `REFERENCES p (a) ENFORCED`) |
 | Fulltext options (§4.12) | `SEARCH ONLY\|TEXT ANALYSIS` before `ON\|OFF`, `FAST PREPROCESS`, `ASYNC\|ASYNCHRONOUS FLUSH [QUEUE]`, `EVERY <n> MINUTES`, `AFTER <n> DOCUMENTS` (`<n>` keeps `constant.numeric`), `LANGUAGE DETECTION`, `DETECTION` before `(`, `MIME TYPE`, `PHRASE INDEX RATIO`, `TOKEN SEPARATORS`, `CONFIGURATION` before `'`, `PHRASE CHECK FACTOR` (`SCORE()` / `CONTAINS()` option) |
 | Sorted table variables | `SEARCH KEY`, after the type of a table variable or table parameter: `DECLARE lt TABLE (...) SEARCH KEY (id)`, `IN it tt_orders SEARCH KEY (id)` |
 | Index types (§4.12) | `UNIQUE\|KEY [CP]BTREE` (only the index type is scoped), `[CP]BTREE` before `INDEX` or `(`, `INVERTED HASH\|VALUE\|INDIVIDUAL` |
@@ -365,7 +365,7 @@ Modifiers: `declaration` on the declaring name, `modification` on a write (an as
 > Source: §3.4 (the phrases and the words scoped everywhere), §3.4.4 (object references)
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE VIEW Statement (Data Definition)" § `<with_association_clause>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topic
 
-Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or `LANGUAGE` is a valid column name, and the grammar scopes such a word wherever it stands. `src/analyzer/sql-names.ts` reads the statements and tells where a word is certain to be a name. It makes one pass over the tokens and keeps the clause of each parenthesis level, so line breaks do not matter and an incomplete statement is read as far as it goes.
+Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or `LANGUAGE` is a valid column name, and the grammar scopes such a word wherever it stands. `src/analyzer/sql-names.ts` reads the statements and tells where a word is certain to be a name. It makes one pass over the tokens and keeps the clause of each parenthesis level, so line breaks do not matter and an incomplete statement is read as far as it goes. The lines of a `HANA_CLOUD` macro (§4.18) are left out, and the code of both branches is read one after the other.
 
 **Name positions.** A word that is not reserved (§3.1) and no function without parentheses is a name at these places:
 
@@ -377,6 +377,7 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 | The text of a search function with `IN` | `SCORE('x' IN `**`content`**` EXACT)` |
 | An alias of a select item, a table reference or a `WITH` query, with or without `AS` | `SUM(n) AS `**`key`**, `FROM t `**`source`**` WHERE` |
 | An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, `ROW (...)`, `COLUMNS (...)` of `JSON_TABLE`, `PERIOD FOR ... (...)`, `MASK (...)`, `LEVELS (...)`, `PRELOAD (...)`, `ADD \| ALTER \| DROP (...)`, `:lt.(...)`, the columns of an index, a view (and its parameters) or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
+| A column or parameter of `WITH ANNOTATIONS (...)`; a column of `XMLTABLE` after its `COLUMNS`; a key of a JSON object in `{...}` | `COLUMN `**`key`**` SET 'a' = 'b'`, `COLUMNS `**`date`**` DATE PATH 'd'`, `VALUES ({`**`type`**`: 1})` |
 | An association that `WITH ASSOCIATIONS (...)` passes on, with its qualifier, and its alias | `WITH ASSOCIATIONS (o.`**`key`**` AS `**`type`**`)` |
 | The label of an argument; the label of a block and its repetition after `END` | `SET (`**`LOCATION`**` => 'worker')`, **`load`**`: BEGIN` |
 | The object of `ALTER`, `DROP`, `RENAME ... TO`, `SET SCHEMA` and `COMMENT ON`, when its kind is one of catalog role `drop-name-noun`, `CLASS`, `DATABASE`, `EXCHANGER`, `FILTER`, `MAPPING`, `POLICY`, `PROVIDER`, `SOURCE` or `WORKSPACE`; a constraint; a library variable or routine. A keyword counts as the name only when the end, `(`, `,` or a word that follows a name comes next (`DROP TABLE type;`, not `CREATE TABLE TYPE t`) | `DROP TABLE `**`type`**`;`, `ALTER TABLE `**`key`**` ADD (...)` |
@@ -1506,6 +1507,8 @@ hint_list             ::= "WITH" "HINT" "(" hint [ "REMOTE" ] { "," hint [ "REMO
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § Syntax (`<group_by_clause>`, `<for_json_clause>`, `<for_xml_clause>`); SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § TEXT_FILTER, § FILL UP, § MULTIPLE RESULTSETS
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "CREATE VIEW Statement (Data Definition)", "ALTER VIEW Statement (Data Definition)" § Syntax (`<expression_macro_clause>`, `<associations_clause>`, `<annotations_clause>`); "ALTER TABLE Statement (Data Definition)" § Syntax (`<preload_clause>`); "JSON_TABLE Function (JSON)", "XMLTABLE Function (String)" § Syntax
 
+In the `FOR <query>` of `ALTER SYSTEM { ADD | ALTER | REMOVE | ENABLE | DISABLE } STATEMENT HINT`, `$$?$$` stands for any one literal and `$$LIST$$` for the literals of an `IN` list (`region = $$?$$ AND id IN ($$LIST$$)`). Each of them is one word token and one operand; the formatter keeps `$$?$$` together.
+
 These statements have no consuming parser; this section records only the clause words that are keywords and the neighbour that makes them one (§3.4, `CLAUSE_PHRASES`). The productions are the clause shapes the phrases rely on, not complete statements.
 
 ```ebnf
@@ -1546,7 +1549,7 @@ ordinality            ::= column_name "FOR" "ORDINALITY" | "UNNEST" "(" ... ")" 
 | Context | Phrases (each word is a keyword only next to the neighbour shown) |
 | :--- | :--- |
 | Import / export `[XSA]` `[HDI]` `[CLOUD]` | `CSV\|PARQUET\|JSON\|CONTROL FILE`, `FILE` before `'` or `COLUMN LIST`, `THREADS` before a number, `WITH CREDENTIAL` (not a CTE: not before `(` or `AS`), `CREDENTIAL` before `'`, `PSE` after a string, `MANAGED PSE`, `ERROR LOG`, `TOKEN EXCHANGE[R]`, `TARGET` before `'`, `IMPORT DATA INTO STATISTICS` |
-| Backup and recovery `[XSC]` `[XSA]` `[HDI]` | `ACCESS USING FILE`, `DATA\|LOG PATH`, `CLEAR LOG`, `SOURCE` before `'`, `UNTIL` before `'`, `TIMESTAMP` or `FOREVER` |
+| Backup and recovery `[XSC]` `[XSA]` `[HDI]` | `ACCESS USING FILE`, `DATA\|LOG\|CATALOG PATH`, `CATALOG BACKINT`, `UNTIL LOG POSITION <n> AT VOLUME`, `CLEAR LOG`, `SOURCE` before `'`, `UNTIL` before `'`, `TIMESTAMP` or `FOREVER` |
 | Users, providers, PSEs, keys | `ENABLE\|DISABLE PASSWORD [LIFETIME]\|SAML\|X509\|JWT\|LDAP\|KERBEROS\|PROVIDER\|DELTA\|[A]SYNCHRONOUS REPLICA\|USER CREATION\|ROLE ADMIN`, `ENABLE\|DISABLE` before `PROCEDURE` or `;`, `FOR SAML\|JWT\|X509\|LDAP [PROVIDER]` (not the loop `FOR ldap IN` / `AS`), `USERGROUP <name>` after `LDAP`, `STANDARD`, `RESTRICTED`, `PRINCIPALS` or `,`, `LDAP GROUP` before `'`, `VALID UNTIL`, `VALID FROM` before `'` or `NOW`, `FORCE PASSWORD CHANGE\|REBUILD`, `FORCE` before `;`, `RESET` before `CONNECT ATTEMPTS`, `TRAIL TYPE`, `RETENTION` or `;`, `APPLICATION USER`, `APPLICATIONUSER <name> APPLICATION`, `ADD\|DROP PROVIDER\|CERTIFICATE`, `ENCRYPTED WITH KEYPAIR`, `COLUMN PROVIDER` |
 | Result caches | `STATIC\|DYNAMIC [RESULT] CACHE [ENTRY]`, `RESULT CACHE [ENTRY]`, `ADD\|ALTER\|DROP CACHE`, `CACHE` before `RETENTION`, `NAME`, `ENTRY` or a number (sequence `CACHE 100`), `RETENTION` before a number or after `SET` (not `SET retention =`), `ENTRY` after a string before `(`, `WITH RESULT VIEW`, `STRUCTURED RESULT`, region `#variable-cache` |
 | Replicas, extended storage, tenants | `ADD\|DROP\|ALTER\|MOVE\|FINALIZE\|CANCEL\|ASYNCHRONOUS\|SYNCHRONOUS REPLICA`, `REPLICA` before `AT`, `PARTITION`, `GROUP` or `NAME`, `LIKE <table> REPLICA`, `ADD\|DROP\|ALTER\|EMPTY FILE <name>` and the next `FILE <name>` of the list, `LOCAL\|SOURCE\|SYSTEM\|LINKED DATABASE`, `AT DATABASE`, `DATABASE PROCEDURE`, `SYSTEM USER PASSWORD`, `REMOVE` before `'`, `FALLBACK SNAPSHOT`, `LOG ENCRYPTION`, `ENCRYPTION\|MANAGEMENT CONFIGURATION`, `SYSTEM REPLICATION`, `REMOTE HOST`, `LOCATION` before `'` or `('` |
@@ -1563,6 +1566,16 @@ A neighbour that has a scope of its own keeps it (`ADD`, `DROP`, `WITH`, `FOR`, 
 **Region `#variable-cache`:** from `VARIABLE CACHE` to `;`, `AS` or the end of the line. `ENABLE` and `DISABLE` after each variable of the list are keywords there (`ADD VARIABLE CACHE ON a ENABLE, b DISABLE`). A list that continues on the next line loses the region there.
 
 **Names that stay identifiers** (the guides use each of these words as a name too): `INSERT INTO target`, `UPDATE target SET ...`, `ON target` in a trigger, `IN source TABLE (...)`, `DECLARE result TABLE (...)`, `OUT result ...`, `SELECT ... AS path`, `WHERE path = '...'`, `FROM system.t`, `OWNED BY system`, `PARTITION BY class`, `SELECT content FROM t`, `AS first`, `IN root VARCHAR(30)`, `SELECT ... hash, b FROM t`, `INSERT INTO data VALUES (...)`. The table placement parameters of `ALTER SYSTEM ALTER TABLE PLACEMENT ... SET (LOCATION => 'worker')` are parameter names like `SCHEMA_NAME => ...`, so `LOCATION` there stays unscoped too.
+
+### 4.18 The `HANA_CLOUD` Macro `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "HANA_CLOUD Macro" § Syntax, § Description, § Examples
+
+```ebnf
+macro ::= "##ifdef" "HANA_CLOUD" newline cloud_code [ "##else" newline on_premise_code ] "##endif" newline ;
+```
+
+The macro selects code by platform. It may stand between statements and inside one, for example around the type of a column or the table of a `FROM` clause. Each branch is any part of the text, so only the text with one branch left out is complete. Macros do not nest. The analyzer reads the text of each platform (`syntax-rules.md` §1 item 7), and the formatter keeps the macro lines (`sql-formatting.md` §9.2).
 
 ---
 

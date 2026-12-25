@@ -634,7 +634,7 @@ export function createClauseHooks(
    * after '<word>'.` No QuickFix, since the missing part is unknown.
    */
   const needOperand = (kwFrom: number, production: string, what: string, kwTo = kwFrom): void => {
-    if (!endsOperandAt(i)) return;
+    if (!endsOperandAt(i) && !SET_OPERATORS.has(up(i))) return;
     throw new Stop({
       ruleId: 'HANA-SYN-025',
       tokIdx: kwFrom,
@@ -1026,6 +1026,16 @@ export function createClauseHooks(
             i++;
             expr(0);
           }
+        }
+        // `:lt.DELETE(<start>..<end>)`: one range
+        if (tx(i) === '..' && name === 'DELETE' && tx(open - 2) === '.') {
+          i++;
+          expr(0);
+        }
+        // `AUTO_CORR(<value>, <lag> SERIES ( ... ))`: the order of the series, in place of `ORDER BY`
+        if (isWord(i, 'SERIES') && tx(i + 1) === '(') {
+          i++;
+          skipGroup();
         }
         if (eat(',')) {
           if (strict && tx(i) === ')') trailingComma(i - 1);

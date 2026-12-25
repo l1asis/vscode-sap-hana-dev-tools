@@ -15,7 +15,7 @@
 import { RESERVED } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
-import { isGeneratedRowEnd, isTableVariableColumnList } from './sql-lexical';
+import { isGeneratedRowEnd, isIdentityCaseAt, isTableVariableColumnList } from './sql-lexical';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
@@ -748,7 +748,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       } else if (depth === 0) {
         if (t.text === ';') return k;
         const w = up(k);
-        if (w === 'CASE') caseDepth++;
+        if (w === 'CASE') caseDepth += isIdentityCaseAt(T, k) ? 0 : 1;
         else if (w === 'END' && caseDepth > 0 && !endSuffix(k)) caseDepth--;
         else if (caseDepth === 0 && k > i && stops.has(w)) return k;
         else if (caseDepth === 0 && k > i && inBlock && opensCompoundAfterMissingSemicolon(T, k)) return k;

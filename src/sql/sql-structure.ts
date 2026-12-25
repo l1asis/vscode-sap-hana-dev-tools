@@ -12,7 +12,7 @@ import { JOIN_STARTERS, MERGE_OPERATIONS, RESERVED_OPERANDS, SET_OPERATORS, TYPE
 import { endsFrom, isQuery } from '../analyzer/query-shape';
 import { isName, up } from '../analyzer/schema-tokens';
 import { createClauseHooks } from '../analyzer/sql-clauses';
-import { isGeneratedRowEnd } from '../analyzer/sql-lexical';
+import { isGeneratedRowEnd, isIdentityCaseAt } from '../analyzer/sql-lexical';
 import { isPrivilegeSelect } from '../analyzer/sql-order';
 import { checkSqlStatements, isImperativeTarget, withStart, type StatementPart } from '../analyzer/sql-statements';
 import type { SqlScriptSpan } from '../analyzer/sqlscript-symbols';
@@ -90,7 +90,7 @@ function balance(tokens: readonly Token[]): { readonly code: Token[]; readonly c
       if (paren >= 0) cut(paren);
     } else if (t.type === 'word' && tokens[i - 1]?.text !== '.') {
       const w = up(t);
-      if (w === 'BEGIN' || (w === 'CASE' && up(tokens[i - 1]) !== 'END')) {
+      if (w === 'BEGIN' || (w === 'CASE' && up(tokens[i - 1]) !== 'END' && !isIdentityCaseAt(tokens, i))) {
         stack.push({ at: i, kind: w });
       } else if (w === 'END' && !/^(?:FOR|IF|LOOP|WHILE)$/.test(up(tokens[i + 1])) && !isGeneratedRowEnd(tokens, i)) {
         const k = lastOf(['BEGIN', 'CASE']);

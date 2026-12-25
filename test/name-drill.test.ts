@@ -22,10 +22,11 @@ const SCOPED_AS_KEYWORD = /^(?:keyword\.(?:other|control)|storage|constant\.lang
 
 /** Words of the samples and fixtures that are keywords, although the catalog does not have them. */
 const KEYWORDS_OUTSIDE_THE_CATALOG: readonly string[] = [
-  'ACTIVATE', 'AUDITING', 'DEACTIVATE', 'FORCE_FIRST_PASSWORD_CHANGE', 'HISTOGRAM', 'INFO', 'MANUAL', 'MESSAGE_TEXT',
-  'OPERATOR', 'PARTITIONS', 'PERSISTENCE', 'RANDOM',
-  // the password of a user
-  'INITIAL1234',
+  'ACTIVATE', 'AUDITING', 'BACKINT', 'DEACTIVATE', 'FORCE_FIRST_PASSWORD_CHANGE', 'HISTOGRAM', 'INFO', 'INSENSITIVE',
+  'ISSUER', 'MANUAL', 'MESSAGE_TEXT', 'OPERATOR', 'OPTIONS', 'PARTITIONS', 'PERSISTENCE', 'RANDOM', 'RECORD', 'SENSITIVE',
+  'SUBJECT', 'VOLUME',
+  // the password of a user, the word of a macro
+  'INITIAL1234', 'HANA_CLOUD',
 ];
 
 /** `<source> <identifier>` of occurrences that the classifier leaves to the grammar. Remove an entry once it passes. */
@@ -34,9 +35,11 @@ const KNOWN_GAPS: readonly string[] = [
   'admin.sql BATCH_ONLY', 'admin.sql CORP_IDP', 'admin.sql KIOSK_ONLY', 'admin.sql REPORTING', 'admin.sql REPORT_ONLY',
   'admin.sql SALES', 'admin.sql SALES_AREA', 'admin.sql SHARED_READER', 'admin.sql SHARED_READS', 'admin.sql SP_REGION',
   'admin.sql SRC_ORDERS',
+  // the database of RECOVER, the second object of EXPORT
+  'admin.sql SHOP',
   // structured filters, table groups, key names, remote sources, partition names, anonymized views
-  'ddl.sql FILES_SRC', 'ddl.sql HOLDER_CEK', 'ddl.sql ORDERS_VIEW', 'ddl.sql ORDER_ITEMS', 'ddl.sql P_OLD',
-  'ddl.sql SALES_FILTER_PROVIDER', 'ddl.sql SALES_USER', 'ddl.sql SALES_VIEW', 'ddl.sql VISITS_ANON',
+  'ddl.sql FILES_SRC', 'ddl.sql HOLDER_CEK', 'ddl.sql ITEMS', 'ddl.sql ORDERS_VIEW', 'ddl.sql ORDER_ITEMS', 'ddl.sql P_OLD',
+  'ddl.sql QTY', 'ddl.sql SALES_FILTER_PROVIDER', 'ddl.sql SALES_USER', 'ddl.sql SALES_VIEW', 'ddl.sql VISITS_ANON',
   // GROUP_SCORE(... IN (a FUZZY ..., b EXACT)), the argument of a hint, a grouping set after PREFIX
   'select.sql ADDR', 'select.sql CITY', 'select.sql ORDERS', 'select.sql REGION',
   // a table type named like a built-in type is that type

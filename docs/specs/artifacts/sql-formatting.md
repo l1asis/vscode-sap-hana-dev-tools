@@ -719,7 +719,7 @@ The name of the object (the last word before `TO` or `FROM`), the grantees and t
 
 ### 6.4 `CASE` Expressions
 
-`CASE` that is not the first word of a statement is an expression, unless `JOIN` follows it (`CASE JOIN`, §4.3).
+`CASE` that is not the first word of a statement is an expression, unless `JOIN` follows it (`CASE JOIN`, §4.3) or it starts `CASE SENSITIVE | INSENSITIVE IDENTITY` of an identity provider, which has no `END`.
 
 - `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `C + 1`, `END` starts a line at `C`.
 - `caseLayout: inline`: no breaks (only wrapping, §4.6).
@@ -886,6 +886,7 @@ END
 | Idempotent: `format(format(x)) === format(x)` for every option set. An unterminated string, quoted identifier or block comment runs to end of text but never includes the trailing whitespace there, so the final newline of pass 1 cannot widen it on pass 2 | `test/format.test.ts`, conformance harness (`default` and `narrow` profiles) |
 | `[XSC]` Classic KV content in dual-mode files is never given to the SQL formatter | `isKeyValueArtifact()` |
 | The lines between `BEGIN` and the closing `END` of a `LANGUAGE R` / `RLANG` / `GRAPH` routine are copied verbatim (§9.1) | `tokenizer.ts` `rawForeignBodies`, `test/format.test.ts` |
+| The lines of a `HANA_CLOUD` macro stay lines of their own (§9.2) | `tokenizer.ts` `macroLines`, `test/format.test.ts` |
 
 ### 9.1 R and GraphScript Routine Bodies `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -923,6 +924,25 @@ BEGIN
   # fit a model; keep rows where x > 0
   m <- lm(y ~ x, data = input1[input1$x > 0, ])
 END;
+```
+
+### 9.2 The `HANA_CLOUD` Macro `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "HANA_CLOUD Macro" § Syntax
+> Source: `docs/specs/grammars/sql-sqlscript.md` §4.18
+
+A line that starts with `##ifdef`, `##if`, `##else`, `##endif` or `##end` (in any case) is laid out like a comment on a line of its own: its text is kept, it takes the indent of the code after it, and no code moves across it or onto its line. The code of both branches is laid out as if the macro were not there. A `,` that starts a branch stays in the branch.
+
+```sql
+CREATE TABLE parcels (
+    id INT,
+    remark
+    ##ifdef HANA_CLOUD
+    NVARCHAR(5000)
+    ##else
+    TEXT
+    ##endif
+);
 ```
 
 ---

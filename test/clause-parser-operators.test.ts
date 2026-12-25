@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
+import { macroBranches } from '../src/analyzer/macro-branches';
 import { applyTextEdits, DEFAULT_ANALYZER_OPTIONS, type AnalyzerDiagnostic } from '../src/analyzer/types';
 
 function syntaxDiags(text: string, languageId = 'hanasql'): AnalyzerDiagnostic[] {
@@ -1059,4 +1060,117 @@ test('parser: GRANT and REVOKE without ON, a comma or a grantee (HANA-SYN-023, H
   ]) {
     assert.deepEqual(rows(src), [], src);
   }
+});
+
+test('comma check: clauses whose parts have no comma between them (HANA-SYN-023, Keyword lists)', () => {
+  const series = 'SERIES (PERIOD FOR SERIES (d) EQUIDISTANT INCREMENT BY INTERVAL 1 DAY)';
+  const valid = [
+    "ALTER VIEW v WITH ANNOTATIONS (UNSET 'a', 'b' SET 'c' = 'x', 'd' = 'y' COLUMN c1 SET 'e' = 'z' PARAMETER p1 UNSET 'f');",
+    "ALTER TABLE t WITH ANNOTATIONS (COLUMN \"C 1\" SET 'e' = 'z');",
+    "CREATE COLUMN TABLE t (a INT) WITH SCHEMA FLEXIBILITY (RECLAIM NO DEFAULT DATA TYPE AUTO DATA TYPE PROMOTION);",
+    `SELECT AUTO_CORR(v, 8 ${series}) FROM t;`,
+    `SELECT DFT(v, 4 ${series}).REAL FROM t;`,
+    "SELECT a FROM t WITH HINT (VECTOR_INDEX (s.t.c OPTIONS '{}'), COLUMN_VIEW_ESTIMATION (RECORD COUNT));",
+    "SELECT * FROM XMLTABLE (XMLNAMESPACE ('u' AS 'a', 'w' AS 'b' DEFAULT 'x'), '/r' PASSING t.c COLUMNS a INT PATH 'a') AS x;",
+    'INSERT INTO t VALUES ({a: 1, b: {c: :v, d:w}, "e": [1, 2]});',
+    'INSERT INTO t VALUES({a:1,b:NULL});',
+    block('  :lt.DELETE(:a + 1 .. :b);\n  :lt.DELETE(1..2);'),
+    'CREATE VIRTUAL TABLE v (a INT AUDIT READ, b DECIMAL(3, 2) AUDIT NONE, audit INT) AT "s"."d"."o"."t";',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  const missing = (at: string, name = ''): string => `HANA-SYN-023:${at}|Expected ',' before ${name}'${at}'.|Insert ','*`;
+  const broken: Array<[string, string]> = [
+    ["ALTER VIEW v WITH ANNOTATIONS (SET 'a' = 'x' 'b' = 'y');", missing("'b'")],
+    ["ALTER VIEW v WITH ANNOTATIONS (UNSET 'a' 'b');", missing("'b'")],
+    [`SELECT AUTO_CORR(v 8 ${series}) FROM t;`, missing('8')],
+    ['SELECT a FROM t WITH HINT (COLUMN_VIEW_ESTIMATION (RECORD COUNT) NO_CS_JOIN);', missing('NO_CS_JOIN')],
+    ['SELECT a FROM t WITH HINT (ROUTE_TO (1 2));', missing('2')],
+    ["SELECT * FROM XMLTABLE (XMLNAMESPACE ('u' AS 'a' 'w' AS 'b'), '/r' PASSING t.c COLUMNS a INT PATH 'a') AS x;", missing("'w'")],
+    ['INSERT INTO t VALUES ({a: 1 b: 2});', missing('b')],
+    ['INSERT INTO t VALUES ({a: 1} {a: 2});', missing('{')],
+    ['CREATE VIRTUAL TABLE v (a INT AUDIT READ b INT) AT "s"."d"."o"."t";', missing('b', 'column ')],
+    ['CREATE VIRTUAL TABLE v (a INT audit INT) AT "s"."d"."o"."t";', missing('audit', 'column ')],
+  ];
+  for (const [src, expected] of broken) assert.deepEqual(rows(src), [expected], src);
+});
+
+test('administration statements: conditions, options and points in time (HANA-SYN-020, HANA-SYN-024, HANA-SYN-025)', () => {
+  const valid = [
+    "CREATE SAML PROVIDER p WITH SUBJECT 'a' ISSUER 'b' CASE SENSITIVE IDENTITY;\nSELECT a FROM t;",
+    'ALTER JWT PROVIDER p SET CASE INSENSITIVE IDENTITY;\nBEGIN\n  SELECT CASE WHEN a = 1 THEN 2 END AS b FROM t;\nEND;',
+    "EXPORT s.t WHERE a > 1 AND b = 'x', s.u WHERE c < 3 AS CSV INTO '/p' WITH REPLACE;",
+    "EXPORT ALL HAVING schema_name = 'S' AS BINARY INTO '/p';",
+    'SELECT CASE sensitive WHEN 1 THEN 2 END AS b FROM t;',
+    'DROP STATISTICS ON t (a) HAVING TYPE HISTOGRAM;',
+    "RECOVER DATABASE FOR d UNTIL TIMESTAMP '2026-01-31 10:00:00' CLEAR LOG USING CATALOG PATH ('/c') CHECK ACCESS ALL;",
+    'RECOVER DATABASE UNTIL LOG POSITION 4711 AT VOLUME 2;',
+    'ALTER SYSTEM ADD STATEMENT HINT (NO_USE_OLAP_PLAN) FOR SELECT a FROM t WHERE b = $$?$$ AND c IN ($$LIST$$);',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  const reports: Array<[string, string[]]> = [
+    ['ALTER JWT PROVIDER p SET CASE SENSITIVE IDENTITY;\nBEGIN\n  SELECT a FROM t;', ["HANA-SYN-020:BEGIN|Unclosed 'BEGIN' block; expected 'END'."]],
+    ["EXPORT s.t WHERE a > AS CSV INTO '/p';", ["HANA-SYN-024:>|Dangling operator '>' before 'AS'."]],
+    ["EXPORT s.t WHERE AS CSV INTO '/p';", ["HANA-SYN-025:WHERE|Incomplete 'WHERE' clause: missing condition predicate before 'AS'."]],
+    ["EXPORT ALL HAVING AS CSV INTO '/p';", ["HANA-SYN-025:HAVING|Incomplete 'HAVING' clause: missing condition predicate before 'AS'."]],
+    ["EXPORT s.t WHERE a 1 AS CSV INTO '/p';", ["HANA-SYN-024:1|Missing operator between 'a' and '1'."]],
+  ];
+  for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|').slice(0, 2).join('|')), expected, src);
+});
+
+test('clause order: clauses after a set operation whose last query is in parentheses (HANA-SYN-027)', () => {
+  const valid = [
+    'SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a LIMIT 5 OFFSET 2;',
+    'SELECT a FROM t UNION ALL (SELECT a FROM u) WITH HINT (NO_USE_OLAP_PLAN);',
+    '(SELECT a FROM t) UNION (SELECT a FROM u) EXCEPT (SELECT a FROM v) FOR JSON;',
+    'SELECT a FROM t UNION (SELECT a FROM u) MINUS SELECT a FROM v WHERE a = 1 ORDER BY a;',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  const reports: Array<[string, string]> = [
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) WHERE a = 1;', "HANA-SYN-027:WHERE|'WHERE' clause must appear after 'FROM' clause in SELECT query."],
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) LIMIT 1 ORDER BY a;', "HANA-SYN-027:ORDER|Unexpected 'ORDER BY' clause after 'LIMIT' in SELECT query."],
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a ORDER BY a;', "HANA-SYN-027:ORDER|Duplicate 'ORDER BY' clause in SELECT query."],
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a UNION SELECT a FROM v;', "HANA-SYN-027:UNION|'UNION' cannot follow 'ORDER BY' at the same query level unless the preceding branch is wrapped in parentheses."],
+  ];
+  for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|').slice(0, 2).join('|')), [expected], src);
+});
+
+test('set operation without its next query before another set operator (HANA-SYN-025)', () => {
+  assert.deepEqual(rows('SELECT a FROM t UNION EXCEPT (SELECT a FROM u);'), ["HANA-SYN-025:UNION|Incomplete set operation: missing query after 'UNION'.|"]);
+  assert.deepEqual(rows('SELECT a FROM t UNION ALL MINUS SELECT a FROM u;'), ["HANA-SYN-025:UNION ALL|Incomplete set operation: missing query after 'ALL'.|"]);
+});
+
+test('HANA_CLOUD macro: the text of each platform is checked (syntax-rules.md §1 item 7)', () => {
+  const macro = (cloud: string, onPremise?: string): string => `\n##ifdef HANA_CLOUD\n${cloud}\n${onPremise === undefined ? '' : `##else\n${onPremise}\n`}##endif\n`;
+  const valid = [
+    `CREATE TABLE t (a${macro('NVARCHAR(5000)', 'TEXT')});`,
+    `CREATE TABLE t (a INT${macro(', b REAL_VECTOR(3)')}, c DATE);`,
+    `SELECT * FROM${macro('t', 'u')};`,
+    `SELECT a FROM t WHERE b = 1${macro('AND c = 2')}ORDER BY a;`,
+    `${macro('CREATE TABLE t (a INT);', 'CREATE COLUMN TABLE t (a INT);')}SELECT a FROM t;`,
+    block(`  x = 1;${macro('  x = 2;', '  x = 3;')}`),
+    `SELECT${macro('1', '2').toUpperCase()}AS a FROM DUMMY;`,
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  // a mistake outside the macro is reported once, one in a branch where it is
+  const reports: Array<[string, string[]]> = [
+    [`CREATE TABLE t (a INT b${macro('NVARCHAR(5000)', 'TEXT')});`, ['HANA-SYN-023:b']],
+    [`SELECT a FROM t${macro('WHERE', 'WHERE a = 1')};`, ['HANA-SYN-025:WHERE']],
+    [`SELECT a FROM t${macro('WHERE a = 1', 'WHERE a 1')};`, ['HANA-SYN-024:1']],
+    [block(`${macro('  x = 1', '  x = 2;')}  y = 1;`), ['HANA-SYN-025:y']],
+  ];
+  for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|')[0]), expected, src);
+
+  // macros do not nest, and a macro line starts with its word: the text is read as it stands
+  assert.equal(macroBranches(macro(macro('a'))), null);
+  assert.equal(macroBranches('SELECT 1 ##ifdef HANA_CLOUD\n##endif'), null);
+  assert.equal(macroBranches('##ifdef HANA_CLOUD\n'), null);
+  assert.equal(macroBranches("SELECT '##ifdef' FROM t; -- ##endif"), null);
+  assert.deepEqual(macroBranches('a\r\n##ifdef X\r\nb\r\n##else\r\nc\r\n##endif\r\nd'), [
+    'a\r\n         \r\nb\r\n      \r\n \r\n       \r\nd',
+    'a\r\n         \r\n \r\n      \r\nc\r\n       \r\nd',
+  ]);
 });
