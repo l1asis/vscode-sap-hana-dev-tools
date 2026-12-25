@@ -98,14 +98,6 @@ const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
     'drop-close-paren: on one line, a `,` and a call after the last argument of a call continue its argument list (`TO_VARCHAR(a, COALESCE(b, 0)` takes a format)',
   ],
   [
-    'select.sql#joins with a cardinality, with and without a join type:4:drop-join-condition',
-    'an ON without a condition is not reported when a cardinality without a join type follows it (`ON ONE TO MANY JOIN`)',
-  ],
-  [
-    'select.sql#joins with a cardinality, with and without a join type:5:drop-join-condition',
-    'an ON without a condition is not reported when a cardinality without a join type follows it (`ON ONE TO MANY JOIN`)',
-  ],
-  [
     'select.sql#words of a join cardinality as table names and aliases:4:drop-join-on',
     'the clause parser does not read a condition with a table called ONE or MANY, nor the joins after it',
   ],

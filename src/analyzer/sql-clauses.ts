@@ -385,12 +385,12 @@ export function createClauseHooks(
     // `IN` takes a list or a variable, never an operand slot of its own
     return t.type === 'word' && EXPR_INFIX_DIRECT.has(t.text.toUpperCase()) && t.text.toUpperCase() !== 'IN';
   };
-  /** The token at `k` ends an operand slot: the statement end, `)`, `,`, `;` or a clause word (not a `LEFT(` call). */
+  /** The token at `k` ends an operand slot: the statement end, `)`, `,`, `;`, a clause word (not a `LEFT(` call) or a join cardinality. */
   const endsOperandAt = (k: number): boolean => {
     const t = tok(k);
     if (!t) return true;
     if (t.text === ')' || t.text === ',' || t.text === ';') return true;
-    return t.type === 'word' && OPERAND_END.has(t.text.toUpperCase()) && tx(k + 1) !== '(';
+    return t.type === 'word' && ((OPERAND_END.has(t.text.toUpperCase()) && tx(k + 1) !== '(') || cardinalityAt(k));
   };
   /** Text of the token at `k` in messages: clause keywords upper-case, `AND` / `OR` as written, `EOF` past the end. */
   const shownAt = (k: number): string => {
