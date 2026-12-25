@@ -2,6 +2,31 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.44.0] - 2026-12-25
+
+More mistakes that SAP HANA reports only when an object is created or a procedure runs now show up in the editor: objects that two files define, tables and names over a limit, and cursors that are misspelled, not open or read into the wrong number of variables. Files that have not changed can therefore get new errors and warnings. A hint for `UPDATE` and `DELETE` without `WHERE` can be turned on. The extension also keeps up when whole folders are created, moved or deleted, as by `git checkout`.
+
+### Added
+
+- **Objects Defined Twice (`HANA-LINT-801`):** an error for an object that two files of one HDI container or one XS Classic package define, even as different kinds, such as a table and a view with the same name. Modules with their own containers may use the same names. In an `.sql` script, a second `CREATE` of a name is a warning, unless a `DROP` or `RENAME` comes in between.
+- **Columns Added Twice (`HANA-LINT-802`):** a warning for an `ALTER TABLE ... ADD` in an `.sql` script when the table already has the column.
+- **Limits of Tables and Indexes (`HANA-LINT-423`):** errors for table and index definitions that SAP HANA does not allow. Classic `.hdbtable` files are covered too.
+  - **Primary keys:** a second primary key in one table. It is a warning when a later `ALTER TABLE` of a script adds it.
+  - **Numbers of columns:** more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, or more than 1,000 in any other primary key.
+  - **Temporary tables:** `UNIQUE` on a local temporary table or a global temporary column table.
+- **Names That Are Too Long (`HANA-LINT-424`):** an error for a name longer than 127 characters or an alias longer than 128. A shorter name that takes more than 127 bytes, for example because of umlauts, is a warning, unless SAP HANA Cloud is the only target platform.
+- **Cursor Names and Variables (`HANA-LINT-425`):** an error for `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop with a name that is not declared or is not a cursor, and for a `FETCH` into more or fewer variables than the cursor's query has columns. A QuickFix corrects a misspelled cursor name.
+- **Open and Closed Cursors (`HANA-LINT-426`):** an error for a `FETCH` from a cursor that is not open and for an `OPEN` of a cursor that is already open. A `FOR` loop over an open cursor is a warning. The rule follows the branches of the routine and reports only what holds on every path.
+- **`UPDATE` and `DELETE` Without `WHERE` (`HANA-LINT-012`):** a hint for statements that change or delete every row of a table, also inside the string of an `EXEC`. It is off by default, because such statements are often meant. To turn it on, set `"hanasql.analyze.rules": { "HANA-LINT-012": "hint" }`. Local temporary tables are not reported.
+
+### Fixed
+
+- **Folders That Come and Go:** when a folder was created, moved, renamed or deleted as a whole, some results stayed on the old state. They now follow:
+  - **Target platforms:** the platforms that the extension detects from files such as `.hdiconfig`, `.xsapp` and `mta.yaml`.
+  - **XSJS libraries:** the check of `$.import` (`HANA-LINT-010`), and completion, hover and Go to Definition for the library.
+  - **XSJS projects:** a `tsconfig.json` or `jsconfig.json` in such a folder, which decides whether completion offers browser globals.
+- **New Folders on Linux:** changes to files in nested folders that were created in one go, as by `mkdir -p` or `git checkout`, went unnoticed. Navigation, the checks that read other files and the results of **Analyze Workspace** now follow them. This covers up to 2,000 new folders per session. Beyond that, a line in the output channel points to **Rebuild Workspace Index**.
+
 ## [0.43.0] - 2026-12-24
 
 Many mistakes that SAP HANA reports only when a view, procedure or table is created now show up in the editor: ambiguous columns, columns missing from `GROUP BY`, names given twice, inserts that do not fit their table, and foreign keys that fit no key. A new warning finds comparisons with `NULL` that are never true. Files that have not changed can therefore get new errors and warnings. Format Document no longer deletes comments in XS Classic files, and an unfinished column list in such a file no longer sends the extension into an endless loop.
