@@ -40,6 +40,31 @@ function hasBareTag(text) {
   return typeof text === 'string' && /<\/?[a-zA-Z][^<>]*>/.test(text.replace(/(`+)[\s\S]*?\1/g, ''));
 }
 
+/** An element of a `when` pattern (spec: SPEC_RULES.md §C.1). */
+const PATTERN_ELEMENT = /^(?:\.\.\.?|\*|\^|\(\)|[(),;=]|<(?:name|string|number|operator)>|(?:::)?[A-Z_][A-Z0-9_]*(?:\/[A-Z_][A-Z0-9_]*)*)$/;
+
+/** What is wrong with the `forms` of the word `name`, or null. */
+function formsProblem(name, forms) {
+  if (!Array.isArray(forms) || forms.length < 2) return 'forms must be an array of two or more forms';
+  for (const [i, form] of forms.entries()) {
+    const at = `forms[${i}]`;
+    const { syntax, description, when, ...rest } = form || {};
+    if (Object.keys(rest).length) return `${at}: unknown key '${Object.keys(rest)[0]}'`;
+    if (typeof syntax !== 'string' || !syntax) return `${at}: syntax must be a non-empty string`;
+    if (typeof description !== 'string' || !description) return `${at}: description must be a non-empty string`;
+    if (hasBareTag(description)) return `${at}: ${BARE_TAG_MESSAGE}`;
+    if (!Array.isArray(when) || !when.length) return `${at}: when must be a non-empty array of patterns`;
+    for (const pattern of when) {
+      const elements = String(pattern).replace(/^!/, '').split(' ');
+      const bad = elements.find((e) => !PATTERN_ELEMENT.test(e));
+      if (bad !== undefined) return `${at}: '${pattern}': '${bad}' is no pattern element`;
+      if (elements.lastIndexOf('^') > 0) return `${at}: '${pattern}': '^' comes first`;
+      if (elements.filter((e) => e === name || e === `::${name}`).length !== 1) return `${at}: '${pattern}' must name the word once`;
+    }
+  }
+  return null;
+}
+
 class CatalogError extends Error {}
 
 function readJson(file) {
@@ -96,6 +121,10 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
     if (hasBareTag(w.description)) fail(`word '${w.name}': ${BARE_TAG_MESSAGE}`);
     if (w.syntax !== undefined && (!Array.isArray(w.syntax) || !w.syntax.length || w.syntax.some((s) => typeof s !== 'string' || !s))) {
       fail(`word '${w.name}': syntax must be a non-empty array of strings`);
+    } else if (w.syntax?.length > 1) fail(`word '${w.name}': several forms go into 'forms', each with its place`);
+    if (w.forms !== undefined) {
+      const problem = w.syntax ? "has 'forms' or 'syntax', not both" : formsProblem(w.name, w.forms);
+      if (problem) fail(`word '${w.name}': ${problem}`);
     }
     if (w.deprecated !== undefined && w.deprecated !== true) fail(`word '${w.name}': deprecated is either true or absent`);
     if (w.hintCategory !== undefined && !(w.roles || []).includes('hint')) fail(`word '${w.name}': hintCategory needs the role 'hint'`);
@@ -106,6 +135,7 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
       ...(w.description ? { description: w.description } : {}),
       ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
       ...(w.syntax ? { syntax: [...w.syntax] } : {}),
+      ...(w.forms ? { forms: w.forms } : {}),
       ...(w.deprecated ? { deprecated: true } : {}),
       ...(w.source ? { source: w.source } : {}),
       ...(w.note ? { note: w.note } : {}),
@@ -264,7 +294,7 @@ function primaryScopedRole(model, word) {
 // ---- canonical serialization ------------------------------------------------------------------------------------
 
 const ROLE_KEY_ORDER = ['group', 'const', 'emit', 'scope', 'format', 'description', 'context', 'source', 'order'];
-const WORD_KEY_ORDER = ['name', 'roles', 'platforms', 'description', 'hintCategory', 'syntax', 'deprecated', 'source', 'note'];
+const WORD_KEY_ORDER = ['name', 'roles', 'platforms', 'description', 'hintCategory', 'syntax', 'forms', 'deprecated', 'source', 'note'];
 
 function orderKeys(obj, order) {
   const out = {};
@@ -310,6 +340,7 @@ function formatKeywordCatalog(model) {
         ...(w.description ? { description: w.description } : {}),
         ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
         ...(w.syntax ? { syntax: w.syntax } : {}),
+        ...(w.forms ? { forms: w.forms } : {}),
         ...(w.deprecated ? { deprecated: true } : {}),
         ...(w.source ? { source: w.source } : {}),
         ...(w.note ? { note: w.note } : {}),

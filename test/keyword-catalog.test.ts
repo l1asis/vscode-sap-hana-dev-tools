@@ -181,6 +181,19 @@ test('catalog: the validator accepts the shipped catalog and rejects inconsisten
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').description = '')), /word 'RESULT_LAG': description must be a non-empty string/);
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').description = 'Lag of <n> seconds')), /word 'RESULT_LAG': a <name> in a text needs a code span/);
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').deprecated = false)), /word 'RESULT_LAG': deprecated is either true or absent/);
+  // forms and the patterns of their places (SPEC_RULES.md §C.1)
+  type Form = { syntax: string; description: string; when: string[]; [key: string]: unknown };
+  const forms = (change: (forms: Form[]) => void) => broken((r) => change(loose(r, 'MIME').forms as Form[]));
+  assert.match(broken((r) => (loose(r, 'RESULT_LAG').syntax = ['a', 'b'])), /word 'RESULT_LAG': several forms go into 'forms'/);
+  assert.match(broken((r) => (loose(r, 'MIME').syntax = ['MIME TYPE'])), /word 'MIME': has 'forms' or 'syntax', not both/);
+  assert.match(forms((f) => f.pop()), /word 'MIME': forms must be an array of two or more forms/);
+  assert.match(forms((f) => (f[1].description = '')), /word 'MIME': forms\[1\]: description must be a non-empty string/);
+  assert.match(forms((f) => (f[1].description = 'The <type>')), /word 'MIME': forms\[1\]: a <name> in a text needs a code span/);
+  assert.match(forms((f) => (f[0].when = [])), /word 'MIME': forms\[0\]: when must be a non-empty array of patterns/);
+  assert.match(forms((f) => (f[0].when = ['TYPE COLUMN'])), /'TYPE COLUMN' must name the word once/);
+  assert.match(forms((f) => (f[0].when = ['MIME <column>'])), /'<column>' is no pattern element/);
+  assert.match(forms((f) => (f[0].when = ['MIME ^ TYPE'])), /'\^' comes first/);
+  assert.match(forms((f) => (f[0].place = 'x')), /word 'MIME': forms\[0\]: unknown key 'place'/);
 });
 
 test('catalog: every hint has a description, a category and a source', () => {
@@ -192,7 +205,8 @@ test('catalog: every hint has a description, a category and a source', () => {
   // a hint that takes arguments documents them
   for (const name of ['RESULT_LAG', 'ROUTE_TO', 'WORKLOAD_CLASS', 'OPTIMIZATION_LEVEL', 'MAP_REDUCE_CONCURRENCY']) {
     const h = hints.find((x) => x.name === name);
-    assert.ok(Array.isArray(h?.syntax) && h.syntax.every((s: string) => s.startsWith(`${name}(`)), `${name}: syntax`);
+    const lines = (h?.syntax ?? (h?.forms as Array<{ syntax: string }> | undefined)?.map((f) => f.syntax)) as string[] | undefined;
+    assert.ok(lines?.length && lines.every((s) => s.startsWith(`${name}(`)), `${name}: syntax`);
   }
 });
 
