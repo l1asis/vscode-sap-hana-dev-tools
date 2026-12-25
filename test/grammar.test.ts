@@ -721,6 +721,7 @@ test('hanasql: clause phrases scope context-only keywords', () => {
     ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SET TRANSACTION READ ONLY;', ['READ COMMITTED', 'READ ONLY']],
     ['CREATE PROCEDURE p () READS SQL DATA AS BEGIN END;', ['READS SQL DATA']],
     ['CREATE COLUMN TABLE c AS (SELECT * FROM d) WITH NO DATA; CREATE COLUMN TABLE e LIKE d WITH DATA;', ['WITH NO DATA', 'WITH DATA']],
+    ['DO BEGIN DECLARE CURSOR c WITH HOLD FOR SELECT a FROM t; DECLARE CURSOR d (p INT) without hold\n FOR SELECT a FROM t; END;', ['WITH HOLD', 'without hold']],
     ['CREATE COLUMN TABLE r (a INT) PARTITION BY RANGE (a) (PARTITION 1 <= VALUES < 5, PARTITION OTHERS);', ['PARTITION BY RANGE']],
     ['CREATE COLUMN TABLE h (a INT, b INT) PARTITION BY HASH (a) PARTITIONS 4, RANGE (b) (PARTITION OTHERS);', ['PARTITION BY HASH', 'RANGE']],
     ['CREATE SEQUENCE s INCREMENT BY 1 MAXVALUE 100 NO CYCLE;', ['INCREMENT BY', 'MAXVALUE', 'NO CYCLE']],
@@ -753,6 +754,10 @@ test('hanasql: context-only keywords stay identifiers outside their clause', () 
   // a CTE named `data` is not `WITH DATA`
   bareIn('source.hanasql', 'WITH data AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM data;', ['data']);
   bareIn('source.hanasql', 'WITH data (a) AS (SELECT 1 FROM DUMMY) SELECT a FROM data;', ['data']);
+  // HOLD only after WITH or WITHOUT, and not as the name of a CTE
+  bareIn('source.hanasql', 'SELECT hold, without FROM t WHERE hold = 1;', ['hold', 'without']);
+  bareIn('source.hanasql', 'WITH hold AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM hold;', ['hold']);
+  bareIn('source.hanasql', 'WITH hold (a) AS (SELECT 1 FROM DUMMY) SELECT a FROM hold;', ['hold']);
   bareIn('source.hanasql', 'SELECT FIRST_VALUE(a ORDER BY b) AS first FROM t;', ['first']);
   // a column named `after`, also as the pattern of LOCATE_REGEXPR
   bareIn('source.hanasql', 'SELECT after, LOCATE_REGEXPR(after IN s) FROM t WHERE after = 1;', ['after']);

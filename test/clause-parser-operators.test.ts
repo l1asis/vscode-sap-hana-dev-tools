@@ -719,10 +719,10 @@ test('walker: an end label names the label of its block (HANA-SYN-020)', () => {
 /** Between the name of a cursor and its `FOR`. */
 const CURSOR_HEADS = ['', '(p INT)', 'WITH HOLD', 'WITHOUT HOLD', '(p INT) WITH HOLD', '(p INT, q NVARCHAR(5)) without hold'];
 
-/** Each form of a declaration of the cursor `d`, with `rest` after its name; `DECLARE d CURSOR` without parameters. */
+/** Each form of a declaration of the cursor `d`, with `rest` after its name. */
 const cursorForms = (rest: string): string[] => [
   block(`  DECLARE CURSOR d ${rest};`),
-  ...(rest.startsWith('(') ? [] : [block(`  DECLARE d CURSOR ${rest};`)]),
+  block(`  DECLARE d CURSOR ${rest};`),
   `CREATE PROCEDURE p AS\n  CURSOR d ${rest};\nBEGIN\n  OPEN d;\nEND;`,
 ];
 
@@ -741,11 +741,13 @@ test('parser: the query of a cursor with parameters and a HOLD clause', () => {
     for (const query of [
       'SELECT id FROM parcels ORDER BY id',
       'WITH q AS (SELECT id FROM parcels) SELECT id FROM q',
+      '(SELECT id FROM parcels)',
+      '(WITH q AS (SELECT id FROM parcels) SELECT id FROM q)',
+      '((SELECT id FROM parcels) UNION (SELECT id FROM arrivals))',
       'SELECT id FROM parcels FOR UPDATE',
     ]) {
       for (const src of cursorForms(`${head} FOR ${query}`)) assert.deepEqual(rows(src), [], src);
     }
-    assert.deepEqual(rows(block(`  DECLARE CURSOR d ${head} FOR (SELECT id FROM parcels);`)), [], head);
   }
 });
 
@@ -762,6 +764,26 @@ test('parser: a cursor declaration that ends or continues with a query after its
     ['WITH hold (x) AS (SELECT 1 FROM DUMMY) SELECT x FROM hold', "HANA-SYN-025:d|Incomplete cursor declaration: missing 'FOR' after 'd'.|Insert 'FOR'*"],
   ];
   for (const [rest, expected] of cases) assert.deepEqual(rows(block(`  DECLARE CURSOR d ${rest};`)), [expected], rest);
+});
+
+test('parser: the parentheses of a cursor declaration are its parameters or a query', () => {
+  const both = (rest: string): string[] => [block(`  DECLARE CURSOR d ${rest};`), block(`  DECLARE d CURSOR ${rest};`)];
+  // a query without the FOR before it
+  for (const query of ['(SELECT x FROM t)', '(WITH q AS (SELECT x FROM t) SELECT x FROM q)', '((SELECT x FROM t) UNION (SELECT x FROM u))']) {
+    const [named, first] = both(query);
+    assert.deepEqual(rows(named), ["HANA-SYN-025:d|Incomplete cursor declaration: missing 'FOR' after 'd'.|Insert 'FOR'*"], named);
+    assert.deepEqual(rows(first), ["HANA-SYN-025:CURSOR|Incomplete cursor declaration: missing 'FOR' after 'CURSOR'.|Insert 'FOR'*"], first);
+  }
+  const mistakes: Array<[string, string]> = [
+    ['(p INT q INT) FOR SELECT x FROM t', "HANA-SYN-023:q|Expected ',' before parameter 'q'.|Insert ','*"],
+    ['(where INT) FOR SELECT x FROM t', "HANA-SYN-045:where|'WHERE' is a reserved word and cannot be used as a parameter name without double quotes.|Quote as \"WHERE\"*"],
+    ['FOR (SELECT x FROM t ORDER x)', "HANA-SYN-025:ORDER|Incomplete query: missing 'BY' after 'ORDER'.|Insert 'BY'*"],
+    ['FOR (SELECT x y z FROM t)', "HANA-SYN-023:z|Expected ',' before 'z' in SELECT list.|Insert ','*"],
+  ];
+  for (const [rest, expected] of mistakes) for (const src of both(rest)) assert.deepEqual(rows(src), [expected], src);
+  // a cursor with the name "FOR", and one whose name is missing
+  assert.deepEqual(rows(block('  DECLARE CURSOR "FOR" (p INT) FOR SELECT x FROM t;')), []);
+  assert.deepEqual(rows(block('  DECLARE CURSOR FOR (SELECT x FROM t);')).map((r) => r.split('|')[0]), ['HANA-SYN-045:FOR']);
 });
 
 test('parser: a misspelled SELECT after the FOR of a cursor', () => {
@@ -796,6 +818,7 @@ test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
   };
   const cases: Array<[string, string]> = [
     [block('  DECLARE CURSOR d SELECT x FROM t;'), block('  DECLARE CURSOR d FOR SELECT x FROM t;')],
+    [block('  DECLARE CURSOR d (SELECT x FROM t);'), block('  DECLARE CURSOR d FOR (SELECT x FROM t);')],
     [block('  DECLARE CURSOR d WITH HOLD SELECT x FROM t;'), block('  DECLARE CURSOR d WITH HOLD FOR SELECT x FROM t;')],
     [block('  DECLARE CURSOR d WITHOUT HOLD FOR SELCT x FROM t;'), block('  DECLARE CURSOR d WITHOUT HOLD FOR SELECT x FROM t;')],
     [block('  FETCH c a;'), block('  FETCH c INTO a;')],

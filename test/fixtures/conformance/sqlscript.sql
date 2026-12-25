@@ -210,6 +210,17 @@ DO BEGIN
   CLOSE c_kept;
 END;
 
+-- @case cursors with their name before the word CURSOR
+DO BEGIN
+  DECLARE c_zone CURSOR (p_zone NVARCHAR(4), p_days INTEGER) WITHOUT HOLD FOR SELECT parcel_id FROM parcels WHERE zone = :p_zone AND days > :p_days;
+  DECLARE c_both CURSOR FOR (SELECT parcel_id FROM parcels UNION SELECT parcel_id FROM arrivals);
+  OPEN c_zone('N', 3);
+  CLOSE c_zone;
+END;
+
+-- @case column and common table expression named hold
+WITH hold AS (SELECT parcel_id, hold FROM parcels) SELECT hold.hold FROM hold WHERE hold = 1;
+
 -- @case cursor with a hold clause between AS and BEGIN
 CREATE PROCEDURE close_parcels (IN p_zone NVARCHAR(4))
 LANGUAGE SQLSCRIPT

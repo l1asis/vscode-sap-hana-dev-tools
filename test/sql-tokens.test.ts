@@ -155,6 +155,10 @@ test('sql tokens: a clause phrase over a line break or a comment', () => {
   assert.deepEqual(show('SELECT a FROM t MANY TO\nONE JOIN u ON u.a = t.a;'), ['sqlObject t', 'sqlKeyword MANY', 'sqlKeyword ONE', 'sqlObject u']);
   assert.deepEqual(show('SELECT a FROM t ORDER BY a NULLS /* c */ LAST;'), ['sqlObject t', 'sqlKeyword NULLS', 'sqlKeyword LAST']);
   assert.deepEqual(show('SELECT a FROM t ORDER BY a NULLS -- c\n  LAST;'), ['sqlObject t', 'sqlKeyword NULLS', 'sqlKeyword LAST']);
+  assert.deepEqual(
+    show('DO BEGIN DECLARE CURSOR c WITHOUT\n  HOLD FOR SELECT hold FROM t; END;').filter((x) => /hold|without/i.test(x)),
+    ['sqlKeyword WITHOUT', 'sqlKeyword HOLD']
+  );
   // `ROW` is scoped everywhere, so only the other words miss their phrase
   assert.deepEqual(show('SELECT SUM(a) OVER (ORDER BY b ROWS\n  BETWEEN 2\n  PRECEDING AND CURRENT\n  ROW) FROM t;'), [
     'sqlKeyword ROWS', 'sqlKeyword PRECEDING', 'sqlKeyword CURRENT', 'sqlObject t',
