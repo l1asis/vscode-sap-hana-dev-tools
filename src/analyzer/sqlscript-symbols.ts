@@ -857,7 +857,8 @@ class Resolver {
     this.routines.push(this.routine);
     this.stack = library ? [library] : [];
     this.root = this.pushScope(startIdx);
-    const known = this.routine.parametersRead && header.issues.length === 0 && endIdx < this.code.length && header.transitions.every((t) => this.isName(t.nameIdx));
+    // An unknown column type (`HANA-SYN-046`) leaves the header readable
+    const known = this.routine.parametersRead && header.issues.every((x) => x.ruleId === 'HANA-SYN-046') && endIdx < this.code.length && header.transitions.every((t) => this.isName(t.nameIdx));
     this.uses = known ? new Map() : null;
     this.written = new Set();
     const firstSymbol = this.symbols.length;

@@ -1196,7 +1196,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
   /**
    * `HANA-SYN-025` (`Insert ';'` after `last`) on `next`, the token that follows a statement without its `;`.
-   * Skipped when the tokens from `from` to `next` already have an error (a cascade). With `overHeuristics`, the
+   * Skipped when the tokens from `from` to `next` already have an error (a cascade), other than an unknown data type
+   * (`HANA-SYN-046`), which says nothing about where the statement ends. With `overHeuristics`, the
    * token heuristics' diagnostics do not count, and their missing operator or `,` at `next` gives way: it reads the
    * next statement as an operand of this one (`UPDATE t SET a = 1` + newline + `DELETE FROM u;`).
    */
@@ -1204,7 +1205,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     const lo = baseOffset + T[from].start;
     const hi = baseOffset + T[next].end;
     const counts = (d: AnalyzerDiagnostic): boolean => !(overHeuristics && opts.isHeuristic?.(d));
-    if (diagnostics.some((d) => d.severity === 'error' && d.start >= lo && d.start <= hi && counts(d))) return;
+    if (diagnostics.some((d) => d.severity === 'error' && d.ruleId !== 'HANA-SYN-046' && d.start >= lo && d.start <= hi && counts(d))) return;
     if (overHeuristics) {
       const start = baseOffset + T[next].start;
       for (let k = diagnostics.length - 1; k >= 0; k--) {
