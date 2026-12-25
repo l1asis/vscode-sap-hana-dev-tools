@@ -107,6 +107,11 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`CARRIER_CODE.hdbindex`](performance/CARRIER_CODE.hdbindex) | — | — | — |
 | [`CARRIER_PICKS.hdbprocedure`](performance/CARRIER_PICKS.hdbprocedure) | `HANA-PERF-023` | information | — |
 | [`commit-between-changes.hdbprocedure`](performance/commit-between-changes.hdbprocedure) | `HANA-LINT-002` | information | — |
+| [`join-plans.sql`](performance/join-plans.sql) | `HANA-PERF-024` | information | `Compare with strings (match this spelling only)`<br>`Compare with the string '417' (matches this spelling only)` |
+| [`join-plans.sql`](performance/join-plans.sql) | `HANA-PERF-025` | information | — |
+| [`join-plans.sql`](performance/join-plans.sql) | `HANA-PERF-026` | information | — |
+| [`join-plans.sql`](performance/join-plans.sql) | `HANA-PERF-027` | information | — |
+| [`join-plans.sql`](performance/join-plans.sql) | `HANA-PERF-028` | hint | `Remove DISTINCT` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-006` | information | `Replace with 'COMMIT;'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-021` | information | `Add 'THREADS 10 BATCH 10000'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-022` | information | — |
@@ -121,6 +126,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`query-tuning.sql`](performance/query-tuning.sql) | `HANA-PERF-023` | information | — |
 | [`routine-parameters.hdbprocedure`](performance/routine-parameters.hdbprocedure) | `HANA-LINT-006` | hint | — |
 | [`routine-parameters.hdbprocedure`](performance/routine-parameters.hdbprocedure) | `HANA-LINT-007` | warning | — |
+| [`row-by-row.hdbprocedure`](performance/row-by-row.hdbprocedure) | `HANA-PERF-029` | information | `Write the cells with one UPDATE` |
+| [`row-by-row.hdbprocedure`](performance/row-by-row.hdbprocedure) | `HANA-PERF-030` | information | — |
 | [`row-order.hdbprocedure`](performance/row-order.hdbprocedure) | `HANA-LINT-009` | warning | `Add 'ORDER BY due_on DESC'`<br>`Add 'ORDER BY shipped_on DESC'` |
 | [`row-order.hdbprocedure`](performance/row-order.hdbprocedure) | `HANA-PERF-020` | information | `Remove ORDER BY` |
 | [`row-order.sql`](performance/row-order.sql) | `HANA-LINT-009` | warning | `Add 'ORDER BY amount DESC'`<br>`Add 'ORDER BY placed_on'` |

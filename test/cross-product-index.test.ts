@@ -160,6 +160,9 @@ test('names without a qualifier in a nested query', () => {
 
 test('a source whose key is compared with values is one row', () => {
   lost("SELECT o.id, s.setting FROM sales o, settings s WHERE s.name = 'CURRENCY';");
+  // a table without an alias answers to one name, not to two
+  lost("SELECT setting FROM sales, settings WHERE settings.name = 'CURRENCY';");
+  silent("SELECT setting FROM sales, settings WHERE name = 'CURRENCY';");
   // the one-row source may come first
   lost("SELECT o.id, s.setting FROM settings s, sales o WHERE 'CURRENCY' = s.name;");
   silent("SELECT id, setting FROM sales, settings WHERE name = 'CURRENCY';");
