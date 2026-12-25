@@ -863,6 +863,70 @@ DO BEGIN
   END COMMIT;
 END;
 
+-- @case end labels of loops
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  count_up: LOOP
+    v_n = :v_n + 1;
+    BREAK;
+  END LOOP count_up;
+  Each_Step: FOR i IN 1 .. 3 DO
+    v_n = :i;
+    CONTINUE;
+  END FOR EACH_STEP;
+  load: WHILE :v_n > 0 DO
+    v_n = :v_n - 1;
+  END WHILE load;
+  update: FOR i IN 1 .. 2 DO
+    v_n = :i;
+  END FOR update;
+END;
+
+-- @case labels in double quotes
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  "First step": BEGIN
+    v_n = 1;
+  END "First step";
+  "Each parcel":LOOP
+    v_n = :v_n + 1;
+    BREAK;
+  END LOOP "Each parcel";
+  "LAST_STEP": BEGIN
+    v_n = 3;
+  END last_step;
+END;
+
+-- @case break and continue right after another statement, and names like them
+DO BEGIN
+  DECLARE break, continue INTEGER = 0;
+  LOOP
+    break = 1;
+    CONTINUE;
+  END LOOP;
+  LOOP
+    CALL p_note(:break);
+    BREAK;
+  END LOOP;
+  LOOP
+    DECLARE lv_step INTEGER;
+    BEGIN
+      lv_step = 2;
+    END;
+    CALL p_note(:lv_step);
+    BEGIN
+      continue = 3;
+    END;
+    BREAK;
+  END LOOP;
+  SELECT parcel_id INTO break FROM parcels
+    break;
+  SELECT break.parcel_id
+    INTO continue
+    FROM parcels AS
+      break;
+END;
+
 -- @case parameter types and table return types
 CREATE FUNCTION f_orders (IN p_state NVARCHAR(10), IN p_rows TABLE (order_id INTEGER) DEFAULT EMPTY)
 RETURNS TABLE (order_id INTEGER, amount DECIMAL(10, 2))
