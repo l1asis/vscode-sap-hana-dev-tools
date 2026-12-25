@@ -257,12 +257,12 @@ Location: `test/name-drill.test.ts`, run by `npm test`. The `tokens` check (§1.
 
 - **Sources:** the samples outside `samples/broken/` and the cases of §2, without texts that have an R or GraphScript routine.
 - **Identifiers:** each word or variable of a source that is no catalog word, function or type. Words that are keywords but missing from the catalog (`MESSAGE_TEXT`, `HISTOGRAM`) are listed in the test.
-- **Variants:** one per identifier. All its occurrences get one name, chosen in a fixed order, unless the text has that word already.
+- **Variants:** one per name for an identifier of a fixture case, one for an identifier of a sample, whose name is chosen in a fixed order. All occurrences of the identifier get the name, unless the text has that word already. A phrase of the grammar can take one name and leave another, so a single name would miss gaps.
 
 A variant passes when:
 
 1. every occurrence that the grammar scopes as a keyword has a semantic token other than `sqlKeyword`;
-2. every other word has the same token as before the change.
+2. every other word has the same token as before the change, or no token where the grammar now scopes the word as a keyword (`SEARCH` before `KEY`).
 
 Positions that the classifier leaves undecided are listed in `KNOWN_GAPS` of the test as `<source> <identifier>`, with the kind of statement. An entry that passes fails the test until it is removed. The second condition has no exceptions: a keyword that turns into a name is worse than a name that keeps the colour of a keyword.
 
