@@ -40,6 +40,12 @@ test('the branches of an IF fold one by one', () => {
   assert.deepEqual(folds(lines), ['0-8', '1-3', '4-5', '6-7']);
 });
 
+test('an IF on a double-quoted variable folds: the `:` makes no label', () => {
+  const lines = ['DO BEGIN', 'IF :"a" = 1 THEN', 'CALL p;', 'ELSE', 'CALL q;', 'END IF;', 'END;'];
+  assert.deepEqual(folds(lines), ['0-5', '1-2', '3-4']);
+  assert.deepEqual(folds(['DO BEGIN', 'l: BEGIN', 'CALL p;', 'END l;', 'END;']), ['0-3', '1-2']);
+});
+
 test('FOR, WHILE and LOOP fold', () => {
   const lines = ['DO BEGIN', 'FOR i IN 1..3 DO', 'CALL p;', 'END FOR;', 'WHILE i < 3 DO', 'CALL p;', 'END WHILE;', 'LOOP', 'BREAK;', 'END LOOP;', 'END;'];
   assert.deepEqual(folds(lines), ['0-9', '1-2', '4-5', '7-8']);

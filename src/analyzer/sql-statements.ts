@@ -755,6 +755,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (end > start) hooks?.onPart?.({ kind, start, end, keyword: up(start), compound });
   };
 
+  /** `T[k]` is the name of a `label:` prefix. In `IF :"lv_x" = 1`, the `:` belongs to a quoted variable. */
+  const isLabel = (k: number): boolean =>
+    T[k]?.type === 'word' && text(k + 1) === ':' && T[k + 1].type === 'punct' && !(T[k + 2]?.type === 'qident' && !T[k + 2].wsBefore);
+
   /** Skips `@pragma(...)`, `#[INLINE]`-style hints, and `label:` prefixes. */
   const skipPrefixes = (i: number): number => {
     for (;;) {
@@ -767,7 +771,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         i = matchClose(i + 1, '[', ']') + 1;
         continue;
       }
-      if (T[i]?.type === 'word' && text(i + 1) === ':' && T[i + 1]?.type === 'punct') {
+      if (isLabel(i)) {
         i += 2; // `label:`
         continue;
       }
@@ -1060,7 +1064,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (i > start && stops.has(up(i))) return i;
     // `lbl: BEGIN`: the label among the prefixes
     let label = -1;
-    for (let k = start; k < i; k++) if (T[k].type === 'word' && text(k + 1) === ':' && T[k + 1].type === 'punct') label = k;
+    for (let k = start; k < i; k++) if (isLabel(k)) label = k;
     ending = 'simple';
     const next = parseCompoundOrSimple(i, scope, stops, handlerBody, label);
     if (endedBy() !== 'missing') {
