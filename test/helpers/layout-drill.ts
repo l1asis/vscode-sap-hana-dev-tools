@@ -162,6 +162,8 @@ export interface DrillBlock {
   readonly statement: DrillStatement;
   /** A condition (`IF`, `WHEN`) or loop header is being read. */
   header: boolean;
+  /** `case-expression`: a `CASE JOIN`. */
+  readonly join: boolean;
 }
 
 export interface DrillStatement {
@@ -229,7 +231,8 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
   const push = (kind: BlockKind, at: number, header: boolean): void => {
     // the condition of an `ELSEIF` or `WHEN` belongs to no statement directly: a `CASE` there is in that of the block
     const statement = (current ?? top()?.statement)!;
-    const block: DrillBlock = { kind, open: at, close: -1, parts: [], parens: parens.length, statement, header };
+    const join = kind === 'case-expression' && code[at + 1]?.text === 'JOIN';
+    const block: DrillBlock = { kind, open: at, close: -1, parts: [], parens: parens.length, statement, header, join };
     open.push(block);
     blocks.push(block);
   };
@@ -614,7 +617,7 @@ interface OutputLine {
 export function layoutViolations(text: string, options: FormatterProfile['options'] = {}): LayoutViolation[] {
   const tokens = drillTokens(text);
   const outline = outlineOf(tokens);
-  const { code, blocks, pairs } = outline;
+  const { code, blocks, pairs, paren } = outline;
   const lines = outputLines(text, tokens, code);
   const lineOf = (at: number): number => lineBreaks(text.slice(0, code[at].start));
   const lineIndex = code.map((_, i) => lineOf(i));
@@ -655,10 +658,15 @@ export function layoutViolations(text: string, options: FormatterProfile['option
   }
 
   const clauses = clausesOf(outline);
+  /** The first token of the join clause that a `CASE JOIN` at `open` belongs to, or -1 (sql-formatting.md §4.3). */
+  const joinOf = (open: number): number =>
+    Math.max(-1, ...clauses.filter(([from, to]) => from <= open && open < to && paren[from] === paren[open]).map(([from]) => from));
+  const joinEnds = new Set(blocks.filter((b) => b.join && joinOf(b.open) >= 0).map((b) => b.close));
   for (const [start, end] of clauses) {
     const holder = lineIndex[start];
     for (const l of linesIn(start, end)) {
       if (code[lines[l].first].text === ')') continue; // placed by L1
+      if (joinEnds.has(lines[l].first)) continue; // placed by L3
       if (column(lines[l]) <= base(holder)) report('L2', l, `continues the ${code[start].text} clause, but is not deeper than ${at(holder)}`);
     }
   }
@@ -675,9 +683,10 @@ export function layoutViolations(text: string, options: FormatterProfile['option
   /** The number of blocks around each statement, by its first token. */
   const depthOf = new Map(outline.statements.map((s) => [s.first, s.depth]));
   for (const b of blocks) {
-    if (b.kind === 'case-expression' && options.caseLayout === 'inline') continue; // wrapping alone places it
-    const holder = lineIndex[b.open];
-    const own = b.kind === 'case-expression' ? caseBase(b.open) : base(holder);
+    if (b.kind === 'case-expression' && !b.join && options.caseLayout === 'inline') continue; // wrapping alone places it
+    const join = b.join ? joinOf(b.open) : -1;
+    const holder = lineIndex[join >= 0 ? join : b.open];
+    const own = b.kind === 'case-expression' && join < 0 ? caseBase(b.open) : base(holder);
     const partLevel = b.kind === 'if' ? own : own + UNIT;
     const bodyLevel = b.kind === 'case' ? own + 2 * UNIT : own + UNIT;
     const closed = b.close >= 0 ? b.close : code.length;
@@ -767,7 +776,9 @@ function headersOf({ code, blocks, paren, inCase }: DrillOutline): [number, numb
 }
 
 const JOIN_WORDS: ReadonlySet<string> = new Set(['INNER', 'LEFT', 'RIGHT', 'FULL', 'CROSS', 'NATURAL', 'JOIN']);
-const JOIN_PHRASE_WORDS: ReadonlySet<string> = new Set([...JOIN_WORDS, 'OUTER', 'MANY', 'ONE', 'EXACT', 'TO']);
+const JOIN_PHRASE_WORDS: ReadonlySet<string> = new Set([...JOIN_WORDS, 'OUTER']);
+/** The words from a join cardinality to its `JOIN`. */
+const CARDINALITY = /^(?:MANY|ONE|EXACT ONE) TO (?:MANY|ONE|EXACT ONE) (?:CASE )?JOIN\b(?! \])/;
 const SET_OPERATORS: ReadonlySet<string> = new Set(['UNION', 'INTERSECT', 'EXCEPT', 'MINUS']);
 
 /**
@@ -813,6 +824,8 @@ function clauseStarts(direct: readonly number[], code: readonly DrillToken[], in
   const starts: number[] = [];
   let clause = '';
   let query = false;
+  /** Up to this position of `direct`, the words belong to the join phrase of the last cardinality. */
+  let phraseEnd = -1;
   const start = (i: number, name: string): void => {
     starts.push(i);
     clause = name;
@@ -825,6 +838,9 @@ function clauseStarts(direct: readonly number[], code: readonly DrillToken[], in
     // the next common table expression: its line starts with the comma or right after it
     if (clause === 'WITH' && (word === ',' || previous === ',')) start(i, 'WITH');
     if (code[i].kind !== 'word' || previous === '.' || next === '.') return;
+    const words = direct.slice(k, k + 8).map((d) => code[d].text);
+    const cardinality = k > phraseEnd && CARDINALITY.test(words.join(' '));
+    if (cardinality) phraseEnd = k + words.indexOf('JOIN');
     if (word === 'SELECT') {
       query = true;
       start(i, word);
@@ -836,7 +852,9 @@ function clauseStarts(direct: readonly number[], code: readonly DrillToken[], in
     else if (SET_OPERATORS.has(word) && query) {
       query = false;
       start(i, word);
-    } else if (JOIN_WORDS.has(word) && /^(?:FROM|JOIN)$/.test(clause) && !JOIN_PHRASE_WORDS.has(previous) && !(next === '(' && /^(?:LEFT|RIGHT)$/.test(word))) start(i, 'JOIN');
+    } else if (cardinality && /^(?:FROM|JOIN)$/.test(clause) && !JOIN_PHRASE_WORDS.has(previous)) start(i, 'JOIN');
+    else if (word === 'CASE' && next === 'JOIN' && k > phraseEnd && /^(?:FROM|JOIN)$/.test(clause) && !JOIN_PHRASE_WORDS.has(previous)) start(i, 'JOIN');
+    else if (JOIN_WORDS.has(word) && k > phraseEnd && /^(?:FROM|JOIN)$/.test(clause) && !JOIN_PHRASE_WORDS.has(previous) && next !== ']' && !(next === '(' && /^(?:LEFT|RIGHT)$/.test(word))) start(i, 'JOIN');
     else if (!statement) return;
     else if (word === 'VALUES' && /^(?:INSERT|UPSERT|REPLACE)$/.test(verb)) start(i, word);
     else if (word === 'SET' && verb === 'UPDATE' && clause === '') start(i, word);

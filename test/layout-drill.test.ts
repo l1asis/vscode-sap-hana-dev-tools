@@ -269,6 +269,20 @@ test('layout invariants L1: lines inside a parenthesis', () => {
   assert.deepEqual(violations('x = f(a, (\n    SELECT 1\n), b);'), []);
 });
 
+test('layout invariants: a join with a cardinality starts a clause, a CASE JOIN is relative to its join', () => {
+  assert.deepEqual(violations('SELECT a\nFROM one\nMANY TO EXACT ONE JOIN many\n    ON a = b;'), []);
+  assert.deepEqual(violations('SELECT a\nFROM t\nLEFT OUTER MANY TO ONE\nJOIN u\n    ON a = b;'), ['L2:4']);
+  assert.deepEqual(violations('SELECT a\nFROM t\nMANY TO ONE JOIN u\nON a = b;'), ['L2:4']);
+  const join = (type: string, pad: string, end: string): string =>
+    `SELECT a\nFROM t\n${type}CASE JOIN\n${pad}WHEN a = 1 THEN RETURN b, c FROM u ON a = d\n${pad}ELSE RETURN (b, c) FROM v ON a = d\n${end}END x\nWHERE a = 1;`;
+  for (const options of [{}, { caseLayout: 'inline' }] as const) {
+    for (const type of ['', 'LEFT OUTER ', 'MANY TO ONE ', 'LEFT OUTER MANY TO ONE ']) {
+      assert.deepEqual(violations(join(type, '    ', ''), options), []);
+      assert.deepEqual(violations(join(type, '        ', '    '), options), ['L3:4', 'L3:5', 'L3:6']);
+    }
+  }
+});
+
 test('layout invariants L2: lines that continue a clause', () => {
   assert.deepEqual(violations('SELECT a\nFROM t\nORDER BY CASE\n    WHEN a = 1 THEN 1\n    ELSE 0\nEND DESC, b;'), ['L3:4', 'L3:5', 'L2:6', 'L3:6']);
   assert.deepEqual(violations('SELECT a\nFROM t\nORDER BY CASE\n        WHEN a = 1 THEN 1\n        ELSE 0\n    END DESC, b;'), []);
