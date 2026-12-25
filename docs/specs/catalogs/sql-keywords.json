@@ -1036,8 +1036,8 @@
       "emit": [
         "analyzer"
       ],
-      "description": "Word that starts or ends a clause but is not reserved, so that a column may have its name.",
-      "context": "Where an operand may stand and the next token can only follow an operand, the word is a column (`clause-columns.ts`; HANA-SYN-024 *Columns named like clause words*).",
+      "description": "Word that starts or ends a clause but is not reserved, so that a column or an alias may have its name.",
+      "context": "Where an operand may stand and the next token can only follow an operand, the word is a column; after a select item or table reference it is an alias when the clause cannot go on (`clause-columns.ts`; HANA-SYN-024 *Columns and aliases named like clause words*).",
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Reserved Words\""
     },
     "column-slot-prev": {

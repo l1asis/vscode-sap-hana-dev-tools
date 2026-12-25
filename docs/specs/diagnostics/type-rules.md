@@ -1651,6 +1651,8 @@ A name counts as a column when it stands where an operand does: at the start of 
 - the whole argument of a function that is not built in, which may be a table; the argument of `EXPRESSION_MACRO`;
 - the name of a window (`OVER w`, `OVER (w ...)`).
 
+A table, an alias or a column may be named like a clause word that is not reserved (`offset`, `window`, `one`, `many`, `exact`): `FROM t one` gives `t` the alias `one`, and `one.zz` is a column of it, also in an `ON` condition (syntax-rules.md `HANA-SYN-024`, *Columns and aliases named like clause words*).
+
 ### 16.4 `HANA-LINT-415` — No Such Column
 
 - **Trigger:** a name of §16.3 in a clause of §16.2, or a column that a statement names in the changed table (§16.2), when the columns of every table that it is checked against are known and none has the name.
