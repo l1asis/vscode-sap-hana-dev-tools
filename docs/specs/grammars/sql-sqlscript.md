@@ -365,7 +365,7 @@ Modifiers: `declaration` on the declaring name, `modification` on a write (an as
 > Source: §3.4 (the phrases and the words scoped everywhere), §3.4.4 (object references)
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE VIEW Statement (Data Definition)" § `<with_association_clause>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topic
 
-Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or `LANGUAGE` is a valid column name, and the grammar scopes such a word wherever it stands. `src/analyzer/sql-names.ts` reads the statements and tells where a word is certain to be a name. It makes one pass over the tokens and keeps the clause of each parenthesis level, so line breaks do not matter and an incomplete statement is read as far as it goes.
+Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or `LANGUAGE` is a valid column name, and the grammar scopes such a word wherever it stands. `src/analyzer/sql-names.ts` reads the statements and tells where a word is certain to be a name. It makes one pass over the tokens and keeps the clause of each parenthesis level, so line breaks do not matter and an incomplete statement is read as far as it goes. The lines of a `HANA_CLOUD` macro (§4.18) are left out, and the code of both branches is read one after the other.
 
 **Name positions.** A word that is not reserved (§3.1) and no function without parentheses is a name at these places:
 
@@ -1566,6 +1566,16 @@ A neighbour that has a scope of its own keeps it (`ADD`, `DROP`, `WITH`, `FOR`, 
 **Region `#variable-cache`:** from `VARIABLE CACHE` to `;`, `AS` or the end of the line. `ENABLE` and `DISABLE` after each variable of the list are keywords there (`ADD VARIABLE CACHE ON a ENABLE, b DISABLE`). A list that continues on the next line loses the region there.
 
 **Names that stay identifiers** (the guides use each of these words as a name too): `INSERT INTO target`, `UPDATE target SET ...`, `ON target` in a trigger, `IN source TABLE (...)`, `DECLARE result TABLE (...)`, `OUT result ...`, `SELECT ... AS path`, `WHERE path = '...'`, `FROM system.t`, `OWNED BY system`, `PARTITION BY class`, `SELECT content FROM t`, `AS first`, `IN root VARCHAR(30)`, `SELECT ... hash, b FROM t`, `INSERT INTO data VALUES (...)`. The table placement parameters of `ALTER SYSTEM ALTER TABLE PLACEMENT ... SET (LOCATION => 'worker')` are parameter names like `SCHEMA_NAME => ...`, so `LOCATION` there stays unscoped too.
+
+### 4.18 The `HANA_CLOUD` Macro `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "HANA_CLOUD Macro" § Syntax, § Description, § Examples
+
+```ebnf
+macro ::= "##ifdef" "HANA_CLOUD" newline cloud_code [ "##else" newline on_premise_code ] "##endif" newline ;
+```
+
+The macro selects code by platform. It may stand between statements and inside one, for example around the type of a column or the table of a `FROM` clause. Each branch is any part of the text, so only the text with one branch left out is complete. Macros do not nest. The analyzer reads the text of each platform (`syntax-rules.md` §1 item 7), and the formatter keeps the macro lines (`sql-formatting.md` §9.2).
 
 ---
 
