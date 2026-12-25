@@ -823,6 +823,46 @@ DO BEGIN
   END;
 END;
 
+-- @case labeled loops with break and continue
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  count_up: LOOP
+    IF :v_n > 5 THEN
+      BREAK;
+    END IF;
+    v_n = :v_n + 1;
+  END LOOP;
+  count_down: WHILE :v_n > 0 DO
+    v_n = :v_n - 1;
+    IF :v_n = 2 THEN
+      CONTINUE;
+    END IF;
+  END WHILE;
+  each_step:
+  FOR i IN 1 .. 3 DO
+    checked: BEGIN
+      IF :i = 2 THEN
+        BREAK;
+      END IF;
+    END checked;
+  END FOR;
+  v_n = 5;
+END;
+
+-- @case labels named like a statement
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  load: BEGIN
+    v_n = 1;
+  END load;
+  Update: LOOP
+    BREAK;
+  END LOOP;
+  commit: BEGIN
+    v_n = 3;
+  END COMMIT;
+END;
+
 -- @case parameter types and table return types
 CREATE FUNCTION f_orders (IN p_state NVARCHAR(10), IN p_rows TABLE (order_id INTEGER) DEFAULT EMPTY)
 RETURNS TABLE (order_id INTEGER, amount DECIMAL(10, 2))

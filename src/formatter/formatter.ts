@@ -172,6 +172,15 @@ interface StatementState {
   afterSqlFunction: boolean;
   /** Set by the `END` of a `BEGIN` block: where the statement after this one starts. */
   resume: Indent | null;
+  /** The label before the `BEGIN` or the loop of the statement (§6.2). */
+  label: Label | null;
+}
+
+/** `l: BEGIN`, `l: LOOP`: the name (`Layout.labelName`), and the token indexes of the `:` and the word after it. */
+interface Label {
+  name: string;
+  colon: number;
+  word: number;
 }
 
 /** A level, and the extra spaces after it (`embeddedQueryLayout: aligned`). */
@@ -197,6 +206,8 @@ interface BlockState {
   join?: boolean;
   hdrOpen?: boolean;
   hdiRoot?: boolean;
+  /** `BEGIN`: the name of its label (`Layout.labelName`). */
+  label?: string;
   /** `BEGIN` of an `SQL FUNCTION`: the statement around it and its frames, which go on after the `END` (§6.2). */
   around?: { stmt: StatementState; frames: Frame[] };
 }
@@ -446,7 +457,8 @@ class Layout {
     return false;
   }
 
-  mkWord(tok: Token, i: number): LayoutWordToken {
+  /** The word at `i`; `isName`: it is a name, whatever keyword it looks like. */
+  mkWord(tok: Token, i: number, isName = false): LayoutWordToken {
     const up = tok.text.toUpperCase();
     const prevT = this.prevSrc(i);
     const nextT = this.nextCode(i);
@@ -454,7 +466,7 @@ class Layout {
     const afterDot = prevT?.text === '.' && this.prevCode?.t !== ';';
     const dotAdj = afterDot || (nextT && nextT.text === '.');
     let cls: WordClass = 'ident';
-    if (!dotAdj) {
+    if (!dotAdj && !isName) {
       const nextParen = !!nextT && nextT.text === '(';
       const isF = K.FUNCTIONS.has(up);
       const isT = K.TYPES.has(up);
@@ -469,7 +481,7 @@ class Layout {
       // the routine language (`LANGUAGE RLANG`, `LANGUAGE R`); `R` elsewhere is a name (§7.1)
       else if (K.KNOWN_LANGUAGES.has(up) && prevT && prevT.type === 'word' && prevT.text.toUpperCase() === 'LANGUAGE') cls = 'keyword';
     }
-    if (cls === 'ident' && !dotAdj && this.stmt) {
+    if (cls === 'ident' && !dotAdj && !isName && this.stmt) {
       const st = this.stmt;
       if (st.alterSystem && (up === 'SYSTEM' || K.SYSTEM_WORDS.has(up))) cls = 'keyword';
       else if (st.count <= 6 && (STMT_VERBS.has(st.first) || st.hdiRoot) && K.STATEMENT_NOUNS.has(up)) cls = 'keyword';
@@ -752,8 +764,58 @@ class Layout {
     return this.afterAnnotations(j);
   }
 
+  /** The label at `i`: a name, a `:`, and `BEGIN`, `LOOP`, `WHILE` or `FOR`. */
+  labelAt(i: number): Label | null {
+    const tok = this.t[i];
+    if (tok?.type !== 'qident' && (tok?.type !== 'word' || K.RESERVED.has(tok.text.toUpperCase()))) return null;
+    const colon = this.nextIndex(i);
+    if (this.t[colon]?.type !== 'punct' || this.t[colon].text !== ':') return null;
+    const word = this.nextIndex(colon);
+    return /^(?:BEGIN|FOR|LOOP|WHILE)$/.test(this.upOf(this.t[word] ?? null)) ? { name: this.labelName(tok), colon, word } : null;
+  }
+
+  /** The name of a label as SAP HANA compares it: without quotes, or in upper case. */
+  labelName(tok: Token): string {
+    return tok.type === 'qident' ? tok.text.slice(1, -1) : tok.text.toUpperCase();
+  }
+
+  /**
+   * The name of the label `label` at `i` (§6.2). The label starts the line that its `BEGIN` or loop would start. Returns
+   * `false` where that word opens no block.
+   */
+  label(tok: Token, i: number, label: Label): boolean {
+    const f = this.top()!;
+    const atStart = i === this.stmt!.bodyStart;
+    if (this.upOf(this.t[label.word]) === 'BEGIN') {
+      if (!atStart && this.frames.length > 1 && !f.sqlFunction) return false;
+      if (this.beginOnOwnLine()) this.breakLine(this.beginLevel(f));
+    } else {
+      if (!atStart) return false;
+      if (i !== this.stmt!.start) {
+        this.breakLine();
+        this.beginStatement(tok, i);
+        this.nextBlank = 0; // it belongs to the header or the annotations before it
+      }
+    }
+    this.stmt!.label = label;
+    this.pushName(tok, i);
+    return true;
+  }
+
+  pushName(tok: Token, i: number): void {
+    this.push(tok.type === 'word' ? this.mkWord(tok, i, true) : this.mkTok(tok, i));
+  }
+
+  /** `BEGIN` starts a line (`beginOnNewLine`), except in `DO BEGIN`. */
+  beginOnOwnLine(): boolean {
+    const anonymous = this.cur && this.cur.toks.length === 1 && this.prevCode && this.prevCode.up === 'DO';
+    return this.o.beginOnNewLine && !anonymous;
+  }
+
   beginStatement(tok: Token, i: number): void {
-    const up = this.upOf(tok);
+    // a label is laid out as the statement after it
+    const label = this.labelAt(i);
+    const up = this.upOf(label ? this.t[label.word] : tok);
     if (this.inHeaderDecls && this.blocks.length === 0) {
       // The body `BEGIN` ends the declaration section; so does a statement verb (a routine without a body).
       const kind = this.stmtKind(tok, up, i);
@@ -783,6 +845,7 @@ class Layout {
       filter: null,
       afterSqlFunction: false,
       resume: null,
+      label: null,
     };
     this.frames = [new Frame('stmt', this.level, undefined, this.pad, this.blockOpener())];
     this.atStmtStart = false;
@@ -1052,7 +1115,9 @@ class Layout {
         const f = this.top();
         const next = this.upOf(this.nextCode(i));
         if (f?.clause === 'with' && f.type !== 'plain' && next === 'SELECT') this.nextLevel = f.level;
-        if (f && next === 'BEGIN' && (this.frames.length === 1 || f.sqlFunction) && this.o.beginOnNewLine) this.nextLevel = this.beginLevel(f);
+        const label = this.labelAt(this.nextCodeAt(i));
+        const begins = next === 'BEGIN' || (label !== null && this.upOf(this.t[label.word]) === 'BEGIN');
+        if (f && begins && (this.frames.length === 1 || f.sqlFunction) && this.o.beginOnNewLine) this.nextLevel = this.beginLevel(f);
         line = this.openLine();
       }
       line.kind = 'comment';
@@ -1164,6 +1229,15 @@ class Layout {
         case ',': this.comma(); return 0;
         default: break;
       }
+    }
+
+    const label = this.labelAt(i);
+    if (label && this.label(tok, i, label)) return 0;
+    if (i === this.stmt?.label?.colon) {
+      this.push({ t: ':', k: 'punct', srcSp: false, glued: !this.lastTok?.comment });
+      // the loop word after it is the first one of the statement
+      if (this.upOf(this.nextCode(i)) !== 'BEGIN') this.stmt.count = 0;
+      return 0;
     }
 
     if (tok.type === 'word') {
@@ -1519,8 +1593,9 @@ class Layout {
     // the statement around an `SQL FUNCTION` is not at its body: it goes on after the `END`
     const around = f.sqlFunction ? { stmt: this.stmt!, frames: this.frames } : undefined;
     if (this.blocks.length === 0 && !around) this.leaveHeaderDecls();
-    const anonymous = this.cur && this.cur.toks.length === 1 && this.prevCode && this.prevCode.up === 'DO';
-    if (this.o.beginOnNewLine && !anonymous) this.breakLine(this.beginLevel(f)); // after a comment too, where no line is open
+    const label = this.stmt!.label?.word === i ? this.stmt!.label : null;
+    // after a comment too, where no line is open; a label starts the line
+    if (label ? !this.cur : this.beginOnOwnLine()) this.breakLine(this.beginLevel(f));
     const hdiRoot = !around && (!!this.stmt?.hdiRoot || this.pendingHdiBody);
     if (!around) {
       this.pendingHdiBody = false;
@@ -1531,7 +1606,7 @@ class Layout {
     const { level, pad } = this.cur!;
     const here = { level: this.level, pad: this.pad };
     const outer = around ? here : this.stmt!.resume ?? here;
-    this.blocks.push({ kind: 'begin', level, pad, outer, frame: f, hdiRoot, around });
+    this.blocks.push({ kind: 'begin', level, pad, outer, frame: f, hdiRoot, around, label: label?.name });
     f.sqlFunction = false;
     this.level = level;
     this.pad = pad;
@@ -1601,11 +1676,27 @@ class Layout {
         this.emit(nx, i + 1);
         return 1;
       }
+      if (blk?.kind === 'begin' && this.isEndLabel(i + 1, blk.label)) {
+        this.pushName(nx, i + 1);
+        return 1;
+      }
       return 0;
     }
 
     this.emit(tok, i);
     return 0;
+  }
+
+  /**
+   * The token at `i`, after the `END` of a block with the label `own`, is the end label (§6.2): a name before `;`. A
+   * statement verb there is one only when the block has that label (`HANA-SYN-020` *End label*).
+   */
+  isEndLabel(i: number, own: string | undefined): boolean {
+    const tok = this.t[i];
+    if ((tok?.type !== 'word' && tok?.type !== 'qident') || this.t[this.nextIndex(i)]?.text !== ';') return false;
+    if (this.labelName(tok) === own) return true;
+    const up = this.upOf(tok);
+    return up !== 'END' && !K.SQL_STATEMENT_STARTERS.has(up) && !K.SQLSCRIPT_STATEMENT_STARTERS.has(up);
   }
 
   // ---- embedded queries (sql-formatting.md §5.1) -------------------------

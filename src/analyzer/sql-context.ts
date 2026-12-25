@@ -3,7 +3,7 @@ import { closeOf, findTop, isName, isNamedType, readName, splitTop, tokText, up 
 import { parseRoutineHeader } from './sql-header';
 import { endKindWord, isIdentityCaseAt } from './sql-lexical';
 import { findLineNumber } from './sql-order';
-import { collectSectionVariables, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
+import { collectSectionVariables, isLabelAt, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
 import { changedTable, isSameTable, parallelConflicts, statementEnd, subjectTable, type NamedTable } from './table-access';
 import { builtinTypeTypo } from './type-typos';
@@ -1466,8 +1466,8 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       continue;
     }
 
-    // `lbl: BEGIN ... END lbl;`: the label is a prefix of the block statement (`HANA-SYN-020` *End label*)
-    if (tok.type === 'word' && codeTokens[i + 1]?.type === 'punct' && codeTokens[i + 1].text === ':' && wordUpper(codeTokens[i + 2]) === 'BEGIN') {
+    // `lbl: BEGIN`, `lbl: LOOP`: the label is a prefix of the block or loop (`HANA-SYN-020` *End label*)
+    if (isLabelAt(codeTokens, i)) {
       i += 2;
       continue;
     }

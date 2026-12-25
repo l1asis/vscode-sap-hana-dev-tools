@@ -8,7 +8,7 @@
 import { type CaseMode } from '../formatter/options';
 import { type Token } from '../formatter/tokenizer';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import { endsBlockModifier } from '../analyzer/sql-statements';
+import { endsBlockModifier, isLabelAt } from '../analyzer/sql-statements';
 import { COMPOUND_BOUNDARY_PREV_WORDS, END_SUFFIXES } from '../analyzer/keyword-sets';
 
 /**
@@ -239,7 +239,7 @@ export function blockSnippetPosition(text: string, wordStart: number): BlockSnip
     const prev = T[i - 1];
     if (prev.text === ';') return true;
     const p = word(prev);
-    if (endsBlockModifier(T, i - 1)) return true;
+    if (endsBlockModifier(T, i - 1) || isLabelAt(T, i - 2)) return true;
     if (!COMPOUND_BOUNDARY_PREV_WORDS.has(p) || p === 'ELSEIF') return false;
     // `DO` starts a loop body; at the top level it is the anonymous block's `DO`.
     if (p === 'DO') return f?.kind === 'while' || f?.kind === 'for';

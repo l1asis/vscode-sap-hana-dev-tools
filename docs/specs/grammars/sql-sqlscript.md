@@ -493,6 +493,7 @@ Each scope extends the scope of the grammar, so the default colours stay the sam
 > Source: SAP HANA Developer Guide, "Custom Exits for OData Write Requests" (`header_decl` in a repository `.procedure` body)
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements (`<param_type>`, `<proc_cursor>`, `<proc_open>`, `<proc_fetch>`, `<proc_close>`); "Any Table Type Parameter"
 > Source: SAP HANA Cloud, Data Lake SQL Reference for Data Lake Relational Engine, "BEGIN … END Statement for Data Lake Relational Engine" § Syntax (`label`)
+> Source: SAP HANA Cloud, Data Lake SQL Reference for Data Lake Relational Engine, "LOOP Statement for Data Lake Relational Engine" § Syntax, "FOR Clause for Data Lake Relational Engine" § Syntax (`label` of a loop)
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Pragmas" § Syntax, § Limitations (`single_pragma`)
 
 Header clauses `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` are accepted in any order before `AS` by the consuming header parser (`src/analyzer/sql-header.ts`); the canonical order below is enforced only where `HANA-SYN-028` says so (`RETURNS` first on functions). Block modifiers (`SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION`, `AUTONOMOUS TRANSACTION`) belong after `BEGIN`, never in the header. Every token from the header start through `AS` -> `{ using_library_decl }` -> `{ header_decl }` -> `BEGIN` (or `HEADER ONLY`) must be consumed by these productions (`HANA-SYN-040`).
@@ -660,15 +661,15 @@ if_stmt ::=
 stmt_list ::= [ "SEQUENTIAL" "EXECUTION" ] { declare_stmt } { sqlscript_stmt } ;
 
 for_stmt ::=
-    "FOR" identifier "IN" [ "REVERSE" ] expression ".." expression "DO"
+    [ label ":" ] "FOR" identifier "IN" [ "REVERSE" ] expression ".." expression "DO"
         stmt_list
     "END" "FOR" ";"
-    | "FOR" identifier "AS" identifier [ "(" param_list ")" ] "DO"
+    | [ label ":" ] "FOR" identifier "AS" identifier [ "(" param_list ")" ] "DO"
         stmt_list
     "END" "FOR" ";" ;
 
-while_stmt ::= "WHILE" condition "DO" stmt_list "END" "WHILE" ";" ;
-loop_stmt  ::= "LOOP" stmt_list "END" "LOOP" ";" ;
+while_stmt ::= [ label ":" ] "WHILE" condition "DO" stmt_list "END" "WHILE" ";" ;
+loop_stmt  ::= [ label ":" ] "LOOP" stmt_list "END" "LOOP" ";" ;
 
 (* SAP HANA smart data integration: a statement of its own, in a routine and in dynamic SQL *)
 start_task_stmt ::= "START" "TASK" [ schema_name "." ] task_name [ "ASYNC" ]
@@ -687,7 +688,9 @@ sql_statistics_stmt ::=
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax (`<proc_if>`, `<proc_loop>`, `<proc_while>`, `<proc_for>`, `<proc_foreach>`)
 > Source: SAP HANA Smart Data Integration, Administration Guide, "START TASK" § Syntax
 
-A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that names no label of its block is `HANA-SYN-020`. The SAP HANA guides do not describe block labels; the parser accepts them as data lake Relational Engine defines them.
+A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that names no label of its block is `HANA-SYN-020`. The SAP HANA guides do not describe labels of blocks and loops; the parser accepts them as data lake Relational Engine defines them. Whether SAP HANA takes a label before a loop is not confirmed on a system.
+
+A label is any name that is not reserved (§3.1), also a statement verb: `load: BEGIN ... END load;`. A labeled `LOOP`, `WHILE` or `FOR` is a loop like any other: `BREAK` and `CONTINUE` are allowed in it. A labeled `BEGIN` block is none.
 
 ### 4.1b Cursor, Table Variable, Library Member & Embedded Function Forms `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
