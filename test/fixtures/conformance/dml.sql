@@ -89,6 +89,22 @@ DELETE FROM system.data WHERE id = 1;
 INSERT INTO parcel_docs VALUES ({id: 1, state: 'OPEN', size: {height: 2.5, width: 3}, tags: ['a', 'b'], fragile: TRUE});
 INSERT INTO parcel_docs VALUES ({"id": 2, "state": 'SENT', "note": NULL});
 
+-- @case merge from a subquery with a join
+MERGE INTO orders o USING (SELECT s.order_id, c.region FROM staged s LEFT JOIN customers c ON s.customer_id = c.id) AS src ON o.id = src.order_id
+WHEN MATCHED THEN UPDATE SET o.region = src.region;
+
+-- @case merge from a table function
+MERGE INTO orders USING staged_since(7) AS s ON orders.id = s.order_id AND orders.state <> 'DONE'
+WHEN MATCHED THEN DELETE;
+
+-- @case merge from joined tables whose last join takes no condition
+MERGE INTO orders o USING staged s CROSS JOIN settings p ON o.id = s.order_id AND o.region = p.region
+WHEN MATCHED THEN UPDATE SET o.state = p.state;
+
+-- @case merge from nested joins
+MERGE INTO orders o USING staged s JOIN customers c JOIN regions r ON c.region_id = r.id ON s.customer_id = c.id ON o.id = s.order_id
+WHEN MATCHED THEN UPDATE SET o.region = r.name;
+
 -- @case merge from joined tables
 MERGE INTO orders AS o USING :staged AS s INNER JOIN customers AS c ON s.customer_id = c.id ON c.order_id = o.id AND c.changed = o.changed
 WHEN MATCHED AND c.state = 'OPEN' THEN UPDATE SET o.state = 'DONE';
