@@ -386,7 +386,7 @@ class ColumnNameChecker {
           this.expression(k + 1, close, [openScope(scopes[0].ctes), ...scopes], 'none', false);
         } else {
           // `(a JOIN b ON ...) AS j`: the condition reads `a` and `b`, which the query does not see
-          const named = up(code[close + 1]) === 'AS' || isAlias(code[close + 1]);
+          const named = up(code[close + 1]) === 'AS' || isAlias(code, close + 1);
           const { ctes, aliases, unread, merges, given } = scopes[0];
           const sources = named ? fromSources(code, k + 1, close) : [];
           const inner: readonly Scope[] = named ? [{ sources, ctes, aliases, merges, given, ...(unread ? { unread } : {}) }, ...outer] : scopes;
@@ -399,7 +399,7 @@ class ColumnNameChecker {
           const x = code[stop].text;
           if (x === '(' || x === '[') depth++;
           else if (x === ')' || x === ']') depth--;
-          else if (depth === 0 && (x === ',' || (up(code[stop]) === 'ON' && code[stop - 1].text !== '.') || (JOIN_STARTERS.includes(up(code[stop])) && code[stop + 1]?.text !== '(' && code[stop - 1].text !== '.'))) break;
+          else if (depth === 0 && (x === ',' || (up(code[stop]) === 'ON' && code[stop - 1].text !== '.') || (JOIN_STARTERS.includes(up(code[stop])) && code[stop + 1]?.text !== '(' && code[stop - 1].text !== '.' && !isClauseWordColumn(code, stop)))) break;
         }
         this.expression(k + 1, stop, [{ ...scopes[0], joined: joins.get(k) ?? [] }, ...scopes.slice(1)], checked ? 'all' : 'none', false);
         if (checked && !scopes[0].unread) this.aggregates(k + 1, stop, scopes, 'on');
@@ -616,7 +616,7 @@ class ColumnNameChecker {
     };
     partition();
     const at = up(code[j]) === 'AS' ? j + 1 : j;
-    if (at < end && isAlias(code[at]) && !NO_TARGET_ALIAS.test(up(code[at]))) {
+    if (at < end && isAlias(code, at) && !NO_TARGET_ALIAS.test(up(code[at]))) {
       source = { ...source, name: normalizeNamePart(code[at].text), written: code[at].text, alias: { start: code[at].start, end: code[at].end } };
       j = at + 1;
       partition();

@@ -30,7 +30,7 @@ export function joinedTables(code: readonly Token[], a: number, b: number, sourc
     if (code[s - 1]?.text === ',') open = [];
     if (code[s].text === '(') {
       const close = Math.min(closeOf(code, s), e);
-      const named = up(code[close + 1]) === 'AS' || isAlias(code[close + 1]);
+      const named = up(code[close + 1]) === 'AS' || isAlias(code, close + 1);
       if (!named && !isQuery(code, s + 1, close)) joinedTables(code, s + 1, close, operand, out);
     }
     const cross = up(code[s - 1]) === 'JOIN' && up(code[s - 2]) === 'CROSS';

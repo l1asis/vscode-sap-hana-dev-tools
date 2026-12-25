@@ -1,7 +1,7 @@
 /**
  * Columns that are named like a clause word (`OFFSET`, `WINDOW`, ...): no syntax finding on them, the mistakes next to
  * the real clauses stay, and a view keeps all its columns.
- * Spec: docs/specs/diagnostics/syntax-rules.md `HANA-SYN-024`, *Columns named like clause words*.
+ * Spec: docs/specs/diagnostics/syntax-rules.md `HANA-SYN-024`, *Columns and aliases named like clause words*.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -150,4 +150,81 @@ END;`.replace(/#/g, column);
   const expected = all('qty', 'qty');
   for (const rule of ['HANA-PERF-023', 'HANA-PERF-020', 'HANA-LINT-415']) assert.ok(expected.some((d) => d.startsWith(rule)), rule);
   for (const word of CLAUSE_OR_COLUMN_WORDS) assert.deepEqual(all(word.toLowerCase(), word), all('qty', word), word);
+});
+
+/** Statements with `#` as an alias or a table. */
+const ALIASES = [
+  'SELECT u.a FROM u JOIN t # ON u.a = #.a',
+  'SELECT u.a FROM u JOIN t AS # ON u.a = #.bad',
+  'SELECT u.a FROM u LEFT JOIN t # ON u.a = #.a LEFT OUTER MANY TO ONE JOIN w ON w.a = #.bad',
+  'SELECT #.a, #.bad FROM t #',
+  'SELECT #.a, #.bad FROM t AS # WHERE #.a = 1',
+  'SELECT #.a FROM t # MANY TO ONE JOIN u ON #.a = u.a WHERE #.bad = 1',
+  'SELECT #.a, #.bad FROM (SELECT a, b FROM t) #',
+  'SELECT #.a, #.bad FROM (SELECT a, b FROM t) AS # ORDER BY #.a LIMIT 5 OFFSET 2',
+  'SELECT #.bad FROM u JOIN w ON u.a = w.a, t # WHERE #.a = u.a',
+  'SELECT #.a FROM u, t #',
+  'SELECT #.a FROM (u JOIN t # ON u.a = #.a)',
+  'SELECT #.a FROM s.f(1) # GROUP BY #.a',
+  'SELECT #.a FROM x:assoc[a > 1] #',
+  'SELECT x.#, x.a FROM (SELECT a #, b FROM t) x',
+  'SELECT x.#, x.a FROM (SELECT a AS #, b FROM t) x',
+  'SELECT x.#, x.bad FROM (SELECT b, MAX(a) # FROM t GROUP BY b) x',
+  'SELECT x.# FROM (SELECT a # FROM t UNION ALL SELECT a FROM u) x',
+  'SELECT a FROM t WHERE EXISTS (SELECT 1 FROM u # WHERE #.a = t.a AND #.bad = 1)',
+  'MERGE INTO t USING (SELECT a FROM u) AS # ON #.a = t.a WHEN MATCHED THEN UPDATE SET b = #.bad',
+  'MERGE INTO t USING u # ON #.a = t.a WHEN MATCHED THEN UPDATE SET b = #.bad',
+  'SELECT x.a FROM # x WHERE x.a = 1',
+  'SELECT x.a FROM u JOIN # AS x ON u.a = x.a',
+  'SELECT x.a, #.a FROM #.t x, #',
+  'UPDATE t # SET a = 1 WHERE #.bad = 1',
+  'DELETE FROM t # WHERE #.bad = 1',
+  'MERGE INTO t # USING u ON #.a = u.a WHEN MATCHED THEN UPDATE SET a = 1',
+];
+
+test('clause words as aliases: every rule finds what it finds with another alias', () => {
+  const tables = ['t', 'u', 'w'].map((t) => `CREATE COLUMN TABLE ${t} (a INT, b INT);\n`).join('');
+  let findingsSeen = 0;
+  for (const sql of ALIASES) {
+    for (const wrap of [(s: string) => `${s};`, (s: string) => `DO BEGIN ${s}; END;`, (s: string) => s]) {
+      /** The findings with the alias `alias`, which has the length of the word it stands for. */
+      const found = (alias: string): string[] =>
+        analyzeDocument({ languageId: 'hanasql', text: tables + wrap(sql.replace(/#/g, alias)), options: DEFAULT_ANALYZER_OPTIONS })
+          // `FROM u, t many` at the end of the text may be a join that is being typed
+          .filter((d) => !(d.ruleId === 'HANA-PERF-023' && !wrap(sql).endsWith(';') && wrap(sql).endsWith('#')))
+          .map((d) => `${d.ruleId} ${d.start}-${d.end}`);
+      for (const word of CLAUSE_OR_COLUMN_WORDS) {
+        const expected = found('k'.repeat(word.length));
+        findingsSeen += expected.length;
+        assert.deepEqual(found(word.toLowerCase()), expected, `${word}: ${wrap(sql)}`);
+      }
+    }
+  }
+  assert.ok(findingsSeen > 0);
+});
+
+test('clause words as aliases: a clause and a join cardinality are no aliases', () => {
+  const names = (sql: string): string[] => {
+    const code = codeTokens(sql);
+    return code.filter((_, k) => isClauseWordColumn(code, k)).map((t) => t.text);
+  };
+  for (const sql of [
+    'SELECT a FROM t ORDER BY a LIMIT 5 OFFSET 2',
+    'SELECT a FROM t LIMIT 5 OFFSET',
+    'SELECT a FROM t LIMIT 5 OFFSET;',
+    'SELECT a FROM t OFFSET 5',
+    'SELECT a FROM t OFFSET :n',
+    'SELECT a FROM t WINDOW w AS (ORDER BY a)',
+    'SELECT a FROM t MANY TO ONE JOIN u ON a = b',
+    'SELECT a FROM t EXACT ONE TO MANY JOIN u ON a = b',
+    'SELECT a FROM t x MANY JOIN u ON a = b',
+    'SELECT a FROM t JOIN u ON a = b OFFSET',
+    'CREATE VIEW v AS SELECT a FROM t WITH CHECK OPTION',
+    "SELECT JSON_VALUE(j, '$.a' RETURNING INT) FROM t",
+  ]) {
+    assert.deepEqual(names(sql), [], sql);
+  }
+  assert.deepEqual(names('SELECT a one FROM t many MANY TO ONE JOIN u offset ON a = b LIMIT 5 OFFSET 2'), ['one', 'many', 'offset']);
+  // A join without its ON is still reported before the clauses
+  for (const next of ['LIMIT 5 OFFSET 2', 'WHERE a = 1', 'offset WHERE a = 1']) assert.match(findings(`SELECT a FROM t JOIN u ${next}`)[0] ?? 'no finding', /^HANA-SYN-025 Incomplete join: missing 'ON'/, next);
 });

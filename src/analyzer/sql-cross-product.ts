@@ -12,9 +12,9 @@
 import type { Token } from '../formatter/tokenizer';
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { isClauseWordColumn } from './clause-columns';
-import { EXPR_INFIX_DIRECT, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
+import { EXPR_INFIX_DIRECT, JOIN_STARTERS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
 import { cteColumns, sourceColumns, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
-import { readCtes, readSelect, readSource } from './query-shape';
+import { isAlias, readCtes, readSelect, readSource } from './query-shape';
 import { buildLevels, isOneRowQuery, nameKey, type Level, type LevelTree } from './sql-order-by';
 import type { PerfStatement } from './sql-performance';
 import type { CalleeSource } from './sqlscript-callees';
@@ -290,7 +290,7 @@ function checkSelect(
   let j = fromIdx + 1;
 
   const isJoinStart = (i: number): boolean =>
-    toks[i]?.type === 'word' && JOIN_WORDS.has(upper(toks[i])) && toks[i + 1]?.text !== '(';
+    toks[i]?.type === 'word' && JOIN_WORDS.has(upper(toks[i])) && toks[i + 1]?.text !== '(' && !isClauseWordColumn(toks, i);
 
   const source = (): number => {
     const t = toks[j];
@@ -352,7 +352,8 @@ function checkSelect(
     if (isWord(toks[j], 'AS') && isIdent(toks[j + 1])) {
       alias = toks[j + 1];
       j += 2;
-    } else if (j < end && (toks[j]?.type === 'qident' || (isWord(toks[j]) && !NON_ALIAS.has(upper(toks[j])) && !RESERVED.has(upper(toks[j]))))) {
+    } else if (j < end && isAlias(toks, j)) {
+      if (j === toks.length - 1 && JOIN_WORDS.has(upper(toks[j]))) throw BAIL; // `FROM a, b MANY`: maybe a join that is being typed
       alias = toks[j];
       j++;
     }

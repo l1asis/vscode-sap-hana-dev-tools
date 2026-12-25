@@ -67,7 +67,7 @@ export function isColumnName(
   }
   const next = last + 1 < b ? code[last + 1] : undefined;
   if (next && next.type !== 'op' && next.text !== ',' && next.text !== ')') {
-    const alias = item && isAlias(next) && (last + 2 >= b || code[last + 2].text === ',');
+    const alias = item && isAlias(code, last + 1) && (last + 2 >= b || code[last + 2].text === ',');
     if (!alias && !followsOperand(up(next))) return false;
   }
   // `<parameter> => <value>`

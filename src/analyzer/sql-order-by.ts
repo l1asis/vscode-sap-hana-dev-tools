@@ -12,7 +12,8 @@
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { RESERVED } from '../formatter/keywords';
 import { tokensWithin } from '../formatter/token-search';
-import { AGGREGATE_FUNCTIONS, JOIN_STARTERS, NON_ALIAS, ORDER_SENSITIVE_CALLS, SET_OPERATORS, TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
+import { AGGREGATE_FUNCTIONS, JOIN_STARTERS, ORDER_SENSITIVE_CALLS, SET_OPERATORS, TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
+import { isAlias } from './query-shape';
 import { quoteNamePart, type ObjectReference, type ResultOrder } from './schema-index';
 import { isCallArgument, type PerfStatement, type RoutineScope } from './sql-performance';
 import { calleesOf, type CalleeParameter, type CalleeSource } from './sqlscript-callees';
@@ -217,7 +218,7 @@ function declaredNames(toks: readonly Token[], tree: LevelTree, l: Level): Set<s
       if (isWord(toks[j], 'AS') && isIdent(toks[j + 1])) {
         alias = toks[j + 1];
         j += 2;
-      } else if (toks[j]?.type === 'qident' || (isWord(toks[j]) && !NON_ALIAS.has(upper(toks[j])) && !RESERVED.has(upper(toks[j])))) {
+      } else if (isAlias(toks, j)) {
         alias = toks[j];
         j++;
       }

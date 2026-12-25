@@ -961,7 +961,7 @@ A name is in an **object position** when the word before it (the reference's fir
 
 The statement around the cursor runs from the `;` (or `BEGIN`, or the start of the text) before it to the `;` after it, at any parenthesis depth. In it, each table reference in an object position of §6.1 (`FROM`, `JOIN`, `UPDATE`, `INTO`, `USING`, and the `,` of a `FROM` list) defines:
 
-- its **alias**: `[AS] <alias>` right after the reference (after the argument list of a table function), where `<alias>` is an identifier that is not a word of the catalog roles `reserved` or `non-alias` (`sql-keywords.json`);
+- its **alias**: `[AS] <alias>` right after the reference (after the argument list of a table function), where `<alias>` is an identifier that is not a word of the catalog roles `reserved` or `non-alias` (`sql-keywords.json`). A word that is also of the role `clause-or-column` is an alias where `syntax-rules.md` reads it as one (`HANA-SYN-024`, *Columns and aliases named like clause words*: `FROM t one JOIN u offset ON ...`);
 - its **name**: the last part of the reference, normalized.
 
 A qualifier matches an alias first, then a name. The qualifier is normalized (§3.1) before the comparison. The references that a position reads (below) come first; the others of the statement count only when none of these matches.
