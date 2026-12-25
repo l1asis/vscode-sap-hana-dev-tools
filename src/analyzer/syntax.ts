@@ -24,6 +24,7 @@ import {
   assignsSectionVariable,
   checkSqlStatements,
   collectSectionVariables,
+  endsBlockModifier,
   endsPragma,
   hasKeywordBeforeBoundary,
   isBodyModifier,
@@ -1719,10 +1720,14 @@ function checkSqlScriptBlocks(
     const up = tok.text.toUpperCase();
     const prev = i > 0 ? codeTokens[i - 1] : null;
     const prevUp = prev?.type === 'word' ? prev.text.toUpperCase() : prev?.text ?? '';
-    // The action of a `DECLARE ... HANDLER FOR <condition>` header, and a statement after a pragma prefix, start a
-    // statement without a `;` before it.
+    // The action of a `DECLARE ... HANDLER FOR <condition>` header, and a statement after a pragma prefix or a block
+    // modifier, start a statement without a `;` before it.
     const isBoundaryPrev =
-      !prev || COMPOUND_BOUNDARY_PREV.has(prevUp) || startsHandlerAction(codeTokens, i) || (parenDepth === 0 && endsPragma(codeTokens, i - 1));
+      !prev ||
+      COMPOUND_BOUNDARY_PREV.has(prevUp) ||
+      startsHandlerAction(codeTokens, i) ||
+      endsBlockModifier(codeTokens, i - 1) ||
+      (parenDepth === 0 && endsPragma(codeTokens, i - 1));
 
     // Check anchored statement-start control-flow typos inside BEGIN..END bodies (HANA-SYN-021)
     if (parenDepth === 0 && isBoundaryPrev && hasOpenCompound()) {
@@ -3458,11 +3463,12 @@ function checkSqlExpressionsAndClauses(
         continue;
       }
       // A compound statement after a statement that lost its `;` (`HANA-SYN-025` item 2a), as the action of a
-      // handler header, or after a pragma prefix, still opens its block.
+      // handler header, or after a pragma prefix or a block modifier, still opens its block.
       const prevIsStmtBoundary =
         !prev ||
         COMPOUND_BOUNDARY_PREV.has(prevUp) ||
         startsHandlerAction(codeTokens, i) ||
+        endsBlockModifier(codeTokens, i - 1) ||
         (parenDepth === 0 && endsPragma(codeTokens, i - 1)) ||
         (blockStack.length > 0 && blockStack[blockStack.length - 1].kind !== 'CASE' && opensCompoundAfterMissingSemicolon(codeTokens, i));
       if (prevIsStmtBoundary) {

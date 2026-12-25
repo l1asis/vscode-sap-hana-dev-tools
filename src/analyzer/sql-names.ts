@@ -34,7 +34,7 @@ import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 import { isJoinCardinalityAt } from './sql-clauses';
 import { isCaseJoinAt } from './sql-lexical';
-import { sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
+import { endsBlockModifier, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
 /**
  * `label`: of an argument (`f(x => 1)`) or a block (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
@@ -252,8 +252,7 @@ class NameReader {
   private startsStatement(k: number): boolean {
     const { code } = this;
     if (startsAfter(code[k - 1])) return true;
-    const option = `${up(code[k - 2])} ${up(code[k - 1])}`;
-    if (/^(?:PARALLEL|SEQUENTIAL) EXECUTION$|^AUTONOMOUS TRANSACTION$/.test(option)) return true;
+    if (endsBlockModifier(code, k - 1)) return true;
     let i = k - 1;
     if (code[i].text === ')') {
       while (i > 0 && code[i].text !== '(') i--;
