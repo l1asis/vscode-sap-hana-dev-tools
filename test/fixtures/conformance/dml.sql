@@ -93,6 +93,12 @@ INSERT INTO parcel_docs VALUES ({"id": 2, "state": 'SENT', "note": NULL});
 MERGE INTO orders o USING (SELECT s.order_id, c.region FROM staged s LEFT JOIN customers c ON s.customer_id = c.id) AS src ON o.id = src.order_id
 WHEN MATCHED THEN UPDATE SET o.region = src.region;
 
+-- @case merge with conditions, subqueries and default values in its branches
+MERGE INTO stock t USING deliveries s ON t.item_id = s.item_id
+WHEN MATCHED AND s.qty = 0 AND (t.qty < 0 OR t.qty IS NULL) THEN DELETE
+WHEN MATCHED THEN UPDATE SET t.qty = t.qty + s.qty, t.price = (SELECT MAX(p.price) FROM prices p WHERE p.item_id = s.item_id), t.note = NULL
+WHEN NOT MATCHED AND s.qty BETWEEN 1 AND 500 THEN INSERT (item_id, qty, note) VALUES (s.item_id, s.qty * 2, DEFAULT);
+
 -- @case merge from a table function
 MERGE INTO orders USING staged_since(7) AS s ON orders.id = s.order_id AND orders.state <> 'DONE'
 WHEN MATCHED THEN DELETE;

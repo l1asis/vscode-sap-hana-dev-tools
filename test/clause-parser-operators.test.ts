@@ -134,8 +134,8 @@ test('parser: a keyword is never read as a typo of a follow keyword', () => {
 test('ownership: the heuristics still report where the parser does not decide', () => {
   // The parser does not run in a section with an unbalanced delimiter: the heuristic reports the missing operator.
   assert.ok(rows('SELECT a FROM t WHERE a b;\nSELECT (1 FROM DUMMY;').some((x) => x.startsWith("HANA-SYN-024:b|Missing operator between 'a' and 'b'.")));
-  // The parser does not read the operations of a `MERGE INTO`: the heuristic reports the dangling operator.
-  const merge = 'MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN UPDATE SET t.a = u.a + ;';
+  // The parser does not read a parenthesized join tree: the heuristic reports the dangling operator.
+  const merge = 'MERGE INTO t USING (u JOIN v ON u.id = v.id) ON t.id = u.id + WHEN MATCHED THEN DELETE;';
   assert.ok(rows(merge).some((x) => x.startsWith('HANA-SYN-024:+|Dangling operator')), rows(merge).join('\n'));
   // The type of a DECLARE is skipped by the parser: the declaration-list heuristic checks it.
   assert.ok(rows(block('  DECLARE t1 TABLE (x INT y INT);')).some((x) => x.startsWith("HANA-SYN-023:y|Expected ',' before column 'y'.")));
@@ -941,13 +941,9 @@ test('parser: a missing WHEN or THEN of a CASE in a MERGE is named (HANA-SYN-025
     }
   }
   assert.deepEqual(rows(merge(complete, complete, complete)), []);
-  // A mistake of a branch before the CASE keeps its own diagnostic
-  assert.deepEqual(rows(merge('s.id', '0', `s.qty +, kind = ${cases[0][0]}`)), ["HANA-SYN-024:+|Dangling operator '+' before ','.|", missingThen]);
-  // The parser reports one issue per statement: after one in the ON condition, the token heuristics report the CASE
-  assert.deepEqual(rows(merge('s.id +', '0', cases[0][0]).replace('AND s.qty > 0 ', '')), [
-    "HANA-SYN-024:+|Dangling operator '+' before 'WHEN'.|",
-    "HANA-SYN-024:s|Missing operator between ''A'' and 's'.|",
-  ]);
+  // A mistake before the CASE keeps its own diagnostic
+  assert.deepEqual(rows(merge('s.id +', '0', cases[0][0]).replace('AND s.qty > 0 ', '')), ["HANA-SYN-024:+|Dangling operator '+' before 'WHEN'.|", missingThen]);
+  assert.deepEqual(rows(merge('s.id +', '0 +', '1')), ["HANA-SYN-024:+|Dangling operator '+' before 'WHEN'.|", "HANA-SYN-024:+|Dangling operator '+' before 'THEN'.|"]);
   // The WHEN and THEN of a CASE belong to no branch
   assert.deepEqual(rows(merge('CASE WHEN s.id = matched THEN 1 ELSE 0 END', '0', '1')), []);
   assert.deepEqual(rows(merge('s.id', complete, '1').replace('END THEN', 'END')), ["HANA-SYN-025:UPDATE|Incomplete MERGE statement: missing 'THEN' before 'UPDATE'.|Insert 'THEN'*"]);
@@ -1010,6 +1006,73 @@ test('parser: the source and the ON condition of a MERGE (HANA-SYN-025 item 8)',
   const fixed = applyTextEdits(src, syntaxDiags(src)[0].fixes[0].edits);
   assert.equal(fixed, merge('staged s JOIN customers c ON ON c.order_id = o.id'));
   assert.deepEqual(rows(fixed), [noJoinCondition]);
+});
+
+test('parser: the condition and the operation of a MERGE branch (HANA-SYN-025 item 8)', () => {
+  const head = 'MERGE INTO orders o USING staged s ON s.id = o.id\n';
+  const incomplete = (at: string, what: string, fix = ''): string => `HANA-SYN-025:${at}|Incomplete MERGE statement: missing ${what} after '${at}'.|${fix}`;
+  const cases: Array<[string, string]> = [
+    ['WHEN MATCHED AND THEN DELETE', incomplete('AND', 'condition')],
+    ['WHEN MATCHED AND s.v > 0 + THEN DELETE', "HANA-SYN-024:+|Dangling operator '+' before 'THEN'.|"],
+    ['WHEN MATCHED AND s.v 0 THEN DELETE', "HANA-SYN-024:0|Missing operator between 'v' and '0'.|"],
+    ['WHEN MATCHED THEN', incomplete('THEN', "'UPDATE' or 'DELETE'")],
+    ['WHEN NOT MATCHED THEN', incomplete('THEN', "'INSERT'")],
+    ['WHEN MATCHED THEN UPDTE SET v = 1', "HANA-SYN-021:UPDTE|Unknown keyword 'UPDTE' after 'THEN'. Did you mean 'UPDATE'?|Replace 'UPDTE' with 'UPDATE'*"],
+    ['WHEN MATCHED THEN UPDATE v = 1', incomplete('UPDATE', "'SET'", "Insert 'SET'*")],
+    ['WHEN MATCHED THEN\n  UPDATE o.v = 1', incomplete('UPDATE', "'SET'", "Insert 'SET'*")],
+    ['WHEN MATCHED THEN UPDATE SET', incomplete('SET', 'an assignment')],
+    ['WHEN MATCHED THEN UPDATE SET v = 1 w = 2', "HANA-SYN-023:w|Expected ',' before 'w' in SET list.|Insert ','*"],
+    ['WHEN MATCHED THEN UPDATE SET v = s.v s.w', "HANA-SYN-024:s|Missing operator between 'v' and 's'.|"],
+    ['WHEN MATCHED THEN DELETE x', "HANA-SYN-042:x|Unexpected 'x' after MERGE operation; expected ';'.|"],
+    ['WHEN NOT MATCHED THEN INSERT (a, b) (1, 2)', incomplete(')', "'VALUES'", "Insert 'VALUES'*")],
+    ['WHEN NOT MATCHED THEN INSERT (1, 2)', incomplete('INSERT', "'VALUES'", "Insert 'VALUES'*")],
+    ['WHEN NOT MATCHED THEN INSERT (a, b)', incomplete(')', 'a VALUES list')],
+    ['WHEN NOT MATCHED THEN INSERT VALUES', incomplete('VALUES', 'a value list')],
+    ['WHEN NOT MATCHED THEN INSERT VALUES 1, 2', incomplete('VALUES', "'('", 'Enclose the VALUES list in parentheses*')],
+    ['WHEN NOT MATCHED THEN INSERT (a b) VALUES (1, 2)', "HANA-SYN-023:b|Expected ',' before 'b'.|Insert ','*"],
+  ];
+  for (const [branch, expected] of cases) {
+    // Alone, in a block, and before another branch: a mistake does not hide the next one
+    assert.deepEqual(rows(`${head}${branch};`), [expected], branch);
+    assert.deepEqual(rows(block(`  ${head}${branch};`)), [expected], `block: ${branch}`);
+    const next = `${head}${branch}\nWHEN MATCHED THEN UPDATE SET v = 2 + ;`;
+    const spans = rows(next).map((row) => row.split('|')[0]);
+    assert.deepEqual(spans.sort(), [expected.split('|')[0], 'HANA-SYN-024:+'].sort(), next);
+  }
+  // The deterministic fixes leave a clean statement
+  for (const branch of ['WHEN MATCHED THEN UPDATE v = 1, w = 2', 'WHEN NOT MATCHED THEN INSERT (a, b) (1, 2)', 'WHEN NOT MATCHED THEN INSERT VALUES 1, 2']) {
+    const src = `${head}${branch}\nWHEN MATCHED THEN DELETE;`;
+    assert.deepEqual(rows(applyTextEdits(src, syntaxDiags(src)[0].fixes[0].edits)), [], src);
+  }
+  // One issue in each part
+  assert.deepEqual(rows('MERGE INTO orders o USING staged s JOIN customers c ON c.order_id = o.id\nWHEN MATCHED AND s.v > THEN DELETE\nWHEN NOT MATCHED INSERT VALUES (1);'), [
+    "HANA-SYN-025:c|Incomplete join: missing 'ON' after 'c'.|Insert 'ON'*",
+    "HANA-SYN-024:>|Dangling operator '>' before 'THEN'.|",
+    "HANA-SYN-025:INSERT|Incomplete MERGE statement: missing 'THEN' before 'INSERT'.|Insert 'THEN'*",
+  ]);
+});
+
+test('parser: complete MERGE branches stay clean (negative)', () => {
+  const branches = [
+    'WHEN MATCHED THEN DELETE',
+    'WHEN MATCHED AND (s.v > 0 OR s.w IS NULL) AND NOT EXISTS (SELECT 1 FROM z WHERE z.id = o.id) THEN DELETE',
+    'WHEN MATCHED AND s.kind = (CASE WHEN s.matched = 1 THEN 1 ELSE 0 END) THEN DELETE',
+    'WHEN MATCHED THEN UPDATE SET v = s.v, o.w = s.w + 1, "sales"."orders"."x" = COALESCE(s.x, \'-\')',
+    'WHEN MATCHED THEN UPDATE SET v = (SELECT MAX(v) FROM z), w = CASE WHEN s.a = 1 THEN 1 END, y = NULL',
+    'WHEN MATCHED THEN UPDATE SET v = DEFAULT',
+    'WHEN NOT MATCHED THEN INSERT VALUES (s.id, DEFAULT, NULL, CURRENT_TIMESTAMP, seq.NEXTVAL)',
+    'WHEN NOT MATCHED AND s.v > 0 THEN INSERT (id, "v") VALUES (s.id, -1)',
+    // Not modelled, or valid in data lake Relational Engine: left alone
+    'WHEN MATCHED THEN UPDATE SET (v, w) = (SELECT v, w FROM z)',
+    'WHEN MATCHED THEN UPDATE',
+    'WHEN NOT MATCHED THEN INSERT',
+  ];
+  for (const branch of branches) {
+    for (const src of [`MERGE INTO orders o USING staged s ON s.id = o.id ${branch};`, `MERGE INTO orders o USING staged s ON s.id = o.id\n${branch}\nWHEN MATCHED THEN DELETE;`]) {
+      assert.deepEqual(rows(src), [], src);
+      assert.deepEqual(rows(block(`  IF :a = 1 THEN\n    ${src}\n  END IF;`)), [], `block: ${src}`);
+    }
+  }
 });
 
 test('parser: complete MERGE sources stay clean (negative)', () => {
