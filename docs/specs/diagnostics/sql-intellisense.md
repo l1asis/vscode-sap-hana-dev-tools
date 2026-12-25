@@ -215,8 +215,8 @@ SAP HANA <kind> (<platform badges>).
 ````
 
 - **`description`** is required for every word with a scoped role. The only exception is a word that is always the documented function of the same name (`CURRENT_DATE`, `SESSION_USER`): it shows the function card (§6.2).
-- **`syntax`** gives the usual forms, not the whole production. `<name>` is a placeholder, `[ ]` optional, `{ | }` a choice. A form too long for one line has line breaks, with the clauses indented by two spaces.
-- A word with several meanings names the most common one first. A word that the guides only list, such as the reserved word `LATERAL`, says that they document no syntax for it.
+- **`syntax`** gives the usual form, not the whole production; a word with several uses has **`forms`** instead (§2.11). `<name>` is a placeholder, `[ ]` optional, `{ | }` a choice. A form too long for one line has line breaks, with the clauses indented by two spaces.
+- The description of a word with several meanings names the most common one first. A word that the guides only list, such as the reserved word `LATERAL`, says that they document no syntax for it.
 
 **Facts of a data type** (`src/sql/type-facts.ts`) come from `type-conversions.json` (`type-rules.md` §7.1), never from the description, so the card and the type checks give the same limits:
 
@@ -233,6 +233,26 @@ SAP HANA <kind> (<platform badges>).
 A type without a limit in the catalog (`REAL`, `TIME`, `BLOB`) shows none.
 
 **Type or function:** `CHAR` and `NCHAR` name a data type and a function. Before `(`, the word is the type after `AS` (`CAST(a AS CHAR(10))`) and after a name (`c CHAR(10)`, `"C" CHAR(10)`). After a control flow word, a query word or a word operator, and after `DEFAULT`, `ESCAPE` or punctuation, it is the function (`SELECT CHAR(65)`).
+
+### 2.11 The Form That Fits the Place `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Statements" and "Compliance With Mandatory ANSI SQL Features" (`COLUMN` in `ALTER TABLE ... ADD`); SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SQL Statements"
+
+A word with several uses has a list of `forms` in `sql-keywords.json`. Each form has its syntax, its own description, and patterns of the places where it fits (`SPEC_RULES.md` §C.1).
+
+- **Hover** compares the patterns with the code around the word (`src/sql/keyword-forms.ts`). The card shows the syntax and the description of the forms that fit, in place of all forms and the description of the word. The rest of the card is the same (§2.10).
+- **No guesses:** when no form fits, the card shows all forms and the description of the word. This is the case in unfinished code (`SELECT * FROM t ON`), in uses that the catalog does not have (`FOR SELECT ON` of a structured privilege), and in R and GraphScript bodies.
+- Several forms can fit: `END FOR` closes both kinds of loop, so `FOR` shows both.
+- **Completion** documentation always has all forms and the description of the word.
+
+| Code | Form on the card |
+| :--- | :--- |
+| `a JOIN b ON` | `JOIN <table> ON <condition>` |
+| `CREATE INDEX i ON`, `INDEX i ON` `[HDI]` | `CREATE INDEX <index> ON <table> (<columns>)` |
+| `GRANT SELECT ON`, on `ON` and on `SELECT` | `GRANT <privilege> ON ...`, `GRANT SELECT ON ...` |
+| `SELECT ... FOR UPDATE` | `SELECT ... FOR UPDATE [OF <columns>] ...` |
+| `a BETWEEN 1 AND 5 AND b = 2` | the first `AND`: `<expression> [NOT] BETWEEN <low> AND <high>`; the second: `<condition> AND <condition>` |
+| `ALTER TABLE t ADD COLUMN c INT` | `ALTER TABLE <table> ADD (<column> <type>[, ...])`: SAP HANA does not accept `COLUMN` here |
 
 ---
 

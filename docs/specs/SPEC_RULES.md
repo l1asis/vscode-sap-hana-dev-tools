@@ -148,7 +148,12 @@ A word can mean different things in different places: `LEFT` starts a join, but 
       "platforms": ["CLOUD"],            // omitted = [XSC] [XSA] [HDI] [CLOUD]
       "description": "...",              // hover text, our own wording (§1 rule 9); required for a word with a scoped role
       "hintCategory": "Result Cache",    // role `hint` only, required there: the guide's category of the hint
-      "syntax": ["RESULT_LAG('<name>'[, <seconds>])"], // optional: the word's usual forms, facts of the guide
+      "syntax": ["RESULT_LAG('<name>'[, <seconds>])"], // optional: the word's one usual form, a fact of the guide
+      "forms": [                         // in place of syntax, for a word with several uses: at least two
+        { "syntax": "GRANT <privilege>[, ...] ON <object> TO <grantee>", // the form, a fact of the guide
+          "description": "...",          // what the word does in this form, our own wording
+          "when": ["GRANT/REVOKE .. ON", "!JOIN .. ON"] } // the places of the form (below)
+      ],
       "deprecated": true,                // optional: the guide marks the word deprecated
       "source": "...", "note": "..." }   // optional per-word traceability
   ]
@@ -156,6 +161,23 @@ A word can mean different things in different places: `LEFT` starts a join, but 
 ```
 
 A hint (role `hint`) is collected from the "HINT Details" topics and the other topics that document one; every hint carries a `description`, a `hintCategory` and a `source` (`test/keyword-catalog.test.ts`). Hover and completion of hints: `diagnostics/sql-intellisense.md` §2.9; of the other words: §2.10. A type description names no limit that `type-conversions.json` (§C.5) has.
+
+**Places of a form.** A pattern in `when` is a sequence of elements, separated by one space, that names the word itself once. The elements before the word are compared with the code before it, the others with the code after it. Comments do not count. A form fits when one of its patterns fits and none that starts with `!` does; with `!` patterns alone it fits everywhere else.
+
+| Element | Fits |
+| :--- | :--- |
+| `GRANT`, `GRANT/REVOKE` | the word, or one of the words, not as part of a qualified name (`t.GRANT`) |
+| `::ROWCOUNT` | the word as a system variable |
+| `(`, `)`, `,`, `;`, `=` | this character. `(` before the word is the parenthesis around it. |
+| `()` | a whole group in parentheses |
+| `<name>` | a name, also delimited or qualified, that is no reserved word |
+| `<string>`, `<number>`, `<operator>` | a literal or operator |
+| `*` | one item: a token, a name with its qualifiers, a group in parentheses or a `CASE` expression |
+| `...` | any number of items, none included. They end at `;`, at the parenthesis around the word, and at `BEGIN`, `DO`, `LOOP`, `THEN` and `ELSE`. |
+| `..` | the same, but not past another occurrence of the word itself: `BETWEEN .. AND` is the first `AND` after `BETWEEN` |
+| `^` | the start of a statement; only as the first element |
+
+Prefer a pattern that is too strict: a place without a fitting form shows all forms, a wrong form misleads. How the card uses the forms: `diagnostics/sql-intellisense.md` §2.11.
 
 **`builtin-functions.json`**: every built-in function and SQLScript library member.
 
@@ -191,7 +213,7 @@ Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `par
 | `src/analyzer/keyword-sets.ts` | Roles emitted to `analyzer`, `CE_FUNCTIONS` (category `calculation-engine`), `HDI_ROOT_TARGETS` (`artifactRoots`). |
 | `src/sql/sql-catalog.ts` | Hover / completion entries: words with a scoped role (kind and scope from the first scoped role), functions, library members, and the functions of `graph-body` categories (`SQL_GRAPH_BODY_FUNCTIONS`). |
 
-**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; a parameter's `accepts` is a non-empty list of names, `any` only alone; the description of a word, a function, a parameter or a result has no `<name>` outside a code span (§1 rule 9); a category `region` is `graph-body` and comes with a `scope`; `library:name` is unique.
+**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; a parameter's `accepts` is a non-empty list of names, `any` only alone; a word has `syntax` with one line or `forms` with two or more, each with a description and patterns of the elements above; the description of a word, a form, a function, a parameter or a result has no `<name>` outside a code span (§1 rule 9); a category `region` is `graph-body` and comes with a `scope`; `library:name` is unique.
 
 **Ordering**: generated sets are alphabetical. Grammar alternations put a word before any word it is a prefix of (`PROFILER` before `PROFILE`), so an alternation is correct even without a trailing `\b`.
 
