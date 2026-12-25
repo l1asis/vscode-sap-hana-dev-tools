@@ -326,7 +326,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Non-Equijoin Predicates in Outer Joins"
 
 - **Severity:** `Information`
-- **AST / Lexical Trigger:** the `ON` condition of a `LEFT` / `RIGHT` / `FULL [OUTER] JOIN` is split at `AND` / `OR` (through parentheses; the `AND` of `BETWEEN` stays in its predicate). A _join predicate_ is a comparison whose two sides both contain a column reference (a word or quoted identifier not followed by `(`, not a reserved operand such as `NULL` or `CURRENT_DATE`). Reported when:
+- **AST / Lexical Trigger:** the `ON` condition of a `LEFT` / `RIGHT` / `FULL [OUTER] JOIN` is split at `AND` / `OR` (through parentheses; the `AND` of `BETWEEN` stays in its predicate). A _join predicate_ is a comparison whose two sides both contain a column reference (a word or quoted identifier not followed by `(`, not a reserved operand such as `NULL` or `CURRENT_DATE`). A subquery `(SELECT ...)` or `(WITH ...)` in a side is a query of its own: its columns do not count, so `b.x > (SELECT MAX(c.y) FROM c)` is no join predicate. Its own conditions are checked separately. The cardinality of the next join ends the condition: `ON a.x = b.x AND b.q > 5 MANY TO ONE JOIN c` has no column `MANY`. Reported when:
   - a join predicate compares with `<`, `>`, `<=`, `>=`, `<>`, `!=`, `BETWEEN` or `LIKE`; or
   - an `OR` has a join predicate among its operands.
   
@@ -361,6 +361,8 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 - **AST / Lexical Trigger:**
   1. _Join:_ in the `ON` condition of any join, an `=` join predicate (§`HANA-PERF-011` definition) with a side that is calculated: it contains a function call (`<word>(`), an arithmetic or concatenation operator (`+`, `-`, `*`, `/`, `||`), or a parameter (`?`, `:<var>`) together with an operator. A conversion of one column (`TO_DATE(a.d) = b.d`) counts as calculated.
   2. _Filter:_ in a `WHERE` / `HAVING` condition, a comparison side that has an operator or a function call and references columns with two or more different qualifiers (`a.x - b.y = 1`). Unqualified column names are not attributed to a table and do not count.
+
+  The columns, operators and calls of a subquery do not count for the side that holds it, as in `HANA-PERF-011`. `a.x IN (SELECT MAX(b.x) FROM b JOIN c ON b.y = c.y)` is not reported, correlated subqueries included; `a.x - b.y = (SELECT MAX(c.z) FROM c)` is, for its left side.
 - **Rationale:** the column engine evaluates most calculations itself, but not calculations that involve several tables or parameters. It then materializes the inputs. A multi-table expression on one side of a filter leaves a post-join filter above a cross product. Moving terms across the comparison (`a.x = b.y + 1`), or a generated column, avoids this. The SQL optimizer does not move the terms itself because of overflow risks.
 - **Diagnostic Span & Message:** the predicate.
   - Join: `Join predicate computes a value from columns. Intermediate results are materialized; compare plain columns, for example through a generated column.`
