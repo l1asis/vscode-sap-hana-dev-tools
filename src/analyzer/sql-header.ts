@@ -14,7 +14,7 @@
  */
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
-import { builtinTypeTypo, tableTypeTypos } from './type-typos';
+import { builtinTypeTypo, tableTypeTypos, tableTypeUnknowns, unknownTypeCounterpart, unknownTypeMessage } from './type-typos';
 import { suggestSlotKeyword } from './typo';
 import {
   CLAUSE_STARTERS,
@@ -37,7 +37,7 @@ export interface HeaderClause {
 }
 
 export interface HeaderIssue {
-  readonly ruleId: 'HANA-SYN-005' | 'HANA-SYN-021' | 'HANA-SYN-025' | 'HANA-SYN-040';
+  readonly ruleId: 'HANA-SYN-005' | 'HANA-SYN-021' | 'HANA-SYN-025' | 'HANA-SYN-040' | 'HANA-SYN-046';
   readonly tokIdx: number;
   /** The last token of the span, when it is longer than the token at `tokIdx`. */
   readonly endTokIdx?: number;
@@ -219,12 +219,17 @@ export function parseRoutineHeader(
     if (text(open) === '(' && text(open + 1) === ')') issue('HANA-SYN-025', open, "Incomplete table type: missing column definition after '('.");
   };
 
-  /** `HANA-SYN-021`: a misspelled built-in type at `k`, or in the column types of `TABLE (...)` when `k` is `TABLE`. */
+  /**
+   * `HANA-SYN-021`: a misspelled built-in type at `k`, or in the column types of `TABLE (...)` when `k` is `TABLE`.
+   * There, a type that SAP HANA does not have is `HANA-SYN-046`.
+   */
   const typeTypos = (k: number): void => {
     const found = up(k) === 'TABLE' ? tableTypeTypos(tokens, k + 1) : [{ tokIdx: k, fix: builtinTypeTypo(tokens, k) }];
     for (const { tokIdx, fix } of found) {
       if (fix) issue('HANA-SYN-021', tokIdx, `Unknown data type '${text(tokIdx)}'. Did you mean '${fix}'?`, { replaceWith: fix });
     }
+    if (up(k) !== 'TABLE') return;
+    for (const at of tableTypeUnknowns(tokens, k + 1)) issue('HANA-SYN-046', at, unknownTypeMessage(tokens, at), { replaceWith: unknownTypeCounterpart(tokens, at) });
   };
 
   /**

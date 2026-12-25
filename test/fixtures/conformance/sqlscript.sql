@@ -833,9 +833,9 @@ LANGUAGE SQLSCRIPT
 AS
 BEGIN
   DECLARE lv_flag BOOL;
-  DECLARE lt_copy TABLE (amount amount_t, unit_no "INTEGR");
+  DECLARE lt_copy TABLE (amount s.amount_t, unit_no "INTEGR");
   DECLARE CURSOR c_rows (p_kind s.tt) FOR SELECT amount FROM :it_rows WHERE kind = :p_kind;
-  ov_total = CAST(:iv_unit AS amount_t);
+  ov_total = CAST(:iv_unit AS s.amount_t);
 END;
 
 -- @case typed, signed and scientific literals as defaults and assigned values

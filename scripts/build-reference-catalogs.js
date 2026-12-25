@@ -225,7 +225,7 @@ function buildSchemaObjectsTs(
 }
 
 const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
-const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'cdsTypes']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'cdsTypes', 'otherDatabaseTypes']);
 const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
 const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
 const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
@@ -356,6 +356,16 @@ function validateTypeConversions(catalog) {
       continue;
     }
     if (c.sqlType && !typeNamesOn(catalog, c.platforms).has(c.sqlType)) errors.push(`${id}: ${c.sqlType} is no type on ${c.platforms.join(', ')}`);
+  }
+  const others = new Set();
+  for (const o of catalog.otherDatabaseTypes) {
+    const id = `other database type ${o.name}`;
+    for (const k of Object.keys(o)) if (!['name', 'type', 'source', 'note'].includes(k)) errors.push(`${id}: unknown field ${k}`);
+    if ([...catalog.types, ...catalog.aliases].some((t) => t.name === o.name)) errors.push(`${id}: SAP HANA has this type`);
+    if (!typeNamesOn(catalog, TYPE_PLATFORM_ORDER).has(o.type)) errors.push(`${id}: ${o.type} is no type on every platform`);
+    if (!o.source) errors.push(`${id}: source is required`);
+    if (others.has(o.name)) errors.push(`${id}: listed twice`);
+    others.add(o.name);
   }
   if (errors.length) throw new Error(`type-conversions.json:\n  ${errors.join('\n  ')}`);
 }
@@ -495,7 +505,10 @@ function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-convers
     'export const TYPE_PRECEDENCE: readonly { readonly platforms: readonly TypePlatform[]; readonly order: readonly string[] }[] = [\n' +
     `${rows(catalog.precedence)}\n];\n\n` +
     `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n\n` +
-    `export const CDS_TYPES: readonly CdsTypeEntry[] = [\n${rows(catalog.cdsTypes)}\n];\n`
+    `export const CDS_TYPES: readonly CdsTypeEntry[] = [\n${rows(catalog.cdsTypes)}\n];\n\n` +
+    '/** Types of other databases with exactly one counterpart in SAP HANA, by name (`syntax-rules.md` `HANA-SYN-046`). */\n' +
+    'export const OTHER_DATABASE_TYPES: ReadonlyMap<string, string> = new Map([\n' +
+    `${catalog.otherDatabaseTypes.map((o) => `  ['${o.name}', '${o.type}'],`).join('\n')}\n]);\n`
   );
 }
 

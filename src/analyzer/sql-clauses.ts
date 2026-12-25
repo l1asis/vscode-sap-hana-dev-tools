@@ -41,7 +41,7 @@ import {
   type StatementScope,
   type StatementWalkerHooks,
 } from './sql-statements';
-import { builtinTypeTypo, tableTypeTypos } from './type-typos';
+import { builtinTypeTypo, isUnknownType, tableTypeTypos, tableTypeUnknowns, unknownTypeCounterpart, unknownTypeMessage } from './type-typos';
 import { matchKeywordTypo, suggestOptionKeyword, suggestSlotKeyword } from './typo';
 import {
   BLOCK_STOPS,
@@ -108,7 +108,7 @@ export interface IssueFix {
 }
 
 export interface ClauseIssue {
-  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-023' | 'HANA-SYN-024' | 'HANA-SYN-025' | 'HANA-SYN-042';
+  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-023' | 'HANA-SYN-024' | 'HANA-SYN-025' | 'HANA-SYN-042' | 'HANA-SYN-046';
   readonly tokIdx: number;
   /** Last token of the span when it covers more than `tokIdx` (`NOT LIKE`). */
   readonly endTokIdx?: number;
@@ -205,7 +205,7 @@ export function createClauseHooks(
 ): StatementWalkerHooks {
   let lim = 0;
   let i = 0;
-  /** Recovered hierarchy-call issues of the current statement (reported even when parsing stops later). */
+  /** Recovered issues of the current statement: hierarchy calls, unknown types (reported even when parsing stops later). */
   let soft: ClauseIssue[] = [];
   /** Token ranges of the current statement that were skipped without being checked. */
   let skipped: Array<readonly [number, number]> = [];
@@ -263,6 +263,15 @@ export function createClauseHooks(
     if (!found?.fix || found.tokIdx >= lim) return;
     const where = context ? ` in ${context}` : '';
     throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: found.tokIdx, message: `Unknown data type '${tx(found.tokIdx)}'${where}. Did you mean '${found.fix}'?`, replaceWith: found.fix });
+  };
+  /**
+   * Records `HANA-SYN-046` when the type at `k`, where only a built-in type can stand, is one that SAP HANA does not
+   * have, or, at `TABLE`, for each such column type of `TABLE (...)`. Parsing continues.
+   */
+  const unknownTypes = (k: number, context?: string): void => {
+    for (const at of isWord(k, 'TABLE') ? tableTypeUnknowns(T, k + 1) : isUnknownType(T, k) ? [k] : []) {
+      if (at + 1 < lim) soft.push({ ruleId: 'HANA-SYN-046', tokIdx: at, message: unknownTypeMessage(T, at, context), replaceWith: unknownTypeCounterpart(T, at) });
+    }
   };
   /**
    * Committed keyword slot (`syntax-rules.md`, `HANA-SYN-042` *Committed and speculative keyword slots*): the word just
@@ -1114,6 +1123,7 @@ export function createClauseHooks(
       expr(0);
       if (eat('AS')) {
         typeTypo(i);
+        unknownTypes(i);
         const from = i;
         let depth = 1;
         for (; i < lim; i++) {
@@ -2893,6 +2903,7 @@ export function createClauseHooks(
       throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: before, message: `Incomplete variable declaration: missing data type after '${tx(before)}'.` });
     }
     typeTypo(i);
+    if (w === 'TABLE') unknownTypes(i);
     if (w === 'TABLE' || w === 'ROW' || w === 'LIKE') {
       const typeFrom = i;
       while (!atEnd() && !initializerAt(i)) {
@@ -3524,10 +3535,13 @@ export function createClauseHooks(
       columnAttributes();
       return;
     }
-    // A user-defined type is any other word; `(a, b) AS <query>` and `ALTER (<c> ALTER ...)` are long tail.
+    // Any other word may be a type of another database (`HANA-SYN-046`); `(a, b) AS <query>` and `ALTER (<c> ALTER ...)` are long tail.
     if (!typeAt(i) && !(tok(i)?.type === 'word' && !COLUMN_ATTRIBUTE_STARTERS.has(up(i)) && !RESERVED.has(up(i)))) throw BAIL;
     // `a INTEGR`, `a CHR(10)`: a typo of a built-in type
-    if (!typeAt(i)) typeTypo(i, 'column definition');
+    if (!typeAt(i)) {
+      typeTypo(i, 'column definition');
+      unknownTypes(i, 'column definition');
+    }
     const type = i++;
     while (tx(i) === '.' && (tok(i + 1)?.type === 'word' || tok(i + 1)?.type === 'qident')) i += 2;
     // `VARCHAR()`: the length, precision or dimension of a built-in type is missing

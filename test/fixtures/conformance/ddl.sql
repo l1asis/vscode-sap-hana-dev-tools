@@ -308,3 +308,6 @@ DROP PUBLIC SYNONYM syn_orders;
 DROP INDEX idx_orders_state;
 DROP SEQUENCE seq_orders;
 DROP VIEW v_open_orders CASCADE;
+
+-- @case data types that the guides use without listing them
+CREATE COLUMN TABLE baskets (basket_id INTEGER, filled_on DATETIME, fee NUMERIC(6, 2) NOT NULL, note NTEXT NULL);

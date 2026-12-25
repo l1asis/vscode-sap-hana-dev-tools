@@ -1162,6 +1162,7 @@ window_spec         ::= "OVER" "(" [ window_name ] [ "PARTITION" "BY" expression
 | `(a INT DEFALT 1)` | `HANA-SYN-021` | `DEFALT` | `Unknown keyword 'DEFALT' in column definition. Did you mean 'DEFAULT'?` |
 | `(i INTEGER PRIMARYKEY)` | `HANA-SYN-021` | `PRIMARYKEY` | `Unknown keyword 'PRIMARYKEY' in column definition. Did you mean 'PRIMARY KEY'?` |
 | `(a INTEGR)` | `HANA-SYN-021` | `INTEGR` | `Unknown data type 'INTEGR' in column definition. Did you mean 'INTEGER'?` |
+| `(a MONEY)` | `HANA-SYN-046` | `MONEY` | `Unknown data type 'MONEY' in column definition: SAP HANA has no type of this name (SQL error 264).` |
 | `CREATE TABLE (a INT)`, `DROP TABLE;` | `HANA-SYN-025` | `TABLE` | `Incomplete table definition: missing table name after 'TABLE'.`, `Incomplete DROP statement: missing object name after 'TABLE'.` |
 | `CREATE TABLE t ()`, `ALTER TABLE t ADD ()` | `HANA-SYN-025` | `(` | `Incomplete table definition: missing column definition after '('.` |
 | `(a VARCHAR())` | `HANA-SYN-025` | `(` | `Incomplete data type: missing the size of 'VARCHAR' after '('.` |

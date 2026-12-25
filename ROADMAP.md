@@ -46,13 +46,14 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 
 * [x] **XSJS, XSDS & XSUnit IntelliSense:** Inject generated `xsjs.d.ts` definitions (`$.*`, `sap.hana.xs.libs.dbutils.*`, `sap.hana.testtools.*`, `jasmine.*`, XSUnit BDD globals) and register zero-config Completion, Hover, and SignatureHelp plus `$.import(...)` module resolution for `.xsjs` and `.xsjslib`.
 * [x] **SQL, SQLScript & Artifact Suggestions:** Keyword/type/function/system-variable completions, hover docs, signature help, `USING [SYS.]SQLSCRIPT_*` library member resolution (`alias:member`), local `DECLARE`/parameter `:var` completions, JSON/Classic KV property suggestions, and native SAP HANA code snippets.
-* [x] **Offline Syntax Error Diagnostics & QuickFixes (`HANA-SYN-001` – `HANA-SYN-044`):**
+* [x] **Offline Syntax Error Diagnostics & QuickFixes (`HANA-SYN-001` – `HANA-SYN-046`):**
   * Indentation- and nesting-aware delimiter recovery (`()`, `[]`, `{}`), lexical quote/comment validation (including same-line quote-chain localization), compound block matching (`BEGIN..END`, `IF..END IF`, `FOR..END FOR`), and anchored keyword typo QuickFixes across SQL, SQLScript, Classic KV, CDS, `.xsodata`, `.hdbrole`, and `.hdbmigrationtable`.
   * Strict `SELECT` clause ordering (`HANA-SYN-027`), routine header / compound block / `.hdblibrary` declaration ordering and QuickFixes (`HANA-SYN-028`), read-only `FUNCTION` / `READS SQL DATA` and `.hdbtrigger` legality (`HANA-SYN-029`), strict headerless HDI root & aggregated trailing-statement QuickFixes (`HANA-SYN-004`).
   * Recovery JSON/JSONC parser across 29 JSON artifacts with trailing-comma QuickFixes (`HANA-SYN-010` – `HANA-SYN-011`), plus regex- and template-aware `.xsjs`/`.xsjslib` syntax diagnostics (`HANA-SYN-030` – `HANA-SYN-034`).
   * XML well-formedness checks with exact positions for calculation views and the other XML artifacts (`HANA-SYN-012`), and CGUL rule-file checks for unclosed strings, unbalanced brackets, and misspelled `#` directives.
   * Consuming parsers for routine headers (`HANA-SYN-040`), statement starters (`HANA-SYN-041`), clauses and Pratt expressions (`HANA-SYN-042`), and dynamic SQL (`HANA-SYN-043`), validated against the SQL / SQLScript conformance harness (`npm run conformance`).
   * `TOP` or `ORDER BY` in a correlated subquery, which SAP HANA rejects with error 309 (`HANA-SYN-044`).
+  * Data types that SAP HANA does not have, such as `MONEY` or `UUID`, in columns and `CAST`: SQL error 264 (`HANA-SYN-046`).
 * [x] **New Artifacts from Templates:** `SAP HANA: New Artifact…` creates design-time files with a valid skeleton, the right file name and the HDI namespace or XS Classic package of their folder.
 * [x] **SQLScript Performance & Security Static Analyzers:**
   * Flag performance anti-patterns (`HANA-PERF-001` – `HANA-PERF-007`: legacy `CE_*` functions, mixing `CE_*` with SQL, cursor loops, `SELECT *`, DML in loops, dynamic SQL/DDL, `CARDINALITY`/`TRACE`) and error-handling gaps (`HANA-LINT-001` – `HANA-LINT-002`: empty `EXIT HANDLER`, unreliable `::ROWCOUNT`).

@@ -670,7 +670,7 @@ test('parser: a missing comma before CASE, in type arguments and in a SET list (
     'SELECT CASE WHEN a = 1 THEN 1 END "CASE" FROM t;',
     'UPDATE t SET a = CASE WHEN b = 1 THEN 1 END, b = 1 WHERE c = 1;',
     'UPDATE t SET a = 1 WHERE b = 2;',
-    'CREATE COLUMN TABLE t (a DECIMAL(15, 2), b NVARCHAR(10), c ST_GEOMETRY(4326), d tt_udt);',
+    'CREATE COLUMN TABLE t (a DECIMAL(15, 2), b NVARCHAR(10), c ST_GEOMETRY(4326), d s.tt_udt);',
   ]) {
     assert.deepEqual(rows(src), [], src);
   }

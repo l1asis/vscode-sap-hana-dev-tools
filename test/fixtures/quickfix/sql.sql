@@ -960,3 +960,15 @@ REVOKE UPDATE, DELETE ON sales.orders FROM reporting;
 REVOKE SELECT ON sales.orders reporting;
 -- @expect
 REVOKE SELECT ON sales.orders FROM reporting;
+
+-- @case type of another database in a column definition
+-- @fix HANA-SYN-046 Replace 'INT8' with 'BIGINT'
+CREATE COLUMN TABLE meters (id INTEGER, ticks INT8 NOT NULL);
+-- @expect
+CREATE COLUMN TABLE meters (id INTEGER, ticks BIGINT NOT NULL);
+
+-- @case type of another database in CAST
+-- @fix HANA-SYN-046 Replace 'BINARY_FLOAT' with 'REAL'
+SELECT CAST(level AS BINARY_FLOAT) FROM meters;
+-- @expect
+SELECT CAST(level AS REAL) FROM meters;

@@ -874,7 +874,9 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
         const to = baseOffset + codeTokens[Math.min(end, codeTokens.length) - 1].end;
         // A missing `;` on the first token belongs to the statement before it (`HANA-SYN-025` items 2c and 6).
         const before = (d: AnalyzerDiagnostic): boolean => d.start === from && d.ruleId === 'HANA-SYN-025' && d.message.startsWith("Missing ';'");
-        return diagnostics.some((d) => !heuristic.has(d) && d.start >= from && d.start <= to && !before(d));
+        // An unknown data type is no reason to distrust the rest of a statement; at its own token it is a duplicate.
+        const aside = (d: AnalyzerDiagnostic): boolean => d.ruleId === 'HANA-SYN-046' && end > start + 1;
+        return diagnostics.some((d) => !heuristic.has(d) && d.start >= from && d.start <= to && !before(d) && !aside(d));
       },
       (stmt) => execStatements.push(stmt),
       (outcome) => outcomes.push(outcome),
