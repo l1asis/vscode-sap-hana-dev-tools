@@ -53,6 +53,12 @@ export const BLOCK_MODIFIERS: ReadonlyArray<readonly [string, string]> = [
   ['AUTONOMOUS', 'TRANSACTION'],
 ];
 
+/** `tokens[i]` and the word after it are `SEQUENTIAL EXECUTION`, the one modifier of a branch or loop body. */
+export function isBodyModifier(tokens: readonly Token[], i: number): boolean {
+  const is = (k: number, word: string): boolean => tokens[k]?.type === 'word' && tokens[k].text.toUpperCase() === word;
+  return is(i, 'SEQUENTIAL') && is(i + 1, 'EXECUTION');
+}
+
 export type StatementScope = 'top' | 'block' | 'library';
 
 /**
@@ -126,9 +132,12 @@ export function isMapReduceCall(tokens: readonly Token[], i: number): boolean {
   return tokens[i]?.type === 'word' && tokens[i].text.toUpperCase() === 'MAP_REDUCE' && tokens[i + 1]?.text === '(';
 }
 
+/** The call `name` (upper case) takes a call of a table function as an argument. */
+export const takesFunctionCall = (name: string): boolean => name === 'MAP_MERGE' || name === 'MAP_REDUCE';
+
 /** `tokens[i]` is the `<library>:<member>` (one word) of a call without `CALL`. */
 function isLibraryCall(tokens: readonly Token[], i: number): boolean {
-  return tokens[i]?.type === 'word' && /^[^:]+:[^:]+$/.test(tokens[i].text) && tokens[i + 1]?.text === '(';
+  return tokens[i]?.type === 'word' && /^[^:"]+:(?:[^:]+|".*")$/.test(tokens[i].text) && tokens[i + 1]?.text === '(';
 }
 
 /** Words after which a library call is an operand, on the next line too (`LIMIT` + newline + `lib:f_max()`). */
@@ -1161,7 +1170,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         case 'IF': {
           open.push('IF');
           let from = i;
-          let j = condition(i + 1, 'THEN') + 1;
+          let j = bodyStart(condition(i + 1, 'THEN') + 1);
           for (;;) {
             const list = j;
             j = parseList(j, 'block', IF_BODY_STOPS);
@@ -1169,7 +1178,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
             if (up(j) === 'ELSEIF' || up(j) === 'ELSE') {
               part('branch', from, j);
               from = j;
-              j = up(j) === 'ELSE' ? j + 1 : condition(j + 1, 'THEN') + 1;
+              j = bodyStart(up(j) === 'ELSE' ? j + 1 : condition(j + 1, 'THEN') + 1);
               continue;
             }
             const next = consumeEnd(j, 'IF');
@@ -1184,14 +1193,16 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           else if (w === 'FOR') doIdx = forBodyAfterMissingDo(i, doIdx);
           if (w === 'FOR') part('header', i, up(doIdx) === 'DO' ? doIdx : doIdx + 1);
           open.push(w);
-          const j = parseList(doIdx + 1, 'block', BODY_STOPS);
-          part('list', doIdx + 1, j);
+          const list = bodyStart(doIdx + 1);
+          const j = parseList(list, 'block', BODY_STOPS);
+          part('list', list, j);
           return consumeEnd(j, w);
         }
         case 'LOOP': {
           open.push('LOOP');
-          const j = parseList(i + 1, 'block', BODY_STOPS);
-          part('list', i + 1, j);
+          const list = bodyStart(i + 1);
+          const j = parseList(list, 'block', BODY_STOPS);
+          part('list', list, j);
           return consumeEnd(j, 'LOOP');
         }
         case 'CASE': {
@@ -1261,9 +1272,14 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     ]);
   };
 
+  /** The first statement of the branch or loop body at `i`, after its `SEQUENTIAL EXECUTION`. */
+  const bodyStart = (i: number): number => (isBodyModifier(T, i) ? i + 2 : i);
+
   const validateStarter = (i: number, scope: StatementScope): void => {
     const tok = T[i];
     const w = up(i);
+    // `START TASK <name>` of SAP HANA smart data integration; `START` alone starts no statement
+    if (scope !== 'library' && w === 'START' && up(i + 1) === 'TASK') return;
     if (scope === 'top') {
       if (!opts.validateTopLevel) return;
       if (SQL_STATEMENT_STARTERS.has(w) || SQLSCRIPT_STATEMENT_STARTERS.has(w) || opts.extraTopStarters?.has(w)) return;

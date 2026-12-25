@@ -39,6 +39,8 @@ export type OperatorKind = 'binary' | 'unary' | null;
 interface BaseLayoutToken {
   t: string;
   srcSp: boolean;
+  /** Part of the token before it (`lib:rowcount`, `:"v"`): no space between them. */
+  glued?: boolean;
   sp?: boolean;
   cls?: WordClass;
   up?: string;
@@ -538,10 +540,10 @@ class Layout {
         if (o.identifierQuotes === 'removeUnnecessary' && !isUnclosed(tok) && /^[A-Z_][A-Z0-9_]*$/.test(inner) && !K.PROTECTED.has(inner) && !dotAdj) {
           return { t: this.caseOf(inner, o.identifierCase), k: 'word', cls: 'ident', up: inner, srcSp: tok.wsBefore };
         }
-        return { t: tok.text, k: 'qident', srcSp: tok.wsBefore };
+        return { t: tok.text, k: 'qident', srcSp: tok.wsBefore, glued: this.t[i - 1]?.text === ':' && this.t[i - 1].end === tok.start };
       }
       case 'var':
-        return { t: ':' + this.caseOf(tok.text.slice(1), o.identifierCase), k: 'var', srcSp: tok.wsBefore };
+        return { t: ':' + this.caseOf(tok.text.slice(1), o.identifierCase), k: 'var', srcSp: tok.wsBefore, glued: this.afterLibrary(i) };
       case 'sysvar':
         return { t: '::' + this.caseOf(tok.text.slice(2), o.keywordCase), k: 'sysvar', srcSp: tok.wsBefore };
       case 'param':
@@ -558,16 +560,26 @@ class Layout {
         }
         return tk;
       }
-      case 'punct':
-        return { t: tok.text, k: 'punct', srcSp: tok.wsBefore };
+      case 'punct': {
+        const member = tok.text === ':' ? this.nextCode(i) : null;
+        const glued = member?.type === 'qident' && member.start === tok.end && this.afterLibrary(i);
+        return { t: tok.text, k: 'punct', srcSp: tok.wsBefore, glued };
+      }
       default:
         return { t: tok.text, k: 'other', srcSp: tok.wsBefore };
     }
   }
 
+  /** The token at `i` stands right after a name, as the `:<member>` of a library does (`lib:rowcount`, `lib:"f"(1)`). */
+  afterLibrary(i: number): boolean {
+    const prev = this.t[i - 1];
+    const name = this.prevCode;
+    return prev?.end === this.t[i].start && (name?.k === 'qident' || (name?.k === 'word' && name.cls === 'ident'));
+  }
+
   space(a: LayoutToken | null, b: LayoutToken): boolean {
     const o = this.o;
-    if (!a) return false;
+    if (!a || b.glued) return false;
     if (b.t === ';' || b.t === ',') return false;
     if (a.t === ',') return o.spaceAfterComma;
     if (a.k === 'punct' && (a.t === '.' || a.t === '..')) return false;
@@ -1219,20 +1231,14 @@ class Layout {
       case 'LOOP':
         if (stmtLevel && st.count === 0) {
           this.blocks.push({ kind: 'loop', level: this.level, frame: f });
-          this.emit(tok, i);
-          this.level++;
-          this.endHeader();
-          return 0;
+          return this.bodyHeaderEnd(tok, i, this.level + 1);
         }
         break;
 
       case 'DO':
         if (stmtLevel && topBlock && topBlock.hdrOpen && (topBlock.kind === 'while' || topBlock.kind === 'for')) {
-          this.emit(tok, i);
           topBlock.hdrOpen = false;
-          this.level = topBlock.level + 1;
-          this.endHeader();
-          return 0;
+          return this.bodyHeaderEnd(tok, i, topBlock.level + 1);
         }
         break;
 
@@ -1277,11 +1283,8 @@ class Layout {
 
       case 'THEN':
         if (stmtLevel && topBlock && topBlock.hdrOpen && (topBlock.kind === 'if' || topBlock.kind === 'casestmt')) {
-          this.emit(tok, i);
           topBlock.hdrOpen = false;
-          this.level = topBlock.level + (topBlock.kind === 'if' ? 1 : 2);
-          this.endHeader();
-          return 0;
+          return this.bodyHeaderEnd(tok, i, topBlock.level + (topBlock.kind === 'if' ? 1 : 2));
         }
         if (topBlock && topBlock.kind === 'caseexpr') {
           this.emit(tok, i).caseExpr = true;
@@ -1313,10 +1316,7 @@ class Layout {
           nf.level = this.level;
           nf.pad = this.pad;
           this.breakLine(this.level);
-          this.emit(tok, i);
-          this.level += 1;
-          this.endHeader();
-          return 0;
+          return this.bodyHeaderEnd(tok, i, this.level + 1);
         }
         if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock);
         break;
@@ -1544,6 +1544,20 @@ class Layout {
       } else break;
     }
     this.level += 1;
+    this.endHeader();
+    return consumed;
+  }
+
+  /**
+   * The word that ends the header of a branch or loop (`THEN`, `ELSE`, `DO`, `LOOP`), with its `SEQUENTIAL EXECUTION`; the
+   * body is at `level`. Returns the number of tokens taken after it.
+   */
+  bodyHeaderEnd(tok: Token, i: number, level: number): number {
+    this.emit(tok, i);
+    const [a, b] = [this.t[i + 1], this.t[i + 2]];
+    const consumed = a && b && this.upOf(a) === 'SEQUENTIAL' && this.upOf(b) === 'EXECUTION' ? 2 : 0;
+    for (let k = 1; k <= consumed; k++) this.emit(this.t[i + k], i + k);
+    this.level = level;
     this.endHeader();
     return consumed;
   }

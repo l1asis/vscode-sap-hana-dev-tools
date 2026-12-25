@@ -145,7 +145,9 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
  * Runs all relevant Phase 3 static analyzers (Syntax, Security, Performance, Calculation View, Migration)
  * on a document in pure TypeScript without any VS Code runtime dependency.
  */
-export function analyzeDocument(input: AnalyzerContext): AnalyzerDiagnostic[] {
+export function analyzeDocument(document: AnalyzerContext): AnalyzerDiagnostic[] {
+  // A lone CR ends a line, as in the editor: every rule sees a line feed at the same offset (syntax-rules.md §1 item 8)
+  const input = /\r(?!\n)/.test(document.text) ? { ...document, text: document.text.replace(/\r(?!\n)/g, '\n') } : document;
   // R and GraphScript routine bodies are blank for every SQL rule (syntax-rules.md §1 item 6)
   const ctx = SQL_TEXT_LANGUAGES.has(input.languageId) ? { ...input, text: maskForeignBodies(input.text) } : input;
   const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx), ...analyzeHdiConfig(ctx), ...analyzeDuplicateObjects(ctx)];

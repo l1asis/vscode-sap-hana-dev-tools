@@ -346,7 +346,7 @@ export function parseRoutineHeader(
     issues,
   });
 
-  // ---- 2. Anonymous block: DO [(<params>)] [LANGUAGE GRAPH] BEGIN ----------------------------------------
+  // ---- 2. Anonymous block: DO [(<params>)] [LANGUAGE { GRAPH | SQLSCRIPT }] BEGIN ----------------------------------------
   if (kind === 'do') {
     if (text(i) === '(') {
       paramOpenIdx = i;
@@ -357,6 +357,8 @@ export function parseRoutineHeader(
     // A GraphScript anonymous block `[CLOUD]` (sql-sqlscript.md §4.1, `do_block`)
     if (up(i) === 'LANGUAGE' && up(i + 1) === 'GRAPH') {
       language = 'GRAPH';
+      i += 2;
+    } else if (up(i) === 'LANGUAGE' && up(i + 1) === 'SQLSCRIPT') {
       i += 2;
     }
     if (up(i) === 'BEGIN') return result(i, i + 1);

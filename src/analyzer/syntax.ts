@@ -26,6 +26,7 @@ import {
   collectSectionVariables,
   endsPragma,
   hasKeywordBeforeBoundary,
+  isBodyModifier,
   isLibraryCallStatement,
   isMapReduceCall,
   opensCompoundAfterMissingSemicolon,
@@ -33,6 +34,7 @@ import {
   sqlFunctionBlocks,
   type SqlFunctionBlocks,
   startsHandlerAction,
+  takesFunctionCall,
   startsLineAfterOpenStatement,
   startsTopLevelStatement,
   withStart,
@@ -314,7 +316,8 @@ function findLineNumber(lineStarts: readonly number[], offset: number): number {
 /**
  * A `:` glued to a terminated delimited identifier is one variable reference, `:"My Var"`
  * (`sql-sqlscript.md`, `sql-intellisense.md` §8.3 row 2): the tokenizer yields `:` and the identifier, and the
- * operand checks expect a single `var` token. A `:` after a glued word (`lib:"x"`) is left alone.
+ * operand checks expect a single `var` token. After a glued word it is a library member: `lib:"x"(` is one word, as the
+ * tokenizer reads `lib:x(`, and `lib:"x"` is a word and a `var`, as `lib:x`.
  */
 function mergeQuotedVariables(tokens: Token[]): Token[] {
   const out: Token[] = [];
@@ -329,8 +332,13 @@ function mergeQuotedVariables(tokens: Token[]): Token[] {
       q.start === t.end &&
       q.text.length >= 2 &&
       q.text.endsWith('"') &&
-      !(prev && prev.end === t.start && (prev.type === 'word' || prev.type === 'qident'))
+      !(prev && prev.end === t.start && prev.type === 'qident')
     ) {
+      if (prev?.type === 'word' && prev.end === t.start && tokens[i + 2]?.text === '(') {
+        out[out.length - 1] = { ...prev, text: `${prev.text}:${q.text}`, end: q.end };
+        i++;
+        continue;
+      }
       out.push({ type: 'var', text: `:${q.text}`, nlBefore: t.nlBefore, wsBefore: t.wsBefore, start: t.start, end: q.end });
       i++;
       continue;
@@ -2289,7 +2297,32 @@ function isUnqualifiedColumnParenExpr(codeTokens: readonly Token[], openIdx: num
   if (beforePrev?.type === 'word' && CALL_PREFIX_KEYWORDS_NO_OP.has(beforePrev.text.toUpperCase())) {
     return false;
   }
+  if (beforePrev?.text === ',' && takesFunctionCall(enclosingCallName(codeTokens, openIdx - 2))) return false;
   return !hasTopLevelCommaInParen(codeTokens, openIdx);
+}
+
+/** `codeTokens[k]` is the `)` of a parenthesized query (`(SELECT ...)`, `((SELECT ...))`). */
+function closesQuery(codeTokens: readonly Token[], k: number): boolean {
+  let depth = 0;
+  for (let j = k; j >= 0; j--) {
+    if (codeTokens[j].text === ')') depth++;
+    else if (codeTokens[j].text === '(' && --depth === 0) {
+      while (codeTokens[j].text === '(') j++;
+      return codeTokens[j].type === 'word' && /^(?:SELECT|WITH)$/i.test(codeTokens[j].text);
+    }
+    if (depth === 0) return false;
+  }
+  return false;
+}
+
+/** The name (upper case) before the `(` that is open at `k`, or `''`. */
+function enclosingCallName(codeTokens: readonly Token[], k: number): string {
+  let depth = 0;
+  for (let j = k; j > 0 && codeTokens[j].text !== ';'; j--) {
+    if (codeTokens[j].text === ')') depth++;
+    else if (codeTokens[j].text === '(' && depth-- === 0) return codeTokens[j - 1].type === 'word' ? codeTokens[j - 1].text.toUpperCase() : '';
+  }
+  return '';
 }
 
 /**
@@ -3384,6 +3417,11 @@ function checkSqlExpressionsAndClauses(
 
     // Track compound SQLScript blocks inside body (matching checkSqlScriptBlocks rules)
     if (parenDepth === 0 && tok.type === 'word') {
+      // `THEN SEQUENTIAL EXECUTION`: part of the header of a branch or loop body, as in the walker
+      if (blockStack.length > 0 && ['THEN', 'ELSE', 'DO', 'LOOP'].includes(up) && isBodyModifier(codeTokens, i + 1)) {
+        skipTokensCount = 2;
+        blockBodyStart = i + 3;
+      }
       if (up === 'BEGIN') {
         const isLibRoot =
           blockStack.length === 0 &&
@@ -3753,6 +3791,8 @@ function checkSqlExpressionsAndClauses(
       (activeExpr.kind === 'on' && isJoinCardinalityAt(codeTokens, i)) ||
       (activeExpr.kind === 'if_cond' && up === 'THEN') ||
       (activeExpr.kind === 'while_cond' && up === 'DO') ||
+      // `RETURN (SELECT ...) UNION (SELECT ...)`: the value is a query, no expression
+      ((activeExpr.kind === 'return' || activeExpr.kind === 'set_rhs') && SET_OPERATORS.has(up) && closesQuery(codeTokens, i - 1)) ||
       (activeExpr.kind === 'set_rhs' &&
         // `WHEN`: next `MERGE` branch; `WITH`: `UPDATE ... SET <c> = <v> WITH HINT (...)`
         (up === 'WHERE' || up === 'FROM' || up === 'RETURNING' || up === 'END' || up === 'WHEN' || up === 'WITH'));
@@ -3769,9 +3809,22 @@ function checkSqlExpressionsAndClauses(
       continue;
     }
 
+    // `WHILE a < 3 SEQUENTIAL EXECUTION`: the body of a header that lost its `DO` / `THEN` (`HANA-SYN-025` item 9)
+    if ((activeExpr.kind === 'if_cond' || activeExpr.kind === 'while_cond') && isBodyModifier(codeTokens, i)) {
+      exprStack.pop();
+      skipTokensCount = 1;
+      blockBodyStart = i + 2;
+      continue;
+    }
+
     // Comma handling inside expressions
     if (tok.text === ',') {
       checkDanglingBeforeBoundary(activeExpr, ',');
+      // `FROM t JOIN u ON a = b, v AS w`: the `,` ends the join condition, and a table follows
+      if (activeExpr.kind === 'on') {
+        exprStack.pop();
+        continue;
+      }
       if (activeExpr.kind === 'set_rhs') {
         // Next assignment in `UPDATE T SET a = 1, b = 2`
         activeExpr.awaitingSetEquals = true;
@@ -4473,6 +4526,38 @@ function isCdsElementName(tok: NonSqlToken | null | undefined): boolean {
 }
 
 /**
+ * `nullable <name> :` / `not nullable <name> :` at `tokens[i]`: the nullability of SAP HANA 1.0 SPS 06, which later
+ * releases write as `null` / `not null` at the end of the element (`cds.md` §4). The QuickFix moves it there.
+ */
+function oldCdsNullability(tokens: readonly NonSqlToken[], i: number, text: string): { diagnostic: AnalyzerDiagnostic; nameIdx: number } | null {
+  const word = (k: number): string => (tokens[k]?.kind === 'word' ? tokens[k].text.toLowerCase() : '');
+  const last = word(i) === 'not' ? i + 1 : i;
+  if (word(last) !== 'nullable' || !isCdsElementName(tokens[last + 1]) || tokens[last + 2]?.text !== ':') return null;
+  const old = text.slice(tokens[i].start, tokens[last].end);
+  const modifier = last > i ? 'not null' : 'null';
+  let end = last + 3;
+  let hasNull = false;
+  while (end < tokens.length && ![';', '{', '}'].includes(tokens[end].text)) {
+    if (word(end) === 'null') hasNull = true;
+    end++;
+  }
+  const edits = [{ start: tokens[i].start, end: tokens[last + 1].start, newText: '' }];
+  if (!hasNull) edits.push({ start: tokens[end - 1].end, end: tokens[end - 1].end, newText: ` ${modifier}` });
+  return {
+    diagnostic: {
+      ruleId: 'HANA-SYN-026',
+      category: 'syntax',
+      severity: 'error',
+      message: `'${old}' before a CDS element is not valid since SAP HANA 1.0 SPS 07; write '${modifier}' after the type.`,
+      start: tokens[i].start,
+      end: tokens[last].end,
+      fixes: tokens[end]?.text === ';' ? [{ title: `Write '${modifier}' after the type`, kind: 'quickfix', isPreferred: true, edits }] : [],
+    },
+    nameIdx: last + 1,
+  };
+}
+
+/**
  * Validates CDS (`.hdbdd`, `.hdbcds`) structural syntax (`HANA-SYN-026`):
  * - missing `;` on top-level `namespace` / `using` directives;
  * - missing `:`, missing type after `:`, or missing `;` between `entity`/`type` members.
@@ -4690,8 +4775,15 @@ function checkCdsStructuralSyntax(
         if ((low === 'key' || low === 'virtual' || low === 'element') && isCdsElementName(next)) {
           continue;
         }
-        if (low === 'type' || low === 'entity') {
+        // `TYPE : String(30)`: an element named like the keyword. A declaration has its own name and a `:` or `{`.
+        if ((low === 'type' || low === 'entity') && isCdsElementName(next) && (tokens[i + 2]?.text === ':' || tokens[i + 2]?.text === '{')) {
           lastDeclStartIdx = i;
+          continue;
+        }
+        const nullable = oldCdsNullability(tokens, i, text);
+        if (nullable) {
+          diagnostics.push(nullable.diagnostic);
+          i = nullable.nameIdx - 1;
           continue;
         }
         topBrace.memberNameTok = tok;

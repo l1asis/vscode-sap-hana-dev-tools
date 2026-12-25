@@ -1353,15 +1353,23 @@ function classifyJsParenContainer(prev: JsSyntaxToken | null, prevPrev: JsSyntax
   return 'exprParen';
 }
 
-function isJsOperandEnd(tok: JsSyntaxToken): boolean {
-  return (
-    tok.kind === 'literal' ||
-    tok.text === ')' ||
-    tok.text === ']' ||
-    tok.text === '++' ||
-    tok.text === '--' ||
-    (tok.kind === 'ident' && !JS_OPERAND_PREFIX_WORDS.has(tok.text))
-  );
+/**
+ * `tokens[i]` ends an operand. A `++` / `--` does only as a postfix operator: on the line of the name or `]`
+ * before it. After a parenthesis, an operator or a line break it is the prefix of the next operand (`++i`,
+ * `if (a) ++i`).
+ */
+function isJsOperandEnd(tokens: readonly JsSyntaxToken[], i: number): boolean {
+  const tok = tokens[i];
+  if (tok.text === '++' || tok.text === '--') {
+    return i > 0 && tok.nlBefore === 0 && tokens[i - 1].text !== ')' && tokens[i - 1].kind !== 'op' && isJsOperandEnd(tokens, i - 1);
+  }
+  return tok.kind === 'literal' || tok.text === ')' || tok.text === ']' || (tok.kind === 'ident' && !JS_OPERAND_PREFIX_WORDS.has(tok.text));
+}
+
+/** `tokens[i]` is the label of a `break` or `continue` on the same line (`break outer;`). */
+function isJsJumpLabel(tokens: readonly JsSyntaxToken[], i: number): boolean {
+  const prev = tokens[i - 1];
+  return tokens[i].kind === 'ident' && prev?.kind === 'ident' && (prev.text === 'break' || prev.text === 'continue') && tokens[i - 2]?.text !== '.';
 }
 
 function isJsOperandStart(tok: JsSyntaxToken): boolean {
@@ -1397,7 +1405,7 @@ function checkJsMissingCommas(
     const mode = stack[stack.length - 1];
     if ((mode !== 'callParen' && mode !== 'bracket') || !prev) continue;
 
-    if (isJsOperandEnd(prev) && isJsOperandStart(tok)) {
+    if (isJsOperandEnd(tokens, i - 1) && isJsOperandStart(tok)) {
       diagnostics.push({
         ruleId: 'HANA-SYN-033',
         category: 'syntax',
@@ -1489,7 +1497,7 @@ function checkJsExpressionOperators(
     if (tok.kind === 'ident' && next?.text === '(' && mode === 'brace' && prevPrev?.text !== '=') continue;
     if (next?.text === ':') continue; // ternary or object key
 
-    if (isJsOperandEnd(prev) && isJsOperandStart(tok)) {
+    if (isJsOperandEnd(tokens, i - 1) && isJsOperandStart(tok) && !isJsJumpLabel(tokens, i)) {
       pushOpErr(tok, `Missing operator between '${prev.text}' and '${tok.text}'.`);
     }
   }
