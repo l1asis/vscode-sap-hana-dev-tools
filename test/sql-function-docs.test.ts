@@ -379,3 +379,36 @@ test('generated catalog: typed kinds, platforms and parameter docs reach sql-cat
   assert.equal(SQL_FUNCTIONS.find((f) => f.name === 'HIERARCHY')!.params?.[0].keyword, 'SOURCE');
   assert.equal(SQL_LIBRARY_MEMBERS.SQLSCRIPT_LOGGING.find((f) => f.name === 'LEVEL_INFO')!.kind, 'constant');
 });
+
+test('functions: no card loses a placeholder that VS Code takes for an HTML tag', () => {
+  const bare = (markdown: string): string[] => markdown.replace(/(`+)[\s\S]*?\1/g, '').match(/<\/?[a-zA-Z][^<>]*>/g) ?? [];
+  assert.deepEqual(bare('JSON document at <json_path>, `<other>`'), ['<json_path>']);
+  const cards = getSqlCompletions('SELECT ', 7).filter((c) => c.documentation);
+  assert.ok(cards.length > 500);
+  assert.deepEqual(cards.filter((c) => bare(c.documentation!).length).map((c) => c.label), []);
+  const texts = [...SQL_FUNCTIONS, ...SQL_GRAPH_BODY_FUNCTIONS, ...Object.values(SQL_LIBRARY_MEMBERS).flat()].flatMap((f) =>
+    [f.description, f.returnDescription ?? '', ...(f.params ?? []).map((p) => p.description)].map((text) => `${f.name}: ${text}`)
+  );
+  assert.deepEqual(texts.filter((t) => bare(t).length), []);
+  assert.match(hoverAt("SELECT JSON_VALUE(a, '$.x') FROM t", 'JSON_VALUE')!, /JSON document at `<json_path>`\./);
+  // XS API texts: our cards and the JSDoc of `resources/xsjs.d.ts`
+  const xsjs: string[] = [];
+  const collect = (value: unknown): void => {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, v] of Object.entries(value)) {
+      if (typeof v === 'string' && /^(?:description|deprecated|note)$/.test(key)) xsjs.push(v);
+      else collect(v);
+    }
+  };
+  collect(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/xsjs-api.json'), 'utf8')));
+  assert.ok(xsjs.length > 100);
+  assert.deepEqual(xsjs.filter((t) => bare(t).length), []);
+});
+
+test('functions: SCORE and GROUP_SCORE describe their parameters in words', () => {
+  for (const name of ['SCORE', 'GROUP_SCORE']) {
+    const params = SQL_FUNCTIONS.find((f) => f.name === name)!.params ?? [];
+    assert.deepEqual(params.filter((p) => /^\s*[{|]/.test(p.description)).map((p) => p.name), []);
+    assert.match(params.find((p) => p.name === 'scoring_type')!.description, /`EXACT`, `FUZZY`, `LINEAR`, `GAUSSIAN` or `LOGARITHMIC`/);
+  }
+});

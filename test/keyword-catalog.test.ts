@@ -179,6 +179,7 @@ test('catalog: the validator accepts the shipped catalog and rejects inconsisten
   assert.match(broken((r) => (loose(r, 'SELECT').hintCategory = 'Result Cache')), /word 'SELECT': hintCategory needs the role 'hint'/);
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').syntax = [])), /word 'RESULT_LAG': syntax must be a non-empty array/);
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').description = '')), /word 'RESULT_LAG': description must be a non-empty string/);
+  assert.match(broken((r) => (loose(r, 'RESULT_LAG').description = 'Lag of <n> seconds')), /word 'RESULT_LAG': a <name> in a text needs a code span/);
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').deprecated = false)), /word 'RESULT_LAG': deprecated is either true or absent/);
 });
 

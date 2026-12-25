@@ -33,6 +33,13 @@ const CONST_RE = /^[A-Z][A-Z0-9_]*$/;
 /** Grammar regions a function category can be limited to (spec: grammars/sql-sqlscript.md §3.4.1). */
 const FUNCTION_REGIONS = ['graph-body'];
 
+const BARE_TAG_MESSAGE = 'a <name> in a text needs a code span, VS Code drops it as an HTML tag otherwise';
+
+/** `true` when a Markdown text has something like `<name>` outside a code span (spec: SPEC_RULES.md §1 rule 9). */
+function hasBareTag(text) {
+  return typeof text === 'string' && /<\/?[a-zA-Z][^<>]*>/.test(text.replace(/(`+)[\s\S]*?\1/g, ''));
+}
+
 class CatalogError extends Error {}
 
 function readJson(file) {
@@ -86,6 +93,7 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
     for (const k of ['description', 'hintCategory']) {
       if (w[k] !== undefined && (typeof w[k] !== 'string' || !w[k])) fail(`word '${w.name}': ${k} must be a non-empty string`);
     }
+    if (hasBareTag(w.description)) fail(`word '${w.name}': ${BARE_TAG_MESSAGE}`);
     if (w.syntax !== undefined && (!Array.isArray(w.syntax) || !w.syntax.length || w.syntax.some((s) => typeof s !== 'string' || !s))) {
       fail(`word '${w.name}': syntax must be a non-empty array of strings`);
     }
@@ -139,7 +147,9 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
     if (!categories.has(f.category)) fail(`function ${key}: unknown category '${f.category}'`);
     if (!Array.isArray(f.signatures) || f.signatures.length === 0) fail(`function ${key}: needs at least one signature`);
     for (const p of f.platforms || []) if (!PLATFORMS.includes(p)) fail(`function ${key}: unknown platform '${p}'`);
+    if (hasBareTag(f.description) || hasBareTag(f.returnDescription)) fail(`function ${key}: ${BARE_TAG_MESSAGE}`);
     for (const p of f.params || []) {
+      if (hasBareTag(p.description)) fail(`function ${key}: params '${p.name}': ${BARE_TAG_MESSAGE}`);
       if (p.accepts === undefined) continue;
       const ok = Array.isArray(p.accepts) && p.accepts.length > 0 && p.accepts.every((a) => typeof a === 'string' && a);
       if (!ok) fail(`function ${key}: params '${p.name}': accepts must be a non-empty list of names`);

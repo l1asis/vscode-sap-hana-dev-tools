@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { currentTargetPlatforms } from '../analyzer/platform-tracker';
 import { onlyPlatform } from '../analyzer/target-platforms';
 import {
+  docMarkdown,
   findXsjsImports,
   importArgumentAt,
   isCatalogLibrary,
@@ -38,7 +39,7 @@ function signature(m: LibraryMember): string {
 function memberMarkdown(m: LibraryMember, imp: XsjsImport, file: vscode.Uri): vscode.MarkdownString {
   const md = new vscode.MarkdownString();
   md.appendCodeblock(signature(m), 'javascript');
-  if (m.doc) md.appendMarkdown(`${m.doc}\n\n`);
+  if (m.doc) md.appendMarkdown(`${docMarkdown(m.doc)}\n\n`);
   md.appendMarkdown(`Member of library \`${imp.packageName}\` / \`${imp.libraryName}\` (${vscode.workspace.asRelativePath(file)}).`);
   const note = m.keyword === 'const' ? constNote() : undefined;
   if (note) md.appendMarkdown(`\n\n${note}`);

@@ -278,7 +278,7 @@ declare namespace $ {
       /**
        * Binds a DATE parameter; also accepted for TIME and TIMESTAMP, but only the date part is set.
        * @param index 1-based parameter index.
-       * @param value Date object or date string, by default YYYY-MM-DD; pass <format> for others. JavaScript months count from 0.
+       * @param value Date object or date string, by default YYYY-MM-DD; pass `<format>` for others. JavaScript months count from 0.
        * @param format One of the following formats:
        */
       setDate(index: number, value: Date | string, format?: string): void;
@@ -347,7 +347,7 @@ declare namespace $ {
       /**
        * Binds a TIMESTAMP parameter.
        * @param index 1-based parameter index.
-       * @param value Date object or string `<date><sep><time>`, where <sep> is a space, comma or T, as in `2001-01-02T01:02:03.123`.
+       * @param value Date object or string `<date><sep><time>`, where `<sep>` is a space, comma or T, as in `2001-01-02T01:02:03.123`.
        * @param format Format; see setDate and setTime.
        */
       setTimestamp(index: number, value: Date | string, format?: string): void;
@@ -504,7 +504,7 @@ declare namespace $ {
       /**
        * Binds a DATE parameter; also accepted for TIME and TIMESTAMP, but only the date part is set.
        * @param columnIndex 1-based parameter index.
-       * @param value Date object or date string, by default YYYY-MM-DD; pass <format> for others. JavaScript months count from 0.
+       * @param value Date object or date string, by default YYYY-MM-DD; pass `<format>` for others. JavaScript months count from 0.
        * @param format One of the following formats:
        */
       setDate(columnIndex: number, value: Date | string, format?: string): void;
@@ -573,7 +573,7 @@ declare namespace $ {
       /**
        * Binds a TIMESTAMP parameter.
        * @param columnIndex 1-based parameter index.
-       * @param value Date object or string `<date><sep><time>`, where <sep> is a space, comma or T, as in `2001-01-02T01:02:03.123`.
+       * @param value Date object or string `<date><sep><time>`, where `<sep>` is a space, comma or T, as in `2001-01-02T01:02:03.123`.
        * @param format Format; see setDate and setTime.
        */
       setTimestamp(columnIndex: number, value: Date | string, format?: string): void;
