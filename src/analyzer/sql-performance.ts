@@ -2,8 +2,9 @@
  * SQL tuning and SQLScript guideline rules of the SAP HANA Performance Guide for Developers
  * (`docs/specs/diagnostics/performance-rules.md` §3 `HANA-PERF-007` – `019`, `021`, §4 `HANA-LINT-003` – `007`).
  *
- * Token-based and offline: no catalog types, so every rule only fires on shapes that the source text
- * decides on its own. All rules run on `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` sources unless the spec says otherwise.
+ * Token-based and offline: every rule only fires on shapes that the source text decides on its own. Column types only
+ * take findings away (`HANA-PERF-013` on LOB columns, `PerfContext.columnType`). All rules run on `[XSC]` `[XSA]`
+ * `[HDI]` `[CLOUD]` sources unless the spec says otherwise.
  */
 import type { Token } from '../formatter/tokenizer';
 import { isClauseWordColumn } from './clause-columns';
@@ -11,6 +12,7 @@ import { readSelect } from './query-shape';
 import { isJoinCardinalityAt } from './sql-clauses';
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { tokensWithin } from '../formatter/token-search';
+import type { SqlType } from './sqlscript-types';
 import type { AnalyzerDiagnostic, CodeFixSuggestion, TextEditSpan } from './types';
 import {
   AGGREGATE_FUNCTIONS,
@@ -62,6 +64,11 @@ export interface PerfContext {
    * (`type-rules.md` §11.2). Without it every callee counts as not certain.
    */
   readonly callParameterMode?: (offset: number) => RoutineParam['mode'] | undefined;
+  /**
+   * The type of `<column>` or `<qualifier>.<column>` in the condition that starts at the offset `condition`, when it is
+   * certain (`column-types.ts`).
+   */
+  readonly columnType?: (column: readonly Token[], condition: number) => SqlType | undefined;
 }
 
 const COMPARISON_OPS = new Set(['=', '<>', '!=', '<', '>', '<=', '>=']);
@@ -310,17 +317,22 @@ export function conditions(toks: readonly Token[]): Condition[] {
 }
 
 /** `<fn>(<column> ...)` or `CAST(<column> AS ...)` spanning the whole side; returns the function and column. */
-function columnConversion(side: readonly Token[]): { fn: string; column: string } | null {
+function columnConversion(side: readonly Token[]): { fn: string; column: readonly Token[] } | null {
   const fn = upper(side[0]);
   if (!isWord(side[0]) || !CONVERSION_FUNCTIONS.has(fn) || side[1]?.text !== '(') return null;
   if (matchClose(side, 1) !== side.length - 1) return null;
   const inner = side.slice(2, -1);
   const first = fn === 'CAST' ? splitTop(inner, (t) => isWord(t, 'AS'))[0] : splitTop(inner, (t) => t.text === ',')[0];
   if (!isPlainColumn(first)) return null;
-  return { fn, column: first.map((t) => t.text).join('') };
+  return { fn, column: first };
 }
 
-function checkPredicates(toks: readonly Token[], out: AnalyzerDiagnostic[]): void {
+/** SAP HANA compares no LOB value, so a LOB column has to be converted (§3 `HANA-PERF-013`, _LOB columns_). */
+function isLob(type: SqlType | undefined): boolean {
+  return type?.kind === 'scalar' && type.family === 'lob';
+}
+
+function checkPredicates(toks: readonly Token[], columnType: PerfContext['columnType'], out: AnalyzerDiagnostic[]): void {
   for (const cond of conditions(toks)) {
     if (cond.tokens.length === 0) continue;
     const comps = comparisons(cond.tokens);
@@ -362,9 +374,9 @@ function checkPredicates(toks: readonly Token[], out: AnalyzerDiagnostic[]): voi
       // HANA-PERF-013
       for (const [side, other] of [[c.left, c.right], [c.right, c.left]] as const) {
         const conv = columnConversion(side);
-        if (conv && other.length > 0 && !hasColumnRef(other)) {
+        if (conv && other.length > 0 && !hasColumnRef(other) && !isLob(columnType?.(conv.column, cond.tokens[0].start))) {
           push(out, 'HANA-PERF-013', 'information',
-            `Conversion '${conv.fn}' is applied to column '${conv.column}' for every row. Convert the compared value to the column's type instead.`,
+            `Conversion '${conv.fn}' is applied to column '${conv.column.map((t) => t.text).join('')}' for every row. Convert the compared value to the column's type instead.`,
             side[0].start, side[side.length - 1].end);
         }
       }
@@ -1036,7 +1048,7 @@ export function analyzeSqlPerformance(ctx: PerfContext, out: AnalyzerDiagnostic[
     const loopUnion = checkLoopUnion(stmt, out);
     if (!loopUnion) checkUnion(toks, out);
     checkSubqueryPredicates(toks, out);
-    checkPredicates(toks, out);
+    checkPredicates(toks, ctx.columnType, out);
     checkCreateTable(toks, out);
     checkCsvImport(toks, out);
     checkArrayCopies(toks, out);

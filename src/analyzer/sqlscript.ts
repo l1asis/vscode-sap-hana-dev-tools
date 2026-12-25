@@ -14,7 +14,7 @@ import {
   PROCEDURE_DDL_KEYWORDS,
 } from './keyword-sets';
 import { RESERVED, TYPES } from '../formatter/keywords';
-import { analyzeSqlPerformance, declaredArrays, isCallArgument, type RoutineParam, type RoutineScope } from './sql-performance';
+import { analyzeSqlPerformance, declaredArrays, isCallArgument, type PerfContext, type RoutineParam, type RoutineScope } from './sql-performance';
 import { checkMissingWhere } from './missing-where';
 import { checkNullComparisons } from './null-comparison';
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
@@ -24,6 +24,7 @@ import { checkTableLimits } from './table-limits';
 import { checkForeignKeys } from './foreign-keys';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { analyzeJoinPlans } from './sql-join-plan';
+import { columnTypeReader } from './column-types';
 import { joinQueries } from './sql-joins';
 import { checkImplicitConversions } from './implicit-conversion';
 import { sourcesNamed } from './query-columns';
@@ -1798,7 +1799,10 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     let callArgs: Callees | undefined;
     const callParameterMode = (offset: number): RoutineParam['mode'] | undefined =>
       (callArgs ??= calleesOf(sqlScriptSymbolsOf(text), callees)).parameterAt(offset)?.mode;
-    analyzeSqlPerformance({ text, codeTokens, statements, scopes, callParameterMode }, diagnostics);
+    // HANA-PERF-013 reads the type of a converted column, resolved on first use.
+    let typeOfColumn: ReturnType<typeof columnTypeReader> | undefined;
+    const columnType: PerfContext['columnType'] = (...name) => (typeOfColumn ??= columnTypeReader(text, callees))(...name);
+    analyzeSqlPerformance({ text, codeTokens, statements, scopes, callParameterMode, columnType }, diagnostics);
     // HANA-PERF-020, HANA-LINT-009 (performance-rules.md §3, §4), with the sorted sources of other files
     analyzeRowOrder(
       { text, codeTokens, statements, scopes, viewQuery: ctx.embeddedQuery === 'view', ...(callees ? { source: callees } : {}) },
