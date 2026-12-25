@@ -224,7 +224,7 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
   let current: DrillStatement | null = null;
   /** The next token starts a statement. */
   let starting = true;
-  /** The token where a compound statement may open: the first of a statement, or the first after its annotations. */
+  /** The token where a compound statement may open: the first of a statement, or the first after its annotations and its label. */
   let opener = -1;
 
   const top = (): DrillBlock | undefined => open[open.length - 1];
@@ -270,6 +270,8 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
       opener = i;
     }
     if (opener === i && text === '@') opener = annotationEnd(code, i);
+    // the label of a loop: `l: LOOP`
+    if (opener === i && code[i + 1]?.text === ':' && /^(?:FOR|LOOP|WHILE)$/.test(code[i + 2]?.text ?? '')) opener = i + 2;
     // the action of an exit or continue handler is a statement: `DECLARE EXIT HANDLER FOR SQLEXCEPTION IF ...`
     const action = !!current && parens.length === 0 && isHandler(code, current.first) && code[i - 1].text !== 'HANDLER';
     const first = opener === i || (action && !blocks.some((b) => b.statement === current));
