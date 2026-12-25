@@ -1213,6 +1213,16 @@
       "description": "Keyword before `(` that introduces a parenthesized expression, subquery or clause, not a call argument list.",
       "context": "Previous word of `(` (HANA-SYN-023 paren classification)."
     },
+    "value-prev": {
+      "group": "context",
+      "const": "VALUE_PREV_WORDS",
+      "emit": [
+        "analyzer"
+      ],
+      "description": "Word that a value follows, in addition to the roles `column-slot-prev` and `paren-expression-prev`.",
+      "context": "Before a library call without `CALL` that starts a line: the call is an operand, not a new statement (HANA-SYN-025 item 2a).",
+      "source": "SAP HANA SQLScript Reference for SAP HANA Platform, \"EXEC\", \"EXECUTE IMMEDIATE\", \"CREATE PROCEDURE\" § Syntax (`<proc_default>`)"
+    },
     "fmt-join-starter": {
       "group": "context",
       "const": "JOIN_STARTERS",
@@ -1537,7 +1547,7 @@
     {"name": "DEC", "roles": ["type", "type-with-args"], "description": "Exact decimal number.", "syntax": ["DEC[(<p>[, <s>])]"]},
     {"name": "DECIMAL", "roles": ["type", "type-with-args"], "description": "Exact decimal number. `<p>` counts all digits and `<s>` the digits after the decimal point; without both, it is a decimal floating-point number.", "syntax": ["DECIMAL[(<p>[, <s>])]"]},
     {"name": "DECLARE", "roles": ["control-flow", "reserved", "sqlscript-statement-starter", "general-sql-root", "unambiguous-statement-start", "block-end-stop-prev", "statement-exit-word", "top-level-imperative", "body-statement-word", "body-typo-target"], "description": "Declares a local variable, table variable, cursor, condition or handler of a block. Scalar variables start as NULL unless given a value.", "syntax": ["DECLARE <name> [CONSTANT] <type> [NOT NULL] [{ DEFAULT | = } <value>]"]},
-    {"name": "DEFAULT", "roles": ["ddl", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "keyword-list-word", "non-alias", "json-call-clause", "json-column-trailing", "fmt-header-word", "fmt-keeps-next"], "description": "Value used when none is given.", "syntax": ["<column> <type> DEFAULT <value>"]},
+    {"name": "DEFAULT", "roles": ["ddl", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "keyword-list-word", "non-alias", "json-call-clause", "json-column-trailing", "value-prev", "fmt-header-word", "fmt-keeps-next"], "description": "Value used when none is given.", "syntax": ["<column> <type> DEFAULT <value>"]},
     {"name": "DEFERRED", "roles": ["clause-word"], "description": "Checks the foreign key only at commit instead of during each statement.", "syntax": ["INITIALLY DEFERRED"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Non-Heterogeneous Create Partition Clauses\" § <references_specification>, <constraint_check_time>"},
     {"name": "DEFINER", "roles": ["ddl"], "description": "The routine has the privileges of its creator, whoever calls it.", "syntax": ["SQL SECURITY DEFINER"]},
     {"name": "DELETE", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "name-equals-statement", "body-statement-word", "column-clause-modifier", "object-privilege", "merge-operation", "fmt-privilege-word"], "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.", "syntax": ["DELETE FROM <table> [WHERE <condition>]"]},
@@ -1599,7 +1609,7 @@
     {"name": "EXCEPTION", "roles": ["control-flow", "reserved", "fmt-privilege-word"], "description": "Reserved, but the SAP HANA guides document no syntax for it. Errors are caught with `DECLARE EXIT HANDLER FOR SQLEXCEPTION`."},
     {"name": "EXCHANGER", "roles": ["statement-noun", "grant-object-kind", "fmt-privilege-word"], "description": "Token exchanger: gets OAuth tokens for access to other services.", "syntax": ["CREATE TOKEN EXCHANGER <name> WITH URL '<url>' CLIENT ID '<id>'"]},
     {"name": "EXCLUDED", "roles": ["clause-word", "hierarchy-option"], "description": "Leaves the end value out of the validity interval of a temporal hierarchy.", "syntax": ["VALID FROM <column> EXCLUDED UNTIL <column>"]},
-    {"name": "EXEC", "roles": ["control-flow", "reserved", "sqlscript-statement-starter", "general-sql-root", "unambiguous-statement-start", "statement-exit-word", "body-statement-word"], "description": "Runs a SQL statement given as a string and returns no result set; `EXECUTE IMMEDIATE` returns it. Bind values with `USING` instead of concatenating them, to avoid SQL injection.", "syntax": ["EXEC '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"]},
+    {"name": "EXEC", "roles": ["control-flow", "reserved", "sqlscript-statement-starter", "general-sql-root", "unambiguous-statement-start", "statement-exit-word", "body-statement-word", "value-prev"], "description": "Runs a SQL statement given as a string and returns no result set; `EXECUTE IMMEDIATE` returns it. Bind values with `USING` instead of concatenating them, to avoid SQL injection.", "syntax": ["EXEC '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"]},
     {"name": "EXECUTE", "roles": ["control-flow", "sqlscript-statement-starter", "general-sql-root", "unambiguous-statement-start", "statement-exit-word", "body-statement-word", "object-privilege", "fmt-privilege-word"], "description": "Runs a SQL statement given as a string and returns its result sets. Bind values with `USING` instead of concatenating them, to avoid SQL injection. Also the privilege to run a routine.", "syntax": ["EXECUTE IMMEDIATE '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"]},
     {"name": "EXECUTION", "roles": ["sqlscript-keyword", "keyword", "fmt-begin-modifier"], "description": "Says how the statements of a block or loop run.", "syntax": ["BEGIN { SEQUENTIAL | PARALLEL } EXECUTION"]},
     {"name": "EXISTS", "roles": ["word-operator", "expr-prefix-word", "expr-infix-after-not", "special-call", "call-prefix-no-op", "paren-expression-prev", "fmt-non-value"], "description": "True when the subquery returns at least one row.", "syntax": ["[NOT] EXISTS (<subquery>)"]},
@@ -1701,7 +1711,7 @@
     {"name": "IGNORE", "roles": ["hierarchy-option", "call-infix-or-clause"]},
     {"name": "IGNORE_PLAN_CACHE", "roles": ["hint"], "description": "Compiles the statement again instead of using its plan cache entry, and adds no new entry.", "hintCategory": "Controlling Cache Behaviors", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Controlling Cache Behaviors; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Controlling Cache Behaviors"},
     {"name": "ILIKE", "roles": ["expr-infix-direct", "expr-infix-after-not"]},
-    {"name": "IMMEDIATE", "roles": ["clause-word", "keyword"], "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.", "syntax": ["EXECUTE IMMEDIATE '<statement>'", "INITIALLY IMMEDIATE"]},
+    {"name": "IMMEDIATE", "roles": ["clause-word", "keyword", "value-prev"], "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.", "syntax": ["EXECUTE IMMEDIATE '<statement>'", "INITIALLY IMMEDIATE"]},
     {"name": "IMPORT", "roles": ["sql-statement-starter", "general-sql-root", "fmt-statement-verb", "fmt-privilege-word"]},
     {"name": "IN", "roles": ["ddl", "word-operator", "reserved", "block-end-stop-prev", "param-mode", "column-clause-modifier", "regexpr-clause", "comparison-word", "select-prefix-op", "expr-infix-direct", "expr-infix-after-not", "call-infix-or-clause", "fmt-non-value"], "description": "Tests whether a value is in a list or subquery. Before a parameter, marks it as input.", "syntax": ["<expression> [NOT] IN (<list or subquery>)", "IN <param> <type>"]},
     {"name": "INCREMENT", "roles": ["clause-word"], "description": "Step between two numbers of a sequence or two points of a series.", "syntax": ["INCREMENT BY <n>"]},
