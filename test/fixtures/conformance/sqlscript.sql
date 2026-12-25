@@ -1040,6 +1040,26 @@ DO BEGIN
   END IF;
 END;
 
+-- @case a loop or a branch on the line of the block modifier
+DO BEGIN
+  DECLARE n INT = 6;
+  IF :n = 6 THEN SEQUENTIAL EXECUTION WHILE :n > 0 DO
+      n = :n - 1;
+    END WHILE;
+  ELSE SEQUENTIAL EXECUTION LOOP
+      BREAK;
+    END LOOP;
+  END IF;
+  BEGIN SEQUENTIAL EXECUTION FOR i IN 1..3 DO
+      n = :n + :i;
+    END FOR;
+  END;
+  BEGIN AUTONOMOUS TRANSACTION IF :n > 5 THEN
+      INSERT INTO parcel_log VALUES (:n);
+    END IF;
+  END;
+END;
+
 -- @case DO with its default language
 DO (IN iv_min INT => 5) LANGUAGE SQLSCRIPT
 BEGIN

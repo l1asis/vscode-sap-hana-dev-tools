@@ -1025,6 +1025,67 @@ test('HANA-SYN-020/025/029: a compound statement after a missing semicolon opens
   }
 });
 
+test('HANA-SYN-020/021/024/025: a compound statement after a block modifier', () => {
+  const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n${s}\n  n = 9;\nEND;`;
+  const diags = (s: string): Array<[string, string]> => {
+    const text = body(s);
+    return syntaxDiags('hanasql', text).map((d) => [d.ruleId, text.slice(d.start, d.end)]);
+  };
+  const statements = [
+    'IF :n > 0 THEN n = 1; ELSE n = 2; END IF;',
+    'WHILE :n < 3 DO n = :n + 1; IF :n = 2 THEN BREAK; END IF; END WHILE;',
+    'FOR i IN 1..2 DO n = :i; CONTINUE; END FOR;',
+    'LOOP BREAK; END LOOP;',
+  ];
+  /** `s` on the line of the modifier, on the next line, and after a comment. */
+  const separators = [' ', '\n    ', ' /* one by one */ '];
+
+  for (const [open, close] of [
+    ['BEGIN SEQUENTIAL EXECUTION', 'END;'],
+    ['BEGIN PARALLEL EXECUTION', 'END;'],
+    ['BEGIN AUTONOMOUS TRANSACTION', 'END;'],
+    ['begin sequential execution', 'end;'],
+    ['IF :n = 0 THEN SEQUENTIAL EXECUTION', 'END IF;'],
+    ['IF :n = 0 THEN n = 1; ELSEIF :n = 1 THEN SEQUENTIAL EXECUTION', 'END IF;'],
+    ['IF :n = 0 THEN n = 1; ELSE SEQUENTIAL EXECUTION', 'END IF;'],
+    ['FOR j IN 1..2 DO SEQUENTIAL EXECUTION', 'END FOR;'],
+    ['WHILE :n < 9 DO SEQUENTIAL EXECUTION', 'END WHILE;'],
+    ['LOOP SEQUENTIAL EXECUTION', 'END LOOP;'],
+  ]) {
+    for (const statement of statements) {
+      for (const sep of separators) {
+        const s = `  ${open}${sep}${statement}\n  ${close}`;
+        assert.deepEqual(diags(s), [], s);
+      }
+    }
+  }
+
+  // Mistakes are reported as after a plain `BEGIN`: a wrong closer, no closer, no `THEN`, no operand, a misspelled word
+  for (const [statement, expected] of [
+    ['FOR i IN 1..3 DO n = :i; END WHILE;', [['HANA-SYN-020', 'END WHILE']]],
+    ['FOR i IN 1..3 DO n = :i;', [['HANA-SYN-020', 'END']]],
+    ['n = 1; END FOR;', [['HANA-SYN-020', 'END FOR']]],
+    ['IF :n > 1 n = 1; END IF;', [['HANA-SYN-025', '1']]],
+    ['IF :n > THEN n = 1; END IF;', [['HANA-SYN-024', '>']]],
+    ['WHLE :n < 3 DO n = 1; END WHILE;', [['HANA-SYN-021', 'WHLE'], ['HANA-SYN-020', 'END WHILE']]],
+  ] as Array<[string, Array<[string, string]>]>) {
+    for (const open of ['BEGIN', 'BEGIN SEQUENTIAL EXECUTION', 'BEGIN PARALLEL EXECUTION', 'BEGIN AUTONOMOUS TRANSACTION']) {
+      assert.deepEqual(diags(`  ${open} ${statement}\n  END;`), expected, `${open} ${statement}`);
+    }
+  }
+  assert.deepEqual(diags('  IF :n = 0 THEN SEQUENTIAL EXECUTION FOR i IN 1..3 DO n = :i; END LOOP;\n  END IF;'), [['HANA-SYN-020', 'END LOOP']]);
+
+  // A modifier that only `BEGIN` takes is one error, and the statement after it none
+  for (const statement of [...statements, 'n = 1;']) {
+    for (const sep of separators) {
+      assert.deepEqual(diags(`  IF :n = 0 THEN PARALLEL EXECUTION${sep}${statement}\n  END IF;`), [['HANA-SYN-028', 'PARALLEL']], statement);
+      assert.deepEqual(diags(`  FOR j IN 1..2 DO AUTONOMOUS TRANSACTION${sep}${statement}\n  END FOR;`), [['HANA-SYN-028', 'AUTONOMOUS']], statement);
+    }
+  }
+  // One word of a modifier is none
+  assert.deepEqual(diags('  n = 1 execution IF :n > 0 THEN n = 2; END IF;').filter(([rule]) => rule === 'HANA-SYN-020'), [['HANA-SYN-020', 'END IF']]);
+});
+
 test('HANA-SYN-020/025: a compound statement as the action of an exception handler', () => {
   const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n  DECLARE e CONDITION FOR SQL_ERROR_CODE 10001;\n${s}\n  n = 9;\nEND;`;
   /** `[rule, token, fixed text]` of every diagnostic. */

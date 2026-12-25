@@ -115,6 +115,10 @@ test('block snippets: offered after every compound boundary', () => {
   assert.ok(snippets(proc('  LOOP\n    b|\n  END LOOP;')).includes('BEGIN … END'));
   assert.ok(snippets(proc('  BEGIN AUTONOMOUS TRANSACTION\n    i|\n  END;')).includes('IF … END IF'));
   assert.ok(snippets(proc('  FOR i IN 1..3 DO SEQUENTIAL EXECUTION\n    i|\n  END FOR;')).includes('IF … END IF'));
+  assert.ok(snippets(proc('  IF a > 0 THEN SEQUENTIAL EXECUTION\n    w|\n  END IF;')).includes('WHILE … END WHILE'));
+  assert.ok(snippets(proc('  IF a > 0 THEN\n    x = 1;\n  ELSE SEQUENTIAL EXECUTION\n    w|\n  END IF;')).includes('WHILE … END WHILE'));
+  // A modifier that is not complete is no boundary
+  assert.deepEqual(snippets(proc('  BEGIN SEQUENTIAL\n    i|\n  END;')), []);
   // After a closed block
   assert.ok(snippets(proc('  IF a > 0 THEN\n    x = 1;\n  END IF;\n  i|')).includes('IF … END IF'));
 });
