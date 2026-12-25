@@ -218,6 +218,23 @@ test('DELETE: WHERE', () => {
   assert.deepEqual(names('DELETE FROM stock PARTITION (2) WHERE nr = 1 WITH HINT (NO_CS_JOIN);'), ['nr']);
 });
 
+test('the filter of an association path reads the entity that the association leads to', () => {
+  silent(
+    'SELECT id, item[ ( price > 5 ) ].title AS t, "ITEM"[title = \'x\']."STOCK"[quantity > 1].id AS s FROM "app::orders";',
+    'SELECT o.item[price > 5 AND o2 = 1].title AS t FROM "app::orders" AS o;'
+  );
+  // the names around the filter, and a subquery in it
+  assert.deepEqual(names('SELECT nr, item[price > 5].title AS t, amout FROM "app::orders" WHERE itm = 1;'), ['nr', 'amout', 'itm']);
+  assert.deepEqual(names('SELECT item[id IN (SELECT nr FROM stock)].title AS t FROM "app::orders";'), ['nr']);
+});
+
+test('MERGE INTO: a join after USING', () => {
+  const merge = (on: string): string =>
+    `MERGE INTO "app::orders" AS o USING "app::items" AS i INNER JOIN stock AS s ON s.id = i.id ON ${on} WHEN MATCHED AND i.price > 1 THEN UPDATE SET o.amount = CASE WHEN 1 = 1 THEN s.quantity ELSE 0 END;`;
+  silent(merge('o.item_id = i.id AND s.quantity > 0'), merge('o.item_id = s.id'));
+  assert.deepEqual(names(merge('o.itm_id = i.id AND s.qty > 0 AND title = amout')), ['itm_id', 'qty', 'amout']);
+});
+
 test('MERGE INTO: the ON condition over both tables, the columns of the changed table in its branches', () => {
   const merge = (on: string, branches: string): string => `MERGE INTO "app::orders" AS o USING "app::items" AS i ON ${on} ${branches};`;
   assert.deepEqual(findings(merge('o.item_id = i.id AND o.nr = i.nmb AND x = 1', 'WHEN MATCHED THEN DELETE')), [

@@ -32,8 +32,8 @@
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | `HANA-PERF-001` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Deprecated `CE_*` calculation engine plan operators instead of standard SQL. |
 | `HANA-PERF-002` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Mixing `CE_*` operators and plain SQL queries in the same procedure/block. |
-| `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Imperative cursor iteration (`FOR ... AS <cursor>` / `OPEN` / `FETCH`) instead of set-based SQL. |
-| `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | Yes | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
+| `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | A loop over the rows of a cursor (`FOR ... AS <cursor>`, `FETCH` in a loop) instead of set-based SQL. |
+| `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | Yes | `SELECT *` on a table, view or table function inside stored logic disables column-store projection pushdown and risks schema drift. |
 | `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) on a table inside a `FOR`, `WHILE` or `LOOP` loop. |
 | `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` / `USE_OF_WITH_HINT_CLAUSE` / `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Dynamic SQL, DDL or a `WITH HINT` clause disables static plan compilation and parallel optimization; `COMMIT` / `ROLLBACK` in dynamic SQL. |
 | `HANA-PERF-007` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Inefficient `SELECT COUNT(*)` / `CARDINALITY(:tab)` / `CARDINALITY(ARRAY_AGG(:tab.col))` or debug `TRACE(:tab)` in production logic. |
@@ -68,7 +68,7 @@
 | `HANA-PERF-106` | `Information` | `checkFilterPushdownOnRankNode` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Rank or window function node below a filter without _Allow Filter Push Down_. |
 | `HANA-PERF-107` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Node with several consumers below a filter without _Ignore Multiple Outputs for Filter_. |
 | `HANA-PERF-108` | `Information` | `checkExpressions` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Calculated column or node filter written in the column engine expression language. |
-| `HANA-LINT-001` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | Yes | Empty or non-rethrowing `DECLARE EXIT HANDLER FOR SQLEXCEPTION` silently swallows database errors. |
+| `HANA-LINT-001` | `Warning` / `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | Yes | Empty or non-rethrowing `DECLARE EXIT HANDLER FOR SQLEXCEPTION` silently swallows database errors. |
 | `HANA-LINT-002` | `Information` | `ROW_COUNT_AFTER_SELECT` / `ROW_COUNT_AFTER_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure` | No | `COMMIT` between the changes of a procedure without a handler, or unreliable `::ROWCOUNT` usage. |
 | `HANA-LINT-003` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | `SELECT ... INTO <scalar>` that can raise _no data found_ (error 1299). |
 | `HANA-LINT-004` | `Warning` | `USE_OF_UNASSIGNED_SCALAR_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Declared scalar variable read but never assigned. |
@@ -169,8 +169,10 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 ### `HANA-PERF-003` Imperative Cursor Loops Over Result Sets
 - **Severity:** `Warning`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
-- **AST / Lexical Trigger:**
-  - `DECLARE CURSOR <name> [ ( ... ) ] FOR <select_stmt>` (or `CURSOR <name> ... FOR` between `AS` and `BEGIN`) followed by `FOR <row> AS <name> DO ... END FOR;` OR `OPEN <name>; ... FETCH <name> INTO ...`.
+- **AST / Lexical Trigger:** a loop that reads the rows of a cursor one by one, reported once:
+  - `FOR <row> AS <cursor> [( ... )] DO`, at its first three tokens;
+  - the first `FETCH <cursor> INTO ...` in the body of a `WHILE`, `FOR` or `LOOP`, at its first three tokens.
+- **Not reported:** `DECLARE CURSOR`, `OPEN`, `CLOSE`, and a `FETCH` outside a loop. A cursor that is opened to read or lock one row (`FOR UPDATE`) iterates over nothing, and the declaration of a cursor that a loop reads would only repeat the finding on the loop.
 - **Diagnostic Message:** `Cursor iteration processes rows sequentially on the SQLScript engine instead of using parallel set-based SQL operators.`
 - **Auto-Fix / QuickFix:** None (semantic aggregation/update/insert rewrites depend on control flow; diagnostic message provides canonical set-based pattern hint).
 
@@ -180,7 +182,8 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 - **Severity:** `Warning`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview`
 - **AST / Lexical Trigger:**
-  - `SELECT` projection list contains `*` or `<alias>.*` at top level of a `SELECT` statement outside `COUNT(*)`, scalar `EXISTS (SELECT * ...)`, or generated `CE_UNION_ALL` / internal subqueries where `SELECT *` is exempted when matching `EXISTS`.
+  - `SELECT` projection list contains `*` or `<alias>.*` at top level of a `SELECT` statement outside `COUNT(*)` and scalar `EXISTS (SELECT * ...)`, and the `*` stands for the columns of a table, view, synonym or function.
+- **Not reported:** a `*` that only stands for the columns of table variables (`:lt`), subqueries in the `FROM` clause and `WITH` queries. The text itself, or the type of a parameter, lists these columns, so the `*` reads no column that nobody asked for, and a table that changes does not change it. `SELECT * FROM :lt_a UNION ALL SELECT * FROM :lt_b` is the usual way to combine table variables. A `*` in such a subquery is checked on its own. `<alias>.*` is judged by the source it names, `*` by all sources of its `FROM` clause; a `FROM` clause that does not read, and one that names a table variable without `:`, are reported as before.
 - **Diagnostic Message:** `Avoid 'SELECT *' in stored procedures and views. Enumerate explicit columns to reduce column-store materialization and prevent schema-evolution breaks.`
 - **Diagnostic Range:** from the `SELECT` to the first star item of its list, so the range ends at the `*` it reports. A list with several star items is reported once, at the first.
 - **Auto-Fix / QuickFix:** preferred (`sql-intellisense.md` §12.2). On a list with several star items that can all be expanded, `Expand all * into columns` replaces every one of them, which clears the warning for the list. Otherwise `Expand * into columns` replaces the reported `*` or `<alias>.*` with the columns it stands for, with the edits of the refactor of the same name; a star item after it is reported by the next analysis. The columns come from the workspace schema index, table variables and table parameters, `WITH` queries and derived tables. It is offered from any position in the diagnostic's range, only when every column is known (`sql-intellisense.md` §12.3) and while `hanasql.sql.enableIntelliSense` is on. The analyzer reports the diagnostic without a fix; the code action provider of the expansion computes the fix when actions are requested. The suppression QuickFixes (`rule-suppression.md` §5) are offered as for every rule.
@@ -251,7 +254,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 - **Severity:** `Information`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`
 - **AST / Lexical Trigger:**
-  1. `SELECT COUNT(*) INTO <var> FROM :<tabvar>;` or `<var> = CARDINALITY(:<tabvar>);` -> recommend `RECORD_COUNT(:<tabvar>)` / `IS_EMPTY(:<tabvar>)`. `CARDINALITY(:<v>)` is not reported when the document declares `<v>` as an `ARRAY`: `CARDINALITY` is the size function of arrays.
+  1. `SELECT COUNT(*) INTO <var> FROM :<tabvar>;` or `<var> = CARDINALITY(:<tabvar>);` -> recommend `RECORD_COUNT(:<tabvar>)` / `IS_EMPTY(:<tabvar>)`. The query counts all rows of the table variable: `COUNT(*)` is its only select item, `:<tabvar>`, with or without an alias, its only source, and no other clause follows. With a `WHERE`, a join or a `GROUP BY` it counts something that `RECORD_COUNT` does not. `CARDINALITY(:<v>)` is not reported when the document declares `<v>` as an `ARRAY`: `CARDINALITY` is the size function of arrays.
   2. `CARDINALITY(ARRAY_AGG(:<tabvar>.<col>))`: the guide ranks it between `COUNT(*)` (a query) and `RECORD_COUNT` (no copy), because it first copies a column into an array.
   3. `<out> = TRACE(:<tabvar>);` -> temporary trace operator has significant runtime overhead (SAP HANA SQLScript Reference for SAP HANA Platform, "TRACE").
 - **Diagnostic Message:**
@@ -436,8 +439,10 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Inserting Table Variables into Other Table Variables", "MAP_MERGE Operator"
 
 - **Severity:** `Warning`
-- **AST / Lexical Trigger:** inside `FOR ... DO` / `WHILE ... DO`, an assignment `<v> = <query>` whose query contains `UNION` (with or without `ALL`) at its top level and reads `:<v>` itself.
-- **Diagnostic Span & Message:** `<v> = … UNION`. `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE.`
+- **AST / Lexical Trigger:** inside `FOR ... DO` / `WHILE ... DO`, an assignment `<v> = <query>` whose query contains `UNION` (with or without `ALL`) at its top level, and one of whose branches is `SELECT [DISTINCT] <columns> FROM :<v>`, in parentheses or not, with `*` or a list of columns and without any other clause: the rows of `<v>` stay, and the other branches add to them. A branch that reads `:<v>` in a join, with a `WHERE` or in an expression computes rows from it, which `INSERT` cannot do.
+- **Diagnostic Span & Message:** `<v> = … UNION`.
+  - `UNION ALL`: `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE.`
+  - with a `UNION` without `ALL`, or `DISTINCT` in that branch: `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE. Both keep duplicates: remove them once, after the loop.`
 - **QuickFix:** `Replace with ':<v>.INSERT(:<rows>)'` (preferred), only for the exact forms `<v> = SELECT * FROM :<rows> UNION ALL SELECT * FROM :<v>` and `<v> = SELECT * FROM :<v> UNION ALL SELECT * FROM :<rows>`. A `UNION` without `ALL` also drops duplicates, so it gets no QuickFix. The `INSERT` table variable operator needs matching column types `[XSA]` `[HDI]` `[CLOUD]` (SAP HANA 2.0).
   - **Before:**
 
@@ -521,8 +526,10 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 - **Severity:** `Information`
 - **SAP Code Analyzer ID:** `SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE`
-- **AST / Lexical Trigger:** a `[CREATE] FUNCTION` whose `RETURNS` is followed by a named scalar output (`RETURNS <name> <type>`), and every `SELECT` word in its body. `RETURNS TABLE (...)` and `RETURNS <table_type>` (followed by `LANGUAGE`, `SQL`, `AS`, `READS`, `DETERMINISTIC`, `WITH`, `DEFAULT` or `BEGIN`) are table functions and not reported.
-- **Diagnostic Span & Message:** `SELECT`. `Scalar function runs a SELECT. Read tables in a table function or procedure instead.`
+- **AST / Lexical Trigger:** a `[CREATE] FUNCTION` whose `RETURNS` is followed by a named scalar output (`RETURNS <name> <type>`), and each statement of its body that has a `SELECT`: one finding, on the first `SELECT`, whatever subqueries and set operations the statement has. `RETURNS TABLE (...)` and `RETURNS <table_type>` (followed by `LANGUAGE`, `SQL`, `AS`, `READS`, `DETERMINISTIC`, `WITH`, `DEFAULT` or `BEGIN`) are table functions and not reported.
+- **Diagnostic Span & Message:** `SELECT`.
+  - `Scalar function runs a SELECT. Read tables in a table function or procedure instead.`
+  - when every `FROM` of the statement reads `DUMMY`: `This SELECT reads no table, but runs as a query on every call of the function. Assign the value directly: <name> = <expression>;`
 - **QuickFix:** none.
 
 ---
@@ -921,14 +928,21 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 ## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012`)
 
 ### `HANA-LINT-001` Swallowed Exception in `DECLARE EXIT HANDLER`
-- **Severity:** `Warning`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "DECLARE EXIT HANDLER", "Exception Handling Examples", "SIGNAL and RESIGNAL"
+
+- **Severity:** `Warning`; `Information` when the handler hands the error to the caller
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdblibrary`
 - **AST / Lexical Trigger:**
-  - `DECLARE EXIT HANDLER FOR { SQLEXCEPTION | SQL_ERROR_CODE <n> | <cond> }` whose handler body is:
+  - `DECLARE EXIT HANDLER FOR SQLEXCEPTION` whose handler body is:
     - An empty `BEGIN END;` block (optionally containing only comments), OR
     - A single `BEGIN ... END;` (or one statement, an `IF` or a loop up to its `END`) that performs logging/assignment (`::SQL_ERROR_CODE`, `::SQL_ERROR_MESSAGE`, `INSERT`) without containing `RESIGNAL;` or `SIGNAL ...;`.
-- **Diagnostic Message:** `'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.`
-- **Auto-Fix / QuickFix:**
+  - **Handed to the caller:** the handler writes an `OUT` or `INOUT` parameter of the routine (`ov_code = ::SQL_ERROR_CODE;`, an `INTO` list), or returns a result set (a `SELECT` statement without `INTO`). The caller can see the error, as in the examples of the guide, but must look for it: the `CALL` itself succeeds.
+- **Not reported:** a handler that names only certain errors, `SQL_ERROR_CODE <n>` or the conditions of a `DECLARE <name> CONDITION`. It expects these errors and handles them, and every other error still reaches the caller.
+- **Diagnostic Message:**
+  - `'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.`
+  - handed to the caller: `The caller gets this error only as a value: the CALL succeeds, and changes made before the error stay unless the handler rolls them back. Add RESIGNAL when the caller must not go on.`
+- **Auto-Fix / QuickFix** (preferred only for the `Warning`, as an interface may rely on the returned value):
   Insert `RESIGNAL;` before `END;` inside `BEGIN ... END;` (or wrap a handler without a block, an `IF` or a loop as a whole, in `BEGIN ... RESIGNAL; END;`).
   - **Before:**
     ```sql
@@ -962,7 +976,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
      - **Before and after:** in the order of the text, or anywhere in a loop around both. Two branches of one `IF` do not follow each other, and nothing follows a `RETURN`, `SIGNAL` or `RESIGNAL` that the `COMMIT` or the change always leads to.
      - **Not read:** `BEGIN AUTONOMOUS TRANSACTION` blocks, which have a transaction of their own; the changes and commits of called procedures; and the members of a `.hdblibrary`.
      - At most one finding per procedure, on its first such `COMMIT`.
-  2. `::ROWCOUNT` system variable read directly after a `SELECT` or `EXEC` / `EXECUTE IMMEDIATE` statement (SAP Code Analyzer notes `::ROWCOUNT` after `SELECT` or dynamic SQL returns unreliable row counts across plans).
+  2. `::ROWCOUNT` system variable read after a `SELECT` or `EXEC` / `EXECUTE IMMEDIATE` statement without a DML statement between them. An assignment between them does not change `::ROWCOUNT` (SAP Code Analyzer notes `::ROWCOUNT` after `SELECT` or dynamic SQL returns unreliable row counts across plans).
 - **Diagnostic Message:**
   - `COMMIT` between changes: `An error after this COMMIT leaves the work of the procedure half done: the rollback does not undo what is committed. Declare an EXIT HANDLER FOR SQLEXCEPTION, or commit once at the end.`
   - `::ROWCOUNT` after a `SELECT`: `Use of ::ROWCOUNT after SELECT may yield unreliable counts.`
@@ -989,8 +1003,8 @@ END;
 - **AST / Lexical Trigger:** a statement that starts with `SELECT` inside a body and has `INTO` at its top level before `FROM` (the scalar form `SELECT <list> INTO <vars> [DEFAULT <exprs>] FROM ...`). It is **not** reported when:
   - `DEFAULT` follows the `INTO` targets;
   - `FROM` reads `DUMMY` (`DUMMY` or `SYS.DUMMY`);
-  - every select-list item is a call of an aggregate function (`builtin-functions.json` category `aggregate`, generated set `AGGREGATE_FUNCTIONS`) and there is no top-level `GROUP BY`: such a query always returns one row;
-  - the scope declares a handler or condition for `SQL_ERROR_CODE 1299` or an `EXIT HANDLER FOR SQLEXCEPTION`;
+  - a select-list item calls an aggregate function (`builtin-functions.json` category `aggregate`, generated set `AGGREGATE_FUNCTIONS`), alone or inside an expression (`IFNULL(MAX(pos), 0) + 1`), but not as a window function (`OVER`) or in a subquery, and there is no top-level `GROUP BY` or `HAVING`: such a query always returns one row;
+  - the scope declares a handler or condition for `SQL_ERROR_CODE 1299`, or an `EXIT HANDLER` or `CONTINUE HANDLER` for `SQLEXCEPTION`;
   - the query reads `FROM :<t>` and the scope calls `IS_EMPTY(:<t>)`;
   - an `INTO` target is declared in the scope as a table, array or with `LIKE :<table>`.
 - **Diagnostic Span & Message:** `SELECT` … `INTO`. `SELECT INTO raises 'no data found' (SQL error 1299) when the query returns no row. Add a DEFAULT clause, check the source with IS_EMPTY, or declare a handler for SQL_ERROR_CODE 1299.`
@@ -1011,7 +1025,8 @@ END;
   - a bare `<name>` anywhere else: an assignment target, an `INTO` target, a whole argument of `CALL`, `FOR <name> IN`, `FETCH ... INTO`. A whole `CALL` argument that binds a known `IN` parameter (the callee lookup below) is a read instead: the parameter only receives a value, and for a table parameter a bare name names a database table;
   - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter. The parameter comes from the callee lookup of `HANA-LINT-410` (`type-rules.md` §11.2: a procedure of the same file, then the workspace schema index). An `OUT` or `INOUT` parameter writes the variable; a callee or parameter that is not certain may write it.
 
-  An argument that is an expression (`:<name> + 1`) stays a read. Whether the callee fills its `OUT` parameter is not checked at the call: `HANA-LINT-007` reports that in the callee. Declarations of `CURSOR`, `CONDITION`, handlers, `CONSTANT`, `TABLE`, `ARRAY` and `LIKE :<table>` are skipped.
+  An argument that is an expression (`:<name> + 1`) stays a read. Whether the callee fills its `OUT` parameter is not checked at the call: `HANA-LINT-007` reports that in the callee. Declarations of `CURSOR`, `CONDITION`, handlers, `CONSTANT`, `TABLE`, `ARRAY`, `LIKE :<table>` and of a user-defined type (`lt_items "app::tt_items"`), which is a table type and starts empty, are skipped.
+- **Names:** an unquoted name is stored in upper case, so `lv_day`, `:LV_DAY` and `"LV_DAY"` are the same variable, and `"lv_day"` is another one. `HANA-LINT-005`, `006` and `007` compare names the same way.
 - **Rationale:** an unassigned variable keeps an undefined default. SAP's analyzer follows the control flow; this subset (never assigned at all) needs none and gives no false positives on branches.
 - **Diagnostic Span & Message:** the variable name in its `DECLARE`. `Variable '<name>' is read but never assigned. Assign it, or declare it with a default value.`
 - **QuickFix:** `Initialize '<name>' with NULL` (preferred, only for a single-name declaration): inserts ` = NULL` before the closing `;`.
@@ -1039,7 +1054,7 @@ END;
 - **Routines checked:** every `PROCEDURE` / `FUNCTION` header with a `BEGIN ... END` body: `CREATE [OR REPLACE] PROCEDURE | FUNCTION`, a headerless HDI definition, and a `.hdblibrary` member (`PUBLIC | PRIVATE PROCEDURE | FUNCTION`; the header rules `HANA-SEC-003` / `004` and `HANA-MIG-010` still apply to the library, not to each member, and `HANA-LINT-002` to neither). Skipped: `HEADER ONLY` declarations, `VIRTUAL` routines, `AS BUILTIN` system interfaces, a `LANGUAGE` other than `SQLSCRIPT` (an `R` procedure body is not SQLScript), a body that contains a `...` / `…` placeholder (a documentation excerpt, not deployable code), `DO (...)` block parameters (bound by the caller of the block), and the `RETURNS` variables of a scalar function.
 - **Scope end:** the `END` that closes the body's `BEGIN`. Each `END` closes the innermost open `BEGIN` or `CASE` (`CASE ... END` expressions, `CASE ... END CASE` statements); `END IF`, `END FOR`, `END WHILE` and `END LOOP` close neither.
 - **Parameter list:** `( <parameter> {, <parameter>} )`, split at top-level commas. A parameter is `{@<pragma>(...)} [IN | OUT | INOUT] <name> <type> [DEFAULT <value> | DEFAULT EMPTY]`; leading pragmas are skipped and the mode defaults to `IN`. A function parameter is always `IN`. The any-table type `TABLE(...)` is a type, not a placeholder.
-- **AST / Lexical Trigger:** an `IN` or `INOUT` parameter whose name never occurs in the routine's scope (as in `HANA-LINT-004`: the declarations between `AS` and `BEGIN` and the body), neither bare (a word not preceded by `.`) nor as `:<name>`, and is not found as a whole word in a string literal of the scope (dynamic SQL). An unquoted name compares case-insensitively; a quoted name (`"ivValue"`, read as `:"ivValue"`) compares exactly. A reserved word used as an unquoted parameter name is skipped: `syntax-rules.md` `HANA-SYN-045` reports it.
+- **AST / Lexical Trigger:** an `IN` or `INOUT` parameter whose name never occurs in the routine's scope (as in `HANA-LINT-004`: the declarations between `AS` and `BEGIN` and the body), neither bare (a word not preceded by `.`) nor as `:<name>`, and is not found as a whole word in a string literal of the scope (dynamic SQL). Names compare as in `HANA-LINT-004`. A reserved word used as an unquoted parameter name is skipped: `syntax-rules.md` `HANA-SYN-045` reports it.
 - **Rationale:** an unused input is usually left over from a refactoring, or a sign that the body ignores a filter the caller expects it to apply.
 - **Diagnostic Span & Message:** the parameter name. `Parameter '<name>' is never used.`
 - **QuickFix:** none. Removing a parameter changes the signature, and every caller (and positional `CALL` arguments, `HANA-PERF-018`) would break. A parameter that a fixed interface requires is suppressed with a pragma instead.
@@ -1057,7 +1072,7 @@ END;
 - **AST / Lexical Trigger:** an `OUT` parameter (scalar or table) without `DEFAULT EMPTY` that is never written in the routine's scope. These count as a possible write:
   - a bare occurrence, as in `HANA-LINT-004`: an assignment target (`ov_n = ...;`, `et_rows = SELECT ...;`), an `INTO` target, a whole argument of `CALL` that binds no known `IN` parameter, an element assignment (`ov_arr[1] = ...`);
   - a table modification through `:<name>`: `:<name>[.(<columns>)].INSERT | UPDATE | DELETE(...)`, and the target of `INSERT INTO :<name>`, `UPDATE :<name>`, `DELETE FROM :<name>`;
-  - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter: a table output can be passed on to a nested procedure's output parameter this way. The parameter comes from the callee lookup, as in `HANA-LINT-004`; a callee or parameter that is not certain may write it.
+  - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter: a table output can be passed on to a nested procedure's output parameter this way. The parameter comes from the callee lookup, as in `HANA-LINT-004`; a callee or parameter that is not certain may write it. The procedure may be a member of a library, with a quoted name or not (`CALL app_lib:"read"(:iv_id, :et_rows)`).
 
   Other reads (`:<name>`) do not count, a `:<name>` argument bound to a known `IN` parameter included. Not reported when the name is found as a whole word in a string literal of the scope.
 - **Rationale:** the caller binds an output that the body never fills, which is almost always a missing assignment in one of the code paths or a leftover from a signature change. For a table output SAP HANA rejects the `CREATE` with an error that the parameter is not assigned; `DEFAULT EMPTY` is the declared way to return an empty table, so such a parameter is not reported.
@@ -1097,6 +1112,8 @@ END;
   - a bare name in a SQL statement that also reads the variable as `:<name>` (`WHERE country = :country`), or that writes it with `SELECT ... INTO` (`SELECT name INTO name FROM t`): the bare name is the column;
   - a bare name in a SQL statement that is a library variable or a transition row or table (row 10): its declaration is away from the statement, and columns and aliases often share the name (`WHERE status = 1`, `SELECT n.id FROM orders n`);
   - the name of a common table expression, where `sql-intellisense.md` §8.3 sees one (`WITH it AS (...) SELECT it.id FROM it`): it names the query, not the variable. In its own query it still names a database table (`WITH it AS (SELECT * FROM it)`);
+  - a bare name in a SQL statement that qualifies another name (`r.price`, with a variable `r` and a table `r` or a loop row `r`): it names a table, an alias or the row, never the value of the variable;
+  - a bare name in a query, an `UPDATE` or a `DELETE` that is certainly a column: a table that the query reads, or one around a subquery, has a column of that name (`type-rules.md` §16.2, *Columns of a table*; with the workspace schema index also for the tables of other files). `SELECT id, status FROM orders` reads the column, whether or not a variable `status` exists. The name is still reported when it is compared with itself (`WHERE status = status`, `WHERE o.status = status`): the condition holds for every row that has a value, so one side was meant to be the variable;
   - a bare name in `ORDER BY`, `GROUP BY` or `PARTITION BY`, and inside the parentheses of `MAP_MERGE` / `MAP_REDUCE` (mapper outputs);
   - a table position in a statement that writes the same table variable (`lt = SELECT * FROM lt`): it fills the variable from the table of that name. A declaration is no such write: a table parameter or transition table named without `:` in the first statement of a body is reported (`CREATE FUNCTION f (IN it TABLE (id INT)) ... BEGIN RETURN SELECT id FROM it; END`).
 - **Rationale:** in a SQL statement a column of the same name wins silently, and a table variable without `:` after `FROM` reads a table. Both compile and return other data than intended. In imperative code a bare read is unambiguous, so `all` is a style choice.

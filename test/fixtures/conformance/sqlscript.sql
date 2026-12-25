@@ -1062,3 +1062,10 @@ END;
 
 -- @case a data provisioning task is started
 START TASK "LOGISTICS"."load_parcels" ASYNC ('region' => '''EU''');
+
+-- @case scalar function with a quoted return name
+CREATE FUNCTION f_escape (IN "question" NVARCHAR(5000)) RETURNS "escapedText" NVARCHAR(5000)
+LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS
+BEGIN
+  "escapedText" = ESCAPE_SINGLE_QUOTES(:"question");
+END;

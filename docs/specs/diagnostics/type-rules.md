@@ -183,7 +183,7 @@ END;
 
 ### `HANA-LINT-405` — Undeclared Variable
 
-- **Facts:** a scalar, array or row variable needs a `DECLARE` (or a parameter, a declaration between `AS` and `BEGIN`, a `FOR` loop variable) before a routine assigns it; SAP HANA rejects an identifier that is not declared (`ERR_SQLSCRIPT_ID_NOT_DECLARED`). A table variable needs no declaration: its first assignment from a table declares it.
+- **Facts:** a scalar, array or row variable needs a `DECLARE` (or a parameter, a named return value of a scalar function, quoted or not, a declaration between `AS` and `BEGIN`, a `FOR` loop variable) before a routine assigns it; SAP HANA rejects an identifier that is not declared (`ERR_SQLSCRIPT_ID_NOT_DECLARED`). A table variable needs no declaration: its first assignment from a table declares it.
 - **Trigger (assignment):** `<name> = <value>;` or `<name> := <value>;`, also to an array element (`<name>[<i>] = ...`), where no symbol of that name is visible (`sql-intellisense.md` §8.2: parameters, declarations of the enclosing blocks, loop variables, implicit table variables declared before), and the value cannot be a table: anything but
   - a query, a table expression (`CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`) or a table function of the catalog (`builtin-functions.json` kind `table-function` or a `TABLE` return type, generated as `TABLE_FUNCTIONS`);
   - a single name, with or without `:` (`lt2 = :lt1;`, which may copy a table variable), and a qualified name alone (`s.x`);
@@ -1634,7 +1634,7 @@ The last three are also known without the index, when everything they read is.
 | `UPDATE t [[AS] a] SET <column> = <expression>, ... [WHERE <condition>]` | the left side of each assignment (`c` or `a.c`) | the changed table |
 | | the right sides and the `WHERE` condition, as a query's select list and `WHERE` | the changed table, as the one table of a query |
 | `DELETE FROM t [WHERE <condition>]` | the condition, as a query's `WHERE` | the changed table, as the one table of a query |
-| `MERGE INTO t [[AS] a] USING s [[AS] b] ON <condition> WHEN ...` | the `ON` condition, as a query's `ON` | `t` and `s`, as the two tables of a query |
+| `MERGE INTO t [[AS] a] USING s [[AS] b] ON <condition> WHEN ...` | the `ON` condition, as a query's `ON` | `t` and `s`, as the two tables of a query. `s` may be a join (`USING s1 JOIN s2 ON <condition> ON <condition>`): the last `ON` before the branches is the one of `MERGE`, and it reads all joined tables |
 | | the left side of each assignment of `UPDATE SET`, and the column list of `INSERT` | the changed table |
 
 A column of a list and the left side of an assignment hold a column and nothing else: a variable or parameter of the same name does not keep them silent.
@@ -1647,6 +1647,7 @@ A name counts as a column when it stands where an operand does: at the start of 
 
 - without double quotes: reserved words, also those of SAP HANA Cloud alone; functions without parentheses (`CURRENT_DATE`); `DATE`, `INTERVAL`, `NEW` and other words that start an operand; date parts (`YEAR`);
 - a name with more parts than `t.c`, a method or sequence (`c.ST_X()`, `s.NEXTVAL`), a cell (`:lt.c[1]`), an association path (`orders:customer`, `orders[...]`), the name before `=>`;
+- a name in the filter of an association path (`customer[status = 'A'].name`): it is a column of the entity that the association leads to. Subqueries in the filter are checked;
 - an argument that may be a keyword: the second or a later one of a built-in function whose parameter is a mode, or that the function catalog leaves open next to a typed first argument (`ROUND(c, 2, ROUND_HALF_UP)`); the arguments of `CONTAINS` after the first one; those of a function with clause syntax that the function catalog does not hold. The later arguments of a function that repeats its first one are values, so a name there is a column (`GREATEST(a, b, c)`, `HASH_MD5(a, b)`);
 - the whole argument of a function that is not built in, which may be a table; the argument of `EXPRESSION_MACRO`;
 - the name of a window (`OVER w`, `OVER (w ...)`).

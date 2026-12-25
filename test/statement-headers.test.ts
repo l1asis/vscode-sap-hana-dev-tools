@@ -29,7 +29,7 @@ function findings(around: (statement: string) => string, statement: string, rule
 const STATEMENTS: readonly (readonly [string, string])[] = [
   ['HANA-SEC-001', "EXEC 'DELETE FROM ' || :iv_name;"],
   ['HANA-SEC-001', "EXECUTE IMMEDIATE 'DELETE FROM ' || :iv_name;"],
-  ['HANA-PERF-003', 'OPEN c;'],
+  ['HANA-PERF-003', 'ev = 0; FOR r AS c DO ev = r.a; END FOR;'],
   ['HANA-PERF-004', 'SELECT * FROM t;'],
   ['HANA-PERF-006', 'DROP TABLE x;'],
   ['HANA-PERF-007', 'SELECT COUNT(*) INTO ev FROM :lt;'],
@@ -115,7 +115,7 @@ test('HANA-LINT-001: the QuickFix for a block and a single statement, also after
     assert.deepEqual(handler(after), [], after);
     return after.slice(after.indexOf('DECLARE'), after.indexOf('\n  DELETE'));
   };
-  for (const conditions of ['SQLEXCEPTION', 'SQL_ERROR_CODE 301', 'SQL_ERROR_CODE 301, SQL_ERROR_CODE 302', 'my_condition, "Other"']) {
+  for (const conditions of ['SQLEXCEPTION', 'SQL_ERROR_CODE 301, SQLEXCEPTION', 'my_condition, "Other", SQLEXCEPTION']) {
     const header = `DECLARE EXIT HANDLER FOR ${conditions}`;
     assert.equal(fixed(`${header} INSERT INTO log VALUES (1);`), `${header} BEGIN\n    INSERT INTO log VALUES (1);\n    RESIGNAL;\n  END;`);
     assert.equal(fixed(`${header}\n  BEGIN\n    INSERT INTO log VALUES (1);\n  END;`), `${header}\n  BEGIN\n    INSERT INTO log VALUES (1);\n    RESIGNAL;\n  END;`);
@@ -124,6 +124,12 @@ test('HANA-LINT-001: the QuickFix for a block and a single statement, also after
     assert.equal(fixed(`${header} ${compound}`), `${header} BEGIN\n    ${compound}\n    RESIGNAL;\n  END;`);
     assert.deepEqual(handler(`PROCEDURE p () AS BEGIN ${header} IF 1 = 1 THEN RESIGNAL; END IF; DELETE FROM t; END;`), [], conditions);
     assert.deepEqual(handler(`PROCEDURE p () AS BEGIN ${header} RESIGNAL; DELETE FROM t; END;`), [], conditions);
+  }
+  // a handler for certain errors expects them
+  for (const conditions of ['SQL_ERROR_CODE 301', 'SQL_ERROR_CODE 301, SQL_ERROR_CODE 302', 'my_condition, "Other"']) {
+    for (const body of ['BEGIN END;', 'INSERT INTO log VALUES (1);', 'BEGIN INSERT INTO log VALUES (1); END;']) {
+      assert.deepEqual(handler(`PROCEDURE p () AS BEGIN DECLARE EXIT HANDLER FOR ${conditions} ${body} DELETE FROM t; END;`), [], conditions);
+    }
   }
 });
 

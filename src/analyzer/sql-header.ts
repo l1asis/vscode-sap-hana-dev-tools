@@ -14,6 +14,7 @@
  */
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
+import { normalizeNamePart } from './schema-index';
 import { builtinTypeTypo, tableTypeTypos, tableTypeUnknowns, unknownTypeCounterpart, unknownTypeMessage } from './type-typos';
 import { suggestSlotKeyword } from './typo';
 import {
@@ -61,6 +62,7 @@ export interface ParsedRoutineHeader {
   readonly clauses: readonly HeaderClause[];
   readonly returnsIdx: number;
   readonly returnKind: 'none' | 'table' | 'scalar';
+  /** Normalized. */
   readonly returnVarNames: ReadonlySet<string>;
   readonly language: string | null;
   readonly usingIdxs: readonly { readonly tokIdx: number; readonly afterAs: boolean }[];
@@ -426,7 +428,7 @@ export function parseRoutineHeader(
       const nIsType = n?.type === 'qident' || (n?.type === 'word' && TYPES.has(nUp)) || text(j + 2) === '(';
       const hasName = nIsWordLike && !nIsClause && (!tIsType || nIsType);
       if (hasName) {
-        returnVarNames.add(t.type === 'qident' ? t.text : t.text.toUpperCase());
+        returnVarNames.add(normalizeNamePart(t.text));
         j++;
       }
       typeTypos(j);

@@ -9,9 +9,16 @@
  * Spec: `docs/specs/diagnostics/performance-rules.md` `HANA-LINT-008`. Setting: `hanasql.analyze.variableColon`.
  */
 import { TYPES } from '../formatter/keywords';
+import type { Token } from '../formatter/tokenizer';
+import { sourceColumns, type ResultColumns } from './query-columns';
+import { readSource } from './query-shape';
+import { up } from './schema-tokens';
+import { StatementColumns } from './sql-joins';
+import { buildLevels, type Level, type LevelTree } from './sql-order-by';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
+import { SqlScriptQueries } from './sqlscript-queries';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import { hasSqlScriptBody, type SqlScriptOccurrence, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
+import { hasSqlScriptBody, normalizeSqlScriptName, sqlCodeTokens, type SqlScriptOccurrence, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -112,6 +119,71 @@ function sqlContext(table: SqlScriptSymbolTable, offset: number): { clause: stri
   return { clause, calls };
 }
 
+const COMPARISON = /^(?:=|<>|!=|<|>|<=|>=)$/;
+
+/** Tells which names of SQL statements are columns, with the columns that are known of the tables they read. */
+class StatementNames {
+  private readonly code: readonly Token[];
+  private readonly at: ReadonlyMap<number, number>;
+  private queries: SqlScriptQueries | undefined;
+  /** The statement of the last name, `[from, to)` in `code`. */
+  private statement: { readonly from: number; readonly to: number; readonly toks: readonly Token[]; readonly tree: LevelTree; readonly columns: StatementColumns } | undefined;
+
+  constructor(
+    private readonly table: SqlScriptSymbolTable,
+    private readonly source: CalleeSource | undefined
+  ) {
+    this.code = sqlCodeTokens(table);
+    this.at = new Map(this.code.map((t, i) => [t.start, i]));
+  }
+
+  /** `true` when a `.` follows the name at `offset`. */
+  isQualifier(offset: number): boolean {
+    const i = this.at.get(offset);
+    return i !== undefined && this.code[i + 1]?.text === '.';
+  }
+
+  /** `true` when a table that the statement reads at `offset` has a column of the name, and it is not compared with itself. */
+  isColumn(offset: number): boolean {
+    const i = this.at.get(offset);
+    if (i === undefined || this.isComparedWithItself(i)) return false;
+    const { from, toks, tree, columns } = this.statementOf(i);
+    const name = normalizeSqlScriptName(this.code[i]);
+    const has = (result: ResultColumns | undefined): boolean => !!result?.columns.some((c) => c.name === name);
+    for (let level: Level | null = tree.levelOf[i - from]; level; level = level.parent) {
+      if (level.isQuery && columns.around(level, i - from).some(has)) return true;
+    }
+    // `UPDATE t SET ...`, `DELETE FROM t ...`
+    const first = up(toks[0]);
+    const target = first === 'UPDATE' ? 1 : first === 'DELETE' && up(toks[1]) === 'FROM' ? 2 : 0;
+    return target > 0 && readSource(toks, target, toks.length).some((s) => has(sourceColumns(s, new Map(), columns.queries.read)));
+  }
+
+  private statementOf(i: number): NonNullable<StatementNames['statement']> {
+    const { code } = this;
+    if (this.statement && i >= this.statement.from && i < this.statement.to) return this.statement;
+    let from = i;
+    while (from > 0 && code[from - 1].text !== ';' && !/^(?:BEGIN|THEN|DO|LOOP)$/.test(up(code[from - 1]))) from--;
+    let to = i + 1;
+    while (to < code.length && code[to].text !== ';') to++;
+    const toks = code.slice(from, to);
+    const tree = buildLevels(toks);
+    this.queries ??= new SqlScriptQueries(this.table, this.source);
+    return (this.statement = { from, to, toks, tree, columns: new StatementColumns(toks, tree, this.queries) });
+  }
+
+  /** `status = status`, `o.status = status`, `status = o.status`. */
+  private isComparedWithItself(i: number): boolean {
+    const { code } = this;
+    const same = (t: Token | undefined): boolean => (t?.type === 'word' || t?.type === 'qident') && normalizeSqlScriptName(t) === normalizeSqlScriptName(code[i]);
+    if (COMPARISON.test(code[i - 1]?.text ?? '') && same(code[i - 2])) return true;
+    if (!COMPARISON.test(code[i + 1]?.text ?? '')) return false;
+    let last = i + 2;
+    while (code[last + 1]?.text === '.') last += 2;
+    return same(code[last]);
+  }
+}
+
 /** The finding for one occurrence, or `null`. */
 function checkOccurrence(
   table: SqlScriptSymbolTable,
@@ -119,6 +191,7 @@ function checkOccurrence(
   mode: VariableColonMode,
   callees: Callees,
   semis: readonly number[],
+  names: StatementNames,
   out: AnalyzerDiagnostic[]
 ): void {
   if (!isValueSymbol(o.symbol) || o.tokenStart !== o.start) return; // already `:name`
@@ -126,6 +199,8 @@ function checkOccurrence(
   if (o.row === 10) {
     // Declared away from the statement, and often named like a column or alias (`status`, `n.id` with `FROM t n`).
     if (o.symbol.kind === 'library-variable' || o.symbol.kind === 'transition') return;
+    // `r.price`: a table, an alias or a loop row of that name
+    if (names.isQualifier(o.start)) return;
     // `WHERE country = :country`: the statement reads the variable with ':', so the bare name is the column.
     if (inSameStatement(table, semis, o.symbol, o.start, (x) => x.tokenStart !== x.start)) return;
     // `SELECT name INTO name FROM t`: the statement writes the variable from the column of that name.
@@ -135,6 +210,7 @@ function checkOccurrence(
     if (ctx.clause === 'BY') return;
     // Mapper and reducer arguments of MAP_MERGE / MAP_REDUCE include output tables.
     if (ctx.calls.some((c) => c === 'MAP_MERGE' || c === 'MAP_REDUCE')) return;
+    if (names.isColumn(o.start)) return;
     report(out, 'information', `'${name}' in a SQL statement is read as a column when a column has that name. Write ':${name}' to read the variable.`, o.start, o.end, false);
   } else if (o.row === 7 && o.via === 'EXEC ... USING') {
     report(out, 'information', `'${name}' in USING passes a value. Write ':${name}' to read the variable.`, o.start, o.end, true);
@@ -156,8 +232,9 @@ export function checkVariableColon(text: string, mode: VariableColonMode, out: A
   if (!hasSqlScriptBody(table)) return;
   const callees = calleesOf(table, source);
   const semis = semicolons(table);
+  const names = new StatementNames(table, source);
   for (const o of table.occurrences) {
-    if (o.kind !== 'string') checkOccurrence(table, o, mode, callees, semis, out);
+    if (o.kind !== 'string') checkOccurrence(table, o, mode, callees, semis, names, out);
   }
   for (const t of table.tableNames) {
     if (!isTableLike(table, t.symbol)) continue;
