@@ -6,9 +6,9 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
-import { isClauseWordColumn } from './clause-columns';
+import { endsOperand, isClauseWordColumn } from './clause-columns';
 import { SYS_FUNCTIONS } from './function-signatures';
-import { COLUMN_SLOT_PREV, HIERARCHY_CLAUSE_FUNCTIONS, NON_ALIAS, QUERY_CLAUSES, SELECT_STOP_CLAUSES, SET_OPERATORS } from './keyword-sets';
+import { HIERARCHY_CLAUSE_FUNCTIONS, NON_ALIAS, QUERY_CLAUSES, SELECT_STOP_CLAUSES, SET_OPERATORS } from './keyword-sets';
 import type { QueryCte, QueryShape, QuerySource, SelectItem, SelectShape } from './query-columns';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, findTop, isName, readName, splitTop, up } from './schema-tokens';
@@ -22,11 +22,16 @@ interface Read<T> {
 /** `FOR` starts a clause of a table reference (`t FOR SYSTEM_TIME AS OF ...`) or one of the query. */
 const PERIOD = /^(?:SYSTEM_TIME|APPLICATION_TIME)$/;
 
-export const isAlias = (t: Token | undefined): t is Token => isName(t) && !(t.type === 'word' && (RESERVED.has(up(t)) || NON_ALIAS.has(up(t))));
+/** `true` when the token at `i`, where an alias may stand, is one: no reserved word, and no word that starts or continues a clause there. */
+export function isAlias(code: readonly Token[], i: number): boolean {
+  const t = code[i];
+  if (!isName(t)) return false;
+  return t.type === 'qident' || (!RESERVED.has(up(t)) && (!NON_ALIAS.has(up(t)) || isClauseWordColumn(code, i)));
+}
 
 /** `true` when the token at `i` is the alias of a table; `t AS OF UTCTIMESTAMP ...` reads an earlier state of `t`. */
 export const isTableAlias = (code: readonly Token[], i: number): boolean =>
-  isAlias(code[i]) && !(up(code[i]) === 'OF' && up(code[i - 1]) === 'AS' && /^(?:UTCTIMESTAMP|COMMIT)$/.test(up(code[i + 1])));
+  isAlias(code, i) && !(up(code[i]) === 'OF' && up(code[i - 1]) === 'AS' && /^(?:UTCTIMESTAMP|COMMIT)$/.test(up(code[i + 1])));
 
 /** A word that ends a `FROM` clause: also `SET` of an `UPDATE`, whose `FROM` comes first. */
 export function endsFrom(code: readonly Token[], i: number): boolean {
@@ -191,9 +196,6 @@ export function readSelect(code: readonly Token[], i: number, end = code.length)
   return { value, next: k, list: [j, listEnd], ...(from >= 0 ? { from: [from + 1, stop] as const } : {}) };
 }
 
-/** `true` when a word after `t` can be an alias: `t` is no operator and no word that an operand follows. */
-const endsOperand = (t: Token): boolean => t.type !== 'op' && !(t.type === 'punct' && t.text !== ')' && t.text !== ']') && !COLUMN_SLOT_PREV.has(up(t));
-
 /** The select item `[s, e)`. */
 function selectItem(code: readonly Token[], s: number, e: number): SelectItem {
   const last = e > s ? code[e - 1] : undefined;
@@ -213,7 +215,7 @@ function selectItem(code: readonly Token[], s: number, e: number): SelectItem {
   const named = { name: normalizeNamePart(last.text), start: last.start, end: last.end };
   if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) return { kind: 'column', ...named, ...column(e - 2), aliased: true };
   if (plain(e)) return { kind: 'column', ...named, ...column(e) };
-  if (e - s >= 2 && isAlias(last) && endsOperand(code[e - 2])) return { kind: 'column', ...named, ...column(e - 1), aliased: true };
+  if (e - s >= 2 && isAlias(code, e - 1) && endsOperand(code[e - 2])) return { kind: 'column', ...named, ...column(e - 1), aliased: true };
   return { kind: 'column' };
 }
 

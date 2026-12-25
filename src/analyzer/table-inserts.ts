@@ -70,9 +70,9 @@ function lacksComma(code: readonly Token[], a: number, b: number, names: boolean
     const prev = code[i - 1];
     const t = code[i];
     // `a.id b.id`
-    if (names && isAlias(prev) && isAlias(t)) return true;
+    if (names && isAlias(code, i - 1) && isAlias(code, i)) return true;
     if (!/^(?:number|string|var|qident)$/.test(prev.type) && prev.text !== ')') continue;
-    if (/^(?:number|string|var)$/.test(t.type) || (names && isAlias(t))) return true;
+    if (/^(?:number|string|var)$/.test(t.type) || (names && isAlias(code, i))) return true;
   }
   return false;
 }
