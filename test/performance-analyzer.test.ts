@@ -191,6 +191,33 @@ test('HANA-PERF-011: non-equijoin or OR between join predicates of an outer join
   );
 });
 
+test('HANA-PERF-011 / 012: a subquery is no part of the comparison around it', () => {
+  const rules = (sql: string): string[] =>
+    analyzeDocument({ text: sql, languageId: 'hanasql' })
+      .filter((d) => d.ruleId === 'HANA-PERF-011' || d.ruleId === 'HANA-PERF-012')
+      .map((d) => `${d.ruleId}: ${sql.slice(d.start, d.end)}`);
+  for (const query of [
+    'SELECT id FROM t WHERE id IN (SELECT MAX(p.id) FROM p JOIN q ON p.a = q.a)',
+    'SELECT id FROM t WHERE id NOT IN (SELECT p.id FROM p JOIN q ON p.a = q.a WHERE p.b - 1 = 2)',
+    'SELECT id FROM t WHERE (id, a) IN ((SELECT p.id, p.a + q.a FROM p JOIN q ON p.a = q.a))',
+    'SELECT t.id FROM t WHERE t.id > (SELECT AVG(p.id) FROM p WHERE p.a = t.a)',
+    'SELECT t.id FROM t WHERE COALESCE((SELECT MAX(p.id) FROM p WHERE p.a = t.a), t.b) = 1',
+    'SELECT t.a FROM t GROUP BY t.a HAVING SUM(t.b) > (SELECT AVG(p.b) FROM p JOIN q ON p.a = q.a)',
+    'SELECT t.id FROM t JOIN u ON t.id = (SELECT MAX(p.id) FROM p WHERE p.a = u.a)',
+    'SELECT t.id FROM t LEFT JOIN u ON t.id = u.id AND t.x > (SELECT MAX(p.a) FROM p)',
+    "SELECT id FROM t WHERE id IN (SELECT p.id FROM p LEFT OUTER MANY TO ONE CASE JOIN WHEN p.k = 'A' THEN RETURN (c) FROM d ON p.a = d.a END x)",
+  ]) {
+    assert.deepEqual(rules(`${query};`), [], query);
+    assert.deepEqual(rules(`DO BEGIN lt = ${query}; END;`), [], query);
+  }
+  // what stands outside the subquery counts, and so do the conditions inside it
+  assert.deepEqual(rules('SELECT a.x FROM a, b WHERE a.x - b.y = (SELECT MAX(p.a) FROM p);'), ['HANA-PERF-012: a.x - b.y = (SELECT MAX(p.a) FROM p)']);
+  assert.deepEqual(rules('SELECT id FROM t WHERE id IN (SELECT p.id FROM p JOIN q ON p.a + 1 = q.a);'), ['HANA-PERF-012: p.a + 1 = q.a']);
+  assert.deepEqual(rules('SELECT t.id FROM t LEFT JOIN u ON t.id = u.id OR t.x IN (SELECT p.a FROM p);'), ['HANA-PERF-011: t.id = u.id']);
+  assert.deepEqual(rules('SELECT id FROM t WHERE id IN (SELECT p.id FROM p LEFT JOIN q ON p.a > q.a);'), ['HANA-PERF-011: p.a > q.a']);
+  assert.deepEqual(rules('SELECT t.id FROM t JOIN u ON t.a + (SELECT MAX(p.a) FROM p) = u.a;'), ['HANA-PERF-012: t.a + (SELECT MAX(p.a) FROM p) = u.a']);
+});
+
 test('HANA-PERF-012: calculated join predicate and multi-table filter expression', () => {
   assert.equal(only('SELECT * FROM s JOIN c ON ADD_DAYS(s.d, 1) = c.d;', 'HANA-PERF-012').length, 1);
   assert.equal(only('SELECT * FROM s JOIN c ON s.amt + ? = c.target;', 'HANA-PERF-012').length, 1);
