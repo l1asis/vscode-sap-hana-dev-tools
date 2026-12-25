@@ -575,6 +575,8 @@ export function createClauseHooks(
 
   const cardinalitySideEnd = (k: number): number => joinCardinalitySideEnd(T, k, lim);
   const cardinalityAt = (k: number): boolean => isJoinCardinalityAt(T, k, lim);
+  /** `FROM a ONE`, `SELECT a ONE`: a cardinality word without its `TO` is a name. */
+  const cardinalityName = (k: number): boolean => cardinalitySideEnd(k) > k && !cardinalityAt(k);
 
   /**
    * No table reference starts at `i`, where `FROM`, `JOIN` or the `,` of a `FROM` clause needs one: the end, `)`, a `,`, a
@@ -842,9 +844,7 @@ export function createClauseHooks(
     const t = tok(i);
     if (!t) return null;
     missingSemicolon(); // `FROM t` + newline + `call p(...)`: not an alias
-    // `FROM a ONE`: a cardinality word without its `TO` is the alias of a table
-    const cardinalityWord = allowColumnList && cardinalitySideEnd(i) > i && !cardinalityAt(i);
-    if (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && (cardinalityWord || !NON_ALIAS.has(up(i))))) {
+    if (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && (cardinalityName(i) || !NON_ALIAS.has(up(i))))) {
       const n = tok(i + 1);
       const nextOk =
         !n ||
@@ -2110,7 +2110,7 @@ export function createClauseHooks(
    */
   const selectItemAlias = (inParens: boolean): void => {
     const t = tok(i);
-    if (t && !isWord(i, 'AS') && (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && !NON_ALIAS.has(up(i))))) {
+    if (t && !isWord(i, 'AS') && (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && (cardinalityName(i) || !NON_ALIAS.has(up(i)))))) {
       const n = tok(i + 1);
       if (isWord(i + 1, 'AS')) throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${t.text}'.`, insertCommaAfter: i - 1 });
       if (n && ((n.type === 'op' && n.text !== '=>') || n.text === '.' || n.text === '(' || n.text === '[')) {
