@@ -45,6 +45,11 @@ test('strings and quoted identifiers are never modified', () => {
   assert.ok(out.includes('"Mixed Case"'));
 });
 
+test('the placeholders of a statement hint stay together', () => {
+  const sql = 'ALTER SYSTEM ADD STATEMENT HINT(NO_USE_OLAP_PLAN) FOR\nSELECT a\nFROM t\nWHERE b = $$?$$\n    AND c IN ($$LIST$$);\n';
+  assert.strictEqual(f(sql), sql);
+});
+
 test('operator spacing, unary minus and wildcards', () => {
   assert.match(f('select a+b, -1, count(*), t.* from t', { oneItemPerLine: [] }), /a \+ b, -1, COUNT\(\*\), t\.\*/);
   assert.match(f('select a+b from t', { spacesAroundOperators: false }), /a\+b/);

@@ -282,3 +282,7 @@ SELECT id FROM parcel_list WITH HINT (COLUMN_VIEW_ESTIMATION (RECORD COUNT), NO_
 -- @case default XML namespace
 SELECT x.id FROM XMLTABLE (XMLNAMESPACE ('http://a.example' AS 'a' DEFAULT 'http://b.example'), '/a:depot/parcel' PASSING docs.body COLUMNS id INT PATH 'id') AS x;
 SELECT x.id FROM XMLTABLE (XMLNAMESPACE (DEFAULT 'http://b.example'), '/depot/parcel' PASSING docs.body COLUMNS id INT PATH 'id') AS x;
+
+-- @case set operation whose last query is in parentheses: ORDER BY, LIMIT and hints of the whole operation
+SELECT id, amount FROM orders UNION ALL (SELECT id, amount FROM archived_orders) ORDER BY amount DESC LIMIT 10 OFFSET 5;
+SELECT id FROM orders UNION (SELECT id FROM items) EXCEPT (SELECT id FROM archived_orders) WITH HINT (NO_USE_OLAP_PLAN);

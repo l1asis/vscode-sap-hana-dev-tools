@@ -326,3 +326,7 @@ CREATE COLUMN TABLE parcel_tags (id INT) WITH SCHEMA FLEXIBILITY (RECLAIM DEFAUL
 
 -- @case audited columns of a virtual table
 CREATE VIRTUAL TABLE v_parcels (id INT AUDIT READ, weight DECIMAL(9, 2) AUDIT NONE, note NVARCHAR(50) AUDIT READ) AT "depot_src"."NULL"."DEPOT"."PARCELS" WITH REMOTE;
+
+-- @case statistics selected by their properties
+DROP STATISTICS ON orders (amount) HAVING TYPE HISTOGRAM;
+REFRESH STATISTICS ON orders (amount), items (qty) HAVING TYPE SIMPLE;

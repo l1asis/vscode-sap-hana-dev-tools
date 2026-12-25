@@ -1093,3 +1093,45 @@ test('comma check: clauses whose parts have no comma between them (HANA-SYN-023,
   ];
   for (const [src, expected] of broken) assert.deepEqual(rows(src), [expected], src);
 });
+
+test('administration statements: conditions, options and points in time (HANA-SYN-020, HANA-SYN-024, HANA-SYN-025)', () => {
+  const valid = [
+    "CREATE SAML PROVIDER p WITH SUBJECT 'a' ISSUER 'b' CASE SENSITIVE IDENTITY;\nSELECT a FROM t;",
+    'ALTER JWT PROVIDER p SET CASE INSENSITIVE IDENTITY;\nBEGIN\n  SELECT CASE WHEN a = 1 THEN 2 END AS b FROM t;\nEND;',
+    "EXPORT s.t WHERE a > 1 AND b = 'x', s.u WHERE c < 3 AS CSV INTO '/p' WITH REPLACE;",
+    "EXPORT ALL HAVING schema_name = 'S' AS BINARY INTO '/p';",
+    'SELECT CASE sensitive WHEN 1 THEN 2 END AS b FROM t;',
+    'DROP STATISTICS ON t (a) HAVING TYPE HISTOGRAM;',
+    "RECOVER DATABASE FOR d UNTIL TIMESTAMP '2026-01-31 10:00:00' CLEAR LOG USING CATALOG PATH ('/c') CHECK ACCESS ALL;",
+    'RECOVER DATABASE UNTIL LOG POSITION 4711 AT VOLUME 2;',
+    'ALTER SYSTEM ADD STATEMENT HINT (NO_USE_OLAP_PLAN) FOR SELECT a FROM t WHERE b = $$?$$ AND c IN ($$LIST$$);',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  const reports: Array<[string, string[]]> = [
+    ['ALTER JWT PROVIDER p SET CASE SENSITIVE IDENTITY;\nBEGIN\n  SELECT a FROM t;', ["HANA-SYN-020:BEGIN|Unclosed 'BEGIN' block; expected 'END'."]],
+    ["EXPORT s.t WHERE a > AS CSV INTO '/p';", ["HANA-SYN-024:>|Dangling operator '>' before 'AS'."]],
+    ["EXPORT s.t WHERE AS CSV INTO '/p';", ["HANA-SYN-025:WHERE|Incomplete 'WHERE' clause: missing condition predicate before 'AS'."]],
+    ["EXPORT ALL HAVING AS CSV INTO '/p';", ["HANA-SYN-025:HAVING|Incomplete 'HAVING' clause: missing condition predicate before 'AS'."]],
+    ["EXPORT s.t WHERE a 1 AS CSV INTO '/p';", ["HANA-SYN-024:1|Missing operator between 'a' and '1'."]],
+  ];
+  for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|').slice(0, 2).join('|')), expected, src);
+});
+
+test('clause order: clauses after a set operation whose last query is in parentheses (HANA-SYN-027)', () => {
+  const valid = [
+    'SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a LIMIT 5 OFFSET 2;',
+    'SELECT a FROM t UNION ALL (SELECT a FROM u) WITH HINT (NO_USE_OLAP_PLAN);',
+    '(SELECT a FROM t) UNION (SELECT a FROM u) EXCEPT (SELECT a FROM v) FOR JSON;',
+    'SELECT a FROM t UNION (SELECT a FROM u) MINUS SELECT a FROM v WHERE a = 1 ORDER BY a;',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  const reports: Array<[string, string]> = [
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) WHERE a = 1;', "HANA-SYN-027:WHERE|'WHERE' clause must appear after 'FROM' clause in SELECT query."],
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) LIMIT 1 ORDER BY a;', "HANA-SYN-027:ORDER|Unexpected 'ORDER BY' clause after 'LIMIT' in SELECT query."],
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a ORDER BY a;', "HANA-SYN-027:ORDER|Duplicate 'ORDER BY' clause in SELECT query."],
+    ['SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a UNION SELECT a FROM v;', "HANA-SYN-027:UNION|'UNION' cannot follow 'ORDER BY' at the same query level unless the preceding branch is wrapped in parentheses."],
+  ];
+  for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|').slice(0, 2).join('|')), [expected], src);
+});
