@@ -6,7 +6,8 @@
  * statement extents, and these parsers validate the tokens of one statement `[start, end)`.
  *
  * Covered statements: queries (`SELECT`, `WITH ... SELECT`, `( query )`, set operations), `INSERT`, `UPDATE`,
- * `UPSERT` / `REPLACE`, `DELETE`, the head of `MERGE INTO` up to `USING`, its branch headers and `CASE` expressions, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
+ * `UPSERT` / `REPLACE`, `DELETE`, `MERGE INTO` up to its `ON` condition, its branch headers and `CASE`
+ * expressions, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
  * `SIGNAL` / `RESIGNAL`, `IF` / `ELSEIF` / `WHILE` conditions, HDI / catalog `VIEW` and `SEQUENCE` DDL, table DDL
  * (`[<table_type>] TABLE`, `TYPE ... AS TABLE`, `ALTER TABLE ... ADD | ALTER | DROP`, index / statistics / graph workspace
  * column lists, `PARTITION BY` column lists, window specifications: `sql-sqlscript.md` §4.12), `CREATE | ALTER USERGROUP`
@@ -543,15 +544,17 @@ export function createClauseHooks(
   };
 
   /**
-   * The `CASE` expressions of a `MERGE` from its `ON` (the first one at depth 0 from `i`): throws the missing `WHEN` or
-   * `THEN` of the first incomplete one ({@link missingCaseWord}). The statement around them is not parsed, so every other
-   * mistake inside them is left to the token heuristics, which also keep the tokens before the reported expression.
+   * The `CASE` expressions of the branches of a `MERGE` from `i`, after its `ON` condition. When that condition or the
+   * source was not `read` ({@link mergeSource}), `i` is at `USING` and the search starts at the first `ON` at depth 0.
+   * Throws the missing `WHEN` or `THEN` of the first incomplete one ({@link missingCaseWord}). The statement around them
+   * is not parsed, so every other mistake inside them is left to the token heuristics, which also keep the tokens from `i`
+   * to the reported expression.
    */
-  const mergeCaseExpressions = (): void => {
+  const mergeCaseExpressions = (read: boolean): void => {
     const from = i;
     let depth = 0;
     let k = from;
-    for (; k < lim && !(depth === 0 && isWord(k, 'ON')); k++) {
+    for (; !read && k < lim && !(depth === 0 && isWord(k, 'ON')); k++) {
       if (tx(k) === '(') depth++;
       else if (tx(k) === ')') depth--;
     }
@@ -1974,8 +1977,8 @@ export function createClauseHooks(
   };
 
   /** `HANA-SYN-025`, `Insert 'ON'`: the join whose table reference ends at `k` has no join condition. */
-  const missingOn = (k: number): never => {
-    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: k, message: `Incomplete join: missing 'ON' after '${tx(k)}'.`, insert: { afterTok: k, text: ' ON' } });
+  const missingOn = (k: number, checkedTo = k): never => {
+    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: k, message: `Incomplete join: missing 'ON' after '${tx(k)}'.`, insert: { afterTok: k, text: ' ON' }, checkedTo });
   };
 
   /**
@@ -2058,23 +2061,29 @@ export function createClauseHooks(
    * A `FROM` item with its joins. A join other than `CROSS` / `NATURAL` / `CASE JOIN` takes `ON <condition>` or `USING (...)`. A join
    * whose table reference is followed by another join stays open: a nested join (`t JOIN u JOIN v ON c1 ON c2`) gives it
    * the second `ON`. A join that is still open where the joins end misses its `ON` (`joinEndsAt`).
+   *
+   * `merge`: the source of a `MERGE`, whose own `ON` follows the last join. Returns the join that ends the item with its
+   * `ON` condition: the `ON`, and the last token of the table reference it belongs to. `null` when the item ends otherwise.
    */
-  const fromItem = (inParens: boolean): void => {
+  const fromItem = (inParens: boolean, merge = false): { readonly on: number; readonly table: number } | null => {
     tableRef(inParens);
+    let last: { on: number; table: number } | null = null;
     /** Last token of the table reference of each join still waiting for its `ON`, innermost last. */
     const open: number[] = [];
-    const joinCondition = (): void => {
+    const joinCondition = (table: number): void => {
+      last = { on: i, table };
       i++;
       needOperand(i - 1, 'join', 'join condition');
       condition();
-      boundary(condFollow([',', ...JOIN_STARTERS, 'WHERE', 'GROUP', 'HAVING', 'WINDOW', ...(open.length > 0 ? ['ON'] : [])], inParens), 'JOIN condition', inParens, 'cond');
+      boundary(condFollow([',', ...JOIN_STARTERS, 'WHERE', 'GROUP', 'HAVING', 'WINDOW', ...(merge || open.length > 0 ? ['ON'] : [])], inParens), 'JOIN condition', inParens, 'cond');
     };
     for (;;) {
       const w = up(i);
       if (!JOIN_STARTERS.includes(w)) {
         if (open.length > 0 && joinEndsAt(i)) missingOn(open[0]);
-        return;
+        return last;
       }
+      last = null;
       const joinStart = i;
       // `NATURAL` and `CROSS` joins take no join condition
       let conditionless = eat('NATURAL');
@@ -2090,10 +2099,7 @@ export function createClauseHooks(
         // Each branch has its table and condition; the alias after `END` names the columns they return
         caseJoinBranches(inParens);
         alias(fromFollow(inParens), "'END' of a CASE JOIN", true);
-        while (open.length > 0 && isWord(i, 'ON')) {
-          open.pop();
-          joinCondition();
-        }
+        while (open.length > 0 && isWord(i, 'ON')) joinCondition(open.pop()!);
         continue;
       }
       if (!join) commit(['JOIN'], 'join');
@@ -2102,14 +2108,12 @@ export function createClauseHooks(
       }
       tableRef(inParens);
       if (isWord(i, 'ON')) {
+        // `MERGE INTO t USING s CROSS JOIN u ON c`: the condition of the statement
+        if (merge && conditionless && open.length === 0) return null;
         // `t JOIN u CROSS JOIN v ON c`: the condition of the open join around the cross join
-        if (conditionless) open.pop();
-        joinCondition();
+        joinCondition((conditionless ? open.pop() : undefined) ?? i - 1);
         // `t JOIN u JOIN v ON c1 ON c2`: the conditions of the open outer joins, innermost first
-        while (open.length > 0 && isWord(i, 'ON')) {
-          open.pop();
-          joinCondition();
-        }
+        while (open.length > 0 && isWord(i, 'ON')) joinCondition(open.pop()!);
       } else if (eat('USING')) {
         if (tx(i) !== '(') throw BAIL;
         skipGroup();
@@ -2132,6 +2136,46 @@ export function createClauseHooks(
     const w = up(k);
     // `FOR SYSTEM_TIME AS OF ...` and `WITH ...` may still belong to the table reference
     return t.type === 'word' && tx(k + 1) !== '(' && (BLOCK_STOPS.has(w) || (QUERY_CLAUSES.includes(w) && w !== 'FOR' && w !== 'WITH'));
+  };
+
+  /**
+   * `USING <table reference> ON <condition>` of a `MERGE` into `target` (its alias or name) from `i`: the source is read
+   * like a `FROM` item (`HANA-SYN-025` item 8). Moves to the first branch and returns `true`; returns `false` with `i`
+   * unchanged when the source or the condition uses syntax that is not modelled.
+   *
+   * A source that ends with a join has two `ON`: the join's and the statement's. With one of them only, a condition that
+   * names the target is the statement's, since the source cannot refer to the target: the join misses its `ON`.
+   */
+  const mergeSource = (target: string): boolean => {
+    const using = i;
+    /** `orders`, `ORDERS` and `"ORDERS"` are the same name. */
+    const nameKey = (name: string): string => (name.startsWith('"') ? name.slice(1, -1) : name.toUpperCase());
+    try {
+      i++;
+      if (tableMissing() || tx(i) === ';' || isWord(i, 'ON') || isWord(i, 'USING') || BLOCK_STOPS.has(up(i))) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: using, message: "Incomplete MERGE statement: missing table reference after 'USING'." });
+      }
+      const join = fromItem(false, true);
+      if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
+        if (join) {
+          for (let k = join.on + 1; k < i; k++) {
+            if (tx(k + 1) === '.' && nameKey(tx(k)) === nameKey(target)) missingOn(join.table, i - 1);
+          }
+        }
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete MERGE statement: missing 'ON' after '${tx(i - 1)}'.`, insert: { afterTok: i - 1, text: ' ON' } });
+      }
+      if (tx(i) === ',') throw BAIL;
+      boundary(['ON', ...JOIN_STARTERS], 'MERGE source', false);
+      expect('ON');
+      needOperand(i - 1, 'MERGE statement', 'condition');
+      condition();
+      boundary(['AND', 'OR', ';', ...BLOCK_STOPS], 'MERGE condition', false, 'cond');
+      return true;
+    } catch (e) {
+      if (!(e instanceof Bail)) throw e;
+      i = using;
+      return false;
+    }
   };
 
   /** A condition (`WHERE`, `ON`, `HAVING`, `IF`, `WHILE`): a comparison read in it makes a further operand a missing `AND` / `OR`. */
@@ -2635,21 +2679,22 @@ export function createClauseHooks(
         return;
       }
       case 'MERGE': {
-        // `MERGE INTO <target> [PARTITION (<n>)] [[AS] <alias>] USING ...`; `MERGE DELTA` is another statement.
-        // After `USING`, only the branch headers and the `CASE` expressions are checked; the rest is long tail.
+        // `MERGE INTO <target> [PARTITION (<n>)] [[AS] <alias>] USING <source> ON <condition> ...`; `MERGE DELTA` is
+        // another statement. In the branches, only the headers and the `CASE` expressions are checked; the rest is long tail.
         if (!isWord(i + 1, 'INTO')) throw BAIL;
         ddlEndsStatement = true;
         i += 2;
         missingDmlTarget('MERGE statement');
         targetName();
+        const target = tx(i - 1);
         if (isWord(i, 'PARTITION') && tx(i + 1) === '(') {
           i++;
           skipGroup();
         }
-        alias(['USING'], 'MERGE target', false);
+        const targetAlias = alias(['USING'], 'MERGE target', false);
         if (isWord(i, 'USING')) {
           mergeBranchKeywords();
-          mergeCaseExpressions();
+          mergeCaseExpressions(mergeSource(targetAlias ?? target));
           throw BAIL;
         }
         // `MERGE INTO t ON ...`, `MERGE INTO t x s ON ...`: no clause but `USING` follows the target and its alias
