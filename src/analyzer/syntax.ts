@@ -78,6 +78,8 @@ import {
   MIGRATION_TABLE_ROOTS,
   ON_TARGET_DDL_NOUNS,
   PARAM_MODES,
+  KEYWORD_LIST_PARENS,
+  KEYWORD_LIST_WORDS,
   PARSER_OWNED_PARENS,
   CLAUSE_SYNTAX_CALLS,
   PAREN_EXPRESSION_PREV,
@@ -2098,6 +2100,11 @@ function isInViewHeader(codeTokens: readonly Token[], openIdx: number): boolean 
   return false;
 }
 
+/** `(` at `openIdx` opens the range of `:<table_variable>.DELETE(<start>..<end>)`. */
+function isRangeCall(codeTokens: readonly Token[], openIdx: number): boolean {
+  return codeTokens[openIdx - 1]?.text.toUpperCase() === 'DELETE' && codeTokens[openIdx - 2]?.text === '.';
+}
+
 function classifyParenFrame(
   codeTokens: readonly Token[],
   openIdx: number,
@@ -2181,6 +2188,15 @@ interface DeclParenFrame {
   readonly jsonClauseCall: boolean;
   /** `WITH HINT ( ... )`: a hint may carry the pushdown modifier `REMOTE` (`USE_OLAP_PLAN REMOTE`). */
   readonly hintCall: boolean;
+  /** The parameters of a hint: `VECTOR_INDEX (<column> OPTIONS '<json>')`, `COLUMN_VIEW_ESTIMATION (RECORD COUNT)`. */
+  readonly hintParameters: boolean;
+  /** Parts that start with a word have no `,` between them (`WITH ANNOTATIONS (SET 'k' = 'v' COLUMN c SET ...)`). */
+  readonly keywordList: boolean;
+  /** `:<table_variable>.DELETE(<start>..<end>)`. */
+  readonly rangeCall: boolean;
+  /** Open `{` of JSON objects in the list (`VALUES ({id: 1})`), and whether the last operand is a key without its `:`. */
+  jsonDepth: number;
+  jsonKey: boolean;
   // For 'json_columns' frames (`JSON_TABLE ... COLUMNS (...)`):
   // `start` (before an entry), `entry` (inside `<col> <type> PATH`/`NESTED ...`), `complete` (entry ended,
   // only trailing behavior/wrapper clauses may follow), `value` (awaiting a `DEFAULT <value>` operand).
@@ -2471,6 +2487,11 @@ function checkSqlMissingCommas(
         parserOwned: kind === 'columns' && i < parserTokenCount && isParserTableElementList(codeTokens, i),
         jsonClauseCall: kind === 'call' && prev?.type === 'word' && JSON_CLAUSE_CALL_NAMES.has(prev.text.toUpperCase()),
         hintCall: kind === 'call' && prevUp === 'HINT',
+        hintParameters: kind === 'call' && topParen?.hintCall === true,
+        keywordList: kind === 'call' && KEYWORD_LIST_PARENS.has(prevUp),
+        rangeCall: kind === 'call' && isRangeCall(codeTokens, i),
+        jsonDepth: 0,
+        jsonKey: false,
         jsonPhase: 'start',
         jsonNested: false,
         declPhase: 'start',
@@ -2639,6 +2660,12 @@ function checkSqlMissingCommas(
             topParen.lastItemEnd = tok.end;
             continue;
           }
+          // `<column> <type> AUDIT { READ | NONE }` of a virtual table
+          if (topParen.kind === 'columns' && up === 'AUDIT' && /^(?:READ|NONE)$/i.test(codeTokens[i + 1]?.text ?? '')) {
+            i++;
+            topParen.lastItemEnd = codeTokens[i].end;
+            continue;
+          }
           // Non-modifier word or quoted identifier after `<col> <type>` -> missing comma!
           if ((tok.type === 'word' || tok.type === 'qident') && !isOnBrokenLine(tok)) {
             emitMissingComma(
@@ -2689,13 +2716,48 @@ function checkSqlMissingCommas(
           continue;
         }
 
+        // JSON object literals (`VALUES ({id: 1, "state": :s, tag:t})`)
+        if (tok.text === '{') {
+          if (!topParen.callExpectOperand && prev?.text === '}' && !isOnBrokenLine(tok)) {
+            emitMissingComma(topParen.callPrevOperandEnd, tok, "Expected ',' before '{'.");
+          }
+          topParen.jsonDepth++;
+          topParen.jsonKey = false;
+          topParen.callExpectOperand = true;
+          continue;
+        }
+        if (tok.text === '}') {
+          topParen.jsonDepth = Math.max(0, topParen.jsonDepth - 1);
+          topParen.jsonKey = false;
+          topParen.callExpectOperand = false;
+          topParen.callPrevOperandEnd = tok.end;
+          continue;
+        }
+        if (topParen.jsonDepth > 0 && topParen.jsonKey) {
+          topParen.jsonKey = false;
+          if (tok.text === ':' || (tok.type === 'var' && !topParen.callExpectOperand)) {
+            topParen.callExpectOperand = tok.text === ':';
+            topParen.callPrevOperandEnd = tok.end;
+            continue;
+          }
+        }
+
         if (tok.text === ',') {
           topParen.callExpectOperand = true;
           topParen.callPrevOperandEnd = tok.end;
           continue;
         }
-        if (up === 'ORDER' || up === 'GROUP' || up === 'PARTITION') {
+        // `AUTO_CORR(<value>, <lag> SERIES ( ... ))`: the order of the series, in place of `ORDER BY`
+        const seriesOrder = up === 'SERIES' && codeTokens[i + 1]?.text === '(' && !topParen.callExpectOperand;
+        if (up === 'ORDER' || up === 'GROUP' || up === 'PARTITION' || seriesOrder) {
           topParen.callDisabled = true;
+          continue;
+        }
+        const hintWord =
+          topParen.hintParameters &&
+          ((up === 'OPTIONS' && codeTokens[i + 1]?.type === 'string') || (up === 'RECORD' && codeTokens[i + 1]?.text.toUpperCase() === 'COUNT'));
+        if (hintWord || (topParen.keywordList && KEYWORD_LIST_WORDS.has(up)) || (topParen.rangeCall && tok.text === '..')) {
+          topParen.callExpectOperand = true;
           continue;
         }
         if (tok.type === 'op' || tok.text === '.' || tok.text === '::' || tok.text === ']') {
@@ -2710,6 +2772,7 @@ function checkSqlMissingCommas(
           if (!topParen.callExpectOperand && !isOnBrokenLine(tok)) {
             emitMissingComma(topParen.callPrevOperandEnd, tok, `Expected ',' before '${tok.text}'.`);
           }
+          topParen.jsonKey = topParen.jsonDepth > 0 && (prev?.text === '{' || prev?.text === ',' || !topParen.callExpectOperand);
           topParen.callExpectOperand = false;
           topParen.callPrevOperandEnd = tok.end;
         }

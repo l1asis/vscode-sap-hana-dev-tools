@@ -93,6 +93,8 @@ interface Level {
   caseJoins: number;
   /** The arguments of a hierarchy function: `SOURCE` takes a table reference. */
   hierarchy?: true;
+  /** The arguments of `XMLTABLE` after its `COLUMNS`: each `,` starts a column definition. */
+  columns?: true;
   /** One association of `WITH ASSOCIATIONS (...)`: a `,` starts the next one, not a table reference. */
   associations?: true;
 }
@@ -138,6 +140,8 @@ class NameReader {
   private readonly functionBlocks: SqlFunctionBlocks;
   /** The statement grants or revokes: `TO` and `FROM` take users and roles. */
   private grants = false;
+  /** Open `{` of a JSON object (`VALUES ({id: 1})`). */
+  private objectDepth = 0;
 
   constructor(private readonly code: readonly Token[]) {
     this.functionBlocks = sqlFunctionBlocks(code);
@@ -169,7 +173,11 @@ class NameReader {
         this.queries.clear();
         this.grants = false;
         this.embedded = false;
+        this.objectDepth = 0;
       } else if (this.blockEdge(k)) continue;
+      else if (t.text === '{') this.objectDepth++;
+      else if (t.text === '}') this.objectDepth = Math.max(0, this.objectDepth - 1);
+      else if (this.isObjectKey(k)) this.mark(k, 'column');
       else if (t.text === '(') this.open(k);
       else if (t.text === ')') {
         if (this.levels.length > 1) this.levels.pop();
@@ -217,9 +225,17 @@ class NameReader {
     return t.type === 'var' || (t.text === ':' && this.code[k + 1]?.type === 'qident' && this.code[k + 1].start === t.end);
   }
 
+  /** The key of a JSON object: `{id: 1, state::s, tag:t}`. */
+  private isObjectKey(k: number): boolean {
+    const { code } = this;
+    const next = code[k + 1];
+    return this.objectDepth > 0 && isName(code[k]) && /^[{,]$/.test(code[k - 1]?.text ?? '') && (next?.text === ':' || next?.type === 'var' || next?.type === 'sysvar');
+  }
+
   private comma(k: number): void {
     const top = this.top();
-    if (top.associations) {
+    if (top.columns) this.xmlColumn(k + 1);
+    else if (top.associations) {
       this.levels.pop();
       this.association(k + 1);
     } else if (top.paren) top.paren.argument++;
@@ -317,6 +333,11 @@ class NameReader {
     if (next && !/^[,)]$/.test(next.text) && up(next) !== 'AS') return;
     for (let i = k; i <= last; i += 2) this.mark(i, 'column');
     if (up(next) === 'AS') this.mark(last + 2, 'alias');
+  }
+
+  /** `<name> <type> PATH '...'` or `<name> FOR ORDINALITY` at `k`, a column of `XMLTABLE`. */
+  private xmlColumn(k: number): void {
+    if (isName(this.code[k + 1])) this.mark(k, 'column');
   }
 
   /** The call of the function at `i` takes clauses rather than arguments, or it is no call. */
@@ -661,7 +682,19 @@ class NameReader {
         return k;
       case 'COLUMN':
         // `WITH ANONYMIZATION (... COLUMN <name> PARAMETERS '...')`
-        if (up(code[k + 2]) === 'PARAMETERS') this.mark(k + 1, 'column');
+        // `WITH ANNOTATIONS (... COLUMN <name> SET '...' = '...')`
+        if (/^(?:PARAMETERS|SET|UNSET)$/.test(up(code[k + 2]))) this.mark(k + 1, 'column');
+        return k;
+      case 'PARAMETER':
+        // `WITH ANNOTATIONS (... PARAMETER <name> SET '...' = '...')`
+        if (/^(?:SET|UNSET)$/.test(up(code[k + 2]))) this.mark(k + 1, 'object');
+        return k;
+      case 'COLUMNS':
+        // `XMLTABLE(... COLUMNS a INT PATH 'a', b INT PATH 'b')`: no parentheses around the columns
+        if (this.levels.length > 1 && code[k + 1]?.text !== '(' && up(code[k - 1]) !== 'ALL') {
+          top.columns = true;
+          this.xmlColumn(k + 1);
+        }
         return k;
       case 'OF':
         // `MERGE DELTA OF t`

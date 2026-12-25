@@ -341,6 +341,10 @@ const CLAUSE_PHRASES = [
   { match: String.raw`\b(DYNAMIC\s+RANGE)\s+(CHECK)\b`, captures: { 1: 'clause', 2: 'role:ddl' } },
   // WITH SCHEMA FLEXIBILITY (DEFAULT DATA TYPE * AUTO DATA TYPE PROMOTION)
   String.raw`(?<=DEFAULT\s|AUTO\s)DATA\b(?=\s+TYPE\b)`,
+  String.raw`(?<=DATA\sTYPE\s)PROMOTION\b`,
+  // ... ([NO] RECLAIM ...); a column list `(reclaim)` holds a name
+  String.raw`(?<=FLEXIBILITY\s\(|FLEXIBILITY\(|FLEXIBILITY\s\(NO\s|FLEXIBILITY\(NO\s|PROMOTION\s|PROMOTION\sNO\s)RECLAIM\b`,
+  String.raw`\bRECLAIM\b(?=\s+(?:NO\s+)?(?:DEFAULT|AUTO)\s+DATA\s+TYPE\b)`,
   // ALTER PROCEDURE p RECOMPILE [WITH PLAN]; SET TRANSACTION DDL OFF
   String.raw`\bRECOMPILE\b(?=\s*;|\s+WITH\s+PLAN\b)`,
   String.raw`\bDDL\b(?=\s+(?:ON|OFF)\b)`,

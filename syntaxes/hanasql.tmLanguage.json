@@ -1246,6 +1246,18 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=DATA\\sTYPE\\s)PROMOTION\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=FLEXIBILITY\\s\\(|FLEXIBILITY\\(|FLEXIBILITY\\s\\(NO\\s|FLEXIBILITY\\(NO\\s|PROMOTION\\s|PROMOTION\\sNO\\s)RECLAIM\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))RECLAIM\\b(?=\\s+(?:NO\\s+)?(?:DEFAULT|AUTO)\\s+DATA\\s+TYPE\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))RECOMPILE\\b(?=\\s*;|\\s+WITH\\s+PLAN\\b)"
         },
         {

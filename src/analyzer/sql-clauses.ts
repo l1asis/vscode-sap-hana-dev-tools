@@ -1027,6 +1027,16 @@ export function createClauseHooks(
             expr(0);
           }
         }
+        // `:lt.DELETE(<start>..<end>)`: one range
+        if (tx(i) === '..' && name === 'DELETE' && tx(open - 2) === '.') {
+          i++;
+          expr(0);
+        }
+        // `AUTO_CORR(<value>, <lag> SERIES ( ... ))`: the order of the series, in place of `ORDER BY`
+        if (isWord(i, 'SERIES') && tx(i + 1) === '(') {
+          i++;
+          skipGroup();
+        }
         if (eat(',')) {
           if (strict && tx(i) === ')') trailingComma(i - 1);
           continue;

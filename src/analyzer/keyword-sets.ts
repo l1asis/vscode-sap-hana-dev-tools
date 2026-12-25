@@ -333,6 +333,16 @@ export const PARSER_OWNED_PARENS: ReadonlySet<string> = new Set<string>([
   'ANONYMIZATION', 'ASSOCIATIONS', 'RESTRICTION',
 ]);
 
+/** Word whose following `( ... )` list has parts that start with a word of role `keyword-list-word`, without a comma between them. Context: `WITH ANNOTATIONS ( ... )`, `WITH SCHEMA FLEXIBILITY ( ... )`, `XMLNAMESPACE ( ... )` (HANA-SYN-023 heuristic). Catalog role `keyword-list-paren`. */
+export const KEYWORD_LIST_PARENS: ReadonlySet<string> = new Set<string>([
+  'ANNOTATIONS', 'FLEXIBILITY', 'XMLNAMESPACE',
+]);
+
+/** Word that starts or continues a part of a keyword list. Context: Inside the `( ... )` list of a word with role `keyword-list-paren`. Catalog role `keyword-list-word`. */
+export const KEYWORD_LIST_WORDS: ReadonlySet<string> = new Set<string>([
+  'AUTO', 'COLUMN', 'DATA', 'DEFAULT', 'NO', 'PARAMETER', 'RECLAIM', 'SET', 'TYPE', 'UNSET',
+]);
+
 /** Function whose argument list is space-separated clause syntax that no consuming parser models, so the comma and operator heuristics skip its top-level tokens. Context: `TM_*( TERM ... SEARCH ... RETURN TOP n )`, `SCORE( '...' IN <column> EXACT ... )`; for SCORE and GROUP_SCORE also the column list after `IN` (HANA-SYN-023 / 024 heuristics). Catalog role `clause-syntax-call`. */
 export const CLAUSE_SYNTAX_CALLS: ReadonlySet<string> = new Set<string>([
   'GROUP_SCORE', 'SCORE', 'TM_CATEGORIZE_KNN', 'TM_GET_RELATED_DOCUMENTS', 'TM_GET_RELATED_TERMS',
