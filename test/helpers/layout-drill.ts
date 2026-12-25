@@ -238,6 +238,13 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
     blocks.push(block);
   };
 
+  /** The token at `at` is a word of a block modifier. */
+  const modifier = (at: number): void => {
+    paren[at] = -1;
+    statementOf[at] = current;
+    inCase[at] = false;
+  };
+
   for (let i = 0; i < code.length; i++) {
     const { text, kind } = code[i];
     const block = top();
@@ -293,12 +300,7 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
       parens = [];
       push('begin', i, false);
       around.set(top()!, outer);
-      while (BEGIN_MODIFIERS.has(code[i + 1]?.text)) {
-        i++;
-        paren.push(-1);
-        statementOf.push(current);
-        inCase.push(false);
-      }
+      while (BEGIN_MODIFIERS.has(code[i + 1]?.text)) modifier(++i);
       starting = true;
     } else if (block && own) {
       switch (text) {
@@ -339,6 +341,11 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
           break;
       }
       if (starting) block.header = false;
+    }
+    // `THEN SEQUENTIAL EXECUTION`: part of the header of a branch or loop
+    if (starting && text !== 'BEGIN' && code[i + 1]?.text === 'SEQUENTIAL' && code[i + 2]?.text === 'EXECUTION') {
+      modifier(++i);
+      modifier(++i);
     }
     if (starting) current = null;
   }

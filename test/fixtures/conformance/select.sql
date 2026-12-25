@@ -299,3 +299,6 @@ FROM parcels
 WHERE weight > 5
 ##endif
 ORDER BY id;
+
+-- @case numbers that end with their point
+SELECT (1. + 0.05 * discount) AS factor, 2.E3 AS thousands FROM orders WHERE rate > 1.;

@@ -1026,3 +1026,39 @@ DO BEGIN
   prt:PRINT_TABLE(:lt_open);
   prt:PRINT_LINE('done');
 END;
+
+-- @case SEQUENTIAL EXECUTION at the start of a branch and a loop body
+DO BEGIN
+  DECLARE n INT = 0;
+  WHILE :n < 3 DO SEQUENTIAL EXECUTION
+    n = :n + 1;
+  END WHILE;
+  IF :n = 3 THEN SEQUENTIAL EXECUTION
+    DELETE FROM parcels WHERE weight > 5;
+  ELSE SEQUENTIAL EXECUTION
+    n = 0;
+  END IF;
+END;
+
+-- @case DO with its default language
+DO (IN iv_min INT => 5) LANGUAGE SQLSCRIPT
+BEGIN
+  SELECT parcel_id FROM parcels WHERE weight > :iv_min;
+END;
+
+-- @case a library member with a quoted name
+DO BEGIN
+  USING "LOGISTICS"."parcel_tools" AS tools;
+  DECLARE rate DECIMAL(5, 2);
+  rate = tools:"get_rate"(5) + tools:"base rate";
+  tools:"log_rate"(:rate);
+END;
+
+-- @case a set operation of parenthesized queries as the value
+DO BEGIN
+  lt_all = (SELECT parcel_id FROM parcels) UNION ALL (SELECT parcel_id FROM parcel_history) ORDER BY parcel_id;
+  lt_heavy = MAP_MERGE(:lt_all, "f_weigh" (:lt_all.parcel_id));
+END;
+
+-- @case a data provisioning task is started
+START TASK "LOGISTICS"."load_parcels" ASYNC ('region' => '''EU''');
