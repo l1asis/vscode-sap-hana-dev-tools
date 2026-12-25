@@ -29,6 +29,9 @@ const VALID = [
   'SELECT a FROM t WHERE # = 1 AND # > 2 OR a = #',
   'SELECT a FROM t WHERE # IN (1, 2) AND # BETWEEN 1 AND 2 AND # IS NOT NULL AND NOT # = 1',
   'SELECT a FROM t JOIN u ON # = 1',
+  'SELECT a FROM t JOIN u ON a = # MANY TO ONE JOIN v ON b = # LEFT OUTER MANY TO ONE JOIN w ON c = 1',
+  'SELECT a #, b FROM t',
+  'SELECT MAX(a) # FROM t',
   'SELECT a FROM t GROUP BY #',
   'SELECT a FROM t GROUP BY a, # HAVING # > 1',
   'SELECT a FROM t ORDER BY #',
@@ -44,10 +47,41 @@ const VALID = [
 ];
 
 test('clause words as columns: no syntax finding wherever a column may stand', () => {
-  assert.deepEqual([...CLAUSE_OR_COLUMN_WORDS].sort(), ['BULK', 'NULLS', 'OFFSET', 'OPTION', 'RETURNING', 'WINDOW']);
+  assert.deepEqual([...CLAUSE_OR_COLUMN_WORDS].sort(), ['BULK', 'EXACT', 'MANY', 'NULLS', 'OFFSET', 'ONE', 'OPTION', 'RETURNING', 'WINDOW']);
   for (const word of CLAUSE_OR_COLUMN_WORDS) {
     for (const sql of VALID) assert.deepEqual(findings(sql.replace(/#/g, word.toLowerCase())), [], `${word}: ${sql}`);
   }
+});
+
+test('clause words as columns: the statement after the word is checked', () => {
+  for (const word of ['offset', 'one', 'many', 'exact']) {
+    for (const [sql, message] of [
+      ['SELECT a FROM t WHERE # = 1 GROUP BY', /^HANA-SYN-025 Incomplete GROUP BY clause/],
+      ['SELECT a FROM t WHERE #.b = 1 GROUP BY', /^HANA-SYN-025 Incomplete GROUP BY clause/],
+      ['SELECT #, b FROM t GROUP BY', /^HANA-SYN-025 Incomplete GROUP BY clause/],
+      ['SELECT m.id FROM # JOIN k m ON #.id = m.id LEFT JOIN hubs h', /^HANA-SYN-025 Incomplete join: missing 'ON' after 'h'/],
+      ['SELECT a FROM t JOIN u ON a = # MANY TO ONE JOIN v', /^HANA-SYN-025 Incomplete join: missing 'ON' after 'v'/],
+    ] as const) {
+      const found = findings(sql.replace(/#/g, word));
+      assert.equal(found.length, 1, `${word}: ${sql}`);
+      assert.match(found[0], message, `${word}: ${sql}`);
+    }
+  }
+});
+
+test('clause words as columns: the words of a join cardinality keep their meaning', () => {
+  for (const sql of [
+    'SELECT a FROM t JOIN u ON a = b EXACT ONE TO MANY JOIN v ON a = c',
+    "SELECT a FROM t WHERE CONTAINS(city, 'north', EXACT) AND a = 1",
+    "SELECT SCORE('north' IN city EXACT SEARCH MODE 'text') AS s FROM t",
+    'CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (MANY TO ONE JOIN u AS x ON x.a = a)',
+  ]) {
+    assert.deepEqual(findings(sql), [], sql);
+  }
+  assert.deepEqual(findings('SELECT a FROM t JOIN u ON a = EXACT ONE TO MANY JOIN v ON a = c'), ["HANA-SYN-024 Dangling operator '=' before 'EXACT'."]);
+  assert.deepEqual(findings('SELECT a FROM t x MANY JOIN u ON a = b'), ["HANA-SYN-025 Incomplete join: missing 'TO' after 'MANY'."]);
+  assert.match(findings('SELECT a one FROM t GROUP BY')[0], /^HANA-SYN-025 Incomplete GROUP BY clause/);
+  assert.deepEqual(findings('SELECT a one.b FROM t'), ["HANA-SYN-023 Expected ',' before 'one' in SELECT list."]);
 });
 
 test('clause words as columns: the mistakes before a clause stay reported', () => {
@@ -108,11 +142,12 @@ BEGIN
   SELECT a FROM (SELECT a, # FROM u ORDER BY a, #) WHERE worse = 1;
   UPDATE t SET # = # + 1 WHERE TO_VARCHAR(#) = 'x';
 END;`.replace(/#/g, column);
-  const all = (column: string): string[] =>
+  /** The findings with `column` in the script; `word` is `#` in their messages, as `merges into one statement` holds it too. */
+  const all = (column: string, word: string): string[] =>
     analyzeDocument({ languageId: 'hanasql', text: script(column), options: DEFAULT_ANALYZER_OPTIONS }).map((d) =>
-      `${d.ruleId} ${d.message}`.replace(new RegExp(`\\b${column}\\b`, 'gi'), '#')
+      `${d.ruleId} ${d.message}`.replace(new RegExp(`\\b(?:${column}|${word})\\b`, 'gi'), '#')
     );
-  const expected = all('qty');
+  const expected = all('qty', 'qty');
   for (const rule of ['HANA-PERF-023', 'HANA-PERF-020', 'HANA-LINT-415']) assert.ok(expected.some((d) => d.startsWith(rule)), rule);
-  for (const word of CLAUSE_OR_COLUMN_WORDS) assert.deepEqual(all(word.toLowerCase()), expected, word);
+  for (const word of CLAUSE_OR_COLUMN_WORDS) assert.deepEqual(all(word.toLowerCase(), word), all('qty', word), word);
 });

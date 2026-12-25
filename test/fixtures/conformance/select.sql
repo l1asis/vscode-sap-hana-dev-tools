@@ -260,3 +260,12 @@ WHERE id IN (
   END d
   INNER JOIN towns t ON t.name = d.city
 );
+
+-- @case words of a join cardinality as columns and aliases of select items
+SELECT t.one, many, SUM(t.qty) exact
+FROM totals t
+JOIN limits l ON l.many = t.one MANY TO ONE JOIN hubs h ON h.one = t.one
+WHERE one > 1 AND many IN (2, 3)
+GROUP BY t.one, many
+HAVING many > 2
+ORDER BY one, many DESC;

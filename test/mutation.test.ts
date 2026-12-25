@@ -97,14 +97,6 @@ const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
     'select.sql#string, date and conversion functions:1:drop-close-paren',
     'drop-close-paren: on one line, a `,` and a call after the last argument of a call continue its argument list (`TO_VARCHAR(a, COALESCE(b, 0)` takes a format)',
   ],
-  [
-    'select.sql#words of a join cardinality as table names and aliases:4:drop-join-on',
-    'the clause parser does not read a condition with a table called ONE or MANY, nor the joins after it',
-  ],
-  [
-    'select.sql#words of a join cardinality as table names and aliases:4:drop-join-condition',
-    'the clause parser does not read a condition with a table called ONE or MANY, nor the joins after it',
-  ],
 ]);
 
 interface Source {

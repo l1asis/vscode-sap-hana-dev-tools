@@ -31,6 +31,7 @@ import {
 } from './keyword-sets';
 import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
+import { isJoinCardinalityAt } from './sql-clauses';
 import { isCaseJoinAt } from './sql-lexical';
 import { sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
@@ -490,7 +491,8 @@ class NameReader {
     if (top.clause !== 'from' || top.itemEnd < 0) return false;
     // `t AS OF COMMIT ID 1`, `t FOR SYSTEM_TIME AS OF ...`
     if (as) return top.itemEnd === k - 2 && w !== 'OF';
-    if (top.itemEnd !== k - 1 || continues) return false;
+    // `t EXACT ONE TO MANY JOIN u`; `t ONE JOIN u` has an alias
+    if (top.itemEnd !== k - 1 || continues || isJoinCardinalityAt(code, k)) return false;
     const n = up(next);
     return !next || /^[;,)]$/.test(next.text) || RESERVED.has(n) || NON_ALIAS.has(n) || JOIN_STARTERS.includes(n) || QUERY_CLAUSES.includes(n);
   }

@@ -1,6 +1,6 @@
 /**
- * Tells a column from a clause word of the same name `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. `OFFSET`, `WINDOW` and a few more
- * words start or end a clause but are not reserved, so `SELECT a, offset FROM t ORDER BY a, offset` is valid.
+ * Tells a column from a clause word of the same name `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. `OFFSET`, `WINDOW`, `ONE` and a few
+ * more words start or end a clause but are not reserved, so `SELECT a, offset FROM t ORDER BY a, offset` is valid.
  *
  * Spec: docs/specs/diagnostics/syntax-rules.md `HANA-SYN-024`, *Columns named like clause words*. Pure TypeScript, no
  * `vscode` import.
@@ -18,6 +18,7 @@ import {
   WINDOW_OR_ORDER_MODS,
 } from './keyword-sets';
 import { isName, up } from './schema-tokens';
+import { isJoinCardinalityAt } from './sql-clauses';
 
 /** Words that a column operand can be followed by, besides operators, `,` and `)`. */
 export const followsOperand = (w: string): boolean =>
@@ -41,6 +42,8 @@ export function isClauseWordColumn(code: readonly Token[], k: number): boolean {
   const after = up(next);
   if (after === 'FIRST' || after === 'LAST') return false;
   if (followsOperand(after)) return true;
+  // `ON a.x = offset MANY TO ONE JOIN c`; `EXACT ONE TO` is one cardinality
+  if (isJoinCardinalityAt(code, k + 1) && !isJoinCardinalityAt(code, k)) return true;
   // `SELECT offset o, ...`, `SELECT offset "o" FROM t`
   const alias = isName(next) && !(after && (RESERVED.has(after) || NON_ALIAS.has(after)));
   return alias && (code[k + 2]?.text === ',' || up(code[k + 2]) === 'FROM');
