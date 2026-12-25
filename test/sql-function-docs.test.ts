@@ -20,6 +20,7 @@ interface FnJson {
   signatures: string[];
   params?: Array<{ name: string; description: string; keyword?: string }>;
   returnType: string;
+  returnTypes?: Record<string, string>;
   returnDescription?: string;
   description: string;
   source?: string;
@@ -172,7 +173,20 @@ test('hover: aggregate function shows signature, return mapping, category and pa
   assert.match(md, /_Aggregate function_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
   assert.match(md, /\*\*Parameters\*\*[\s\S]*`<expression>`/);
   assert.match(md, /\*\*Returns\*\* `numeric \(by input type\)`: By input type: TINYINT -> INTEGER/);
+  assert.match(md, /DOUBLE -> DOUBLE\. The precision p' is the smallest of 18, 28 and 38 that holds p\.$/);
   assert.ok(!md.includes('SUM(...)'));
+  assert.match(hoverAt('SELECT AVG(price) FROM t', 'AVG')!, /DECIMAL\(p,s\) -> DECIMAL\(p,s\), DECIMAL -> DECIMAL, REAL -> REAL, DOUBLE -> DOUBLE\.$/);
+});
+
+test('catalog: result types by input type name data types and have every numeric type of the guides', () => {
+  const byInput = catalog.functions.filter((f) => f.returnTypes);
+  assert.deepEqual(byInput.map((f) => f.name).sort(), ['AVG', 'STDDEV', 'STDDEV_POP', 'STDDEV_SAMP', 'SUM', 'VAR', 'VAR_POP', 'VAR_SAMP']);
+  assert.deepEqual(catalog.functions.filter((f) => f.returnType === 'numeric (by input type)' && !f.returnTypes).map((f) => f.name), []);
+  for (const f of byInput) {
+    assert.deepEqual(Object.keys(f.returnTypes!), ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'DECIMAL(p,s)', 'DECIMAL', 'REAL', 'DOUBLE'], f.name);
+    for (const type of Object.values(f.returnTypes!)) assert.match(type, /^(?:INTEGER|BIGINT|REAL|DOUBLE|DECIMAL(?:\((?:\d+,\d+|p'?,s)\))?)$/, f.name);
+    assert.equal(/p'/.test(Object.values(f.returnTypes!).join()), /p'/.test(f.returnDescription ?? ''), f.name);
+  }
 });
 
 test('hover: niladic system values render without parentheses', () => {

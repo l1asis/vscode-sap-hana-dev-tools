@@ -37,6 +37,9 @@ test('call: columns, variables and the result have their types', () => {
   assert.equal(column('LENGTH(name)'), 'LENGTH(name NVARCHAR(40)) -> INTEGER');
   assert.equal(column('MAX(order_date)'), 'MAX(order_date DATE) -> DATE');
   assert.equal(column('IFNULL(order_date, CURRENT_TIMESTAMP)'), 'IFNULL(order_date DATE, CURRENT_TIMESTAMP TIMESTAMP) -> TIMESTAMP');
+  assert.equal(column('SUM(amount)'), 'SUM(amount DECIMAL(15, 2)) -> DECIMAL(18, 2)');
+  assert.equal(column('AVG(id)'), 'AVG(id INTEGER) -> DECIMAL(16, 6)');
+  assert.equal(column('MAX(DISTINCT order_date)'), 'MAX(DISTINCT order_date DATE) -> DATE');
   assert.equal(column('LAG(amount) OVER (ORDER BY id)'), 'LAG(amount DECIMAL(15, 2)) -> DECIMAL(15, 2)');
   assert.equal(
     call(body('DECLARE lv_day DATE;', 'DECLARE la NVARCHAR(3) ARRAY;', 'lv_day = A|DD_DAYS(:lv_day, CARDINALITY(:la));')),
@@ -48,7 +51,8 @@ test('call: columns, variables and the result have their types', () => {
 });
 
 test('call: a type that is not certain is left out', () => {
-  assert.equal(column('SUM(amount)'), 'SUM(amount DECIMAL(15, 2))', 'the type of a sum is not modelled');
+  assert.equal(column('MEDIAN(amount)'), 'MEDIAN(amount DECIMAL(15, 2))', 'the type depends on that of a constant');
+  assert.equal(column('SUM(name)'), 'SUM(name NVARCHAR(40))', 'the guides give no result type for a string');
   assert.equal(column('IFNULL(amount, 0)'), 'IFNULL(amount DECIMAL(15, 2), 0)');
   assert.equal(column('LEFT(order_date, 4)'), 'LEFT(order_date DATE, 4)', 'the date is converted to a string');
   assert.equal(column('ADD_DAYS(order_date, id + 1)'), 'ADD_DAYS(order_date DATE, id + 1) -> DATE', 'only a family');

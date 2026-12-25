@@ -76,6 +76,12 @@ test('HANA-PERF-024: columns of a join, in ON and WHERE, with and without a qual
   silent(CONVERSION, 'SELECT * FROM parcels p JOIN unknown_table u ON p.locker_code = u.k;', 'SELECT * FROM unknown_table u JOIN other_table o ON u.a = 5;');
 });
 
+test('HANA-PERF-024: a string column compared with an aggregate function of a number', () => {
+  gained(CONVERSION, 'SELECT locker_code FROM parcels GROUP BY locker_code HAVING locker_code = SUM(weight_kg);', 'locker_code');
+  gained(CONVERSION, 'SELECT locker_code FROM parcels GROUP BY locker_code HAVING locker_code = MAX(DISTINCT sent_on);', 'locker_code');
+  silent(CONVERSION, 'SELECT locker_code FROM parcels GROUP BY locker_code HAVING locker_code = MAX(DISTINCT day_text);');
+});
+
 test('HANA-PERF-024: not reported', () => {
   silent(
     CONVERSION,
