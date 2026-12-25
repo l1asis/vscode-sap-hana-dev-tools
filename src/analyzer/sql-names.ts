@@ -31,6 +31,7 @@ import {
 } from './keyword-sets';
 import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
+import { isCaseJoinAt } from './sql-lexical';
 import { sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
 /**
@@ -87,6 +88,8 @@ interface Level {
   itemEnd: number;
   /** Open `CASE` expressions. */
   cases: number;
+  /** Open `CASE JOIN`s. */
+  caseJoins: number;
   /** The arguments of a hierarchy function: `SOURCE` takes a table reference. */
   hierarchy?: true;
   /** One association of `WITH ASSOCIATIONS (...)`: a `,` starts the next one, not a table reference. */
@@ -94,7 +97,7 @@ interface Level {
 }
 
 /** Made for every parenthesis: a plain literal, since a spread is several times slower. */
-const level = (clause: Clause, paren?: Paren): Level => ({ clause, paren, query: false, target: false, item: false, changed: false, write: false, itemEnd: -1, cases: 0 });
+const level = (clause: Clause, paren?: Paren): Level => ({ clause, paren, query: false, target: false, item: false, changed: false, write: false, itemEnd: -1, cases: 0, caseJoins: 0 });
 
 const NILADIC: ReadonlySet<string> = new Set([...SYS_FUNCTIONS].flatMap(([name, entries]) => (entries.some((f) => f.kind === 'niladic') ? [name] : [])));
 
@@ -608,6 +611,12 @@ class NameReader {
   private keyword(k: number, w: string, top: Level): number {
     const { code } = this;
     const prev = up(code[k - 1]);
+    if (isCaseJoinAt(code, k)) {
+      top.caseJoins++;
+      top.clause = 'other';
+      return up(code[k + 1]) === 'JOIN' ? k + 1 : k;
+    }
+    if (top.caseJoins > 0 && top.cases === 0 && this.caseJoin(k, w, top)) return k;
     if (w === 'CASE') top.cases++;
     else if (w === 'END' && top.cases > 0) top.cases--;
     if (top.cases > 0) return k;
@@ -793,6 +802,26 @@ class NameReader {
         } else if (QUERY_CLAUSES.includes(w)) top.clause = 'other';
         return k;
     }
+  }
+
+  /**
+   * The keyword at `k` belongs to the innermost `CASE JOIN`: a condition follows `WHEN`, columns follow `RETURN`, and an
+   * alias may follow `END`. `FROM` and `ON` start a table reference and a condition as in any other query.
+   */
+  private caseJoin(k: number, w: string, top: Level): boolean {
+    if (w === 'WHEN') top.clause = 'on';
+    else if (w === 'THEN' || w === 'ELSE') top.clause = 'other';
+    else if (w === 'RETURN') {
+      top.clause = 'list';
+      // `RETURN type, date FROM t`
+      const next = this.code[k + 2];
+      if (next?.text === ',' || up(next) === 'FROM') this.mark(k + 1, 'column');
+    } else if (w === 'END') {
+      top.caseJoins--;
+      top.clause = 'from';
+      top.itemEnd = k;
+    } else return false;
+    return true;
   }
 
   /** The name after the object kind at `k`, when the statement defines it; returns the index of its last token. */

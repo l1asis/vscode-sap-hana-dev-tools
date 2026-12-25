@@ -215,3 +215,23 @@ LIMIT 10 OFFSET 20;
 
 -- @case a table named like a word of a join cardinality
 SELECT id, qty FROM many WHERE qty > 1;
+
+-- @case CASE JOIN with several branches, an ELSE and clauses after its END
+-- @todo formatter the CASE and its JOIN are on two lines, and the branches are not below the join
+SELECT p.id, d.city
+FROM parcels p
+LEFT OUTER MANY TO ONE CASE JOIN
+  WHEN p.kind = 'A' THEN RETURN (city, zip) FROM depots ON p.depot_id = depots.id
+  WHEN p.kind = 'B' AND p.weight > 10 THEN RETURN city, zip FROM hubs h ON p.hub_id = h.id
+  ELSE RETURN (name, zip) FROM places ON p.place_id = places.id
+END AS d
+WHERE d.zip IS NOT NULL
+ORDER BY p.id;
+
+-- @case CASE JOIN without ELSE and without an alias
+-- @todo formatter the CASE and its JOIN are on two lines, and the branches are not below the join
+SELECT p.id
+FROM parcels p
+LEFT OUTER MANY TO ONE CASE JOIN
+  WHEN p.kind = 'A' THEN RETURN (city) FROM depots ON p.depot_id = depots.id
+END;

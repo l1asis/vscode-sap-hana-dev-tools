@@ -464,14 +464,14 @@ export function createClauseHooks(
   };
 
   /**
-   * `HANA-SYN-025`: the `WHEN` / `THEN` of a `CASE` expression is missing after `after`, with `Insert '<word>'`: a `THEN`
+   * `HANA-SYN-025`: the `WHEN` / `THEN` of a `CASE` expression or a `CASE JOIN` is missing after `after`, with `Insert '<word>'`: a `THEN`
    * after the condition, a `WHEN` before the branch it starts (on the branch's line when the branch starts a new line).
    */
-  const missingCaseWord = (word: 'WHEN' | 'THEN', after: number): never => {
+  const missingCaseWord = (word: 'WHEN' | 'THEN', after: number, production = 'CASE expression'): never => {
     throw new Stop({
       ruleId: 'HANA-SYN-025',
       tokIdx: after,
-      message: `Incomplete CASE expression: missing '${word}' after '${tx(after)}'.`,
+      message: `Incomplete ${production}: missing '${word}' after '${tx(after)}'.`,
       ...(word === 'THEN'
         ? { insert: { afterTok: after, text: ' THEN' } }
         : { fixes: [{ title: "Insert 'WHEN'", from: [after + 1, 'start'], to: [after + 1, 'start'], text: 'WHEN ', preferred: true }] }),
@@ -1938,13 +1938,13 @@ export function createClauseHooks(
   };
 
   /**
-   * `{ MANY | ONE | EXACT ONE } TO { MANY | ONE | EXACT ONE }` before the `JOIN` (or the `CASE JOIN`, which is not
-   * modelled). A join type or the `TO` commits to the whole cardinality, and so does a `JOIN` after the first side: a
-   * word that is the alias of the table before it was read with that table. Returns whether it consumed them.
+   * `{ MANY | ONE | EXACT ONE } TO { MANY | ONE | EXACT ONE }` and the `JOIN` or `CASE JOIN` after it. A join type or the
+   * `TO` commits to the whole cardinality, and so does a `JOIN` after the first side: a word that is the alias of the
+   * table before it was read with that table. Returns the join it consumed, or `null` when no cardinality starts here.
    */
-  const joinCardinality = (afterJoinType: boolean): boolean => {
+  const joinCardinality = (afterJoinType: boolean): 'join' | 'case-join' | null => {
     const first = cardinalitySideEnd(i);
-    if (first === i) return false;
+    if (first === i) return null;
     // `ON a.x = b.x one = 1`: a column after a complete condition
     if (!afterJoinType && !cardinalityAt(i) && !isWord(first, 'JOIN')) throw BAIL;
     const need = (...words: string[]): void => commit(words, 'join');
@@ -1953,9 +1953,49 @@ export function createClauseHooks(
     need('TO');
     if (eat('EXACT')) need('ONE');
     else need('MANY', 'ONE', 'EXACT ONE');
-    if (isWord(i, 'CASE')) throw BAIL;
+    const kind = eat('CASE') ? 'case-join' : 'join';
     need('JOIN');
-    return true;
+    return kind;
+  };
+
+  /**
+   * The branches of a `CASE JOIN` and its `END`, from the token after `JOIN`: `WHEN <condition> THEN <branch>` once or
+   * more, then an optional `ELSE <branch>`. The `WHEN` and `THEN` of a branch, `RETURN` after `THEN` and `ELSE`, and
+   * the `ON` of a branch are committed slots; any other missing keyword ends validation.
+   */
+  const caseJoinBranches = (inParens: boolean): void => {
+    /** `RETURN <columns> FROM <table> ON <condition>`; the column list may stand in parentheses. */
+    const branch = (): void => {
+      commit(['RETURN'], 'CASE JOIN');
+      const close = eat('(') ? ')' : 'FROM';
+      for (;;) {
+        expr(0);
+        boundary([',', close], 'column of a CASE JOIN', false, 'args');
+        if (!eat(',')) break;
+        listComma(['FROM']);
+      }
+      if (close === ')') expect(')');
+      expect('FROM');
+      tableRef(inParens);
+      if (joinEndsAt(i)) missingOn(i - 1);
+      expect('ON');
+      needOperand(i - 1, 'join', 'join condition');
+      condition();
+      // `ON a = b c = 1 THEN RETURN ...`: the next branch lacks its `WHEN`
+      if (!isWord(i, 'WHEN') && !isWord(i, 'ELSE') && !isWord(i, 'END') && thenBeforeBranchEnd(i)) missingCaseWord('WHEN', i - 1, 'CASE JOIN');
+      boundary(['AND', 'OR', 'WHEN', 'ELSE', 'END'], 'JOIN condition', false, 'cond');
+    };
+    commit(['WHEN'], 'CASE JOIN');
+    do {
+      condition();
+      // `WHEN a = 1 RETURN (c) FROM ...`: the reserved `RETURN` starts the branch
+      if (isWord(i, 'RETURN')) missingCaseWord('THEN', i - 1, 'CASE JOIN');
+      boundary(['AND', 'OR', 'THEN'], 'WHEN condition', false, 'cond');
+      expect('THEN');
+      branch();
+    } while (eat('WHEN'));
+    if (eat('ELSE')) branch();
+    expect('END');
   };
 
   /** Moves past the `,` before the next `FROM` item. `HANA-SYN-025` when no table follows it (`FROM a, WHERE`). */
@@ -1974,7 +2014,7 @@ export function createClauseHooks(
   };
 
   /**
-   * A `FROM` item with its joins. A join other than `CROSS` / `NATURAL` takes `ON <condition>` or `USING (...)`. A join
+   * A `FROM` item with its joins. A join other than `CROSS` / `NATURAL` / `CASE JOIN` takes `ON <condition>` or `USING (...)`. A join
    * whose table reference is followed by another join stays open: a nested join (`t JOIN u JOIN v ON c1 ON c2`) gives it
    * the second `ON`. A join that is still open where the joins end misses its `ON` (`joinEndsAt`).
    */
@@ -2004,7 +2044,18 @@ export function createClauseHooks(
         eat('OUTER');
       }
       // A join type commits to `JOIN` or a cardinality
-      if (!joinCardinality(i > joinStart)) commit(['JOIN'], 'join');
+      const join = joinCardinality(i > joinStart);
+      if (join === 'case-join') {
+        // Each branch has its table and condition; the alias after `END` names the columns they return
+        caseJoinBranches(inParens);
+        alias(fromFollow(inParens), "'END' of a CASE JOIN", true);
+        while (open.length > 0 && isWord(i, 'ON')) {
+          open.pop();
+          joinCondition();
+        }
+        continue;
+      }
+      if (!join) commit(['JOIN'], 'join');
       if (tableMissing() || isWord(i, 'ON') || isWord(i, 'USING')) {
         throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: "Incomplete join: missing table reference after 'JOIN'." });
       }

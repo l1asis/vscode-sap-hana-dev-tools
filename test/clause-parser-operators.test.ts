@@ -302,6 +302,85 @@ test('parser: complete join cardinalities, and tables and aliases named like the
   assert.deepEqual(rows('SELECT a.x FROM a JOIN b ON a.x = b.x one = 1;'), ["HANA-SYN-024:one|Missing logical or comparison operator before 'one'.|"]);
 });
 
+/** `FROM parcels p` with a `CASE JOIN` of these branches. */
+const caseJoin = (branches: string, rest = ' AS d'): string => `parcels p LEFT OUTER MANY TO ONE CASE JOIN ${branches} END${rest}`;
+const DEPOTS = "WHEN p.kind = 'A' THEN RETURN (city) FROM depots ON p.depot_id = depots.id";
+const HUBS = 'WHEN p.kind IN (1, 2) AND p.zone > 3 THEN RETURN city, zip FROM "S"."hubs" AS h ON p.hub_id = h.id AND h.open = 1';
+const OTHER = 'ELSE RETURN (name, zip) FROM places pl ON p.place_id = pl.id';
+
+test('parser: a CASE JOIN and the clauses after its END stay clean (negative)', () => {
+  const valid = [
+    caseJoin(DEPOTS),
+    caseJoin(HUBS),
+    caseJoin(`${DEPOTS} ${HUBS}`),
+    caseJoin(`${DEPOTS} ${OTHER}`),
+    caseJoin(`${DEPOTS} ${HUBS} ${OTHER}`, ' d'),
+    caseJoin(DEPOTS, ''),
+    caseJoin(DEPOTS, ' "D"'),
+    caseJoin(DEPOTS, ' WHERE p.id > 1'),
+    caseJoin(`${DEPOTS} ${OTHER}`, ' ORDER BY p.id'),
+    caseJoin(DEPOTS, ' AS d WHERE d.city = 1 GROUP BY p.id HAVING COUNT(*) > 1 ORDER BY p.id LIMIT 5'),
+    caseJoin(DEPOTS, ' AS d INNER JOIN q ON d.city = q.city MANY TO ONE JOIN r ON q.id = r.id'),
+    caseJoin(DEPOTS, ' LEFT JOIN q ON p.id = q.id'),
+    caseJoin(DEPOTS, ` AS d LEFT OUTER MANY TO ONE CASE JOIN ${HUBS} END AS e WHERE p.id = 1`),
+    caseJoin(DEPOTS, ' AS d, others o WHERE o.id = p.id'),
+    caseJoin(DEPOTS, ' AS d UNION ALL SELECT 2 AS x FROM parcels'),
+    `(SELECT p.id FROM ${caseJoin(`${DEPOTS} ${OTHER}`, ' AS d WHERE p.id = 2')}) s WHERE s.id > 1`,
+    // The WHEN, THEN, ELSE and END of a CASE expression in a condition
+    caseJoin('WHEN CASE WHEN p.a = 1 THEN 2 ELSE 3 END = 2 THEN RETURN (c) FROM t ON p.id = CASE WHEN t.a = 1 THEN t.b ELSE 0 END'),
+    caseJoin('WHEN p.a = 1 THEN RETURN (c) FROM (SELECT id, c FROM z WHERE a = 1) t ON p.id = t.id'),
+    // Every keyword on a line of its own: no statement of a block starts there
+    caseJoin(`\n${DEPOTS} ${HUBS} ${OTHER}`.replace(/ (WHEN|THEN|RETURN|FROM|ON|ELSE) /g, '\n$1 '), '\nAS d\nWHERE p.id = 1').replace(' END', '\nEND'),
+  ];
+  for (const from of valid) {
+    const query = `SELECT 1 AS x FROM ${from}`;
+    // `ALTER VIEW`: a statement that the parser does not model
+    for (const src of [...placements(query), `CREATE VIEW v AS ${query};`, `ALTER VIEW v AS ${query};`]) assert.deepEqual(rows(src), [], src);
+  }
+});
+
+test('parser: mistakes in the branches of a CASE JOIN and after its END (HANA-SYN-023, 024, 025)', () => {
+  const operator = (span: string, message: string): string => `HANA-SYN-024:${span}|${message}|`;
+  // These are found in statements that the parser does not model, too
+  const everywhere: Array<[string, string]> = [
+    [caseJoin('WHEN p.kind = THEN RETURN (city) FROM t ON p.a = t.a'), operator('=', "Dangling operator '=' before 'THEN'.")],
+    [caseJoin("WHEN p.kind 'A' THEN RETURN (city) FROM t ON p.a = t.a"), operator("'A'", "Missing operator between 'kind' and ''A''.")],
+    [caseJoin('WHEN p.kind = 1 p.x = 1 THEN RETURN (city) FROM t ON p.a = t.a'), operator('p', "Missing logical or comparison operator before 'p'.")],
+    [caseJoin('WHEN p.kind = 1 THEN RETURN (city) FROM t ON p.a ='), operator('=', "Dangling operator '=' before 'END'.")],
+    [caseJoin('WHEN p.kind = 1 THEN RETURN (city) FROM t ON p.a t.a'), operator('t', "Missing operator between 'a' and 't'.")],
+    [caseJoin(`WHEN p.kind = 1 THEN RETURN (city) FROM t ON p.a = t.a AND ${DEPOTS}`), operator('AND', "Dangling operator 'AND' before 'WHEN'.")],
+    [caseJoin(`${DEPOTS} ELSE RETURN (city) FROM t ON p.a t.a`), operator('t', "Missing operator between 'a' and 't'.")],
+    [caseJoin(DEPOTS, ' AS d WHERE p.id 1'), operator('1', "Missing operator between 'id' and '1'.")],
+    [caseJoin(DEPOTS, ' WHERE p.id 1'), operator('1', "Missing operator between 'id' and '1'.")],
+    [caseJoin(DEPOTS, ' AS d JOIN q ON d.a q.b'), operator('q', "Missing operator between 'a' and 'q'.")],
+  ];
+  for (const [from, expected] of everywhere) {
+    const query = `SELECT 1 AS x FROM ${from}`;
+    for (const src of [...placements(query), `ALTER VIEW v AS ${query};`]) assert.deepEqual(rows(src), [expected], src);
+  }
+  const missing = (production: string, word: string, after: string): string =>
+    `HANA-SYN-025:${after}|Incomplete ${production}: missing '${word}' after '${after}'.|Insert '${word}'*`;
+  const parsed: Array<[string, string]> = [
+    [caseJoin('p.a = 1 THEN RETURN (city) FROM t ON p.a = t.a'), missing('CASE JOIN', 'WHEN', 'JOIN')],
+    [caseJoin('WHEN p.a = 1 RETURN (city) FROM t ON p.a = t.a'), missing('CASE JOIN', 'THEN', '1')],
+    [caseJoin('WHEN p.a = 1 THEN (city) FROM t ON p.a = t.a'), missing('CASE JOIN', 'RETURN', 'THEN')],
+    [caseJoin(`WHEN p.a = 1 THEN RETURN (city) FROM t ON p.a = t.b ${DEPOTS.slice('WHEN '.length)}`), missing('CASE JOIN', 'WHEN', 'b')],
+    [caseJoin(`${DEPOTS} ELSE (city) FROM t ON p.a = t.a`), missing('CASE JOIN', 'RETURN', 'ELSE')],
+    [caseJoin('WHEN p.a = 1 THEN RETURN (city) FROM t'), missing('join', 'ON', 't')],
+    [caseJoin(`WHEN p.a = 1 THEN RETURN (city) FROM t ${DEPOTS}`), missing('join', 'ON', 't')],
+    [`parcels p LEFT OUTER MANY TO ONE CASE ${DEPOTS} END AS d`, missing('join', 'JOIN', 'CASE')],
+    [caseJoin('WHEN p.a = 1 THEN RETRUN (city) FROM t ON p.a = t.a'), "HANA-SYN-021:RETRUN|Unknown keyword 'RETRUN' after 'THEN'. Did you mean 'RETURN'?|Replace 'RETRUN' with 'RETURN'*"],
+    [caseJoin('WHEN p.a = 1 THEN RETURN (city zip) FROM t ON p.a = t.a'), "HANA-SYN-023:zip|Expected ',' before 'zip'.|Insert ','*"],
+    [caseJoin('WHEN p.a = 1 THEN RETURN (city) FROM t ON'), "HANA-SYN-025:ON|Incomplete join: missing join condition after 'ON'.|"],
+    [caseJoin(DEPOTS, ' AS d WHEREE p.id = 1'), "HANA-SYN-021:WHEREE|Unknown keyword 'WHEREE' after FROM item. Did you mean 'WHERE'?|Replace 'WHEREE' with 'WHERE'*"],
+  ];
+  for (const [from, expected] of parsed) {
+    for (const src of placements(`SELECT 1 AS x FROM ${from}`)) assert.deepEqual(rows(src), [expected], src);
+  }
+  // Without its END, only the open block is reported
+  assert.deepEqual(rows(`SELECT 1 AS x FROM parcels p LEFT OUTER MANY TO ONE CASE JOIN ${DEPOTS};`), ["HANA-SYN-020:CASE|Unclosed 'CASE' block; expected 'END'.|"]);
+});
+
 test('parser: EXISTS and NOT without an operand at the start of an IF, ELSEIF or WHILE condition (HANA-SYN-025)', () => {
   const exists = "HANA-SYN-025:EXISTS|Incomplete EXISTS predicate: missing subquery after 'EXISTS'.|";
   const not = "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|";
