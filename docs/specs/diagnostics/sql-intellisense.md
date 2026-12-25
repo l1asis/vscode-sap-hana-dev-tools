@@ -306,7 +306,8 @@ The card of a word that belongs to a block has a line with the start of the bloc
 | `signatures` | yes | Every documented form, as in the reference, brackets balanced. Never a `NAME(...)` placeholder. |
 | `params` | no | `{ name, type?, optional?, keyword?, accepts?, description }` per argument. `keyword` marks a clause argument (`SOURCE`, `START WHERE`, `AS`, `FROM`, `RETURNING`, `ON EMPTY`); its value is the clause text as written in the signature. `description` may be empty when the name says enough. `type` lists what the argument may be, the alternatives separated by `,` or `or` (`BIGINT, INTEGER or DOUBLE`); `TABLE` and `ARRAY` mark an argument that is a table variable or an array. `accepts`: the same as a list of type names, families, `TABLE`, `ARRAY` or `any` (`SPEC_RULES.md` §C.1), required for every argument of a `SYS` function, aggregate or window function and read by `HANA-LINT-407` and `411` (`type-rules.md` §9.3, §12); hover and signature help show `type`. |
 | `returnType` | yes | A data type (`BIGINT`, `ST_Point`, `TABLE`), a dependent type (`type of <string>`, `type of <expression1> or <expression2>`, `<data_type>`, `numeric (by input type)`; the type checks read the first two, `type-rules.md` §8.4), or a short rule (`CHAR(9), or INTEGER with a pattern`). Never a union guessed from the category. |
-| `returnDescription` | no | Result details: output columns of table functions (`Columns: ...`), the input → result type mapping of aggregates (`By input type: ...`), or a short note such as `NULL for an empty geometry`. Omitted when the return type says enough. |
+| `returnTypes` | no | The result type for each type of the first parameter, when the guides give it as a table: `{ "TINYINT": "INTEGER", "DECIMAL(p,s)": "DECIMAL(p',s)", ... }`. The keys are the type names of `type-conversions.json`. `DECIMAL(p,s)` is a decimal with a precision, `DECIMAL` one without. `p` and `s` in a result are those of the input, and `p'` is the smallest of 18, 28 and 38 that holds `p`. The card and the type checks read it (`type-rules.md` §8.4), and `returnType` is then `numeric (by input type)`. |
+| `returnDescription` | no | Result details: output columns of table functions (`Columns: ...`), or a short note such as `NULL for an empty geometry`. Omitted when the return type says enough. |
 | `description` | yes | One short statement in our own words of what the function returns or does, without platform badges. Never a sentence copied from the reference. |
 | `source` | no | Chapter cited as `<guide>/<file>.md § <heading>`. |
 
@@ -336,7 +337,7 @@ _<Category label>[, <kind label>]_[ of `<receiverType>`] · `[XSC]` `[XSA]` `[HD
 
 - `<name>` _(<type>, optional)_: <description>      (clause arguments: `START WHERE` instead of `<name>`)
 
-**Returns** `<returnType>`: <returnDescription>
+**Returns** `<returnType>`: By input type: <type> -> <type>, ... <returnDescription>      (the types of `returnTypes`)
 ````
 
 - Niladic values render their name only (`CURRENT_DATE -> DATE`), never `NAME(...)`.
@@ -380,7 +381,8 @@ On the name of a function that is called, the card starts with a block that show
 | Code | Block |
 | :--- | :--- |
 | `ADD_DAYS(order_date, 5)` | `ADD_DAYS(order_date DATE, 5) -> DATE` |
-| `SUM(DISTINCT o.amount)` | `SUM(DISTINCT o.amount DECIMAL(15, 2))`: the type of the result is not known |
+| `SUM(DISTINCT o.amount)` | `SUM(DISTINCT o.amount DECIMAL(15, 2)) -> DECIMAL(18, 2)` |
+| `MEDIAN(amount)` | `MEDIAN(amount DECIMAL(15, 2))`: the type of the result is not known |
 | `CAST(:lv_text AS DATE)` | `CAST(:lv_text NVARCHAR(10) AS DATE) -> DATE` |
 | `EXTRACT(YEAR FROM order_date)` | `EXTRACT(YEAR FROM order_date DATE) -> INTEGER` |
 | `"app::net_price"(amount, rate => :lv_rate)` | `"app::net_price"(amount DECIMAL(15, 2), rate => :lv_rate DECIMAL(5, 2)) -> DECIMAL(15, 2)` |

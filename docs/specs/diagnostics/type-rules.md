@@ -712,20 +712,34 @@ The block is the one of the nearest `SELECT` of the name's level or a level outs
 | `<function>( <args> ) [OVER ( ... )]`, a function of library `SYS` in `builtin-functions.json` | the catalog's `returnType` when it reads as a type of §6.2 (`INTEGER`, `NVARCHAR(5000) ARRAY`, `ST_Geometry`, `TABLE (RESULT NVARCHAR(5000))`); `TABLE`: a `table` without columns |
 | the same, with `returnType` `type of <x>` | the type of the argument in the place of `<x>`, without a literal, a length or a dimension, under the conditions below |
 | the same, with `returnType` `type of <x> or <y>` (`IFNULL`) | of the types of the two arguments, under the same conditions: their common type (§8.5); when both have a name and the names differ, the type of higher precedence (§7.4). A fixed-point decimal that wins gives `numeric` without a name (§8.3) |
+| the same, with `returnTypes` (`SUM`, `AVG`, `STDDEV`, `STDDEV_POP`, `STDDEV_SAMP`, `VAR`, `VAR_POP`, `VAR_SAMP`) | the entry for the type of the argument in the place of the first parameter, under the same conditions; `unknown` for a type without an entry, such as a string or `SMALLDECIMAL`, and for an argument of which only the family is known |
 | the same, with `returnType` `element type of <x>` | the element type of that argument, when it is an `array` |
 | `CURRENT_DATE`, `CURRENT_TIMESTAMP` and the other functions called without parentheses | their `returnType` |
 | `[<schema>.]<name>( <args> )`, `<name>` no function of library `SYS`, and no routine of the file has that name | the return type of the scalar function of the index (§6.4) |
-| any other `returnType` (`numeric (by input type)`, `type of the arguments`, `type of <x> / 2`, `VOID`, a name that is no SQL type), any other user-defined function, a library member (`lib:f(...)`) | `unknown` |
+| any other `returnType` (`type of the arguments`, `type of <x> / 2`, `VOID`, a name that is no SQL type), any other user-defined function, a library member (`lib:f(...)`) | `unknown` |
 
 **An argument gives the type of the result** only when all of these hold; else the result is `unknown`:
 
-- Every signature that names `<x>` puts it at the same position, with no alternative (`|`, `{`) before it. An optional group at the start of the parentheses does not count: `MAX(order_date)` has the type of `order_date`, `MAX(DISTINCT order_date)` is `unknown`.
+- Every signature that names `<x>` puts it at the same position, with no alternative (`|`, `{`) before it. An optional group at the start of the parentheses does not count. When it has only single words, they may stand before the argument: `MAX(order_date)` and `MAX(DISTINCT order_date)` both have the type of `order_date`. `TRIM(LEADING '0' FROM name)` is `unknown`.
 - No other argument can be the result as well: `MAP(a, 1, 'x')` is a string, `MAP(a, 1, 'x', 'y')` is `unknown`.
 - The parameter accepts the type or its family (`accepts`, §12.1). SAP HANA converts any other argument first: `LEFT(CURRENT_DATE, 4)` is no `DATE`, and `ADD_DAYS('2024-01-31', 1)` no string.
 
 The result has no length or dimension: `LPAD`, `REPLACE` and `SUBVECTOR` change it, and the guides do not give it.
 
-The result types of `SUM`, `AVG`, `STDDEV` and `VAR` ("Expressions" § Aggregate Expressions) are not modelled yet: their catalog return types are texts (`numeric (by input type)`), so these calls are `unknown`. `MEDIAN(x)` has the type of `x / 2` ("MEDIAN Function (Aggregate)" § Description), which depends on the type of the constant.
+**Aggregate functions by input type** ("Expressions" § Aggregate Expressions, and the topics of the functions, "SUM Function (Aggregate)" … "VAR_SAMP Function (Aggregate)" § Description):
+
+| Input | `SUM` | `AVG` | `STDDEV`, `VAR` and their `_POP` and `_SAMP` forms |
+| :--- | :--- | :--- | :--- |
+| `TINYINT` | `INTEGER` | `DECIMAL(9,6)` | `DECIMAL(9,6)` |
+| `SMALLINT` | `INTEGER` | `DECIMAL(11,6)` | `DECIMAL(11,6)` |
+| `INTEGER` | `INTEGER` | `DECIMAL(16,6)` | `DECIMAL(16,6)` |
+| `BIGINT` | `BIGINT` | `DECIMAL(25,6)` | `DECIMAL(25,6)` |
+| `DECIMAL(p,s)` | `DECIMAL(p',s)` | `DECIMAL(p,s)` | `DECIMAL(p',s)` |
+| `DECIMAL`, `REAL`, `DOUBLE` | the input type | the input type | the input type |
+
+`p'` is 18 for `p` up to 18, 28 for `p` up to 28, else 38. The guides differ in one place: the "Expressions" topic for SAP HANA Platform keeps `p` for `STDDEV` and `VAR`. The typer takes `p'`, as the topics of the functions have it on both platforms and "Expressions" has it for SAP HANA Cloud.
+
+`MEDIAN(x)` has the type of `x / 2` ("MEDIAN Function (Aggregate)" § Description), which depends on the type of the constant.
 
 ### 8.5 Common Type
 
