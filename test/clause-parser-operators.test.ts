@@ -134,8 +134,8 @@ test('parser: a keyword is never read as a typo of a follow keyword', () => {
 test('ownership: the heuristics still report where the parser does not decide', () => {
   // The parser does not run in a section with an unbalanced delimiter: the heuristic reports the missing operator.
   assert.ok(rows('SELECT a FROM t WHERE a b;\nSELECT (1 FROM DUMMY;').some((x) => x.startsWith("HANA-SYN-024:b|Missing operator between 'a' and 'b'.")));
-  // `MERGE INTO` is not modelled by the parser (it bails): the heuristic reports the dangling operator.
-  const merge = 'MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN UPDATE SET t.a = u.a + ;';
+  // The parser does not read a parenthesized join tree: the heuristic reports the dangling operator.
+  const merge = 'MERGE INTO t USING (u JOIN v ON u.id = v.id) ON t.id = u.id + WHEN MATCHED THEN DELETE;';
   assert.ok(rows(merge).some((x) => x.startsWith('HANA-SYN-024:+|Dangling operator')), rows(merge).join('\n'));
   // The type of a DECLARE is skipped by the parser: the declaration-list heuristic checks it.
   assert.ok(rows(block('  DECLARE t1 TABLE (x INT y INT);')).some((x) => x.startsWith("HANA-SYN-023:y|Expected ',' before column 'y'.")));
@@ -943,10 +943,178 @@ test('parser: a missing WHEN or THEN of a CASE in a MERGE is named (HANA-SYN-025
   assert.deepEqual(rows(merge(complete, complete, complete)), []);
   // A mistake before the CASE keeps its own diagnostic
   assert.deepEqual(rows(merge('s.id +', '0', cases[0][0]).replace('AND s.qty > 0 ', '')), ["HANA-SYN-024:+|Dangling operator '+' before 'WHEN'.|", missingThen]);
+  assert.deepEqual(rows(merge('s.id +', '0 +', '1')), ["HANA-SYN-024:+|Dangling operator '+' before 'WHEN'.|", "HANA-SYN-024:+|Dangling operator '+' before 'THEN'.|"]);
   // The WHEN and THEN of a CASE belong to no branch
   assert.deepEqual(rows(merge('CASE WHEN s.id = matched THEN 1 ELSE 0 END', '0', '1')), []);
   assert.deepEqual(rows(merge('s.id', complete, '1').replace('END THEN', 'END')), ["HANA-SYN-025:UPDATE|Incomplete MERGE statement: missing 'THEN' before 'UPDATE'.|Insert 'THEN'*"]);
   assert.deepEqual(rows(merge(complete, '0', complete).replace('WHEN MATCHED', 'MATCHED')), ["HANA-SYN-025:MATCHED|Incomplete MERGE statement: missing 'WHEN' before 'MATCHED'.|Insert 'WHEN'*"]);
+});
+
+test('parser: the source and the ON condition of a MERGE (HANA-SYN-025 item 8)', () => {
+  const branch = 'WHEN MATCHED THEN UPDATE SET o.state = 1;';
+  const merge = (rest: string, target = 'orders o'): string => `MERGE INTO ${target} USING ${rest}\n${branch}`;
+  const joinOn = (after: string): string => `HANA-SYN-025:${after}|Incomplete join: missing 'ON' after '${after}'.|Insert 'ON'*`;
+  const mergeOn = (after: string): string => `HANA-SYN-025:${after}|Incomplete MERGE statement: missing 'ON' after '${after}'.|Insert 'ON'*`;
+  const noTable = "HANA-SYN-025:USING|Incomplete MERGE statement: missing table reference after 'USING'.|";
+  const noCondition = "HANA-SYN-025:ON|Incomplete MERGE statement: missing condition after 'ON'.|";
+  const noJoinCondition = "HANA-SYN-025:ON|Incomplete join: missing join condition after 'ON'.|";
+  const cases: Array<[string, string]> = [
+    // One ON for two conditions: a condition that names the target is the statement's
+    [merge('staged s INNER JOIN customers c ON c.order_id = o.id'), joinOn('c')],
+    [merge('staged s INNER JOIN customers c ON c.order_id = O.id'), joinOn('c')],
+    [merge('staged s INNER JOIN customers c ON c.order_id = orders.id', 'orders'), joinOn('c')],
+    [merge('staged s INNER JOIN customers c ON c.order_id = "ORDERS".id', 'sales.orders PARTITION (1)'), joinOn('c')],
+    [merge('staged s LEFT JOIN customers ON order_id = o.id AND customers.changed = 1'), joinOn('customers')],
+    [merge('staged s JOIN customers c ON s.cid = c.id JOIN regions r ON c.order_id = o.id'), joinOn('r')],
+    [merge('staged s JOIN customers c JOIN regions r ON c.rid = r.id ON c.order_id = o.id'), joinOn('c')],
+    [merge('staged s JOIN customers c CROSS JOIN regions r ON c.order_id = o.id'), joinOn('c')],
+    // Any other condition is the join's
+    [merge('staged s JOIN customers c ON s.cid = c.id'), mergeOn('id')],
+    [merge('staged s JOIN customers c ON s.cid = c.id JOIN regions r USING (rid)'), mergeOn(')')],
+    // The alias hides the name of the target
+    [merge('orders JOIN customers c ON orders.cid = c.id'), mergeOn('id')],
+    // No ON at all
+    [merge('staged s JOIN customers c'), joinOn('c')],
+    [merge('staged s'), mergeOn('s')],
+    [merge('staged s CROSS JOIN customers c'), mergeOn('c')],
+    [merge('(SELECT id FROM staged)'), mergeOn(')')],
+    ['MERGE INTO orders o USING staged s;', mergeOn('s')],
+    // No condition
+    [merge('staged s JOIN customers c ON ON c.order_id = o.id'), noJoinCondition],
+    [merge('staged s JOIN customers c ON s.cid = c.id ON'), noCondition],
+    [merge('staged s ON'), noCondition],
+    ['MERGE INTO orders o USING staged s ON;', noCondition],
+    // No table
+    [merge('ON s.id = o.id'), noTable],
+    [merge(''), noTable],
+    ['MERGE INTO orders o USING;', noTable],
+    [merge('staged s JOIN ON s.id = o.id'), "HANA-SYN-025:JOIN|Incomplete join: missing table reference after 'JOIN'.|"],
+    // The other mistakes of a FROM item and a condition
+    [merge('(SELECT a.id FROM staged a JOIN customers b) s ON s.id = o.id'), joinOn('b')],
+    [merge('staged s JOINN customers c ON s.id = o.id'), "HANA-SYN-021:JOINN|Unknown keyword 'JOINN' after MERGE source. Did you mean 'JOIN'?|Replace 'JOINN' with 'JOIN'*"],
+    [merge('staged s s.id = o.id'), "HANA-SYN-042:s|Unexpected 's' after MERGE source; expected 'ON', 'JOIN', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'CROSS'.|"],
+    [merge('staged s ON s.id = o.id s.kind = 1'), "HANA-SYN-024:s|Missing logical or comparison operator before 's'.|"],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows(src), [expected], src);
+    assert.deepEqual(rows(block(`  ${src}`)), [expected], `block: ${src}`);
+  }
+  // A branch without its WHEN is reported before the source
+  assert.deepEqual(rows('MERGE INTO orders o USING staged s JOIN customers c\nMATCHED THEN DELETE;'), ["HANA-SYN-025:MATCHED|Incomplete MERGE statement: missing 'WHEN' before 'MATCHED'.|Insert 'WHEN'*"]);
+  // The QuickFix leaves the condition to write
+  const src = merge('staged s JOIN customers c ON c.order_id = o.id');
+  const fixed = applyTextEdits(src, syntaxDiags(src)[0].fixes[0].edits);
+  assert.equal(fixed, merge('staged s JOIN customers c ON ON c.order_id = o.id'));
+  assert.deepEqual(rows(fixed), [noJoinCondition]);
+});
+
+test('parser: the condition and the operation of a MERGE branch (HANA-SYN-025 item 8)', () => {
+  const head = 'MERGE INTO orders o USING staged s ON s.id = o.id\n';
+  const incomplete = (at: string, what: string, fix = ''): string => `HANA-SYN-025:${at}|Incomplete MERGE statement: missing ${what} after '${at}'.|${fix}`;
+  const cases: Array<[string, string]> = [
+    ['WHEN MATCHED AND THEN DELETE', incomplete('AND', 'condition')],
+    ['WHEN MATCHED AND s.v > 0 + THEN DELETE', "HANA-SYN-024:+|Dangling operator '+' before 'THEN'.|"],
+    ['WHEN MATCHED AND s.v 0 THEN DELETE', "HANA-SYN-024:0|Missing operator between 'v' and '0'.|"],
+    ['WHEN MATCHED THEN', incomplete('THEN', "'UPDATE' or 'DELETE'")],
+    ['WHEN NOT MATCHED THEN', incomplete('THEN', "'INSERT'")],
+    ['WHEN MATCHED THEN UPDTE SET v = 1', "HANA-SYN-021:UPDTE|Unknown keyword 'UPDTE' after 'THEN'. Did you mean 'UPDATE'?|Replace 'UPDTE' with 'UPDATE'*"],
+    ['WHEN MATCHED THEN UPDATE v = 1', incomplete('UPDATE', "'SET'", "Insert 'SET'*")],
+    ['WHEN MATCHED THEN\n  UPDATE o.v = 1', incomplete('UPDATE', "'SET'", "Insert 'SET'*")],
+    ['WHEN MATCHED THEN UPDATE SET', incomplete('SET', 'an assignment')],
+    ['WHEN MATCHED THEN UPDATE SET v = 1 w = 2', "HANA-SYN-023:w|Expected ',' before 'w' in SET list.|Insert ','*"],
+    ['WHEN MATCHED THEN UPDATE SET v = s.v s.w', "HANA-SYN-024:s|Missing operator between 'v' and 's'.|"],
+    ['WHEN MATCHED THEN DELETE x', "HANA-SYN-042:x|Unexpected 'x' after MERGE operation; expected ';'.|"],
+    ['WHEN NOT MATCHED THEN INSERT (a, b) (1, 2)', incomplete(')', "'VALUES'", "Insert 'VALUES'*")],
+    ['WHEN NOT MATCHED THEN INSERT (1, 2)', incomplete('INSERT', "'VALUES'", "Insert 'VALUES'*")],
+    ['WHEN NOT MATCHED THEN INSERT (a, b)', incomplete(')', 'a VALUES list')],
+    ['WHEN NOT MATCHED THEN INSERT VALUES', incomplete('VALUES', 'a value list')],
+    ['WHEN NOT MATCHED THEN INSERT VALUES 1, 2', incomplete('VALUES', "'('", 'Enclose the VALUES list in parentheses*')],
+    ['WHEN NOT MATCHED THEN INSERT (a b) VALUES (1, 2)', "HANA-SYN-023:b|Expected ',' before 'b'.|Insert ','*"],
+  ];
+  for (const [branch, expected] of cases) {
+    // Alone, in a block, and before another branch: a mistake does not hide the next one
+    assert.deepEqual(rows(`${head}${branch};`), [expected], branch);
+    assert.deepEqual(rows(block(`  ${head}${branch};`)), [expected], `block: ${branch}`);
+    const next = `${head}${branch}\nWHEN MATCHED THEN UPDATE SET v = 2 + ;`;
+    const spans = rows(next).map((row) => row.split('|')[0]);
+    assert.deepEqual(spans.sort(), [expected.split('|')[0], 'HANA-SYN-024:+'].sort(), next);
+  }
+  // The deterministic fixes leave a clean statement
+  for (const branch of ['WHEN MATCHED THEN UPDATE v = 1, w = 2', 'WHEN NOT MATCHED THEN INSERT (a, b) (1, 2)', 'WHEN NOT MATCHED THEN INSERT VALUES 1, 2']) {
+    const src = `${head}${branch}\nWHEN MATCHED THEN DELETE;`;
+    assert.deepEqual(rows(applyTextEdits(src, syntaxDiags(src)[0].fixes[0].edits)), [], src);
+  }
+  // One issue in each part
+  assert.deepEqual(rows('MERGE INTO orders o USING staged s JOIN customers c ON c.order_id = o.id\nWHEN MATCHED AND s.v > THEN DELETE\nWHEN NOT MATCHED INSERT VALUES (1);'), [
+    "HANA-SYN-025:c|Incomplete join: missing 'ON' after 'c'.|Insert 'ON'*",
+    "HANA-SYN-024:>|Dangling operator '>' before 'THEN'.|",
+    "HANA-SYN-025:INSERT|Incomplete MERGE statement: missing 'THEN' before 'INSERT'.|Insert 'THEN'*",
+  ]);
+});
+
+test('parser: complete MERGE branches stay clean (negative)', () => {
+  const branches = [
+    'WHEN MATCHED THEN DELETE',
+    'WHEN MATCHED AND (s.v > 0 OR s.w IS NULL) AND NOT EXISTS (SELECT 1 FROM z WHERE z.id = o.id) THEN DELETE',
+    'WHEN MATCHED AND s.kind = (CASE WHEN s.matched = 1 THEN 1 ELSE 0 END) THEN DELETE',
+    'WHEN MATCHED THEN UPDATE SET v = s.v, o.w = s.w + 1, "sales"."orders"."x" = COALESCE(s.x, \'-\')',
+    'WHEN MATCHED THEN UPDATE SET v = (SELECT MAX(v) FROM z), w = CASE WHEN s.a = 1 THEN 1 END, y = NULL',
+    'WHEN MATCHED THEN UPDATE SET v = DEFAULT',
+    'WHEN NOT MATCHED THEN INSERT VALUES (s.id, DEFAULT, NULL, CURRENT_TIMESTAMP, seq.NEXTVAL)',
+    'WHEN NOT MATCHED AND s.v > 0 THEN INSERT (id, "v") VALUES (s.id, -1)',
+    // Not modelled, or valid in data lake Relational Engine: left alone
+    'WHEN MATCHED THEN UPDATE SET (v, w) = (SELECT v, w FROM z)',
+    'WHEN MATCHED THEN UPDATE',
+    'WHEN NOT MATCHED THEN INSERT',
+  ];
+  for (const branch of branches) {
+    for (const src of [`MERGE INTO orders o USING staged s ON s.id = o.id ${branch};`, `MERGE INTO orders o USING staged s ON s.id = o.id\n${branch}\nWHEN MATCHED THEN DELETE;`]) {
+      assert.deepEqual(rows(src), [], src);
+      assert.deepEqual(rows(block(`  IF :a = 1 THEN\n    ${src}\n  END IF;`)), [], `block: ${src}`);
+    }
+  }
+});
+
+test('parser: complete MERGE sources stay clean (negative)', () => {
+  const on = 'ON s.id = o.id';
+  const sources = [
+    'staged s',
+    'sales.staged AS s',
+    '"sales"."staged" "s"',
+    '(SELECT id FROM staged) AS s',
+    '(SELECT id FROM staged UNION ALL SELECT id FROM archive ORDER BY id LIMIT 5) s',
+    '(WITH w AS (SELECT id FROM staged) SELECT id FROM w) s',
+    'staged_since(7) AS s',
+    '"sales"."app::staged_since"(7, days => 3) s',
+    'staged s JOIN customers c ON s.cid = c.id',
+    'staged s LEFT OUTER MANY TO ONE JOIN customers c ON s.cid = c.id',
+    'staged s JOIN customers c ON s.cid = c.id JOIN regions r ON c.rid = r.id AND r.a BETWEEN 1 AND 2',
+    'staged s JOIN customers c JOIN regions r ON c.rid = r.id ON s.cid = c.id',
+    'staged s JOIN customers c CROSS JOIN regions r ON s.cid = c.id',
+    'staged s JOIN customers c USING (cid)',
+    'staged s JOIN customers c JOIN regions r USING (rid) ON s.cid = c.id',
+    'staged s CROSS JOIN customers c',
+    'staged s NATURAL JOIN customers c',
+    '(SELECT id FROM staged) s JOIN f(1) c ON s.cid = c.id',
+    'staged s LEFT OUTER MANY TO ONE CASE JOIN WHEN s.a = 1 THEN RETURN (x) FROM u ON s.b = u.b ELSE RETURN (x) FROM v ON s.b = v.b END AS c',
+    // Not modelled: left alone
+    '(staged s JOIN customers c ON s.cid = c.id)',
+    "staged FOR SYSTEM_TIME AS OF '2020-01-01' s",
+  ];
+  const branches = 'WHEN MATCHED AND s.v > CASE WHEN s.a = 1 THEN 0 ELSE 1 END THEN DELETE\nWHEN NOT MATCHED THEN INSERT VALUES (s.id, 1);';
+  for (const source of sources) {
+    const src = `MERGE INTO orders o USING ${source} ${on}\n${branches}`;
+    assert.deepEqual(rows(src), [], src);
+    assert.deepEqual(rows(block(`  ${src}`)), [], `block: ${src}`);
+    // A CASE of the branches is checked after every source
+    assert.deepEqual(rows(src.replace('= 1 THEN 0', '= 1 0')), ["HANA-SYN-025:1|Incomplete CASE expression: missing 'THEN' after '1'.|Insert 'THEN'*"], src);
+  }
+  const variable = `  MERGE INTO orders o USING :lt AS s JOIN :lc AS c ON s.cid = c.id ${on}\n  ${branches}`;
+  assert.deepEqual(rows(block(variable)), [], variable);
+  for (const condition of ['(s.a, s.b) = (o.a, o.b)', 's.id = o.id AND EXISTS (SELECT 1 FROM z WHERE z.a = o.a)', "s.id = o.id AND s.kind IN ('A', 'B') OR NOT s.name LIKE 'x%'"]) {
+    const src = `MERGE INTO orders o USING staged s ON ${condition}\n${branches}`;
+    assert.deepEqual(rows(src), [], src);
+  }
 });
 
 test('walker and parser: complete IF, loops, CASE and MERGE branches stay clean (negative)', () => {

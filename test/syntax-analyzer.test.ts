@@ -2765,7 +2765,7 @@ test('HANA-SYN-042: HIERARCHY* clause arguments, recovery and operand readings',
 test('HANA-SYN-021 / 023 / 024 / 025 / 042: clause lists of the regular expression functions', () => {
   const found = (sql: string) => syntaxDiags('hanasql', sql).map((d) => [d.ruleId, sql.slice(d.start, d.end), d.message]);
   // Valid clause lists: no missing ',' before a clause word or its value, at the top level, in a block and in
-  // statements the parser does not consume (MERGE after USING, a generated column)
+  // statements the parser does not consume (a generated column) and in the branches of a MERGE
   for (const sql of [
     "SELECT OCCURRENCES_REGEXPR('a' FLAG 'i' IN s FROM 2) FROM t;",
     "SELECT LOCATE_REGEXPR(START 'a' FLAG 'i' IN s FROM 1 OCCURRENCE 2 GROUP 1) FROM t;",
