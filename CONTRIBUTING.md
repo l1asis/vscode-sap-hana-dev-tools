@@ -68,6 +68,11 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
      ```bash
      npm run drill:layout
      ```
+   * The statement drill (`test/statement-drill.test.ts`, same spec, §6) puts each valid clause, value, statement and name into every place that allows it, and expects no syntax diagnostic. For a change of the syntax analyzer, also run it with a few other seeds:
+
+     ```bash
+     npm run drill:statements -- --seed 2
+     ```
 
 5. **Use the broken samples for diagnostics and QuickFixes:**
    * `samples/broken/` holds intentionally invalid artifacts, one per rule family. `samples/broken/README.md` lists the expected rule IDs, severities, and QuickFixes for each file, and `npm test` checks that table. Open a file in the Extension Development Host to try the Problems panel and the QuickFix menu (`Ctrl+.`).

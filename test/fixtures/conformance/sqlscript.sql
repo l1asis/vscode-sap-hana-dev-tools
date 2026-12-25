@@ -1089,3 +1089,41 @@ LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS
 BEGIN
   "escapedText" = ESCAPE_SINGLE_QUOTES(:"question");
 END;
+
+-- @case a set operation of parenthesized queries in a loop
+DO BEGIN
+  DECLARE lv_round INTEGER = 0;
+  WHILE :lv_round < 2 DO
+    (SELECT parcel_id FROM parcels) UNION ALL (SELECT parcel_id FROM parcel_history);
+    lv_round = :lv_round + 1;
+  END WHILE;
+END;
+
+-- @case cursor between AS and BEGIN that reads an SQL FUNCTION
+CREATE PROCEDURE p_scan LANGUAGE SQLSCRIPT AS
+  CURSOR c_parcels FOR SELECT parcel_id FROM SQL FUNCTION RETURNS TABLE (parcel_id INTEGER) BEGIN RETURN SELECT parcel_id FROM parcels; END;
+BEGIN
+  OPEN c_parcels;
+  CLOSE c_parcels;
+END;
+
+-- @case declarations and conditions over several lines
+DO BEGIN
+  DECLARE lv_limit CONSTANT
+    INTEGER := 5;
+  DECLARE lt_parcels TABLE (parcel_id INTEGER) DEFAULT
+    SELECT parcel_id FROM parcels;
+  IF
+    :lv_limit > 1 THEN
+    SELECT parcel_id FROM :lt_parcels;
+  END IF;
+END;
+
+-- @case variables named like statements
+DO BEGIN
+  DECLARE explain, signal INTEGER;
+  DECLARE retain INTEGER ARRAY;
+  explain = 1;
+  signal = :explain + 1;
+  retain[1] = :signal;
+END;

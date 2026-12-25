@@ -150,3 +150,6 @@ RECOVER DATABASE FOR shop UNTIL TIMESTAMP '2026-03-01 08:30:00' USING SOURCE 'sh
 
 -- @case statement hints: placeholders for literals
 ALTER SYSTEM ADD STATEMENT HINT (NO_USE_OLAP_PLAN) FOR SELECT qty FROM stock WHERE region = $$?$$ AND id IN ($$LIST$$) AND qty > 5;
+
+-- @case EXPORT with a set operation of parenthesized queries in its condition
+EXPORT "LOGISTICS"."parcels" WHERE parcel_id IN ((SELECT parcel_id FROM returned_parcels) UNION ALL (SELECT parcel_id FROM lost_parcels)) AS CSV INTO '/tmp/parcels' WITH REPLACE;

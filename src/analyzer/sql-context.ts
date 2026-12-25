@@ -1,7 +1,7 @@
 import { type Token } from '../formatter/tokenizer';
 import { closeOf, findTop, isName, isNamedType, readName, splitTop, tokText, up as wordOf } from './schema-tokens';
 import { parseRoutineHeader } from './sql-header';
-import { isIdentityCaseAt } from './sql-lexical';
+import { endKindWord, isIdentityCaseAt } from './sql-lexical';
 import { findLineNumber } from './sql-order';
 import { collectSectionVariables, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
@@ -252,7 +252,7 @@ function scanUntilClauseKeyword(
       continue;
     }
     if (up === 'END') {
-      const suf = wordUpper(tokens[i + 1]);
+      const suf = endKindWord(tokens, i);
       if (!END_COMPOUND_SUFFIXES.has(suf)) {
         if (cDepth > 0) {
           cDepth--;
@@ -1122,7 +1122,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     // 2. Block closers / IF branch switches at matching paren & zero CASE depth
     if (topScope && caseDepth === 0 && parenDepth === topScope.parenDepth) {
       if (up === 'END') {
-        if (END_COMPOUND_SUFFIXES.has(nextUp)) {
+        if (END_COMPOUND_SUFFIXES.has(endKindWord(codeTokens, i))) {
           // `END IF` / `END LOOP` / `END WHILE` / `END FOR`
           const expectedKind = nextUp.toLowerCase() as BlockKind;
           while (
@@ -1192,7 +1192,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
         atStmtStart = true;
         continue;
       }
-    } else if (up === 'END' && !END_COMPOUND_SUFFIXES.has(nextUp) && caseDepth > 0) {
+    } else if (up === 'END' && !END_COMPOUND_SUFFIXES.has(endKindWord(codeTokens, i)) && caseDepth > 0) {
       caseDepth--;
       i++;
       continue;
@@ -1363,7 +1363,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
             if (localParen > 0) localParen--;
           } else if (tUp === 'CASE') {
             localCase++;
-          } else if (tUp === 'END' && localCase > 0 && !END_COMPOUND_SUFFIXES.has(wordUpper(codeTokens[cur + 1]))) {
+          } else if (tUp === 'END' && localCase > 0 && !END_COMPOUND_SUFFIXES.has(endKindWord(codeTokens, cur))) {
             localCase--;
           } else if (localParen === 0 && localCase === 0) {
             if (t.text === ';') break;
@@ -1673,7 +1673,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       routine && (routine.kind === 'scalar_function' || routine.kind === 'table_function')
     );
     const isReadOnlyRoutine = Boolean(isFunctionRoutine || routine?.hasReadsSqlData);
-    const notAssigned = nextTok?.text !== '=' && nextTok?.text !== ':=' && nextTok?.text !== '.';
+    const notAssigned = !['=', ':=', '[', '.'].includes(nextTok?.text ?? '');
 
     // Context-sensitive legality checks (`HANA-SYN-029`)
     if (notAssigned) {

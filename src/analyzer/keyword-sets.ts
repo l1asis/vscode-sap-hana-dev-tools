@@ -51,9 +51,9 @@ export const UNAMBIGUOUS_STMT_START_WORDS: ReadonlySet<string> = new Set<string>
 /** Word after which a following statement word does not need a separating `;`. Context: Previous token of a statement-start candidate (HANA-SYN-024). Combined with punctuation in `syntax.ts`. Catalog role `block-end-stop-prev`. */
 export const STMT_BLOCK_END_STOP_PREV_WORDS: ReadonlySet<string> = new Set<string>([
   'ALTER', 'AND', 'AS', 'BEGIN', 'BETWEEN', 'BY', 'CALL', 'CASE', 'CREATE', 'CROSS', 'DECLARE', 'DO', 'DROP',
-  'ELSE', 'ELSEIF', 'EXCEPT', 'FOR', 'FROM', 'FULL', 'IN', 'INNER', 'INTERSECT', 'INTO', 'IS', 'JOIN',
+  'ELSE', 'ELSEIF', 'EXCEPT', 'FOR', 'FROM', 'FULL', 'IF', 'IN', 'INNER', 'INTERSECT', 'INTO', 'IS', 'JOIN',
   'LEFT', 'LIKE', 'LOOP', 'MINUS', 'NATURAL', 'NOT', 'ON', 'OR', 'OUTER', 'RETURN', 'RIGHT', 'SELECT', 'SET',
-  'THEN', 'TO', 'UNION', 'USING', 'VALUES', 'WHEN', 'WHERE', 'WITH',
+  'THEN', 'TO', 'UNION', 'USING', 'VALUES', 'WHEN', 'WHERE', 'WHILE', 'WITH',
 ]);
 
 /** Statement word that ends an open query when it begins a new line. Context: Line start after a FROM clause, in SQLScript bodies (clause order check). Catalog role `statement-exit-word`. */

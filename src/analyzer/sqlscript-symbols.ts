@@ -17,7 +17,7 @@ import { isScalarFunction, takesKeyword } from './function-signatures';
 import { CE_FUNCTIONS, EXPR_INFIX_DIRECT, HEADER_WORDS, SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { withoutMacroLines } from './macro-branches';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
-import { isGeneratedRowEnd } from './sql-lexical';
+import { endKindWord, isGeneratedRowEnd } from './sql-lexical';
 import { sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
 
 export type SqlScriptSymbolKind =
@@ -466,10 +466,9 @@ export function findBodyEnd(code: readonly Token[], beginIdx: number): number {
     if (w === 'BEGIN' || w === 'CASE') {
       open.push(w);
     } else if (w === 'END' && !isGeneratedRowEnd(code, j)) {
-      const n = code[j + 1];
-      const nw = n?.type === 'word' ? n.text.toUpperCase() : '';
-      if (/^(?:IF|FOR|WHILE|LOOP)$/.test(nw) && !functions.byEnd.has(j)) continue;
-      if (nw === 'CASE') j++;
+      const kind = functions.byEnd.has(j) ? '' : endKindWord(code, j);
+      if (kind === 'CASE') j++;
+      else if (kind) continue;
       open.pop();
       if (open.length === 0) return j;
     }

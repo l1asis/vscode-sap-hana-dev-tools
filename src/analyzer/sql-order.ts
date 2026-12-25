@@ -1,4 +1,5 @@
 import { type Token } from '../formatter/tokenizer';
+import { endKindWord } from './sql-lexical';
 import type { SqlFunctionBlocks } from './sql-statements';
 import { type AnalyzerDiagnostic } from './types';
 import {
@@ -328,8 +329,7 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
         continue;
       }
       if (up === 'END') {
-        const isQualifiedEnd = nextUp === 'IF' || nextUp === 'FOR' || nextUp === 'WHILE' || nextUp === 'LOOP' || nextUp === 'CASE';
-        if (frame.caseDepth > 0 && !isQualifiedEnd) {
+        if (frame.caseDepth > 0 && !endKindWord(codeTokens, i)) {
           frame.caseDepth--;
           continue;
         }
