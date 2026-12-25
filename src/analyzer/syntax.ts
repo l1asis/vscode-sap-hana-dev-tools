@@ -12,7 +12,7 @@ import { parseJsonAstWithErrors } from './json-parser';
 import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
-import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isGeneratedRowEnd } from './sql-lexical';
+import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd } from './sql-lexical';
 import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { findReservedDeclaredNames } from './reserved-names';
@@ -3002,6 +3002,8 @@ function checkSqlExpressionsAndClauses(
   const blockStack: Array<{ kind: BlockKind; isLibraryRoot: boolean; hasStmtToken: boolean }> = [];
   /** `JOIN` / `MERGE` words per depth still waiting for their `ON` (`t JOIN u JOIN v ON c1 ON c2` nests). */
   const openJoinsAtDepth = new Map<number, number>();
+  /** Parenthesis depth of each `CASE JOIN` before its `END`, innermost last. */
+  const caseJoinDepths: number[] = [];
   const stmtAllowsSubSelectAtDepth = new Map<number, boolean>();
 
   let parenDepth = 0;
@@ -3014,6 +3016,7 @@ function checkSqlExpressionsAndClauses(
     exprs: ExprClauseState[];
     parens: ExprParenFrame[];
     joins: Array<[number, number]>;
+    caseJoins: number[];
     subSelects: Array<[number, boolean]>;
     blocks: number;
     parenDepth: number;
@@ -3108,6 +3111,7 @@ function checkSqlExpressionsAndClauses(
     }
     parenFrames.length = 0;
     openJoinsAtDepth.clear();
+    caseJoinDepths.length = 0;
     stmtAllowsSubSelectAtDepth.clear();
     parenDepth = 0;
     bracketDepth = 0;
@@ -3130,6 +3134,7 @@ function checkSqlExpressionsAndClauses(
         exprs: exprStack.splice(0),
         parens: parenFrames.splice(0),
         joins: [...openJoinsAtDepth],
+        caseJoins: [...caseJoinDepths],
         subSelects: [...stmtAllowsSubSelectAtDepth],
         blocks: blockStack.length,
         parenDepth,
@@ -3178,6 +3183,29 @@ function checkSqlExpressionsAndClauses(
       continue;
     }
     if (bracketDepth > 0) continue;
+
+    // `CASE JOIN`: its branches are parts of the join, not values of a `CASE` expression. The conditions after `WHEN` and
+    // `ON` are read as such; the columns and tables between them hold no expression.
+    if (isCaseJoinAt(codeTokens, i)) {
+      popExprsAtDepth(parenDepth, 'CASE');
+      caseJoinDepths.push(parenDepth);
+      if (nextUp === 'JOIN') skipTokensCount = 1;
+      continue;
+    }
+    while (caseJoinDepths.length > 0 && caseJoinDepths[caseJoinDepths.length - 1] > parenDepth) caseJoinDepths.pop();
+    const innermostExpr = exprStack[exprStack.length - 1];
+    if (caseJoinDepths[caseJoinDepths.length - 1] === parenDepth && !(innermostExpr?.kind === 'case_when' && innermostExpr.depth === parenDepth)) {
+      if (up === 'WHEN' || up === 'ON') {
+        popExprsAtDepth(parenDepth, up);
+        pushExprAtDepth('on', parenDepth);
+        continue;
+      }
+      if (up === 'THEN' || up === 'RETURN' || up === 'ELSE' || up === 'END') {
+        popExprsAtDepth(parenDepth, up);
+        if (up === 'END') caseJoinDepths.pop();
+        continue;
+      }
+    }
 
     // Missing `;` between statements inside BEGIN ... END (HANA-SYN-025)
     if (
@@ -3237,6 +3265,7 @@ function checkSqlExpressionsAndClauses(
       exprStack.push(...query.exprs);
       parenFrames.push(...query.parens);
       for (const [depth, joins] of query.joins) openJoinsAtDepth.set(depth, joins);
+      caseJoinDepths.push(...query.caseJoins);
       for (const [depth, allowed] of query.subSelects) stmtAllowsSubSelectAtDepth.set(depth, allowed);
       blockStack.length = query.blocks;
       if (blockStack.length === 0) topStmtStart = i + 1;

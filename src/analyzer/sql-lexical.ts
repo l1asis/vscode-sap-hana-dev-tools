@@ -136,6 +136,18 @@ export function isGeneratedRowEnd(tokens: readonly Token[], i: number): boolean 
   return up(i) === 'END' && up(i - 1) === 'ROW' && up(i - 2) === 'AS';
 }
 
+/**
+ * The `CASE` at `k` starts a `CASE JOIN`, not a `CASE` expression: `JOIN` follows it, or it follows the second side of a
+ * join cardinality (`LEFT OUTER MANY TO ONE CASE WHEN ...`, where the `JOIN` is missing).
+ */
+export function isCaseJoinAt(T: readonly Token[], k: number): boolean {
+  const up = (j: number): string => (T[j]?.type === 'word' ? T[j].text.toUpperCase() : '');
+  if (up(k) !== 'CASE' || T[k - 1]?.text === '.') return false;
+  if (up(k + 1) === 'JOIN') return true;
+  const side = up(k - 1);
+  return (side === 'MANY' || side === 'ONE') && up(side === 'ONE' && up(k - 2) === 'EXACT' ? k - 3 : k - 2) === 'TO';
+}
+
 /** Returns `true` for tokens that may legally appear on the right of a member-access `.`. */
 function isDotOperandRight(t: Token | undefined): boolean {
   if (!t) return false;
