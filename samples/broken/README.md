@@ -319,6 +319,10 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | error | — |
 | [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | warning | — |
 | [`zone-labels.sql`](types/zone-labels.sql) | `HANA-LINT-427` | warning | — |
+| [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-408` | error | — |
+| [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-412` | error | — |
+| [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-412` | warning | — |
+| [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-420` | error | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-801` | warning | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-802` | warning | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
