@@ -39,7 +39,7 @@ import {
 } from './keyword-sets';
 import { NullWriteChecker, type WrittenTable } from './null-writes';
 import { cteColumns, queryColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryShape, type QuerySource, type ResultColumns, type SelectItem, type SelectShape } from './query-columns';
-import { fromSources, isAlias, isQuery, readCtes, readQuery, readSelect, readSource } from './query-shape';
+import { fromSources, isAlias, isQuery, readCtes, readQuery, readSelect } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, isName, readName, splitTop, up } from './schema-tokens';
 import { checkGrouping, misplacedAggregates, readClauses, type ColumnReference } from './sql-grouping';
@@ -552,15 +552,15 @@ class ColumnNameChecker {
         return scope;
       }
       default: {
-        // MERGE INTO t USING s ON <condition> WHEN ...
+        // MERGE INTO t USING s ON <condition> WHEN ...; `s` may join tables, whose `ON` conditions come first
         const using = this.topWord(k + 2, end, 'USING');
-        const on = using < 0 ? -1 : this.topWord(using + 1, end, 'ON');
+        const branches: number[] = [];
+        for (let when = using < 0 ? -1 : this.topWord(using + 1, end, 'WHEN'); when >= 0; when = this.topWord(when + 1, end, 'WHEN')) branches.push(when);
+        let on = -1;
+        for (let j = using < 0 ? -1 : this.topWord(using + 1, branches[0] ?? end, 'ON'); j >= 0; j = this.topWord(j + 1, branches[0] ?? end, 'ON')) on = j;
         const target = on < 0 ? undefined : this.changed(k + 2, using, false);
         if (!target) return undefined;
-        const [source] = readSource(code, using + 1, on);
-        const scope = this.changing(source ? [target.source, source] : [target.source]);
-        const branches: number[] = [];
-        for (let when = this.topWord(on + 1, end, 'WHEN'); when >= 0; when = this.topWord(when + 1, end, 'WHEN')) branches.push(when);
+        const scope = this.changing([target.source, ...fromSources(code, using + 1, on)]);
         if (checked) {
           this.expression(on + 1, branches[0] ?? end, [scope], 'all', false, false);
           this.aggregates(on + 1, branches[0] ?? end, [scope], 'on');
@@ -745,6 +745,17 @@ class ColumnNameChecker {
         continue;
       }
       if (t.text === ',' && top) top.argument++;
+      if (t.text === '[') {
+        // `customer[status = 'A'].name`: the names of the filter are columns of another entity, those of an index variables
+        let close = k + 1;
+        for (let depth = 1; close < b; close++) {
+          if (code[close].text === '[') depth++;
+          else if (code[close].text === ']' && --depth === 0) break;
+        }
+        if (queries) this.expression(k + 1, close, scopes, 'none', false);
+        k = close;
+        continue;
+      }
       if (checked === 'none' || !isName(t) || code[k - 1]?.text === '.') {
         if (checked === 'all' && (t.type === 'var' || (t.text === ':' && code[k + 1]?.type === 'qident'))) k = this.variablePath(k, b, scopes);
         continue;

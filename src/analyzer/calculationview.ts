@@ -23,7 +23,8 @@ const NODE_ARITY_SPECS: Readonly<Record<string, AritySpec>> = {
   'Calculation:AnonymizeView': { min: 1, max: 1, label: 'exactly 1' },
   'Calculation:JoinView': { min: 2, max: Number.POSITIVE_INFINITY, label: 'at least 2' },
   'Calculation:NonEquiJoinView': { min: 2, max: Number.POSITIVE_INFINITY, label: 'at least 2' },
-  'Calculation:UnionView': { min: 2, max: Number.POSITIVE_INFINITY, label: 'at least 2' },
+  // one input: a node that splits the data for parallel processing
+  'Calculation:UnionView': { min: 1, max: Number.POSITIVE_INFINITY, label: 'at least 1' },
   'Calculation:IntersectView': { min: 2, max: 2, label: 'exactly 2' },
   'Calculation:MinusView': { min: 2, max: 2, label: 'exactly 2' },
   'Calculation:StarJoinView': { min: 1, max: Number.POSITIVE_INFINITY, label: 'at least 1' },
@@ -168,7 +169,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
           ruleId: 'HANA-LINT-105',
           category: 'calculationview',
           severity: 'warning',
-          message: `Duplicate ID '${idAttr.value}' or unknown columnObjectName in calculation view.`,
+          message: `Duplicate ID '${idAttr.value}' across DataSource/calculationView nodes.`,
           start: idAttr.valueStart,
           end: idAttr.valueEnd,
           fixes: [],
@@ -368,19 +369,23 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
     }
 
     const rootId = rootIdAttr?.value ?? '';
+    // a view without nodes names the object of its data source, with or without the namespace
+    const objects = view.nodes.length === 0 ? view.dataSources.flatMap((ds) => [ds.id, ...ds.objects.map((o) => o.name)]) : [];
+    const objectNames = new Set(objects.flatMap((name) => [name, name.replace(/^.*::/, '')]));
     for (const mp of mappings) {
       const colObj = mp.attrMap.get('columnObjectName');
       if (
         colObj &&
         colObj.value &&
         !nodeIds.has(colObj.value) &&
+        !objectNames.has(colObj.value) &&
         colObj.value !== rootId
       ) {
         diagnostics.push({
           ruleId: 'HANA-LINT-105',
           category: 'calculationview',
           severity: 'warning',
-          message: `Duplicate ID or unknown columnObjectName '${colObj.value}' in mapping.`,
+          message: `This mapping reads from '${colObj.value}', but the view has no node or data source of that name.`,
           start: colObj.valueStart,
           end: colObj.valueEnd,
           fixes: [],
@@ -393,23 +398,22 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
   const applyPriv = root.attrMap.get('applyPrivilegeType');
   const checkAnalytic = root.attrMap.get('checkAnalyticPrivileges');
 
-  if (
-    applyPriv &&
-    (applyPriv.value === 'ANALYTIC_PRIVILEGE' ||
-      (applyPriv.value === 'NONE' && (dataCategory === 'CUBE' || dataCategory === 'DIMENSION')))
-  ) {
+  const unprotected = applyPriv?.value === 'NONE' && (dataCategory === 'CUBE' || dataCategory === 'DIMENSION');
+  if (applyPriv && (unprotected || applyPriv.value === 'ANALYTIC_PRIVILEGE')) {
     diagnostics.push({
       ruleId: 'HANA-LINT-106',
       category: 'calculationview',
-      severity: 'warning',
-      message: `Calculation view uses legacy/missing analytic privilege setting ('${applyPriv.value}'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.`,
+      severity: unprotected ? 'information' : 'warning',
+      message: unprotected
+        ? 'The view checks no analytic privilege: whoever may select from it sees all rows. To restrict rows, set applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE" and grant analytic privileges.'
+        : `Calculation view uses legacy analytic privilege setting ('${applyPriv.value}'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.`,
       start: applyPriv.valueStart,
       end: applyPriv.valueEnd,
       fixes: [
         {
           title: 'Set applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"',
           kind: 'quickfix',
-          isPreferred: true,
+          isPreferred: !unprotected,
           edits: [
             {
               start: applyPriv.valueStart,
@@ -446,7 +450,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       category: 'calculationview',
       severity: 'warning',
       message:
-        "Calculation view uses legacy/missing analytic privilege setting ('checkAnalyticPrivileges=\"true\"'). Prefer 'applyPrivilegeType=\"SQL_ANALYTIC_PRIVILEGE\"'.",
+        "Calculation view uses legacy analytic privilege setting ('checkAnalyticPrivileges=\"true\"'). Prefer 'applyPrivilegeType=\"SQL_ANALYTIC_PRIVILEGE\"'.",
       start: checkAnalytic.attrStart,
       end: checkAnalytic.attrEnd,
       fixes: [fix],

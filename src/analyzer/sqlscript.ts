@@ -14,7 +14,7 @@ import {
   PROCEDURE_DDL_KEYWORDS,
 } from './keyword-sets';
 import { RESERVED, TYPES } from '../formatter/keywords';
-import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineScope } from './sql-performance';
+import { analyzeSqlPerformance, declaredArrays, isCallArgument, type RoutineParam, type RoutineScope } from './sql-performance';
 import { checkMissingWhere } from './missing-where';
 import { checkNullComparisons } from './null-comparison';
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
@@ -26,6 +26,7 @@ import { analyzeCrossProducts } from './sql-cross-product';
 import { analyzeJoinPlans } from './sql-join-plan';
 import { joinQueries } from './sql-joins';
 import { checkImplicitConversions } from './implicit-conversion';
+import { sourcesNamed } from './query-columns';
 import { readSelect } from './query-shape';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, sqlFunctionBlocks } from './sql-statements';
@@ -38,7 +39,7 @@ import { checkFunctionCallArguments } from './sqlscript-function-calls';
 import { checkFunctionArguments } from './sqlscript-functions';
 import { dmlTarget, unhandledCommit } from './sqlscript-commits';
 import { checkTableInserts } from './sqlscript-inserts';
-import { findBodyEnd } from './sqlscript-symbols';
+import { findBodyEnd, normalizeSqlScriptName } from './sqlscript-symbols';
 import { normalizeNamePart } from './schema-index';
 import { checkReturnedColumns } from './sqlscript-results';
 import { checkTypeNames } from './sqlscript-type-names';
@@ -1019,15 +1020,32 @@ function buildCeToSqlEdit(
   };
 }
 
+/** `true` when the handler statement `toks` returns a result set, or writes one of `outputs`, the output parameters of its routine. */
+function handsToCaller(toks: readonly Token[], outputs: ReadonlySet<string>): boolean {
+  const isOutput = (t: Token | undefined): boolean => !!t && t.type !== 'string' && outputs.has(normalizeSqlScriptName(t));
+  const from = toks.findIndex((t) => isWord(t, 'FROM'));
+  const into = toks.findIndex((t) => isWord(t, 'INTO'));
+  if (isWord(toks[0], 'SELECT')) return into < 0 || toks.slice(into + 1, from > into ? from : undefined).some(isOutput);
+  // `ov = ...`, `ov[1] = ...`; `:et.INSERT(...)`, `INSERT INTO :et ...`; `CALL p(ov)`
+  if (isOutput(toks[0]) && toks[1]?.text !== '(') return true;
+  return isWord(toks[0], 'CALL') ? toks.some((t, i) => isOutput(t) && isCallArgument(toks, i, i)) : isWord(toks[0], 'INSERT') && toks[2]?.type === 'var' && isOutput(toks[2]);
+}
+
+/** `HANA-LINT-001`. `scopes`: the routines of the text, for their output parameters. */
 function analyzeHandlerStatement(
   statements: readonly IndexedStatement[],
   stmtIdx: number,
   text: string,
+  scopes: readonly RoutineScope[],
   diagnostics: AnalyzerDiagnostic[]
 ): void {
   const stmt = statements[stmtIdx];
   const toks = stmt.tokens;
-  if (!isWord(toks[1], 'EXIT')) return;
+  // a handler for certain errors expects them
+  if (!isWord(toks[1], 'EXIT') || !toks.some((t) => isWord(t, 'SQLEXCEPTION'))) return;
+  const params = scopes.find((s) => s.start <= stmt.start && stmt.start < s.end)?.params ?? [];
+  const outputs = new Set(params.filter((p) => p.mode !== 'IN').map((p) => normalizeSqlScriptName(p.name)));
+  let handed = false;
   // without a statement after the header, the handler is incomplete
   const body = statements[stmtIdx + 1];
   if (!body || handlerHeaderEnd(toks, 0) !== toks.length - 1) return;
@@ -1036,6 +1054,7 @@ function analyzeHandlerStatement(
   for (let k = stmtIdx + 1, depth = 0; k < statements.length && !last; k++) {
     const { tokens } = statements[k];
     if (tokens.some((t) => isWord(t, 'RESIGNAL') || isWord(t, 'SIGNAL'))) return;
+    handed ||= handsToCaller(tokens, outputs);
     if (/^(?:BEGIN|IF|LOOP)$/.test(upper(tokens[0])) || (/^(?:FOR|WHILE)$/.test(upper(tokens[0])) && tokens.some((t) => isWord(t, 'DO')))) depth++;
     else if (isWord(tokens[0], 'END')) depth--;
     if (depth <= 0) last = statements[k];
@@ -1053,7 +1072,7 @@ function analyzeHandlerStatement(
     fixes.push({
       title: "Add 'RESIGNAL;' to EXIT HANDLER so errors are not silently swallowed",
       kind: 'quickfix',
-      isPreferred: true,
+      isPreferred: !handed,
       edits: [{ start: at, end: at, newText }],
     });
   } else if (last) {
@@ -1062,7 +1081,7 @@ function analyzeHandlerStatement(
     fixes.push({
       title: "Wrap EXIT HANDLER body in 'BEGIN ... RESIGNAL; END;'",
       kind: 'quickfix',
-      isPreferred: true,
+      isPreferred: !handed,
       edits: [
         {
           start: body.start,
@@ -1076,13 +1095,36 @@ function analyzeHandlerStatement(
   diagnostics.push({
     ruleId: 'HANA-LINT-001',
     category: 'lint',
-    severity: 'warning',
-    message:
-      "'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.",
+    severity: handed ? 'information' : 'warning',
+    message: handed
+      ? 'The caller gets this error only as a value: the CALL succeeds, and changes made before the error stay unless the handler rolls them back. Add RESIGNAL when the caller must not go on.'
+      : "'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.",
     start: stmt.start,
     end: toks[Math.min(3, toks.length - 1)].end,
     fixes,
   });
+}
+
+/** The normalized names of the `WITH` queries of a statement: `<name> [( <columns> )] AS ( <query> )`. */
+function withQueryNames(toks: readonly Token[]): Set<string> {
+  const names = new Set<string>();
+  toks.forEach((t, i) => {
+    if (t.type !== 'word' && t.type !== 'qident') return;
+    const as = toks[i + 1]?.text === '(' ? findMatchingClose(toks, i + 1) + 1 : i + 1;
+    if (as > 0 && isWord(toks[as], 'AS') && toks[as + 1]?.text === '(' && /^(?:SELECT|WITH|\()$/.test(upper(toks[as + 2]))) names.add(normalizeNamePart(t.text));
+  });
+  return names;
+}
+
+/** `true` when the `*` at `star` in the list of the `SELECT` at `select` only stands for columns that the text itself lists. */
+function isLocalStar(toks: readonly Token[], select: number, star: number, withQueries: ReadonlySet<string>): boolean {
+  const { sources } = readSelect(toks, select).value;
+  const qualifier = toks[star - 1]?.text === '.' ? toks[star - 2] : undefined;
+  const read = qualifier ? sourcesNamed(sources, normalizeSqlScriptName(qualifier)) : sources;
+  return (
+    read.length > 0 &&
+    read.every(({ variable, query, ref, call }) => variable !== undefined || query !== undefined || (!!ref && !call && ref.schema === undefined && withQueries.has(ref.name)))
+  );
 }
 
 function checkSelectStar(
@@ -1096,6 +1138,7 @@ function checkSelectStar(
     return;
   }
 
+  let withQueries: ReadonlySet<string> | undefined;
   for (let i = 0; i < toks.length; i++) {
     if (!isWord(toks[i], 'SELECT')) continue;
 
@@ -1131,6 +1174,7 @@ function checkSelectStar(
           isWord(prev, 'DISTINCT') ||
           isWord(prev, 'ALL');
         if (isProjectionWildcard) {
+          if (isLocalStar(toks, i, j, (withQueries ??= withQueryNames(toks)))) continue;
           diagnostics.push({
             ruleId: 'HANA-PERF-004',
             category: 'performance',
@@ -1276,11 +1320,21 @@ function checkSysBicAndSchemaPrefixes(
 function tableQuery(toks: readonly Token[], variables: ReadonlySet<string>): Token | undefined {
   if (!toks.some((t) => isWord(t, 'SELECT'))) return undefined;
   // `FROM lt` without `:` may be a table variable, `FROM c` a `WITH` query
-  const local = new Set(variables);
-  toks.forEach((t, i) => {
-    if (isWord(toks[i + 1], 'AS') && toks[i + 2]?.text === '(' && isWord(toks[i + 3], 'SELECT')) local.add(normalizeNamePart(t.text));
-  });
+  const local = new Set([...variables, ...withQueryNames(toks)]);
   return toks.find((t, i) => isWord(t, 'SELECT') && readSelect(toks, i).value.sources.some(({ ref }) => ref && ref.name !== 'DUMMY' && !(ref.schema === undefined && local.has(ref.name))));
+}
+
+/**
+ * The index of the `FROM` of `[<lt> =] SELECT COUNT(*) [[AS] <alias>] [INTO <variable>] FROM :<table variable> [[AS] <alias>]`,
+ * which counts all rows; `-1` for any other statement.
+ */
+function countOfTableVariable(toks: readonly Token[]): number {
+  const select = toks[1]?.text === '=' ? 2 : 0;
+  if (!isWord(toks[select], 'SELECT') || !isWord(toks[select + 1], 'COUNT') || toks.slice(select + 2, select + 5).map((t) => t.text).join('') !== '(*)') return -1;
+  const from = toks.findIndex((t) => isWord(t, 'FROM'));
+  if (toks[from + 1]?.type !== 'var' || toks.slice(select + 5, from).some((t) => t.text === ',' || t.text === '(' || isWord(t, 'OVER'))) return -1;
+  const rest = toks.slice(from + 2).filter((t) => t.text !== ';' && !isWord(t, 'AS'));
+  return rest.length === 0 || (rest.length === 1 && (rest[0].type === 'qident' || rest[0].type === 'word')) ? from : -1;
 }
 
 /** The variable scopes of the routines of a text: their bodies, with the declaration section (the LINT rules). */
@@ -1342,6 +1396,9 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   let hasPlainSqlInFile = false;
   let variableNames: ReadonlySet<string> | undefined;
   let lastExecKind: 'select' | 'exec' | 'other' | null = null;
+  const scopes = routineScopes(headers, codeTokens, text);
+  /** By loop depth: a `FETCH` of the loop is reported (HANA-PERF-003). */
+  const fetchLoops: boolean[] = [];
 
   for (let stmtIdx = 0; stmtIdx < statements.length; stmtIdx++) {
     const stmt = statements[stmtIdx];
@@ -1380,7 +1437,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     }
 
     // 3. Handler rules (HANA-LINT-001)
-    if (checkPerf && isWord(toks[0], 'DECLARE') && isWord(toks[1], 'EXIT')) analyzeHandlerStatement(statements, stmtIdx, text, diagnostics);
+    if (checkPerf && isWord(toks[0], 'DECLARE') && isWord(toks[1], 'EXIT')) analyzeHandlerStatement(statements, stmtIdx, text, scopes, diagnostics);
 
     // 4. CE_* operators detection
     let stmtHadCe = false;
@@ -1456,13 +1513,10 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
     // 6. Cursor rules (HANA-PERF-003)
     if (checkPerf) {
-      if (
-        (isWord(toks[0], 'DECLARE') && isWord(toks[1], 'CURSOR')) ||
-        (stmt.headerDeclaration === true && isWord(toks[0], 'CURSOR')) ||
-        (isWord(toks[0], 'FOR') && toks.some((t) => isWord(t, 'AS'))) ||
-        isWord(toks[0], 'OPEN') ||
-        isWord(toks[0], 'FETCH')
-      ) {
+      fetchLoops.length = Math.min(fetchLoops.length, stmt.loopDepth);
+      const firstFetch = isWord(toks[0], 'FETCH') && stmt.loopDepth > 0 && !fetchLoops[stmt.loopDepth - 1];
+      if (firstFetch) fetchLoops[stmt.loopDepth - 1] = true;
+      if (firstFetch || (isWord(toks[0], 'FOR') && isWord(toks[2], 'AS'))) {
         diagnostics.push({
           ruleId: 'HANA-PERF-003',
           category: 'performance',
@@ -1526,14 +1580,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       }
 
       if (isSelect) {
-        const hasCountStar = toks.some(
-          (t, idx) =>
-            isWord(t, 'COUNT') &&
-            toks[idx + 1]?.text === '(' &&
-            toks[idx + 2]?.text === '*'
-        );
-        const fromIdx = toks.findIndex((t) => isWord(t, 'FROM'));
-        if (hasCountStar && fromIdx !== -1 && toks[fromIdx + 1]?.type === 'var') {
+        const fromIdx = countOfTableVariable(toks);
+        if (fromIdx !== -1) {
           diagnostics.push({
             ruleId: 'HANA-PERF-007',
             category: 'performance',
@@ -1746,7 +1794,6 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   // HANA-PERF-007 .. 019, HANA-LINT-003 .. 007 (performance-rules.md §3, §4)
   if (checkPerf) {
-    const scopes = routineScopes(headers, codeTokens, text);
     // HANA-LINT-004 and 007 read the parameter a `CALL` argument binds (type-rules.md §11.2), resolved on first use.
     let callArgs: Callees | undefined;
     const callParameterMode = (offset: number): RoutineParam['mode'] | undefined =>

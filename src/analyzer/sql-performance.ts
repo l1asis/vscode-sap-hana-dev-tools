@@ -7,6 +7,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { isClauseWordColumn } from './clause-columns';
+import { readSelect } from './query-shape';
 import { isJoinCardinalityAt } from './sql-clauses';
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { tokensWithin } from '../formatter/token-search';
@@ -524,7 +525,12 @@ function checkLoopUnion(stmt: PerfStatement, out: AnalyzerDiagnostic[]): boolean
   const unionIdx = rhs.findIndex((t, i) => isWord(t, 'UNION') && depthAt(rhs, i) === 0);
   if (unionIdx === -1) return false;
   const selfRead = (t: Token): boolean => t.type === 'var' && t.text.slice(1).replace(/"/g, '').toUpperCase() === name;
-  if (!rhs.some(selfRead)) return false;
+  // another set operator changes the rows of `<v>`
+  if (rhs.some((t, i) => t.type === 'word' && SET_OPERATORS.has(upper(t)) && upper(t) !== 'UNION' && depthAt(rhs, i) === 0)) return false;
+  const branches = splitTop(rhs, (t) => isWord(t, 'UNION')).map((b) => (isWord(b[0], 'ALL') ? b.slice(1) : b));
+  const copy = branches.find((b) => copiesRows(b, selfRead));
+  if (!copy) return false;
+  const dropsDuplicates = copy.some((t) => isWord(t, 'DISTINCT')) || rhs.some((t, i) => isWord(t, 'UNION') && !isWord(rhs[i + 1], 'ALL') && depthAt(rhs, i) === 0);
 
   const fixes: CodeFixSuggestion[] = [];
   const shape = rhs.map((t) => (t.type === 'var' ? ':' : t.text.toUpperCase())).join(' ');
@@ -543,9 +549,19 @@ function checkLoopUnion(stmt: PerfStatement, out: AnalyzerDiagnostic[]): boolean
     }
   }
   push(out, 'HANA-PERF-015', 'warning',
-    `Table variable '${toks[0].text}' is rebuilt with UNION on every iteration. Append the rows with :${toks[0].text}.INSERT(:<rows>), or replace the loop with MAP_MERGE.`,
+    `Table variable '${toks[0].text}' is rebuilt with UNION on every iteration. Append the rows with :${toks[0].text}.INSERT(:<rows>), or replace the loop with MAP_MERGE.${dropsDuplicates ? ' Both keep duplicates: remove them once, after the loop.' : ''}`,
     toks[0].start, rhs[unionIdx].end, { fixes });
   return true;
+}
+
+/** `true` for `SELECT [DISTINCT] <columns> FROM :<v> [[AS] <alias>]` and nothing else, where `isTable` accepts `:<v>`: every row of `<v>` as it is. */
+function copiesRows(branch: readonly Token[], isTable: (t: Token) => boolean): boolean {
+  if (branch[0]?.text === '(' && matchClose(branch, 0) === branch.length - 1) return copiesRows(branch.slice(1, -1), isTable);
+  const from = branch.findIndex((t) => isWord(t, 'FROM'));
+  if (!isWord(branch[0], 'SELECT') || from < 2 || !branch[from + 1] || !isTable(branch[from + 1])) return false;
+  const alias = branch.slice(from + 2).filter((t) => !isWord(t, 'AS'));
+  const isColumn = (t: Token): boolean => (isIdent(t) && !isWord(t, 'TOP')) || t.text === ',' || t.text === '.' || t.text === '*';
+  return branch.slice(1, from).every(isColumn) && (alias.length === 0 || (alias.length === 1 && isIdent(alias[0])));
 }
 
 function depthAt(toks: readonly Token[], idx: number): number {
@@ -648,11 +664,17 @@ function parseDeclaration(stmt: PerfStatement): Declaration | null {
   const likeIdx = rest.findIndex((t) => isWord(t, 'LIKE'));
   const tableLike =
     rest.some((t) => isWord(t, 'TABLE') || isWord(t, 'ARRAY')) ||
-    (likeIdx !== -1 && rest[likeIdx + 2]?.text !== '.');
+    (likeIdx !== -1 && rest[likeIdx + 2]?.text !== '.') ||
+    isUserDefinedType(rest[0]);
   const hasDefault =
     isWord(rest[0], 'CONSTANT') ||
     rest.some((t, k) => depthAt(rest, k) === 0 && (t.text === '=' || t.text === ':=' || isWord(t, 'DEFAULT')));
   return { stmt, names, hasDefault, tableLike };
+}
+
+/** `true` when `t` starts the name of a user-defined type: a table type. */
+function isUserDefinedType(t: Token | undefined): boolean {
+  return t?.type === 'qident' || (t?.type === 'word' && !TYPES.has(upper(t)) && !/^(?:ROW|LIKE|CONSTANT|AUTO|DEFAULT)$/.test(upper(t)));
 }
 
 const scopeOf = (scopes: readonly RoutineScope[], offset: number, textLength: number): { start: number; end: number } =>
@@ -686,7 +708,8 @@ export function isCallArgument(toks: readonly Token[], first: number, last: numb
     if (t === ';') return false;
     if (t === ')') depth++;
     else if (t === '(' && depth-- === 0) {
-      for (let n = j - 1; n >= 0 && (isIdent(toks[n]) || toks[n].text === '.' || toks[n].type === 'sysvar'); n--) {
+      // `CALL s.p(`, `CALL lib:member(`, `CALL lib:"member"(`
+      for (let n = j - 1; n >= 0 && (isIdent(toks[n]) || toks[n].text === '.' || toks[n].text === ':' || toks[n].type === 'var' || toks[n].type === 'sysvar'); n--) {
         if (isWord(toks[n], 'CALL')) return true;
       }
       return false;
@@ -718,7 +741,7 @@ function isTableVariableWrite(toks: readonly Token[], first: number, last: numbe
  * `bare` are other uses of the name not preceded by `.` (possible writes), except a whole `CALL` argument binding a
  * known `IN` parameter, which is a read. `tableWrites` counts the reads that
  * may modify a table (`isTableVariableWrite`), `callWrites` the reads that are a whole `CALL` argument binding no
- * known `IN` parameter (`callParameterMode`). A quoted name compares exactly.
+ * known `IN` parameter (`callParameterMode`). Names compare as SAP HANA stores them: `total` and `"TOTAL"` are one name.
  */
 function countUses(
   scopeToks: readonly Token[],
@@ -727,8 +750,7 @@ function countUses(
   skipEnd = -1,
   callParameterMode?: PerfContext['callParameterMode']
 ): { bare: number; reads: number; tableWrites: number; callWrites: number } {
-  const quoted = nameTok.type === 'qident';
-  const name = quoted ? nameTok.text : nameTok.text.toUpperCase();
+  const name = nameOf(nameTok);
   let bare = 0;
   let reads = 0;
   let tableWrites = 0;
@@ -742,15 +764,10 @@ function countUses(
     if (t.start >= skipStart && t.end <= skipEnd) return;
     const prev = scopeToks[k - 1];
     let first = -1;
-    if (quoted) {
-      if (t.type !== 'qident' || t.text !== name) return;
-      if (prev?.text === ':' && prev.end === t.start) first = k - 1;
-      else if (prev?.text !== '.') bareUse(k);
-    } else if (t.type === 'var' && t.text.slice(1).toUpperCase() === name) {
-      first = k;
-    } else if (t.type === 'word' && t.text.toUpperCase() === name && prev?.text !== '.') {
-      bareUse(k);
-    }
+    if ((t.type !== 'qident' && t.type !== 'var' && t.type !== 'word') || nameOf(t) !== name) return;
+    if (t.type === 'var') first = k;
+    else if (t.type === 'qident' && prev?.text === ':' && prev.end === t.start) first = k - 1;
+    else if (prev?.text !== '.') bareUse(k);
     if (first < 0) return;
     reads++;
     if (isTableVariableWrite(scopeToks, first, k)) tableWrites++;
@@ -849,12 +866,12 @@ function checkSelectInto(ctx: PerfContext, stmt: PerfStatement, decls: readonly 
   if (!stmt.inProcedureBody || !isWord(toks[0], 'SELECT')) return;
   let intoIdx = -1;
   let fromIdx = -1;
-  let groupBy = false;
+  let grouped = false;
   for (let i = 1; i < toks.length; i++) {
     if (depthAt(toks, i) !== 0) continue;
     if (intoIdx === -1 && fromIdx === -1 && isWord(toks[i], 'INTO')) intoIdx = i;
     else if (fromIdx === -1 && isWord(toks[i], 'FROM')) fromIdx = i;
-    else if (isWord(toks[i], 'GROUP') && isWord(toks[i + 1], 'BY')) groupBy = true;
+    else if ((isWord(toks[i], 'GROUP') && isWord(toks[i + 1], 'BY')) || isWord(toks[i], 'HAVING')) grouped = true;
   }
   if (intoIdx === -1 || fromIdx === -1 || fromIdx < intoIdx) return;
   const targetToks = toks.slice(intoIdx + 1, fromIdx);
@@ -864,20 +881,14 @@ function checkSelectInto(ctx: PerfContext, stmt: PerfStatement, decls: readonly 
   const sourceName = source.filter((t, i) => i < 3).map((t) => t.text.toUpperCase()).join('');
   if (sourceName.startsWith('DUMMY') || sourceName.startsWith('SYS.DUMMY')) return;
 
-  const items = splitTop(toks.slice(1, intoIdx), (t) => t.text === ',');
-  const onlyAggregates = items.every((item) => {
-    const call = item[0];
-    if (!isWord(call) || !AGGREGATE_FUNCTIONS.has(call.text.toUpperCase()) || item[1]?.text !== '(') return false;
-    const close = matchClose(item, 1);
-    return close === item.length - 1 || (isWord(item[close + 1], 'AS') && close + 3 === item.length) || close + 2 === item.length;
-  });
-  if (onlyAggregates && !groupBy) return;
+  // without groups, a query with an aggregate function returns one row
+  if (!grouped && callsAggregate(toks.slice(1, intoIdx))) return;
 
   const scope = scopeOf(ctx.scopes, stmt.start, ctx.text.length);
   const scopeToks = tokensWithin(ctx.codeTokens, scope.start, scope.end);
   const handled = scopeToks.some((t, i) =>
     (isWord(t, 'SQL_ERROR_CODE') && scopeToks[i + 1]?.text === '1299') ||
-    (isWord(t, 'HANDLER') && isWord(scopeToks[i + 1], 'FOR') && isWord(scopeToks[i + 2], 'SQLEXCEPTION') && isWord(scopeToks[i - 1], 'EXIT')));
+    (isWord(t, 'HANDLER') && isWord(scopeToks[i + 1], 'FOR') && isWord(scopeToks[i + 2], 'SQLEXCEPTION') && (isWord(scopeToks[i - 1], 'EXIT') || isWord(scopeToks[i - 1], 'CONTINUE'))));
   if (handled) return;
   if (source[0]?.type === 'var') {
     const tab = source[0].text.toUpperCase();
@@ -903,14 +914,34 @@ function checkSelectInto(ctx: PerfContext, stmt: PerfStatement, decls: readonly 
     });
 }
 
+/** `true` when a select list calls an aggregate function: not as a window function (`OVER`), and not in a subquery. */
+function callsAggregate(list: readonly Token[]): boolean {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].text !== '(') continue;
+    if (isWord(list[i + 1], 'SELECT') || isWord(list[i + 1], 'WITH')) {
+      i = matchClose(list, i);
+      if (i < 0) return false;
+    } else if (isWord(list[i - 1]) && AGGREGATE_FUNCTIONS.has(upper(list[i - 1])) && !isWord(list[matchClose(list, i) + 1], 'OVER')) return true;
+  }
+  return false;
+}
+
 function checkScalarSelect(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
   for (const scope of ctx.scopes) {
     if (!scope.returnsScalar) continue;
-    for (const t of ctx.codeTokens) {
-      if (t.start < scope.start || t.end > scope.end || !isWord(t, 'SELECT')) continue;
+    for (const { tokens } of ctx.statements) {
+      const selects = tokens.flatMap((t, i) => (isWord(t, 'SELECT') && t.start >= scope.start && t.end <= scope.end ? [i] : []));
+      if (selects.length === 0) continue;
+      const first = tokens[selects[0]];
+      const readsNothing = selects.every((i) => {
+        const { sources } = readSelect(tokens, i).value;
+        return sources.length > 0 && sources.every((s) => (s.ref?.name === 'DUMMY' && !s.call) || s.query !== undefined);
+      });
       push(out, 'HANA-PERF-019', 'information',
-        'Scalar function runs a SELECT. Read tables in a table function or procedure instead.',
-        t.start, t.end, { sapCode: 'SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE' });
+        readsNothing
+          ? 'This SELECT reads no table, but runs as a query on every call of the function. Assign the value directly: <name> = <expression>;'
+          : 'Scalar function runs a SELECT. Read tables in a table function or procedure instead.',
+        first.start, first.end, { sapCode: 'SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE' });
     }
   }
 }
