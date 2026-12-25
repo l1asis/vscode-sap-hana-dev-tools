@@ -232,6 +232,13 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       continue;
     }
 
+    // `$$?$$`, any literal in the query of a statement hint (sql-sqlscript.md §4.17)
+    if (ch === '$' && text.startsWith('$$?$$', i)) {
+      push('word', i, i + 5);
+      i += 5;
+      continue;
+    }
+
     // words (and N'..' / X'..' literals)
     if (WORD_START.test(ch)) {
       let j = i + 1;

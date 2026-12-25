@@ -12,7 +12,7 @@ import { parseJsonAstWithErrors } from './json-parser';
 import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
-import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd } from './sql-lexical';
+import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isCaseJoinAt, isGeneratedRowEnd, isIdentityCaseAt } from './sql-lexical';
 import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { findReservedDeclaredNames } from './reserved-names';
@@ -1750,7 +1750,7 @@ function checkSqlScriptBlocks(
       continue;
     }
 
-    if (up === 'CASE' && prevTextNotMember(prev) && prevUp !== 'END') {
+    if (up === 'CASE' && prevTextNotMember(prev) && prevUp !== 'END' && !isIdentityCaseAt(codeTokens, i)) {
       stack.push({ kind: 'CASE', start: tok.start, end: tok.end });
       continue;
     }
@@ -3175,6 +3175,11 @@ function checkSqlExpressionsAndClauses(
   let sectionVariables: ReadonlySet<string> | null = null;
   /** First token of the current top-level statement (`HANA-SYN-025` item 6b). */
   let topStmtStart = 0;
+  /** `at`: first word of the current top-level statement (0), or one that follows it. */
+  const topStmtWord = (at: number): string => {
+    const t = codeTokens[topStmtStart + at];
+    return t?.type === 'word' ? t.text.toUpperCase() : '';
+  };
   /** Ends the expression contexts of the statement before a `;` or a statement start. */
   const endStatement = (boundary: string): void => {
     while (exprStack.length > 0) {
@@ -3429,7 +3434,7 @@ function checkSqlExpressionsAndClauses(
           continue;
         }
       }
-      if (up === 'CASE' && prevUp !== 'END' && exprStack.length === 0) {
+      if (up === 'CASE' && prevUp !== 'END' && exprStack.length === 0 && !isIdentityCaseAt(codeTokens, i)) {
         blockStack.push({ kind: 'CASE', isLibraryRoot: false, hasStmtToken: false });
         continue;
       }
@@ -3597,7 +3602,7 @@ function checkSqlExpressionsAndClauses(
             continue;
           }
         }
-        if (INCOMPLETE_WHERE_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')') {
+        if (INCOMPLETE_WHERE_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')' || (nextUp === 'AS' && topStmtWord(0) === 'EXPORT')) {
           pushExprErr('HANA-SYN-025', tok, `Incomplete 'WHERE' clause: missing condition predicate before '${next?.text ?? 'EOF'}'.`);
         }
         pushExprAtDepth('where', parenDepth);
@@ -3605,7 +3610,9 @@ function checkSqlExpressionsAndClauses(
       }
       if (up === 'HAVING') {
         popExprsAtDepth(parenDepth, 'HAVING');
-        if (INCOMPLETE_HAVING_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')') {
+        // `DROP STATISTICS ON t HAVING TYPE HISTOGRAM`: properties of the statistics, not a condition
+        if (topStmtWord(1) === 'STATISTICS') continue;
+        if (INCOMPLETE_HAVING_FOLLOW.has(nextUp) || nextUp === ';' || nextUp === ')' || (nextUp === 'AS' && topStmtWord(0) === 'EXPORT')) {
           pushExprErr('HANA-SYN-025', tok, `Incomplete 'HAVING' clause: missing condition predicate before '${next?.text ?? 'EOF'}'.`);
         }
         pushExprAtDepth('having', parenDepth);
@@ -3623,7 +3630,8 @@ function checkSqlExpressionsAndClauses(
           continue;
         }
       }
-      if (up === 'UNTIL') {
+      // `RECOVER DATABASE UNTIL TIMESTAMP '...' | UNTIL LOG POSITION <n>` names a point in time, not a condition
+      if (up === 'UNTIL' && topStmtWord(0) !== 'RECOVER') {
         pushExprAtDepth('until_cond', parenDepth);
         continue;
       }
@@ -3724,6 +3732,8 @@ function checkSqlExpressionsAndClauses(
         !(up === 'GROUP' && prevUp === 'WITHIN') &&
         // `LEFT(` / `RIGHT(` are string functions; only `LEFT [OUTER] JOIN` / `RIGHT [OUTER] JOIN` end the condition
         !((up === 'LEFT' || up === 'RIGHT') && next?.text === '(')) ||
+      // `EXPORT t WHERE a > 1 AS CSV INTO ...`: the format follows the condition
+      ((activeExpr.kind === 'where' || activeExpr.kind === 'having') && up === 'AS' && topStmtWord(0) === 'EXPORT') ||
       // `ON a.x = b.x MANY TO ONE JOIN c`: the cardinality of the next join
       (activeExpr.kind === 'on' && isJoinCardinalityAt(codeTokens, i)) ||
       (activeExpr.kind === 'if_cond' && up === 'THEN') ||

@@ -82,6 +82,8 @@ interface SelectQueryFrame {
   sawForTail: boolean;
   sawWithHint: boolean;
   awaitingBranchSelect: boolean;
+  /** The last branch of the set operation is a query in parentheses: only `ORDER BY` and what follows it may come next. */
+  sawParenBranch: boolean;
   highestStage: SelectStage;
   highestStageName: string;
 }
@@ -120,6 +122,7 @@ function makeSelectFrame(
     sawForTail: false,
     sawWithHint: false,
     awaitingBranchSelect: false,
+    sawParenBranch: false,
     highestStage: SelectStage.SELECT,
     highestStageName: 'SELECT',
   };
@@ -202,7 +205,7 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
       pushOrderErr(tok, `Duplicate '${clauseName}' clause in SELECT query.`);
       return false;
     }
-    if (!frame.sawFrom) {
+    if (!frame.sawFrom && !(frame.sawParenBranch && stage >= SelectStage.ORDER_BY)) {
       if (!frame.flaggedMissingFrom) {
         pushOrderErr(tok, `'${clauseName}' clause must appear after 'FROM' clause in SELECT query.`);
         frame.flaggedMissingFrom = true;
@@ -278,6 +281,8 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
       if (!unmatchedCloseStarts.has(tok.start)) {
         popAtCurrentDepth();
         parenDepth = Math.max(0, parenDepth - 1);
+        const outer = activeFrame();
+        if (outer?.awaitingBranchSelect) outer.sawParenBranch = true;
       }
       continue;
     }
@@ -368,6 +373,7 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
       const cur = activeFrame();
       if (cur && cur.awaitingBranchSelect) {
         cur.awaitingBranchSelect = false;
+        cur.sawParenBranch = false;
         cur.highestStage = SelectStage.SELECT;
         cur.highestStageName = 'SELECT';
       } else {
@@ -458,7 +464,7 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
     }
 
     // 7. Set operators (`UNION`, `INTERSECT`, `EXCEPT`, `MINUS`)
-    if (SET_OPERATORS.has(up) && prevUp !== 'AS' && !cur.awaitingBranchSelect) {
+    if (SET_OPERATORS.has(up) && prevUp !== 'AS' && (!cur.awaitingBranchSelect || cur.sawParenBranch)) {
       if (cur.highestStage >= SelectStage.ORDER_BY) {
         pushOrderErr(
           tok,
@@ -474,6 +480,7 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
       cur.highestStage = SelectStage.SELECT;
       cur.highestStageName = up;
       cur.awaitingBranchSelect = true;
+      cur.sawParenBranch = false;
       if (nextUp === 'ALL' || nextUp === 'DISTINCT') {
         skipTokens = 1;
       }
@@ -506,7 +513,7 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
     ) {
       if (cur.sawOffset) {
         pushOrderErr(tok, "Duplicate 'OFFSET' clause in SELECT query.");
-      } else if (!cur.sawFrom) {
+      } else if (!cur.sawFrom && !cur.sawParenBranch) {
         if (!cur.flaggedMissingFrom) {
           pushOrderErr(tok, "'OFFSET' clause must appear after 'FROM' and 'LIMIT' clauses in SELECT query.");
           cur.flaggedMissingFrom = true;

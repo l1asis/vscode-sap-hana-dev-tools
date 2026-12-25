@@ -759,7 +759,25 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:DATA|LOG)\\s+PATH\\b"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:DATA|LOG|CATALOG)\\s+PATH\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))CATALOG\\s+BACKINT\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(UNTIL\\s+LOG\\s+POSITION)\\s+(\\d+)\\s+(AT\\s+VOLUME)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "constant.numeric.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
         },
         {
           "name": "keyword.other.clause.hanasql",
