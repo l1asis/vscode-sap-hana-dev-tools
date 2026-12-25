@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import {
+  docMarkdown,
   findXsjsImports,
   importArgumentAt,
   isCatalogLibrary,
@@ -92,6 +93,16 @@ test('library members: top-level declarations only, with kinds, parameters and d
   assert.equal(members[0].doc, 'Price after tax.\n@param amount net amount');
   assert.equal(LIB.slice(members[0].start, members[0].start + 5), 'gross');
   assert.ok(!members.some((m) => m.name === 'inner' || m.name === 'hidden' || m.name === 'notMember'));
+});
+
+test('library members: a card keeps text in angle brackets of the comment (§8.2 rule 5)', () => {
+  assert.equal(docMarkdown('@param {Array<string>} ids'), '@param {Array\\<string>} ids');
+  assert.equal(docMarkdown('@returns {Map<string, Array<Item>>} by <key>'), '@returns {Map<string, Array\\<Item>>} by \\<key>');
+  assert.equal(docMarkdown('closes </key>'), 'closes \\</key>');
+  // code spans, links, layout tags and comparisons stay as they are
+  for (const same of ['`Array<string>`', '```\nArray<string>\n```', '<https://example.com/a>', 'First.<br>Second <b>bold</b>.<P>', 'a < b and c > d', 'a <b', '']) {
+    assert.equal(docMarkdown(same), same);
+  }
 });
 
 test('library members: var in top-level statement blocks and for heads is a member (§8.2 rule 4)', () => {
