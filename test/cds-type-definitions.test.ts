@@ -324,8 +324,9 @@ test('announced names: a changed type announces the objects whose columns change
     'KUNDE', 'crm.Customer', 'crm.Geo', 'far.Far',
   ]);
   assert.deepEqual(names((t) => t.replace('table type Line { n : Integer;', 'table type Line { n : Integer64;')), ['crm.Line']);
-  // Positions, keys and not null are no change; a type that goes away is.
-  assert.deepEqual(names((t) => t.replace('type Geo {', '\n\n type  Geo  {').replace('city : Label not null', 'city : Label')), []);
+  // Positions are no change; `not null` (HANA-LINT-427) and a type that goes away are.
+  assert.deepEqual(names((t) => t.replace('type Geo {', '\n\n type  Geo  {')), []);
+  assert.deepEqual(names((t) => t.replace('city : Label not null', 'city : Label')), ['KUNDE', 'crm.Customer', 'crm.Place', 'far.Far']);
   assert.deepEqual(names((t) => t.replace('type Home : Place;', '')), ['crm.Home']);
   // The alias leads to another type, and the text of the element stays.
   const aliased = (type: string): FileSchemaContent => read('a.hdbcds', `using app::crm.${type} as T; entity E { x : T; };`);

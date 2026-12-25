@@ -409,7 +409,7 @@ test('keys: a change is announced under the name of the table', () => {
   const names = (path: string, before: string, after: string): string[] => [...changedSignatureNames(contentOf(path, before), contentOf(path, after))];
   assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER)', 'COLUMN TABLE t (a INTEGER PRIMARY KEY)'), ['T']);
   assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER)', 'COLUMN TABLE t (a INTEGER UNIQUE)'), ['T']);
-  assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER UNIQUE)', 'COLUMN TABLE t (\n  a INTEGER NOT NULL UNIQUE)'), []);
+  assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER UNIQUE)', 'COLUMN TABLE t (\n  a INTEGER UNIQUE)'), []);
   const entity = (index: string): string => `context m { entity E { a : Integer; } technical configuration { ${index} }; };`;
   assert.deepEqual(names('m.hdbcds', entity('index I on (a);'), entity('unique index I on (a);')), ['m.E']);
   assert.deepEqual(names('m.hdbcds', entity('unique index I on (a);'), entity('column store; unique index J on (a) desc;')), []);
