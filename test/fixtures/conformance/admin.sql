@@ -153,3 +153,12 @@ ALTER SYSTEM ADD STATEMENT HINT (NO_USE_OLAP_PLAN) FOR SELECT qty FROM stock WHE
 
 -- @case EXPORT with a set operation of parenthesized queries in its condition
 EXPORT "LOGISTICS"."parcels" WHERE parcel_id IN ((SELECT parcel_id FROM returned_parcels) UNION ALL (SELECT parcel_id FROM lost_parcels)) AS CSV INTO '/tmp/parcels' WITH REPLACE;
+
+-- @case names of users, schemas and databases next to administration keywords
+CREATE SCHEMA archive OWNED BY system;
+CREATE OR REPLACE SCHEMA SYNONYM archive_syn FOR archive;
+CONNECT report_user PASSWORD Initial1234;
+ALTER SYSTEM START KERNEL PROFILER USER report_user SAMPLING INTERVAL 5;
+ALTER SYSTEM ALTER TABLE PLACEMENT (SCHEMA_NAME => 'ARCHIVE') UNSET (LOCATION);
+BACKUP DATA FOR shop USING FILE ('nightly');
+CREATE AUDIT POLICY key_watch AUDITING ALL DROP PSE LEVEL INFO TRAIL TYPE TABLE RETENTION 90;
