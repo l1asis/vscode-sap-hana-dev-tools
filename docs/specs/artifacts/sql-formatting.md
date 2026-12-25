@@ -634,6 +634,20 @@ BEGIN
 END
 ```
 
+**Labels:** the label of a block or loop (`sql-sqlscript.md` §4.1) stands on the line of its `BEGIN`, `LOOP`, `WHILE` or `FOR`: `l: BEGIN`, without a blank before the `:` and with one after it. The label starts the line where the word after it would start one, also at the two positions below, after `AS` and with `beginOnNewLine`; `DO l: BEGIN` stays together. The block is laid out as without the label, so `END` is at the level of the label. Only a line comment after the `:`, or a comment on its own line, moves the word to the next line. A name before the `;` of an `END` that closes a `BEGIN` block is the end label and stays on the line of the `END`, also with `trailingSemicolon: add`. A statement verb there is one only when the block has that label.
+
+```sql
+BEGIN
+    load: BEGIN
+        x = 1;
+    END load;
+    l: LOOP
+        x = :x + 1;
+        BREAK;
+    END LOOP;
+END
+```
+
 **`BEGIN` inside a query:** the `BEGIN` of `FROM SQL FUNCTION ... BEGIN` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function") starts a line at the clause level (`beginOnNewLine`), also after a comment. A comment on its own line before it is at that level too. In an embedded query (§5.1) this level is deeper than `L`. The body is one level deeper than the line that holds the `BEGIN`, and `END` is at the level of that line. The query goes on after the `END` with the clause it had before the `BEGIN`: a join, its `ON` and the `AND` / `OR` of its condition, and the clauses that follow, are laid out as after a table name. With `embeddedQueryLayout: aligned` all of them keep the column of the query. The next statement is at `L` again, also when the query has several of these blocks. The same holds for an `SQL FUNCTION` inside the body of another one. The word after this `END` is never part of it: `END FOR UPDATE` is `END` and a clause.
 
 ```sql
@@ -791,7 +805,7 @@ FROM t;
 
 | Class | Rule | Option |
 | :--- | :--- | :--- |
-| `ident` | next to `.` (`t.select`, `s.f(`), or no other class applies | `identifierCase` |
+| `ident` | next to `.` (`t.select`, `s.f(`), the label of a block or loop and its end label (`load: BEGIN`, §6.2), or no other class applies | `identifierCase` |
 | `function` | in catalog `FUNCTIONS` and followed by `(`. If the word is also a type, it is a type after an identifier, a quoted identifier or `AS` (`CAST(a AS DECIMAL(10))`) | `functionCase` |
 | `type` | in catalog `TYPES` | `dataTypeCase` |
 | `keyword` | catalog `KEYWORDS`; `YEAR` ... `SECOND` before `FROM` (`EXTRACT(YEAR FROM d)`); statement nouns in the first 6 tokens of a DDL verb statement or HDI root; `ALTER SYSTEM` words; the words of the catalog role `fmt-privilege-word` in their places of a `GRANT` or `REVOKE` statement (§6.3); `HIERARCHY*` clause / option words in their slot (`sql-sqlscript.md` §4.5); `HEADER` and `INVALID` (catalog role `fmt-header-only-word`) in `AS HEADER ONLY [ON INVALID]` of a routine header (§6.1), after `CREATE` and `ALTER`, so a column `invalid` or a variable `header` stays a name; a routine language (catalog `KNOWN_LANGUAGES`: `SQLSCRIPT`, `GRAPH`, `R`, `RLANG`, `AFLLANG`, ...) right after `LANGUAGE`, so `R` elsewhere stays a name | `keywordCase` |
