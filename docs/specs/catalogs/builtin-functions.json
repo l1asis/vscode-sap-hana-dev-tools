@@ -374,7 +374,7 @@
         "INDUCED_SUBGRAPH(<graph>, <vertices>)"
       ],
       "returnType": "GRAPH",
-      "description": "Constructs an induced subgraph from <vertices>."
+      "description": "Constructs an induced subgraph from `<vertices>`."
     },
     {
       "name": "INTEGER",
@@ -430,7 +430,7 @@
         "IS_REACHABLE(<graph>, <start_vertex>, <end_vertex> [, <direction>])"
       ],
       "returnType": "BOOLEAN",
-      "description": "Returns true if <end_vertex> is reachable from <start_vertex> in <graph>.",
+      "description": "Returns true if `<end_vertex>` is reachable from `<start_vertex>` in `<graph>`.",
       "source": "SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, \"Built-In Graph Algorithms\" § Is Reachable"
     },
     {
@@ -448,7 +448,7 @@
         "K_SHORTEST_PATHS(<graph>, <source_vertex>, <target_vertex>, <k> [, <weight_closure>] [, <direction>])"
       ],
       "returnType": "SEQUENCE<WEIGHTEDPATH>",
-      "description": "The <k> cheapest paths from <source_vertex> to <target_vertex>, cheapest first."
+      "description": "The `<k>` cheapest paths from `<source_vertex>` to `<target_vertex>`, cheapest first."
     },
     {
       "name": "LABEL",
@@ -519,7 +519,7 @@
         "NEIGHBORS(<graph>, <start_vertices>, <lower_bound>, <upper_bound> [, <direction>])"
       ],
       "returnType": "MULTISET<VERTEX>",
-      "description": "Returns vertices within hop distance [<lower_bound>, <upper_bound>] from <start_vertices>."
+      "description": "Returns vertices within hop distance `[<lower_bound>, <upper_bound>]` from `<start_vertices>`."
     },
     {
       "name": "NVARCHAR",
@@ -610,7 +610,7 @@
         "SHORTEST_PATH(<graph>, <source_vertex>, <target_vertex> [, <weight_closure>] [, <direction>])"
       ],
       "returnType": "WEIGHTEDPATH",
-      "description": "Computes a shortest path from <source_vertex> to <target_vertex> in <graph>."
+      "description": "Computes a shortest path from `<source_vertex>` to `<target_vertex>` in `<graph>`."
     },
     {
       "name": "SHORTEST_PATHS_ONE_TO_ALL",
@@ -627,7 +627,7 @@
         "SHORTEST_PATHS_ONE_TO_ALL(<graph>, <source_vertex>, <weight_attribute> [, <weight_closure>] [, <direction>])"
       ],
       "returnType": "GRAPH",
-      "description": "Shortest-path tree from <source_vertex> to every vertex it can reach, returned as a graph."
+      "description": "Shortest-path tree from `<source_vertex>` to every vertex it can reach, returned as a graph."
     },
     {
       "name": "SOURCE",
@@ -668,7 +668,7 @@
         "STRONGLY_CONNECTED_COMPONENTS(<graph>)"
       ],
       "returnType": "MULTISET<MULTISET<VERTEX>>",
-      "description": "Partitions <graph> into strongly connected components."
+      "description": "Partitions `<graph>` into strongly connected components."
     },
     {
       "name": "SUBGRAPH",
@@ -685,7 +685,7 @@
         "SUBGRAPH(<graph>, <vertices>)"
       ],
       "returnType": "GRAPH",
-      "description": "Constructs a subgraph induced by <vertices>."
+      "description": "Constructs a subgraph induced by `<vertices>`."
     },
     {
       "name": "TARGET",
@@ -1541,7 +1541,7 @@
         "SLEEP_SECONDS(IN <sleep_time> DOUBLE)"
       ],
       "returnType": "VOID",
-      "description": "Suspends execution of the current SQLScript session for <sleep_time> seconds."
+      "description": "Suspends execution of the current SQLScript session for `<sleep_time>` seconds."
     },
     {
       "name": "WAKEUP_CONNECTION",
@@ -1558,7 +1558,7 @@
         "WAKEUP_CONNECTION(IN <connection_id> INTEGER)"
       ],
       "returnType": "VOID",
-      "description": "Wakes up a sleeping connection identified by <connection_id>."
+      "description": "Wakes up a sleeping connection identified by `<connection_id>`."
     },
     {
       "name": "EXPECT_EQ",
@@ -1702,7 +1702,7 @@
         "FAIL(IN message NVARCHAR(5000) DEFAULT '')"
       ],
       "returnType": "VOID",
-      "description": "Unconditionally fails the current SQLScript unit test with <message>."
+      "description": "Unconditionally fails the current SQLScript unit test with `<message>`."
     },
     {
       "name": "LIST_CONFIGURATIONS",
@@ -1763,11 +1763,11 @@
           "accepts": [
             "numeric"
           ],
-          "description": "Target length; a numeric <string> is padded on the left with zeros up to it."
+          "description": "Target length; a numeric `<string>` is padded on the left with zeros up to it."
         }
       ],
       "returnType": "NVARCHAR",
-      "description": "Returns <string> as it reads after a round trip through ABAP ALPHANUM: numeric values get leading zeros.",
+      "description": "Returns `<string>` as it reads after a round trip through ABAP ALPHANUM: numeric values get leading zeros.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ABAP_ALPHANUM Function (String)\""
     },
     {
@@ -1882,7 +1882,7 @@
         }
       ],
       "returnType": "NVARCHAR",
-      "description": "ABAP NUMC conversion: keeps the digits of <string> and zero-pads them to <chars> characters.",
+      "description": "ABAP NUMC conversion: keeps the digits of `<string>` and zero-pads them to `<chars>` characters.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ABAP_NUMC Function (String)\""
     },
     {
@@ -2202,7 +2202,7 @@
         }
       ],
       "returnType": "DATE",
-      "description": "Date that lies <workdays> working days after <start_date> in a factory calendar.",
+      "description": "Date that lies `<workdays>` working days after `<start_date>` in a factory calendar.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ADD_WORKDAYS Function (Datetime)\""
     },
     {
@@ -2442,7 +2442,7 @@
         }
       ],
       "returnType": "TABLE",
-      "returnDescription": "Via OUT <findings>.",
+      "returnDescription": "Via OUT `<findings>`.",
       "description": "Runs the SQLScript code analyzer on procedure or function source that is not yet created.",
       "source": "SAP HANA Cloud, SAP HANA SQLScript Reference, \"SQLScript Code Analyzer\""
     },
@@ -2470,7 +2470,7 @@
         }
       ],
       "returnType": "TABLE",
-      "returnDescription": "Via OUT <objects_out> and <findings>.",
+      "returnDescription": "Via OUT `<objects_out>` and `<findings>`.",
       "description": "SQLScript code analyzer: checks existing procedures and functions.",
       "source": "SAP HANA Cloud, SAP HANA SQLScript Reference, \"SQLScript Code Analyzer\""
     },
@@ -2682,7 +2682,7 @@
         }
       ],
       "returnType": "DOUBLE",
-      "description": "Angle in radians of the point (<number2>, <number1>), i.e. the arc-tangent of <number1>/<number2>.",
+      "description": "Angle in radians of the point `(<number2>, <number1>)`, i.e. the arc-tangent of `<number1> / <number2>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ATAN2 Function (Numeric)\""
     },
     {
@@ -2736,7 +2736,7 @@
         }
       ],
       "returnType": "DOUBLE ARRAY",
-      "description": "Autocorrelation coefficients of <expression> for lags 1 to <maxTimeLag>, as an array.",
+      "description": "Autocorrelation coefficients of `<expression>` for lags 1 to `<maxTimeLag>`, as an array.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"AUTO_CORR Function (Aggregate)\""
     },
     {
@@ -4159,7 +4159,7 @@
         }
       ],
       "returnType": "DOUBLE ARRAY",
-      "description": "Cross-correlation coefficients of two expressions for lags up to <maxLag>.",
+      "description": "Cross-correlation coefficients of two expressions for lags up to `<maxLag>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CROSS_CORR Function (Aggregate)\""
     },
     {
@@ -4812,7 +4812,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "Whole days from <date_1> to <date_2>.",
+      "description": "Whole days from `<date_1>` to `<date_2>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"DAYS_BETWEEN Function (Datetime)\""
     },
     {
@@ -5297,7 +5297,7 @@
         }
       ],
       "returnType": "type of <expression>",
-      "description": "Value of <expression> in the first row of the ordered set or window.",
+      "description": "Value of `<expression>` in the first row of the ordered set or window.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"FIRST_VALUE Function (Aggregate)\""
     },
     {
@@ -5680,26 +5680,26 @@
           "accepts": [
             "any"
           ],
-          "description": "{ <single_column>"
+          "description": "Columns to score: one column, a list of columns, or `*` for all columns."
         },
         {
           "name": "single_column",
           "values": "",
-          "description": "<column_name> [ <scoring_type> ]"
+          "description": "Column name, optionally followed by a scoring type."
         },
         {
           "name": "scoring_type",
           "values": "",
-          "description": "{ EXACT [ <exact_options> ]"
+          "description": "How a match is scored: `EXACT`, `FUZZY`, `LINEAR`, `GAUSSIAN` or `LOGARITHMIC`, followed by its options."
         },
         {
           "name": "exact_options",
-          "description": "Exact match options, such as ABBREVIATION SIMILARITY."
+          "description": "Exact match options, such as `MINIMAL SCORE`, `WEIGHT` or `SEARCH MODE`."
         },
         {
           "name": "fuzzy_options",
           "values": "",
-          "description": "{ ABBREVIATION SIMILARITY <value_range>"
+          "description": "Fuzzy match options, such as `MINIMAL TOKEN SCORE`, `SPELL CHECK FACTOR` or `SIMILARITY CALCULATION MODE`."
         },
         {
           "name": "value_range_1",
@@ -5724,12 +5724,12 @@
         {
           "name": "search_mode",
           "values": "",
-          "description": "{ 'alphanum'"
+          "description": "`'alphanum'`, `'alphanum identifier'`, `'house number'`, `'identifier'`, `'postcode'`, `'string'` or `'text'`."
         },
         {
           "name": "similar_calculation_mode",
           "values": "",
-          "description": "{'compare'"
+          "description": "`'compare'`, `'type ahead'`, `'search compare'`, `'search'`, `'symmetric search'`, `'substring search'` or `'flexible'`."
         },
         {
           "name": "scoring_details",
@@ -5762,7 +5762,7 @@
         {
           "name": "all_columns",
           "values": "* [ <scoring_type> ]",
-          "description": "One of: * [ <scoring_type> ]"
+          "description": "`*` for all columns, optionally followed by a scoring type."
         }
       ],
       "returnType": "REAL",
@@ -6107,7 +6107,7 @@
         {
           "name": "MEASURES",
           "keyword": "MEASURES",
-          "description": "Aggregates along the path from each start node to the root: SUM, PRODUCT, COUNT, COUNT DISTINCT, AVG, MIN, MAX, STRING_AGG(<expr>, <delimiter>); LAST_VALUE `[CLOUD]` only. Optional `WHERE` filter."
+          "description": "Aggregates along the path from each start node to the root: SUM, PRODUCT, COUNT, COUNT DISTINCT, AVG, MIN, MAX, `STRING_AGG(<expr>, <delimiter>)`; LAST_VALUE `[CLOUD]` only. Optional `WHERE` filter."
         }
       ],
       "returnType": "TABLE",
@@ -6534,7 +6534,7 @@
         }
       ],
       "returnType": "type of <expression1>",
-      "description": "<expression1> unless it is NULL, else <expression2>.",
+      "description": "`<expression1>` unless it is NULL, else `<expression2>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"IFNULL Function (Miscellaneous)\""
     },
     {
@@ -6710,11 +6710,11 @@
           "accepts": [
             "numeric"
           ],
-          "description": "Most tokens allowed in <value>; default 1."
+          "description": "Most tokens allowed in `<value>`; default 1."
         }
       ],
       "returnType": "INTEGER",
-      "description": "1 when <value> has at most <max_tokens> tokens and no comments, otherwise 0.",
+      "description": "1 when `<value>` has at most `<max_tokens>` tokens and no comments, otherwise 0.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"IS_SQL_INJECTION_SAFE Function (Security)\""
     },
     {
@@ -6905,7 +6905,7 @@
         }
       ],
       "returnType": "NVARCHAR, or the RETURNING <data_type>",
-      "description": "Extracts a scalar SQL value from a JSON document at <json_path>.",
+      "description": "Extracts a scalar SQL value from a JSON document at `<json_path>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"JSON_VALUE Function (JSON)\""
     },
     {
@@ -7040,7 +7040,7 @@
         }
       ],
       "returnType": "type of <expression>",
-      "description": "Value of <expression> <offset> rows before the current row, or <default_expr> outside the partition.",
+      "description": "Value of `<expression>` `<offset>` rows before the current row, or `<default_expr>` outside the partition.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LAG Function (Window)\""
     },
     {
@@ -7136,7 +7136,7 @@
         }
       ],
       "returnType": "type of <expression>",
-      "description": "Value of <expression> in the last row of the ordered set or window.",
+      "description": "Value of `<expression>` in the last row of the ordered set or window.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LAST_VALUE Function (Aggregate)\""
     },
     {
@@ -7193,7 +7193,7 @@
           "accepts": [
             "numeric"
           ],
-          "description": "Rows ahead of the current one; <default_expr> is used past the partition end."
+          "description": "Rows ahead of the current one; `<default_expr>` is used past the partition end."
         },
         {
           "name": "default_expr",
@@ -7211,7 +7211,7 @@
         }
       ],
       "returnType": "type of <expression>",
-      "description": "Value of <expression> <offset> rows after the current row, or <default_expr> outside the partition.",
+      "description": "Value of `<expression>` `<offset>` rows after the current row, or `<default_expr>` outside the partition.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LEAD Function (Window)\""
     },
     {
@@ -7279,7 +7279,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "First <number> characters of a string.",
+      "description": "First `<number>` characters of a string.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LEFT Function (String)\""
     },
     {
@@ -7375,7 +7375,7 @@
         }
       ],
       "returnType": "DOUBLE",
-      "description": "Fills NULL gaps in a series by linear interpolation between neighbors; leading and trailing NULLs follow <ModeArgument>.",
+      "description": "Fills NULL gaps in a series by linear interpolation between neighbors; leading and trailing NULLs follow `<ModeArgument>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LINEAR_APPROX Function (Window)\""
     },
     {
@@ -7434,7 +7434,7 @@
           "accepts": [
             "character"
           ],
-          "description": "Time zone of <time>; the session time zone when omitted."
+          "description": "Time zone of `<time>`; the session time zone when omitted."
         },
         {
           "name": "timezone_dataset",
@@ -7509,7 +7509,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "1-based position of <needle> in <haystack>, or 0 when absent.",
+      "description": "1-based position of `<needle>` in `<haystack>`, or 0 when absent.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LOCATE Function (String)\""
     },
     {
@@ -7618,7 +7618,7 @@
         }
       ],
       "returnType": "DOUBLE",
-      "description": "Logarithm of <number> to base <base>.",
+      "description": "Logarithm of `<number>` to base `<base>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LOG Function (Numeric)\""
     },
     {
@@ -7720,7 +7720,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Removes leading spaces, or the characters in <remove_set>.",
+      "description": "Removes leading spaces, or the characters in `<remove_set>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LTRIM Function (String)\""
     },
     {
@@ -7743,14 +7743,14 @@
           "accepts": [
             "any"
           ],
-          "description": "Value compared with each <search_value>."
+          "description": "Value compared with each `<search_value>`."
         },
         {
           "name": "search_value",
           "accepts": [
             "any"
           ],
-          "description": "Candidate value; its <result> is returned on a match."
+          "description": "Candidate value; its `<result>` is returned on a match."
         },
         {
           "name": "result",
@@ -7768,7 +7768,7 @@
         }
       ],
       "returnType": "type of <result>",
-      "description": "Returns the <result> paired with the first matching <search_value>, else <default_result>.",
+      "description": "Returns the `<result>` paired with the first matching `<search_value>`, else `<default_result>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"MAP Function (Miscellaneous)\""
     },
     {
@@ -7955,11 +7955,11 @@
           "accepts": [
             "any"
           ],
-          "description": "Value returned when <position> is past the end."
+          "description": "Value returned when `<position>` is past the end."
         }
       ],
       "returnType": "element type of <array_or_vector>",
-      "description": "Returns the element at 1-based <position> from an ARRAY or REAL_VECTOR / HALF_VECTOR.",
+      "description": "Returns the element at 1-based `<position>` from an ARRAY or REAL_VECTOR / HALF_VECTOR.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"MEMBER_AT Function (Vector)\""
     },
     {
@@ -8082,7 +8082,7 @@
         }
       ],
       "returnType": "type of <number>",
-      "description": "Remainder of <number> divided by <divisor>.",
+      "description": "Remainder of `<number>` divided by `<divisor>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"MOD Function (Numeric)\""
     },
     {
@@ -8170,7 +8170,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "Months from <date_1> to <date_2>.",
+      "description": "Months from `<date_1>` to `<date_2>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"MONTHS_BETWEEN Function (Datetime)\""
     },
     {
@@ -8265,7 +8265,7 @@
         }
       ],
       "returnType": "numeric (type of the division)",
-      "description": "Division that yields 0 instead of an error when <denominator> is 0.",
+      "description": "Division that yields 0 instead of an error when `<denominator>` is 0.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"NDIV0 Function (Numeric)\""
     },
     {
@@ -8415,7 +8415,7 @@
         }
       ],
       "returnType": "type of <expression>",
-      "description": "Value of <expression> in the row at <position> of the ordered set or window.",
+      "description": "Value of `<expression>` in the row at `<position>` of the ordered set or window.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"NTH_VALUE Function (Aggregate)\""
     },
     {
@@ -8449,7 +8449,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "Splits the ordered rows into <number_of_buckets> groups of near-equal size and numbers them from 1.",
+      "description": "Splits the ordered rows into `<number_of_buckets>` groups of near-equal size and numbers them from 1.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"NTILE Function (Window)\""
     },
     {
@@ -8483,7 +8483,7 @@
         }
       ],
       "returnType": "type of <expression1>, or INTEGER for TINYINT and SMALLINT",
-      "description": "NULL when both expressions are equal, else <expression1>.",
+      "description": "NULL when both expressions are equal, else `<expression1>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"NULLIF Function (Miscellaneous)\""
     },
     {
@@ -8865,7 +8865,7 @@
         }
       ],
       "returnType": "DOUBLE",
-      "description": "<base> to the power <exponent>.",
+      "description": "`<base>` to the power `<exponent>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"POWER Function (Numeric)\""
     },
     {
@@ -8927,7 +8927,7 @@
         }
       ],
       "returnType": "NVARCHAR",
-      "description": "Quarter as `YYYY-Qn`; <start_month> shifts the fiscal year start.",
+      "description": "Quarter as `YYYY-Qn`; `<start_month>` shifts the fiscal year start.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"QUARTER Function (Datetime)\""
     },
     {
@@ -9455,7 +9455,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Last <number> characters of a string.",
+      "description": "Last `<number>` characters of a string.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"RIGHT Function (String)\""
     },
     {
@@ -9497,7 +9497,7 @@
         }
       ],
       "returnType": "type of <number>",
-      "description": "Rounds a number to <position> decimal places.",
+      "description": "Rounds a number to `<position>` decimal places.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ROUND Function (Numeric)\""
     },
     {
@@ -9599,7 +9599,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Removes trailing spaces, or the characters in <remove_set>.",
+      "description": "Removes trailing spaces, or the characters in `<remove_set>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"RTRIM Function (String)\""
     },
     {
@@ -9631,27 +9631,27 @@
           "accepts": [
             "any"
           ],
-          "description": "{ <single_column>"
+          "description": "Columns to score: one column, a list of columns, or `*` for all columns."
         },
         {
           "name": "single_column",
           "values": "",
-          "description": "<column_name> [ <scoring_type> ]"
+          "description": "Column name, optionally followed by a scoring type."
         },
         {
           "name": "scoring_type",
           "values": "",
-          "description": "{ EXACT [ <exact_options> ]"
+          "description": "How a match is scored: `EXACT`, `FUZZY`, `LINEAR`, `GAUSSIAN` or `LOGARITHMIC`, followed by its options."
         },
         {
           "name": "exact_options",
           "values": "",
-          "description": "{ ABBREVIATION SIMILARITY <value_range>"
+          "description": "Exact match options, such as `MINIMAL SCORE`, `WEIGHT` or `SEARCH MODE`."
         },
         {
           "name": "fuzzy_options",
           "values": "",
-          "description": "{ ABBREVIATION SIMILARITY <value_range>"
+          "description": "Fuzzy match options, such as `MINIMAL TOKEN SCORE`, `SPELL CHECK FACTOR` or `SIMILARITY CALCULATION MODE`."
         },
         {
           "name": "value_range_1",
@@ -9676,7 +9676,7 @@
         {
           "name": "search_mode",
           "values": "",
-          "description": "{ 'alphanum'"
+          "description": "`'alphanum'`, `'alphanum identifier'`, `'house number'`, `'identifier'`, `'postcode'`, `'string'` or `'text'`."
         },
         {
           "name": "mime_type",
@@ -9691,7 +9691,7 @@
         {
           "name": "similar_calculation_mode",
           "values": "",
-          "description": "{'compare'"
+          "description": "`'compare'`, `'type ahead'`, `'search compare'`, `'search'`, `'symmetric search'`, `'substring search'` or `'flexible'`."
         },
         {
           "name": "linear_scoring_details",
@@ -9735,7 +9735,7 @@
         {
           "name": "all_columns",
           "values": "* [ <scoring_type> ]",
-          "description": "One of: * [ <scoring_type> ]"
+          "description": "`*` for all columns, optionally followed by a scoring type."
         }
       ],
       "returnType": "REAL",
@@ -9800,7 +9800,7 @@
         }
       ],
       "returnType": "BIGINT",
-      "description": "Seconds from <date_1> to <date_2>.",
+      "description": "Seconds from `<date_1>` to `<date_2>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SECONDS_BETWEEN Function (Datetime)\""
     },
     {
@@ -10428,7 +10428,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of BIGINT periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of BIGINT periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10463,7 +10463,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of DATE periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of DATE periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10498,7 +10498,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of DECIMAL periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of DECIMAL periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10533,7 +10533,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of INTEGER periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of INTEGER periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10568,7 +10568,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of SECONDDATE periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of SECONDDATE periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10603,7 +10603,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of SMALLDECIMAL periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of SMALLDECIMAL periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10638,7 +10638,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of SMALLINT periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of SMALLINT periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10673,7 +10673,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of TIME periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of TIME periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10708,7 +10708,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of TIMESTAMP periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of TIMESTAMP periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10743,7 +10743,7 @@
       ],
       "returnType": "TABLE",
       "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-      "description": "Generates a complete equidistant series of TINYINT periods between <min_value> and <max_value>.",
+      "description": "Generates a complete equidistant series of TINYINT periods between `<min_value>` and `<max_value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_GENERATE Function (Series Data)\""
     },
     {
@@ -10805,11 +10805,11 @@
         {
           "name": "series_table",
           "values": "<identifier>",
-          "description": "SERIES TABLE whose definition supplies <increment_by>, <min_value> and <max_value>."
+          "description": "SERIES TABLE whose definition supplies `<increment_by>`, `<min_value>` and `<max_value>`."
         }
       ],
       "returnType": "BIGINT",
-      "description": "1-based element number of the series period that contains <value>.",
+      "description": "1-based element number of the series period that contains `<value>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_PERIOD_TO_ELEMENT Function (Series Data)\""
     },
     {
@@ -10858,7 +10858,7 @@
           "accepts": [
             "any"
           ],
-          "description": "Anchor of the period grid; must convert to the type of <value>."
+          "description": "Anchor of the period grid; must convert to the type of `<value>`."
         }
       ],
       "returnType": "type of <value>",
@@ -11236,7 +11236,7 @@
         }
       ],
       "returnType": "ST_LineString",
-      "description": "Copy of the linestring with M values spread linearly from <measureStart> to <measureEnd>.",
+      "description": "Copy of the linestring with M values spread linearly from `<measureStart>` to `<measureEnd>`.",
       "source": "SAP HANA Spatial Reference, \"ST_AddMeasure Method\""
     },
     {
@@ -11303,7 +11303,7 @@
         {
           "name": "unit_of_measure",
           "type": "VARCHAR(128)",
-          "description": "Unit of <radius>."
+          "description": "Unit of `<radius>`."
         }
       ],
       "returnType": "ST_Geometry",
@@ -11347,7 +11347,7 @@
           "accepts": [
             "VARCHAR"
           ],
-          "description": "Unit of <radius>."
+          "description": "Unit of `<radius>`."
         }
       ],
       "returnType": "ST_Geometry",
@@ -11884,7 +11884,7 @@
         {
           "name": "unit_name",
           "type": "VARCHAR(128)",
-          "description": "Unit of <distance>."
+          "description": "Unit of `<distance>`."
         },
         {
           "name": "number_of_interpolation_points",
@@ -11893,7 +11893,7 @@
         }
       ],
       "returnType": "ST_Geometry",
-      "description": "Area within <distance> of a geometry.",
+      "description": "Area within `<distance>` of a geometry.",
       "source": "SAP HANA Spatial Reference, \"ST_Buffer Method\""
     },
     {
@@ -12221,7 +12221,7 @@
       ],
       "returnType": "INTEGER",
       "returnDescription": "1 or 0.",
-      "description": "Whether <geometry2> lies inside the geometry with no point on the outside.",
+      "description": "Whether `<geometry2>` lies inside the geometry with no point on the outside.",
       "source": "SAP HANA Spatial Reference, \"ST_Contains Method\""
     },
     {
@@ -12316,7 +12316,7 @@
       ],
       "returnType": "INTEGER",
       "returnDescription": "1 or 0.",
-      "description": "Whether every point of the geometry lies in <geometry2>.",
+      "description": "Whether every point of the geometry lies in `<geometry2>`.",
       "source": "SAP HANA Spatial Reference, \"ST_CoveredBy Method\""
     },
     {
@@ -12343,7 +12343,7 @@
       ],
       "returnType": "INTEGER",
       "returnDescription": "1 or 0.",
-      "description": "Whether every point of <geometry2> lies in the geometry.",
+      "description": "Whether every point of `<geometry2>` lies in the geometry.",
       "source": "SAP HANA Spatial Reference, \"ST_Covers Method\""
     },
     {
@@ -12397,7 +12397,7 @@
         }
       ],
       "returnType": "ST_Geometry",
-      "description": "Part of the geometry not shared with <geometry2>.",
+      "description": "Part of the geometry not shared with `<geometry2>`.",
       "source": "SAP HANA Spatial Reference, \"ST_Difference Method\""
     },
     {
@@ -12475,7 +12475,7 @@
         }
       ],
       "returnType": "DOUBLE",
-      "description": "Minimum distance from the geometry to <geometry2>.",
+      "description": "Minimum distance from the geometry to `<geometry2>`.",
       "source": "SAP HANA Spatial Reference, \"ST_Distance Method\""
     },
     {
@@ -12788,7 +12788,7 @@
         }
       ],
       "returnType": "ST_Geometry",
-      "description": "Element <n> of a geometry collection.",
+      "description": "Element `<n>` of a geometry collection.",
       "source": "SAP HANA Spatial Reference, \"ST_GeometryN Method\""
     },
     {
@@ -13129,7 +13129,7 @@
           "accepts": [
             "INTEGER"
           ],
-          "description": "Cell count along x or y, depending on whether <alignment> is 'HORIZONTAL' or 'VERTICAL'."
+          "description": "Cell count along x or y, depending on whether `<alignment>` is 'HORIZONTAL' or 'VERTICAL'."
         },
         {
           "name": "alignment",
@@ -13176,7 +13176,7 @@
         }
       ],
       "returnType": "ST_LineString",
-      "description": "Inner ring <n> of a polygon.",
+      "description": "Inner ring `<n>` of a polygon.",
       "source": "SAP HANA Spatial Reference, \"ST_InteriorRingN Method\""
     },
     {
@@ -13607,7 +13607,7 @@
       ],
       "returnType": "DOUBLE",
       "returnDescription": "Share of the total length, from 0 to 1.",
-      "description": "Position (0 to 1) of the linestring point nearest to <point>.",
+      "description": "Position (0 to 1) of the linestring point nearest to `<point>`.",
       "source": "SAP HANA Spatial Reference, \"ST_LineLocatePoint Method\""
     },
     {
@@ -14304,7 +14304,7 @@
       ],
       "returnType": "ST_Point",
       "returnDescription": "NULL for an empty linestring.",
-      "description": "Point <n> of a linestring.",
+      "description": "Point `<n>` of a linestring.",
       "source": "SAP HANA Spatial Reference, \"ST_PointN Method\""
     },
     {
@@ -14589,7 +14589,7 @@
         }
       ],
       "returnType": "ST_Geometry",
-      "description": "Copy of a linestring without the point at <position>.",
+      "description": "Copy of a linestring without the point at `<position>`.",
       "source": "SAP HANA Spatial Reference, \"ST_RemovePoint Method\""
     },
     {
@@ -14641,7 +14641,7 @@
         }
       ],
       "returnType": "ST_Geometry",
-      "description": "Rotates a geometry counterclockwise by <angle>, around the origin or a given center.",
+      "description": "Rotates a geometry counterclockwise by `<angle>`, around the origin or a given center.",
       "source": "SAP HANA Spatial Reference, \"ST_Rotate Method\""
     },
     {
@@ -14702,7 +14702,7 @@
       ],
       "returnType": "ST_Geometry",
       "returnDescription": "Returns the simplified geometry.",
-      "description": "Douglas-Peucker simplification with tolerance <epsilon>.",
+      "description": "Douglas-Peucker simplification with tolerance `<epsilon>`.",
       "source": "SAP HANA Spatial Reference, \"ST_Simplify Method\""
     },
     {
@@ -15090,7 +15090,7 @@
       ],
       "returnType": "INTEGER",
       "returnDescription": "1 or 0.",
-      "description": "Whether the geometry lies inside <geometry2>.",
+      "description": "Whether the geometry lies inside `<geometry2>`.",
       "source": "SAP HANA Spatial Reference, \"ST_Within Method\""
     },
     {
@@ -15122,12 +15122,12 @@
         {
           "name": "unit_name",
           "type": "VARCHAR(128)",
-          "description": "Unit of <distance>."
+          "description": "Unit of `<distance>`."
         }
       ],
       "returnType": "INTEGER",
       "returnDescription": "1 or 0.",
-      "description": "Whether two geometries are no farther apart than <distance>.",
+      "description": "Whether two geometries are no farther apart than `<distance>`.",
       "source": "SAP HANA Spatial Reference, \"ST_WithinDistance Method\""
     },
     {
@@ -15534,7 +15534,7 @@
         }
       ],
       "returnType": "type of <array_value_expression>",
-      "description": "<length> elements of an array from <start_position> on.",
+      "description": "`<length>` elements of an array from `<start_position>` on.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBARRAY Function (Array)\""
     },
     {
@@ -15577,7 +15577,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Alias of SUBSTRING: part of a string from <start_position>, optionally <string_length> long.",
+      "description": "Alias of SUBSTRING: part of a string from `<start_position>`, optionally `<string_length>` long.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBSTRING Function (String)\""
     },
     {
@@ -15611,7 +15611,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Part of a string after the first occurrence of <pattern>.",
+      "description": "Part of a string after the first occurrence of `<pattern>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBSTR_AFTER Function (String)\""
     },
     {
@@ -15645,7 +15645,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Part of a string before the first occurrence of <pattern>.",
+      "description": "Part of a string before the first occurrence of `<pattern>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBSTR_BEFORE Function (String)\""
     },
     {
@@ -15751,7 +15751,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Part of a string from <start_position>, optionally <string_length> long.",
+      "description": "Part of a string from `<start_position>`, optionally `<string_length>` long.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBSTRING Function (String)\""
     },
     {
@@ -15858,7 +15858,7 @@
         }
       ],
       "returnType": "type of <vector>",
-      "description": "Extracts a contiguous subvector starting at 1-based <start_position> with length <dimension>.",
+      "description": "Extracts a contiguous subvector starting at 1-based `<start_position>` with length `<dimension>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBVECTOR Function (Vector)\""
     },
     {
@@ -16780,7 +16780,7 @@
         }
       ],
       "returnType": "FIXEDCHAR",
-      "description": "First <size> characters of a string as FIXEDCHAR.",
+      "description": "First `<size>` characters of a string as FIXEDCHAR.",
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"TO_FIXEDCHAR Function (Data Type Conversion)\""
     },
     {
@@ -17346,7 +17346,7 @@
         }
       ],
       "returnType": "type of <string>",
-      "description": "Removes spaces, or <trim_char>, from both ends of a string or from one end.",
+      "description": "Removes spaces, or `<trim_char>`, from both ends of a string or from one end.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"TRIM Function (String)\""
     },
     {
@@ -17381,7 +17381,7 @@
         }
       ],
       "returnType": "type of <array_value_expression>",
-      "description": "Array without its last <truncate_length> elements.",
+      "description": "Array without its last `<truncate_length>` elements.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"TRIM_ARRAY Function (Array)\""
     },
     {
@@ -17817,7 +17817,7 @@
         }
       ],
       "returnType": "REAL_VECTOR",
-      "description": "Generates a vector embedding for <text> using SAP HANA NLP or SAP AI Core.",
+      "description": "Generates a vector embedding for `<text>` using SAP HANA NLP or SAP AI Core.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"VECTOR_EMBEDDING Function (Vector)\""
     },
     {
@@ -17953,7 +17953,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "Equal-width histogram bucket of a value: 1 to <num_buckets>, 0 below the range, <num_buckets> + 1 above it.",
+      "description": "Equal-width histogram bucket of a value: 1 to `<num_buckets>`, 0 below the range, `<num_buckets> + 1` above it.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"WIDTH_BUCKET Function (Miscellaneous)\""
     },
     {
@@ -18023,7 +18023,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "Working days from <start_date> to <end_date> in a factory calendar.",
+      "description": "Working days from `<start_date>` to `<end_date>` in a factory calendar.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"WORKDAYS_BETWEEN Function (Datetime)\""
     },
     {
@@ -18260,7 +18260,7 @@
         }
       ],
       "returnType": "INTEGER",
-      "description": "Whole years from <date_1> to <date_2>.",
+      "description": "Whole years from `<date_1>` to `<date_2>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"YEARS_BETWEEN Function (Datetime)\""
     }
   ]

@@ -1011,7 +1011,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "value",
             "type": "Date | string",
-            "description": "Date object or date string, by default YYYY-MM-DD; pass <format> for others. JavaScript months count from 0."
+            "description": "Date object or date string, by default YYYY-MM-DD; pass `<format>` for others. JavaScript months count from 0."
           },
           {
             "name": "format",
@@ -1239,7 +1239,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "value",
             "type": "Date | string",
-            "description": "Date object or string `<date><sep><time>`, where <sep> is a space, comma or T, as in `2001-01-02T01:02:03.123`."
+            "description": "Date object or string `<date><sep><time>`, where `<sep>` is a space, comma or T, as in `2001-01-02T01:02:03.123`."
           },
           {
             "name": "format",
@@ -1678,7 +1678,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "value",
             "type": "Date | string",
-            "description": "Date object or date string, by default YYYY-MM-DD; pass <format> for others. JavaScript months count from 0."
+            "description": "Date object or date string, by default YYYY-MM-DD; pass `<format>` for others. JavaScript months count from 0."
           },
           {
             "name": "format",
@@ -1906,7 +1906,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "value",
             "type": "Date | string",
-            "description": "Date object or string `<date><sep><time>`, where <sep> is a space, comma or T, as in `2001-01-02T01:02:03.123`."
+            "description": "Date object or string `<date><sep><time>`, where `<sep>` is a space, comma or T, as in `2001-01-02T01:02:03.123`."
           },
           {
             "name": "format",

@@ -112,6 +112,21 @@ function docBefore(text: string, offset: number): string | undefined {
   return doc || undefined;
 }
 
+/** HTML tags that JSDoc comments use for layout. VS Code leaves them out of a card and keeps their content. */
+const DOC_HTML_TAGS = new Set(
+  'a b big blockquote br center code dd div dl dt em font h1 h2 h3 h4 h5 h6 hr i img li ol p pre s small span strong sub sup table tbody td tfoot th thead tr tt u ul'.split(' ')
+);
+
+/**
+ * A JSDoc comment as Markdown for a card (§8.2 rule 5): `<string>` in `{Array<string>}` is escaped, because VS Code
+ * drops unknown HTML tags. Code spans, links (`<https://…>`) and HTML tags stay as they are.
+ */
+export function docMarkdown(doc: string): string {
+  return doc.replace(/(`+)[\s\S]*?\1|<(?=\/?([a-zA-Z][\w-]*)[\s/>])/g, (match, ticks: string | undefined, tag: string | undefined) =>
+    ticks || !tag || DOC_HTML_TAGS.has(tag.toLowerCase()) ? match : `\\${match}`
+  );
+}
+
 type ContainerKind = 'block' | 'for-head' | 'other';
 
 /** Statement keywords whose `( … )` is followed by a statement block. */

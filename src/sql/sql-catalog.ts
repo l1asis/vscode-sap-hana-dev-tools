@@ -24561,11 +24561,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Target length; a numeric <string> is padded on the left with zeros up to it."
+        "description": "Target length; a numeric `<string>` is padded on the left with zeros up to it."
       }
     ],
     "returnType": "NVARCHAR",
-    "description": "Returns <string> as it reads after a round trip through ABAP ALPHANUM: numeric values get leading zeros."
+    "description": "Returns `<string>` as it reads after a round trip through ABAP ALPHANUM: numeric values get leading zeros."
   },
   {
     "name": "ABAP_DF16RAW_TO_SMALLDECIMAL",
@@ -24676,7 +24676,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
-    "description": "ABAP NUMC conversion: keeps the digits of <string> and zero-pads them to <chars> characters."
+    "description": "ABAP NUMC conversion: keeps the digits of `<string>` and zero-pads them to `<chars>` characters."
   },
   {
     "name": "ABAP_UPPER",
@@ -24981,7 +24981,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DATE",
-    "description": "Date that lies <workdays> working days after <start_date> in a factory calendar."
+    "description": "Date that lies `<workdays>` working days after `<start_date>` in a factory calendar."
   },
   {
     "name": "ADD_YEARS",
@@ -25214,7 +25214,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "TABLE",
-    "returnDescription": "Via OUT <findings>.",
+    "returnDescription": "Via OUT `<findings>`.",
     "description": "Runs the SQLScript code analyzer on procedure or function source that is not yet created."
   },
   {
@@ -25241,7 +25241,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "TABLE",
-    "returnDescription": "Via OUT <objects_out> and <findings>.",
+    "returnDescription": "Via OUT `<objects_out>` and `<findings>`.",
     "description": "SQLScript code analyzer: checks existing procedures and functions."
   },
   {
@@ -25446,7 +25446,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
-    "description": "Angle in radians of the point (<number2>, <number1>), i.e. the arc-tangent of <number1>/<number2>."
+    "description": "Angle in radians of the point `(<number2>, <number1>)`, i.e. the arc-tangent of `<number1> / <number2>`."
   },
   {
     "name": "AUTO_CORR",
@@ -25497,7 +25497,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE ARRAY",
-    "description": "Autocorrelation coefficients of <expression> for lags 1 to <maxTimeLag>, as an array."
+    "description": "Autocorrelation coefficients of `<expression>` for lags 1 to `<maxTimeLag>`, as an array."
   },
   {
     "name": "AVG",
@@ -26885,7 +26885,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE ARRAY",
-    "description": "Cross-correlation coefficients of two expressions for lags up to <maxLag>."
+    "description": "Cross-correlation coefficients of two expressions for lags up to `<maxLag>`."
   },
   {
     "name": "CROSS_ENCODE",
@@ -27507,7 +27507,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "Whole days from <date_1> to <date_2>."
+    "description": "Whole days from `<date_1>` to `<date_2>`."
   },
   {
     "name": "DEGREE",
@@ -28044,7 +28044,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression>",
-    "description": "Value of <expression> in the first row of the ordered set or window."
+    "description": "Value of `<expression>` in the first row of the ordered set or window."
   },
   {
     "name": "FLOOR",
@@ -28409,23 +28409,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "{ <single_column>"
+        "description": "Columns to score: one column, a list of columns, or `*` for all columns."
       },
       {
         "name": "single_column",
-        "description": "<column_name> [ <scoring_type> ]"
+        "description": "Column name, optionally followed by a scoring type."
       },
       {
         "name": "scoring_type",
-        "description": "{ EXACT [ <exact_options> ]"
+        "description": "How a match is scored: `EXACT`, `FUZZY`, `LINEAR`, `GAUSSIAN` or `LOGARITHMIC`, followed by its options."
       },
       {
         "name": "exact_options",
-        "description": "Exact match options, such as ABBREVIATION SIMILARITY."
+        "description": "Exact match options, such as `MINIMAL SCORE`, `WEIGHT` or `SEARCH MODE`."
       },
       {
         "name": "fuzzy_options",
-        "description": "{ ABBREVIATION SIMILARITY <value_range>"
+        "description": "Fuzzy match options, such as `MINIMAL TOKEN SCORE`, `SPELL CHECK FACTOR` or `SIMILARITY CALCULATION MODE`."
       },
       {
         "name": "value_range_1",
@@ -28449,11 +28449,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "search_mode",
-        "description": "{ 'alphanum'"
+        "description": "`'alphanum'`, `'alphanum identifier'`, `'house number'`, `'identifier'`, `'postcode'`, `'string'` or `'text'`."
       },
       {
         "name": "similar_calculation_mode",
-        "description": "{'compare'"
+        "description": "`'compare'`, `'type ahead'`, `'search compare'`, `'search'`, `'symmetric search'`, `'substring search'` or `'flexible'`."
       },
       {
         "name": "scoring_details",
@@ -28481,7 +28481,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "all_columns",
-        "description": "One of: * [ <scoring_type> ]"
+        "description": "`*` for all columns, optionally followed by a scoring type."
       }
     ],
     "returnType": "REAL",
@@ -28814,7 +28814,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "MEASURES",
         "keyword": "MEASURES",
-        "description": "Aggregates along the path from each start node to the root: SUM, PRODUCT, COUNT, COUNT DISTINCT, AVG, MIN, MAX, STRING_AGG(<expr>, <delimiter>); LAST_VALUE `[CLOUD]` only. Optional `WHERE` filter."
+        "description": "Aggregates along the path from each start node to the root: SUM, PRODUCT, COUNT, COUNT DISTINCT, AVG, MIN, MAX, `STRING_AGG(<expr>, <delimiter>)`; LAST_VALUE `[CLOUD]` only. Optional `WHERE` filter."
       }
     ],
     "returnType": "TABLE",
@@ -29231,7 +29231,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression1>",
-    "description": "<expression1> unless it is NULL, else <expression2>."
+    "description": "`<expression1>` unless it is NULL, else `<expression2>`."
   },
   {
     "name": "IN_DEGREE",
@@ -29355,7 +29355,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "INDUCED_SUBGRAPH(<graph>, <vertices>)"
     ],
     "returnType": "GRAPH",
-    "description": "Constructs an induced subgraph from <vertices>."
+    "description": "Constructs an induced subgraph from `<vertices>`."
   },
   {
     "name": "INITCAP",
@@ -29449,7 +29449,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "IS_REACHABLE(<graph>, <start_vertex>, <end_vertex> [, <direction>])"
     ],
     "returnType": "BOOLEAN",
-    "description": "Returns true if <end_vertex> is reachable from <start_vertex> in <graph>."
+    "description": "Returns true if `<end_vertex>` is reachable from `<start_vertex>` in `<graph>`."
   },
   {
     "name": "IS_SQL_INJECTION_SAFE",
@@ -29478,11 +29478,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Most tokens allowed in <value>; default 1."
+        "description": "Most tokens allowed in `<value>`; default 1."
       }
     ],
     "returnType": "INTEGER",
-    "description": "1 when <value> has at most <max_tokens> tokens and no comments, otherwise 0."
+    "description": "1 when `<value>` has at most `<max_tokens>` tokens and no comments, otherwise 0."
   },
   {
     "name": "ISOWEEK",
@@ -29664,7 +29664,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR, or the RETURNING <data_type>",
-    "description": "Extracts a scalar SQL value from a JSON document at <json_path>."
+    "description": "Extracts a scalar SQL value from a JSON document at `<json_path>`."
   },
   {
     "name": "K_SHORTEST_PATHS",
@@ -29681,7 +29681,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "K_SHORTEST_PATHS(<graph>, <source_vertex>, <target_vertex>, <k> [, <weight_closure>] [, <direction>])"
     ],
     "returnType": "SEQUENCE<WEIGHTEDPATH>",
-    "description": "The <k> cheapest paths from <source_vertex> to <target_vertex>, cheapest first."
+    "description": "The `<k>` cheapest paths from `<source_vertex>` to `<target_vertex>`, cheapest first."
   },
   {
     "name": "L2DISTANCE",
@@ -29827,7 +29827,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression>",
-    "description": "Value of <expression> <offset> rows before the current row, or <default_expr> outside the partition."
+    "description": "Value of `<expression>` `<offset>` rows before the current row, or `<default_expr>` outside the partition."
   },
   {
     "name": "LANGUAGE",
@@ -29919,7 +29919,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression>",
-    "description": "Value of <expression> in the last row of the ordered set or window."
+    "description": "Value of `<expression>` in the last row of the ordered set or window."
   },
   {
     "name": "LCASE",
@@ -29974,7 +29974,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Rows ahead of the current one; <default_expr> is used past the partition end."
+        "description": "Rows ahead of the current one; `<default_expr>` is used past the partition end."
       },
       {
         "name": "default_expr",
@@ -29992,7 +29992,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression>",
-    "description": "Value of <expression> <offset> rows after the current row, or <default_expr> outside the partition."
+    "description": "Value of `<expression>` `<offset>` rows after the current row, or `<default_expr>` outside the partition."
   },
   {
     "name": "LEAST",
@@ -30058,7 +30058,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "First <number> characters of a string."
+    "description": "First `<number>` characters of a string."
   },
   {
     "name": "LENGTH",
@@ -30149,7 +30149,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
-    "description": "Fills NULL gaps in a series by linear interpolation between neighbors; leading and trailing NULLs follow <ModeArgument>."
+    "description": "Fills NULL gaps in a series by linear interpolation between neighbors; leading and trailing NULLs follow `<ModeArgument>`."
   },
   {
     "name": "LN",
@@ -30204,7 +30204,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": "Time zone of <time>; the session time zone when omitted."
+        "description": "Time zone of `<time>`; the session time zone when omitted."
       },
       {
         "name": "timezone_dataset",
@@ -30276,7 +30276,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "1-based position of <needle> in <haystack>, or 0 when absent."
+    "description": "1-based position of `<needle>` in `<haystack>`, or 0 when absent."
   },
   {
     "name": "LOCATE_REGEXPR",
@@ -30377,7 +30377,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
-    "description": "Logarithm of <number> to base <base>."
+    "description": "Logarithm of `<number>` to base `<base>`."
   },
   {
     "name": "LOWER",
@@ -30476,7 +30476,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Removes leading spaces, or the characters in <remove_set>."
+    "description": "Removes leading spaces, or the characters in `<remove_set>`."
   },
   {
     "name": "MAP",
@@ -30498,14 +30498,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Value compared with each <search_value>."
+        "description": "Value compared with each `<search_value>`."
       },
       {
         "name": "search_value",
         "accepts": [
           "any"
         ],
-        "description": "Candidate value; its <result> is returned on a match."
+        "description": "Candidate value; its `<result>` is returned on a match."
       },
       {
         "name": "result",
@@ -30523,7 +30523,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <result>",
-    "description": "Returns the <result> paired with the first matching <search_value>, else <default_result>."
+    "description": "Returns the `<result>` paired with the first matching `<search_value>`, else `<default_result>`."
   },
   {
     "name": "MAP_MERGE",
@@ -30726,11 +30726,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Value returned when <position> is past the end."
+        "description": "Value returned when `<position>` is past the end."
       }
     ],
     "returnType": "element type of <array_or_vector>",
-    "description": "Returns the element at 1-based <position> from an ARRAY or REAL_VECTOR / HALF_VECTOR."
+    "description": "Returns the element at 1-based `<position>` from an ARRAY or REAL_VECTOR / HALF_VECTOR."
   },
   {
     "name": "MIMETYPE",
@@ -30848,7 +30848,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <number>",
-    "description": "Remainder of <number> divided by <divisor>."
+    "description": "Remainder of `<number>` divided by `<divisor>`."
   },
   {
     "name": "MONTH",
@@ -30933,7 +30933,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "Months from <date_1> to <date_2>."
+    "description": "Months from `<date_1>` to `<date_2>`."
   },
   {
     "name": "NANO100_BETWEEN",
@@ -31040,7 +31040,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "numeric (type of the division)",
-    "description": "Division that yields 0 instead of an error when <denominator> is 0."
+    "description": "Division that yields 0 instead of an error when `<denominator>` is 0."
   },
   {
     "name": "NEIGHBORS",
@@ -31057,7 +31057,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "NEIGHBORS(<graph>, <start_vertices>, <lower_bound>, <upper_bound> [, <direction>])"
     ],
     "returnType": "MULTISET<VERTEX>",
-    "description": "Returns vertices within hop distance [<lower_bound>, <upper_bound>] from <start_vertices>."
+    "description": "Returns vertices within hop distance `[<lower_bound>, <upper_bound>]` from `<start_vertices>`."
   },
   {
     "name": "NEWUID",
@@ -31198,7 +31198,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression>",
-    "description": "Value of <expression> in the row at <position> of the ordered set or window."
+    "description": "Value of `<expression>` in the row at `<position>` of the ordered set or window."
   },
   {
     "name": "NTILE",
@@ -31231,7 +31231,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "Splits the ordered rows into <number_of_buckets> groups of near-equal size and numbers them from 1."
+    "description": "Splits the ordered rows into `<number_of_buckets>` groups of near-equal size and numbers them from 1."
   },
   {
     "name": "NULLIF",
@@ -31264,7 +31264,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression1>, or INTEGER for TINYINT and SMALLINT",
-    "description": "NULL when both expressions are equal, else <expression1>."
+    "description": "NULL when both expressions are equal, else `<expression1>`."
   },
   {
     "name": "NUMTOHEX",
@@ -31662,7 +31662,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
-    "description": "<base> to the power <exponent>."
+    "description": "`<base>` to the power `<exponent>`."
   },
   {
     "name": "PRODUCT",
@@ -31722,7 +31722,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
-    "description": "Quarter as `YYYY-Qn`; <start_month> shifts the fiscal year start."
+    "description": "Quarter as `YYYY-Qn`; `<start_month>` shifts the fiscal year start."
   },
   {
     "name": "RAND",
@@ -32241,7 +32241,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Last <number> characters of a string."
+    "description": "Last `<number>` characters of a string."
   },
   {
     "name": "ROUND",
@@ -32281,7 +32281,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <number>",
-    "description": "Rounds a number to <position> decimal places."
+    "description": "Rounds a number to `<position>` decimal places."
   },
   {
     "name": "ROW_NUMBER",
@@ -32380,7 +32380,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Removes trailing spaces, or the characters in <remove_set>."
+    "description": "Removes trailing spaces, or the characters in `<remove_set>`."
   },
   {
     "name": "SCORE",
@@ -32410,23 +32410,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "{ <single_column>"
+        "description": "Columns to score: one column, a list of columns, or `*` for all columns."
       },
       {
         "name": "single_column",
-        "description": "<column_name> [ <scoring_type> ]"
+        "description": "Column name, optionally followed by a scoring type."
       },
       {
         "name": "scoring_type",
-        "description": "{ EXACT [ <exact_options> ]"
+        "description": "How a match is scored: `EXACT`, `FUZZY`, `LINEAR`, `GAUSSIAN` or `LOGARITHMIC`, followed by its options."
       },
       {
         "name": "exact_options",
-        "description": "{ ABBREVIATION SIMILARITY <value_range>"
+        "description": "Exact match options, such as `MINIMAL SCORE`, `WEIGHT` or `SEARCH MODE`."
       },
       {
         "name": "fuzzy_options",
-        "description": "{ ABBREVIATION SIMILARITY <value_range>"
+        "description": "Fuzzy match options, such as `MINIMAL TOKEN SCORE`, `SPELL CHECK FACTOR` or `SIMILARITY CALCULATION MODE`."
       },
       {
         "name": "value_range_1",
@@ -32450,7 +32450,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "search_mode",
-        "description": "{ 'alphanum'"
+        "description": "`'alphanum'`, `'alphanum identifier'`, `'house number'`, `'identifier'`, `'postcode'`, `'string'` or `'text'`."
       },
       {
         "name": "mime_type",
@@ -32462,7 +32462,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "similar_calculation_mode",
-        "description": "{'compare'"
+        "description": "`'compare'`, `'type ahead'`, `'search compare'`, `'search'`, `'symmetric search'`, `'substring search'` or `'flexible'`."
       },
       {
         "name": "linear_scoring_details",
@@ -32502,7 +32502,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "all_columns",
-        "description": "One of: * [ <scoring_type> ]"
+        "description": "`*` for all columns, optionally followed by a scoring type."
       }
     ],
     "returnType": "REAL",
@@ -32565,7 +32565,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "BIGINT",
-    "description": "Seconds from <date_1> to <date_2>."
+    "description": "Seconds from `<date_1>` to `<date_2>`."
   },
   {
     "name": "SERIES_DISAGGREGATE",
@@ -33164,7 +33164,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of BIGINT periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of BIGINT periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_DATE",
@@ -33198,7 +33198,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of DATE periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of DATE periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_DECIMAL",
@@ -33232,7 +33232,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of DECIMAL periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of DECIMAL periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_INTEGER",
@@ -33266,7 +33266,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of INTEGER periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of INTEGER periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_SECONDDATE",
@@ -33300,7 +33300,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of SECONDDATE periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of SECONDDATE periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_SMALLDECIMAL",
@@ -33334,7 +33334,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of SMALLDECIMAL periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of SMALLDECIMAL periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_SMALLINT",
@@ -33368,7 +33368,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of SMALLINT periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of SMALLINT periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_TIME",
@@ -33402,7 +33402,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of TIME periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of TIME periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_TIMESTAMP",
@@ -33436,7 +33436,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of TIMESTAMP periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of TIMESTAMP periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_GENERATE_TINYINT",
@@ -33470,7 +33470,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "TABLE",
     "returnDescription": "Columns: GENERATED_PERIOD_START, GENERATED_PERIOD_END (PERIOD_TYPE), ELEMENT_NUMBER (BIGINT), FRACTION_OF_MIN_MAX_RANGE (DOUBLE).",
-    "description": "Generates a complete equidistant series of TINYINT periods between <min_value> and <max_value>."
+    "description": "Generates a complete equidistant series of TINYINT periods between `<min_value>` and `<max_value>`."
   },
   {
     "name": "SERIES_PERIOD_TO_ELEMENT",
@@ -33525,11 +33525,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "series_table",
-        "description": "SERIES TABLE whose definition supplies <increment_by>, <min_value> and <max_value>."
+        "description": "SERIES TABLE whose definition supplies `<increment_by>`, `<min_value>` and `<max_value>`."
       }
     ],
     "returnType": "BIGINT",
-    "description": "1-based element number of the series period that contains <value>."
+    "description": "1-based element number of the series period that contains `<value>`."
   },
   {
     "name": "SERIES_ROUND",
@@ -33573,7 +33573,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Anchor of the period grid; must convert to the type of <value>."
+        "description": "Anchor of the period grid; must convert to the type of `<value>`."
       }
     ],
     "returnType": "type of <value>",
@@ -33638,7 +33638,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "SHORTEST_PATH(<graph>, <source_vertex>, <target_vertex> [, <weight_closure>] [, <direction>])"
     ],
     "returnType": "WEIGHTEDPATH",
-    "description": "Computes a shortest path from <source_vertex> to <target_vertex> in <graph>."
+    "description": "Computes a shortest path from `<source_vertex>` to `<target_vertex>` in `<graph>`."
   },
   {
     "name": "SHORTEST_PATHS_ONE_TO_ALL",
@@ -33655,7 +33655,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "SHORTEST_PATHS_ONE_TO_ALL(<graph>, <source_vertex>, <weight_attribute> [, <weight_closure>] [, <direction>])"
     ],
     "returnType": "GRAPH",
-    "description": "Shortest-path tree from <source_vertex> to every vertex it can reach, returned as a graph."
+    "description": "Shortest-path tree from `<source_vertex>` to every vertex it can reach, returned as a graph."
   },
   {
     "name": "SIGN",
@@ -33972,7 +33972,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_LineString",
-    "description": "Copy of the linestring with M values spread linearly from <measureStart> to <measureEnd>."
+    "description": "Copy of the linestring with M values spread linearly from `<measureStart>` to `<measureEnd>`."
   },
   {
     "name": "ST_ADDPOINT",
@@ -34037,7 +34037,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "unit_of_measure",
         "type": "VARCHAR(128)",
-        "description": "Unit of <radius>."
+        "description": "Unit of `<radius>`."
       }
     ],
     "returnType": "ST_Geometry",
@@ -34080,7 +34080,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "VARCHAR"
         ],
-        "description": "Unit of <radius>."
+        "description": "Unit of `<radius>`."
       }
     ],
     "returnType": "ST_Geometry",
@@ -34598,7 +34598,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "unit_name",
         "type": "VARCHAR(128)",
-        "description": "Unit of <distance>."
+        "description": "Unit of `<distance>`."
       },
       {
         "name": "number_of_interpolation_points",
@@ -34607,7 +34607,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_Geometry",
-    "description": "Area within <distance> of a geometry."
+    "description": "Area within `<distance>` of a geometry."
   },
   {
     "name": "ST_CENTROID",
@@ -34923,7 +34923,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "INTEGER",
     "returnDescription": "1 or 0.",
-    "description": "Whether <geometry2> lies inside the geometry with no point on the outside."
+    "description": "Whether `<geometry2>` lies inside the geometry with no point on the outside."
   },
   {
     "name": "ST_CONVEXHULL",
@@ -35014,7 +35014,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "INTEGER",
     "returnDescription": "1 or 0.",
-    "description": "Whether every point of the geometry lies in <geometry2>."
+    "description": "Whether every point of the geometry lies in `<geometry2>`."
   },
   {
     "name": "ST_COVERS",
@@ -35040,7 +35040,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "INTEGER",
     "returnDescription": "1 or 0.",
-    "description": "Whether every point of <geometry2> lies in the geometry."
+    "description": "Whether every point of `<geometry2>` lies in the geometry."
   },
   {
     "name": "ST_CROSSES",
@@ -35092,7 +35092,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_Geometry",
-    "description": "Part of the geometry not shared with <geometry2>."
+    "description": "Part of the geometry not shared with `<geometry2>`."
   },
   {
     "name": "ST_DIMENSION",
@@ -35167,7 +35167,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
-    "description": "Minimum distance from the geometry to <geometry2>."
+    "description": "Minimum distance from the geometry to `<geometry2>`."
   },
   {
     "name": "ST_ENDPOINT",
@@ -35467,7 +35467,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_Geometry",
-    "description": "Element <n> of a geometry collection."
+    "description": "Element `<n>` of a geometry collection."
   },
   {
     "name": "ST_GEOMETRYTYPE",
@@ -35796,7 +35796,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "INTEGER"
         ],
-        "description": "Cell count along x or y, depending on whether <alignment> is 'HORIZONTAL' or 'VERTICAL'."
+        "description": "Cell count along x or y, depending on whether `<alignment>` is 'HORIZONTAL' or 'VERTICAL'."
       },
       {
         "name": "alignment",
@@ -35842,7 +35842,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_LineString",
-    "description": "Inner ring <n> of a polygon."
+    "description": "Inner ring `<n>` of a polygon."
   },
   {
     "name": "ST_INTERSECTION",
@@ -36255,7 +36255,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "DOUBLE",
     "returnDescription": "Share of the total length, from 0 to 1.",
-    "description": "Position (0 to 1) of the linestring point nearest to <point>."
+    "description": "Position (0 to 1) of the linestring point nearest to `<point>`."
   },
   {
     "name": "ST_LINESTRING",
@@ -36928,7 +36928,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "ST_Point",
     "returnDescription": "NULL for an empty linestring.",
-    "description": "Point <n> of a linestring."
+    "description": "Point `<n>` of a linestring."
   },
   {
     "name": "ST_POINTONSURFACE",
@@ -37205,7 +37205,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_Geometry",
-    "description": "Copy of a linestring without the point at <position>."
+    "description": "Copy of a linestring without the point at `<position>`."
   },
   {
     "name": "ST_REVERSE",
@@ -37255,7 +37255,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_Geometry",
-    "description": "Rotates a geometry counterclockwise by <angle>, around the origin or a given center."
+    "description": "Rotates a geometry counterclockwise by `<angle>`, around the origin or a given center."
   },
   {
     "name": "ST_SCALE",
@@ -37314,7 +37314,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "ST_Geometry",
     "returnDescription": "Returns the simplified geometry.",
-    "description": "Douglas-Peucker simplification with tolerance <epsilon>."
+    "description": "Douglas-Peucker simplification with tolerance `<epsilon>`."
   },
   {
     "name": "ST_SNAPTOGRID",
@@ -37688,7 +37688,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "INTEGER",
     "returnDescription": "1 or 0.",
-    "description": "Whether the geometry lies inside <geometry2>."
+    "description": "Whether the geometry lies inside `<geometry2>`."
   },
   {
     "name": "ST_WITHINDISTANCE",
@@ -37719,12 +37719,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "unit_name",
         "type": "VARCHAR(128)",
-        "description": "Unit of <distance>."
+        "description": "Unit of `<distance>`."
       }
     ],
     "returnType": "INTEGER",
     "returnDescription": "1 or 0.",
-    "description": "Whether two geometries are no farther apart than <distance>."
+    "description": "Whether two geometries are no farther apart than `<distance>`."
   },
   {
     "name": "ST_X",
@@ -38054,7 +38054,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "STRONGLY_CONNECTED_COMPONENTS(<graph>)"
     ],
     "returnType": "MULTISET<MULTISET<VERTEX>>",
-    "description": "Partitions <graph> into strongly connected components."
+    "description": "Partitions `<graph>` into strongly connected components."
   },
   {
     "name": "STRTOBIN",
@@ -38128,7 +38128,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <array_value_expression>",
-    "description": "<length> elements of an array from <start_position> on."
+    "description": "`<length>` elements of an array from `<start_position>` on."
   },
   {
     "name": "SUBGRAPH",
@@ -38145,7 +38145,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "SUBGRAPH(<graph>, <vertices>)"
     ],
     "returnType": "GRAPH",
-    "description": "Constructs a subgraph induced by <vertices>."
+    "description": "Constructs a subgraph induced by `<vertices>`."
   },
   {
     "name": "SUBSTR",
@@ -38187,7 +38187,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Alias of SUBSTRING: part of a string from <start_position>, optionally <string_length> long."
+    "description": "Alias of SUBSTRING: part of a string from `<start_position>`, optionally `<string_length>` long."
   },
   {
     "name": "SUBSTR_AFTER",
@@ -38220,7 +38220,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Part of a string after the first occurrence of <pattern>."
+    "description": "Part of a string after the first occurrence of `<pattern>`."
   },
   {
     "name": "SUBSTR_BEFORE",
@@ -38253,7 +38253,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Part of a string before the first occurrence of <pattern>."
+    "description": "Part of a string before the first occurrence of `<pattern>`."
   },
   {
     "name": "SUBSTR_REGEXPR",
@@ -38356,7 +38356,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Part of a string from <start_position>, optionally <string_length> long."
+    "description": "Part of a string from `<start_position>`, optionally `<string_length>` long."
   },
   {
     "name": "SUBSTRING_REGEXPR",
@@ -38460,7 +38460,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <vector>",
-    "description": "Extracts a contiguous subvector starting at 1-based <start_position> with length <dimension>."
+    "description": "Extracts a contiguous subvector starting at 1-based `<start_position>` with length `<dimension>`."
   },
   {
     "name": "SUM",
@@ -39352,7 +39352,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "FIXEDCHAR",
-    "description": "First <size> characters of a string as FIXEDCHAR."
+    "description": "First `<size>` characters of a string as FIXEDCHAR."
   },
   {
     "name": "TO_HALF_VECTOR",
@@ -39899,7 +39899,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <string>",
-    "description": "Removes spaces, or <trim_char>, from both ends of a string or from one end."
+    "description": "Removes spaces, or `<trim_char>`, from both ends of a string or from one end."
   },
   {
     "name": "TRIM_ARRAY",
@@ -39933,7 +39933,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <array_value_expression>",
-    "description": "Array without its last <truncate_length> elements."
+    "description": "Array without its last `<truncate_length>` elements."
   },
   {
     "name": "UCASE",
@@ -40351,7 +40351,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "REAL_VECTOR",
-    "description": "Generates a vector embedding for <text> using SAP HANA NLP or SAP AI Core."
+    "description": "Generates a vector embedding for `<text>` using SAP HANA NLP or SAP AI Core."
   },
   {
     "name": "VERTEX",
@@ -40559,7 +40559,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "Equal-width histogram bucket of a value: 1 to <num_buckets>, 0 below the range, <num_buckets> + 1 above it."
+    "description": "Equal-width histogram bucket of a value: 1 to `<num_buckets>`, 0 below the range, `<num_buckets> + 1` above it."
   },
   {
     "name": "WORKDAYS_BETWEEN",
@@ -40622,7 +40622,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "Working days from <start_date> to <end_date> in a factory calendar."
+    "description": "Working days from `<start_date>` to `<end_date>` in a factory calendar."
   },
   {
     "name": "XMLEXTRACT",
@@ -40844,7 +40844,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
-    "description": "Whole years from <date_1> to <date_2>."
+    "description": "Whole years from `<date_1>` to `<date_2>`."
   }
 ];
 
@@ -41319,7 +41319,7 @@ export const SQL_LIBRARY_MEMBERS: Readonly<Record<string, readonly SqlFunctionEn
         "SLEEP_SECONDS(IN <sleep_time> DOUBLE)"
       ],
       "returnType": "VOID",
-      "description": "Suspends execution of the current SQLScript session for <sleep_time> seconds."
+      "description": "Suspends execution of the current SQLScript session for `<sleep_time>` seconds."
     },
     {
       "name": "WAKEUP_CONNECTION",
@@ -41336,7 +41336,7 @@ export const SQL_LIBRARY_MEMBERS: Readonly<Record<string, readonly SqlFunctionEn
         "WAKEUP_CONNECTION(IN <connection_id> INTEGER)"
       ],
       "returnType": "VOID",
-      "description": "Wakes up a sleeping connection identified by <connection_id>."
+      "description": "Wakes up a sleeping connection identified by `<connection_id>`."
     }
   ],
   "SQLSCRIPT_STRING": [
@@ -41985,7 +41985,7 @@ export const SQL_LIBRARY_MEMBERS: Readonly<Record<string, readonly SqlFunctionEn
         "FAIL(IN message NVARCHAR(5000) DEFAULT '')"
       ],
       "returnType": "VOID",
-      "description": "Unconditionally fails the current SQLScript unit test with <message>."
+      "description": "Unconditionally fails the current SQLScript unit test with `<message>`."
     },
     {
       "name": "LIST_CONFIGURATIONS",
