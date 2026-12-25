@@ -1015,3 +1015,14 @@ BEGIN
     INSERT INTO stock_checks VALUES (:iv_qty, :ov_state);
   END IF;
 END;
+
+-- @case library calls without CALL between other statements
+DO BEGIN
+  USING SQLSCRIPT_PRINT AS prt;
+  DECLARE n INT;
+  SELECT COUNT(*) INTO n FROM parcels WHERE weight > 5;
+  prt:PRINT_LINE('heavy parcels: ' || :n);
+  lt_open = SELECT parcel_id FROM parcels;
+  prt:PRINT_TABLE(:lt_open);
+  prt:PRINT_LINE('done');
+END;
