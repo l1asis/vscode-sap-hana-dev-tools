@@ -65,7 +65,7 @@ Invalid values are ignored and the default is used. Integers are truncated and c
 | `joinOnNewLine` | Boolean | `true` | | Join `ON` on its own, indented line. |
 | `breakLogicalOperators` | Boolean | `true` | | One line per top-level `AND` / `OR` in `WHERE`, `HAVING`, `ON`. |
 | `logicalOperatorPosition` | Enum | `before` | `before`, `after` | `AND` / `OR` starts or ends the line. |
-| `caseLayout` | Enum | `multiline` | `multiline`, `inline` | `CASE` expression layout (§6.4). |
+| `caseLayout` | Enum | `multiline` | `multiline`, `inline` | `CASE` expression layout (§6.4). A `CASE JOIN` (§4.3) is always multiline. |
 | `trailingSemicolon` | Enum | `preserve` | `preserve`, `add`, `remove` | §8.3. |
 | `maxConsecutiveBlankLines` | Integer | `1` | `0`–`20` | Cap on kept source blank lines. |
 | `blankLinesBetweenTopLevelStatements` | Integer | `1` | `-1`–`20` | Exact blank lines after a top-level statement. `-1` = keep source (capped). |
@@ -234,7 +234,7 @@ A clause keyword starts a new line at the frame's clause level. The lines that f
 | `GROUP BY`, `ORDER BY` | next word is `BY` | Window `PARTITION BY` / `ORDER BY` inside `OVER (...)` are in a `plain` frame and stay inline. |
 | `INTO` | after `SELECT`, not in `FROM` / `WHERE` | `SELECT ... INTO lv FROM ...` |
 | `UNION`, `INTERSECT`, `EXCEPT`, `MINUS` | after a query | Own line. `ALL` / `DISTINCT` stay on it. The next `SELECT` starts a new line at the same level. |
-| `INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`, `NATURAL`, `JOIN` | in `FROM` / join / `ON` | Starts the join phrase. `LEFT(` / `RIGHT(` (functions) are not joins. |
+| `INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`, `NATURAL`, `JOIN`, a join cardinality (below) | in `FROM` / join / `ON` | Starts the join phrase, which stays on one line up to its `JOIN`. `LEFT(` / `RIGHT(` (functions) are not joins. |
 | `ON` | after a join or `FROM` | `joinOnNewLine`: own line at clause level `+ 1`. |
 | `WITH` | first word of a statement, or after an embedded-query prefix (§5.1) | CTE list: each `,` between CTEs breaks to the clause level. Not recognised as the first word inside `( ... )`. |
 | `VALUES` | `INSERT` / `UPSERT` / `REPLACE`, statement frame | |
@@ -253,6 +253,46 @@ WHERE o.customer_id = :iv_customer
 GROUP BY o.order_id, o.customer_id
 ORDER BY o.order_id DESC
 ```
+
+**Join cardinality.** The words between the join type and `JOIN` (`sql-sqlscript.md` §3.4.6) are a part of the join phrase. Without a join type, the cardinality starts the phrase:
+
+```ebnf
+join_phrase  ::= [ join_type ] [ cardinality ] [ "CASE" ] "JOIN"
+cardinality  ::= side "TO" side
+side         ::= "MANY" | "ONE" | "EXACT" "ONE"
+```
+
+```sql
+FROM orders o
+LEFT OUTER MANY TO ONE JOIN hubs h
+    ON o.hub_id = h.id
+EXACT ONE TO MANY JOIN items i
+    ON i.order_id = o.id
+```
+
+`MANY`, `ONE`, `EXACT` and `TO` are no reserved words. They are a cardinality only when both sides, the `TO` and the `JOIN` are there; otherwise each is a name or an alias (`FROM one JOIN many m`, `FROM orders one JOIN hubs`). Two uses of a cardinality are no join of the `FROM` clause and stay inline:
+
+- in the list of `WITH ASSOCIATIONS (MANY TO ONE JOIN ...)`, which is in parentheses;
+- in the filter of an association, where `]` follows the `JOIN` (`t:a[b > 1 USING ONE TO MANY JOIN]`).
+
+**`CASE JOIN`.** Its branches hold the joined tables, so they are laid out below the join under every `caseLayout`:
+
+- The `CASE JOIN` ends the line of the join phrase, which is at clause level.
+- Each `WHEN` and `ELSE` starts a line at clause level `+ 1`.
+- `END` starts a line at clause level. The alias stays on it.
+- `THEN`, `RETURN`, `FROM`, `ON`, `AND` and `OR` of a branch start no line, and a `,` between the columns of a `RETURN` separates no items of the `FROM` list. A subquery in a branch has its own clauses (§4.2).
+- A branch that is too long is wrapped like that of a `CASE` expression: before its `THEN` first (§4.6).
+
+```sql
+FROM parcels p
+LEFT OUTER MANY TO ONE CASE JOIN
+    WHEN p.kind = 'A' THEN RETURN (city, zip) FROM depots ON p.depot_id = depots.id
+    ELSE RETURN (name, zip) FROM places ON p.place_id = places.id
+END AS d
+WHERE d.zip = :iv_zip
+```
+
+In parentheses that hold no subquery (`FROM (parcels p MANY TO ONE CASE JOIN ...)`), no clause word starts a line. There the `END` is at the level `C` of a `CASE` expression (§6.4), and the branches are at `C + 1`.
 
 ### 4.4 Lists
 
@@ -282,7 +322,7 @@ CREATE FUNCTION top_customers (
 
 ### 4.5 Continuation Lines
 
-- `AND` / `OR` at the top of a `WHERE`, `HAVING` or `ON` clause break to clause level `+ 1` (`breakLogicalOperators`, `logicalOperatorPosition`). They do not break inside a `CASE` expression of the same frame, or inside `plain` / `list` parentheses (a `sub` frame has its own clauses).
+- `AND` / `OR` at the top of a `WHERE`, `HAVING` or `ON` clause break to clause level `+ 1` (`breakLogicalOperators`, `logicalOperatorPosition`). They do not break inside a `CASE` expression or a `CASE JOIN` of the same frame, or inside `plain` / `list` parentheses (a `sub` frame has its own clauses).
 - `BETWEEN x AND y`: that `AND` never breaks (and is not a wrap candidate).
 - `ON`: see §4.3.
 
@@ -310,7 +350,7 @@ CALL add_order(first_one, second_one); /* daily */
 
 **`CASE` expressions.** The branches of a `CASE` expression (§6.4) come before what is inside them: a `WHEN` line that is too long breaks before its `THEN` first, and inside the condition or the value only when that is not enough.
 
-- `caseLayout: multiline`: `WHEN`, `ELSE` and `END` start a line already, so `THEN` is the only one of these words that a line breaks before.
+- `caseLayout: multiline`, and every `CASE JOIN` (§4.3): `WHEN`, `ELSE` and `END` start a line already, so `THEN` is the only one of these words that a line breaks before.
 - `caseLayout: inline`: the whole `CASE` is on one line, and all four words count. The `WHEN` directly after `CASE` is no candidate. The words are one level deeper than the `CASE`, so a line breaks around a `CASE` (after a `,`, before a `||`) before it breaks inside.
 
 The `WHEN`, `THEN`, `ELSE` and `END` of a statement are no candidates: `IF`, `ELSEIF`, the statement `CASE`, and the `WHEN [NOT] MATCHED` of a `MERGE`.
@@ -679,7 +719,7 @@ The name of the object (the last word before `TO` or `FROM`), the grantees and t
 
 ### 6.4 `CASE` Expressions
 
-`CASE` that is not the first word of a statement is an expression.
+`CASE` that is not the first word of a statement is an expression, unless `JOIN` follows it (`CASE JOIN`, §4.3).
 
 - `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `C + 1`, `END` starts a line at `C`.
 - `caseLayout: inline`: no breaks (only wrapping, §4.6).

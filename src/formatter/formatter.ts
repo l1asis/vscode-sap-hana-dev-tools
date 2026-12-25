@@ -189,8 +189,10 @@ interface BlockState {
   /** `BEGIN`: the indent of the statement that holds the block. */
   outer?: Indent;
   frame: Frame | null;
-  /** The `CASE` of an expression. */
+  /** The `CASE` of an expression or a `CASE JOIN`. */
   opener?: Opener;
+  /** `caseexpr`: the block of a `CASE JOIN`, whose branches hold tables and conditions (§4.3). */
+  join?: boolean;
   hdrOpen?: boolean;
   hdiRoot?: boolean;
   /** `BEGIN` of an `SQL FUNCTION`: the statement around it and its frames, which go on after the `END` (§6.2). */
@@ -262,6 +264,8 @@ class Frame {
   hierClause: string;
   /** `SQL FUNCTION` was read in this frame: the next `BEGIN` in it opens its block (§6.2). */
   sqlFunction = false;
+  /** The index of the `JOIN`, or of the `CASE` of a `CASE JOIN`, after the last join cardinality (§4.3). */
+  joinAt = -1;
   /** Extra spaces for every line created in this frame (`embeddedQueryLayout: aligned`). */
   pad: number;
   /** The `(` of the frame. */
@@ -351,6 +355,13 @@ class Layout {
     return null;
   }
 
+  /** The index of the next code token after `i`. */
+  nextCodeAt(i: number): number {
+    let j = i + 1;
+    while (this.t[j]?.type === 'lineComment' || this.t[j]?.type === 'blockComment') j++;
+    return j;
+  }
+
   prevSrc(i: number): Token | null {
     for (let j = i - 1; j >= 0; j--) {
       const ty = this.t[j].type;
@@ -367,6 +378,25 @@ class Layout {
     if (this.cur && this.cur.toks.length) this.cur = null;
     if (level !== undefined) this.nextLevel = level;
     this.nextOpener = opener;
+  }
+
+  /**
+   * The index of the `JOIN`, or of the `CASE` of a `CASE JOIN`, after the join cardinality
+   * `<side> TO <side>` at `i`; `-1` when no complete one is there: `MANY`, `ONE` and `EXACT` may be names
+   * (`FROM one JOIN many m`). The `JOIN` of an association filter (`t:a[b > 1 USING ONE TO MANY JOIN]`) joins nothing.
+   */
+  cardinalityEnd(i: number): number {
+    let j = i;
+    const eat = (word: string): boolean => {
+      if (this.upOf(this.t[j] ?? null) !== word) return false;
+      j = this.nextCodeAt(j);
+      return true;
+    };
+    const side = (): boolean => (eat('EXACT') ? eat('ONE') : eat('MANY') || eat('ONE'));
+    if (!side() || !eat('TO') || !side()) return -1;
+    const up = this.upOf(this.t[j] ?? null);
+    const next = this.nextCode(j);
+    return (up === 'JOIN' && next?.text !== ']') || (up === 'CASE' && this.upOf(next) === 'JOIN') ? j : -1;
   }
 
   /** The innermost `(` or `CASE` expression that is open. */
@@ -875,7 +905,9 @@ class Layout {
     const f = this.top()!;
     const tk: LayoutSimpleToken = { t: ',', k: 'punct', srcSp: false };
     const c = f.cont;
-    if (c) {
+    const block = this.blocks[this.blocks.length - 1];
+    if (block?.join && block.frame === f) this.push(tk); // `RETURN a, b FROM t` of a `CASE JOIN`
+    else if (c) {
       if (!c.broken) this.splitList(f, c);
       this.commaBreak(tk, c.itemLevel);
     } else if (f.clause === 'with' && (f.type === 'stmt' || f.type === 'sub')) {
@@ -1205,6 +1237,7 @@ class Layout {
         break;
 
       case 'CASE':
+        if (nup === 'JOIN') return this.caseJoin(tok, i, f, st, clauseFrame && JOIN_PHRASE.has(pup));
         if (stmtLevel && st.count === 0) {
           this.blocks.push({ kind: 'casestmt', level: this.level, hdrOpen: true, frame: f });
           st.kind = 'casehdr';
@@ -1236,7 +1269,7 @@ class Layout {
           topBlock.hdrOpen = true;
           break;
         }
-        if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock.level + 1);
+        if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock);
         break;
       }
 
@@ -1283,7 +1316,7 @@ class Layout {
           this.endHeader();
           return 0;
         }
-        if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock.level + 1);
+        if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock);
         break;
 
       default:
@@ -1347,8 +1380,10 @@ class Layout {
       const r = this.structuredFilterWord(tok, i, up, nup, pup, f, st);
       if (r !== null) return r;
     }
+    // In the branches of a `CASE JOIN`, `FROM` and `ON` belong to the branch
+    const inCaseJoin = !!topBlock?.join && topBlock.frame === f && (up === 'FROM' || up === 'ON' || pup === 'CASE');
     // `GRANT SELECT, INSERT ...`, `AUDITING ALL SELECT ON ... EXCEPT FOR ...`: privileges and audit actions (§6.3)
-    if (clauseFrame && !st.noClauses) {
+    if (clauseFrame && !st.noClauses && !inCaseJoin) {
       const r = this.clauseWord(tok, i, up, nup, pup, f, st);
       if (r !== null) return r;
     }
@@ -1424,10 +1459,10 @@ class Layout {
    * The level of the `END` of a `CASE` expression (§6.4): the base of the line that holds the `CASE`, but at least
    * the level at which its clause or block header continues, unless the `CASE` starts the line.
    */
-  caseLevel(f: Frame, st: StatementState, opener: Opener): number {
+  caseLevel(f: Frame, st: StatementState, opener: Opener, multiline = this.o.caseLayout === 'multiline'): number {
     if (!this.cur) return f.lineLevel;
     const base = this.cur.base;
-    if (this.o.caseLayout !== 'multiline') return base;
+    if (!multiline) return base;
     let k = this.frames.length - 1;
     while (k > 0 && (this.frames[k].type === 'plain' || this.frames[k].type === 'list')) k--;
     const outer = this.frames[k];
@@ -1446,9 +1481,29 @@ class Layout {
     return level;
   }
 
-  /** The `WHEN` or `ELSE` of a `CASE` expression. */
-  caseBranch(tok: Token, i: number, level: number): number {
-    if (this.o.caseLayout === 'multiline') this.breakLine(level);
+  /**
+   * The `CASE` of a `CASE JOIN` (§4.3), whose branches start lines below the join under every `caseLayout`. In a
+   * `FROM` clause the `END` is at the level of the join; `inPhrase`: a join type stands right before the `CASE`.
+   */
+  caseJoin(tok: Token, i: number, f: Frame, st: StatementState, inPhrase: boolean): number {
+    const opener: Opener = { rise: 0, shift: 0, inside: 0 };
+    const inFrom = (f.type === 'stmt' || f.type === 'sub') && (f.clause === 'from' || f.clause === 'join' || f.clause === 'on');
+    let level: number;
+    if (inFrom) {
+      const starts = i !== f.joinAt && !(inPhrase && f.clause === 'join');
+      if (starts) this.breakLine(f.level);
+      f.clause = 'join';
+      f.lineLevel = f.level + 1;
+      level = starts ? f.level : this.cur?.base ?? f.lineLevel;
+    } else level = this.caseLevel(f, st, opener, true);
+    Object.assign(this.emit(tok, i), { opener });
+    this.blocks.push({ kind: 'caseexpr', join: true, level, frame: f, opener });
+    return 0;
+  }
+
+  /** The `WHEN` or `ELSE` of a `CASE` expression or a `CASE JOIN`. */
+  caseBranch(tok: Token, i: number, block: BlockState): number {
+    if (block.join || this.o.caseLayout === 'multiline') this.breakLine(block.level + 1);
     this.emit(tok, i).caseExpr = true;
     return 0;
   }
@@ -1496,7 +1551,7 @@ class Layout {
 
     if (topBlock && topBlock.kind === 'caseexpr') {
       this.blocks.pop();
-      if (this.o.caseLayout === 'multiline') this.breakLine(topBlock.level, topBlock.opener);
+      if (topBlock.join || this.o.caseLayout === 'multiline') this.breakLine(topBlock.level, topBlock.opener);
       this.emit(tok, i).caseExpr = true;
       return 0;
     }
@@ -1790,9 +1845,13 @@ class Layout {
     }
 
     // joins
-    if (JOIN_STARTERS.has(up) && (f.clause === 'from' || f.clause === 'join' || f.clause === 'on')) {
+    const joinAt = this.cardinalityEnd(i);
+    if ((JOIN_STARTERS.has(up) || joinAt >= 0) && (f.clause === 'from' || f.clause === 'join' || f.clause === 'on')) {
+      if (i <= f.joinAt) return null; // inside "EXACT ONE TO MANY JOIN"
+      if (joinAt >= 0) f.joinAt = joinAt;
       if (JOIN_PHRASE.has(pup) && f.clause === 'join' && this.cur && this.cur.toks.length) return null; // inside "LEFT OUTER JOIN"
-      if ((up === 'LEFT' || up === 'RIGHT') && nup !== 'JOIN' && nup !== 'OUTER') return null;
+      if (up === 'JOIN' && this.nextCode(i)?.text === ']') return null; // `t:a[USING ONE TO MANY JOIN]`
+      if ((up === 'LEFT' || up === 'RIGHT') && nup !== 'JOIN' && nup !== 'OUTER' && this.cardinalityEnd(this.nextCodeAt(i)) < 0) return null;
       this.breakLine(f.level);
       f.clause = 'join';
       this.push(tk());

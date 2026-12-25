@@ -2009,3 +2009,174 @@ test('header and invalid are names outside AS HEADER ONLY ON INVALID', () => {
   ]);
   assert.deepStrictEqual(stableLines('select a as HEADER from t join u on INVALID = 1;', opts), ['SELECT a AS header', 'FROM t', 'JOIN u', '    ON invalid = 1;']);
 });
+
+const SIDES = ['many', 'one', 'exact one'];
+const CARDINALITIES = SIDES.flatMap((from) => SIDES.map((to) => `${from} to ${to}`));
+
+test('a join phrase with a cardinality stays on one line (sql-formatting.md §4.3)', () => {
+  for (const cardinality of CARDINALITIES) {
+    for (const type of ['', 'inner ', 'left ', 'left outer ', 'right outer ', 'full outer ']) {
+      const phrase = `${type}${cardinality} join`.toUpperCase();
+      const join = (table: string): string => `${phrase} ${table}`;
+      const sql = `SELECT a FROM t ${join('u')} ON u.a = t.a AND u.b = 1 ${join('v x')} ON x.a = u.a WHERE t.a = 1;`;
+      assert.deepStrictEqual(
+        stableLines(sql, {}),
+        ['SELECT a', 'FROM t', join('u'), '    ON u.a = t.a', '    AND u.b = 1', join('v x'), '    ON x.a = u.a', 'WHERE t.a = 1;'],
+        phrase
+      );
+    }
+  }
+});
+
+test('a cardinality starts its join after an alias, a subquery, a comment and in a FROM list', () => {
+  assert.deepStrictEqual(stableLines('SELECT a FROM (SELECT b FROM u) x MANY TO ONE JOIN v ON v.b = x.b;', {}), [
+    'SELECT a',
+    'FROM (',
+    '    SELECT b',
+    '    FROM u',
+    ') x',
+    'MANY TO ONE JOIN v',
+    '    ON v.b = x.b;',
+  ]);
+  assert.deepStrictEqual(stableLines('SELECT a FROM t LEFT OUTER MANY /* c */ TO ONE JOIN v ON v.b = t.b;', {}), [
+    'SELECT a',
+    'FROM t',
+    'LEFT OUTER MANY /* c */ TO ONE JOIN v',
+    '    ON v.b = t.b;',
+  ]);
+  assert.deepStrictEqual(stableLines('SELECT a FROM t, u MANY TO ONE JOIN v ON v.b = u.b;', { oneItemPerLine: ['from'] }).slice(-3), [
+    '    u',
+    'MANY TO ONE JOIN v',
+    '    ON v.b = u.b;',
+  ]);
+});
+
+test('MANY, ONE and EXACT without a complete cardinality are names and aliases', () => {
+  for (const [from, expected] of [
+    ['one JOIN many m ON one.a = m.a', ['FROM one', 'JOIN many m', '    ON one.a = m.a;']],
+    ['orders one JOIN hubs ON one.a = hubs.a', ['FROM orders one', 'JOIN hubs', '    ON one.a = hubs.a;']],
+    ['orders many LEFT JOIN exact ON exact.a = many.a', ['FROM orders many', 'LEFT JOIN exact', '    ON exact.a = many.a;']],
+    ['many MANY TO ONE JOIN one ON many.a = one.a', ['FROM many', 'MANY TO ONE JOIN one', '    ON many.a = one.a;']],
+    ['orders one ONE TO MANY JOIN many ON many.a = one.a', ['FROM orders one', 'ONE TO MANY JOIN many', '    ON many.a = one.a;']],
+    ['t WHERE many = one', ['FROM t', 'WHERE many = one;']],
+  ] as const) {
+    assert.deepStrictEqual(stableLines(`SELECT a FROM ${from};`, {}), ['SELECT a', ...expected], from);
+  }
+});
+
+test('the cardinality of an association stays inline', () => {
+  assert.deepStrictEqual(stableLines('CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (MANY TO ONE JOIN u AS x ON x.a = a);', {}), [
+    'CREATE VIEW v AS',
+    'SELECT a',
+    'FROM t WITH ASSOCIATIONS (MANY TO ONE JOIN u AS x ON x.a = a);',
+  ]);
+  const filter = stableLines('SELECT a FROM t:x[b > 1 USING ONE TO MANY JOIN].y z JOIN u ON u.a = z.a;', {});
+  assert.match(filter[1], /^FROM .*USING ONE TO MANY JOIN\]\.y z$/);
+  assert.deepStrictEqual(filter.slice(2), ['JOIN u', '    ON u.a = z.a;']);
+});
+
+const CASE_JOIN = `LEFT OUTER MANY TO ONE CASE JOIN WHEN p.kind = 'A' AND p.w > 1 THEN RETURN (city, zip) FROM depots ON p.a = depots.id
+  WHEN p.kind = 'B' THEN RETURN city, zip FROM hubs h ON p.b = h.id AND h.open = 1 ELSE RETURN (name, zip) FROM places ON p.c = places.id END`;
+const CASE_JOIN_LINES = [
+  'LEFT OUTER MANY TO ONE CASE JOIN',
+  "    WHEN p.kind = 'A' AND p.w > 1 THEN RETURN (city, zip) FROM depots ON p.a = depots.id",
+  "    WHEN p.kind = 'B' THEN RETURN city, zip FROM hubs h ON p.b = h.id AND h.open = 1",
+  '    ELSE RETURN (name, zip) FROM places ON p.c = places.id',
+];
+
+test('the branches of a CASE JOIN are below it and its END lines up with it (sql-formatting.md §4.3)', () => {
+  for (const [after, expected] of [
+    ['', ['END;']],
+    [' d', ['END d;']],
+    [' AS d WHERE d.zip = 1 AND p.id > 3 ORDER BY p.id', ['END AS d', 'WHERE d.zip = 1', '    AND p.id > 3', 'ORDER BY p.id;']],
+    [' d INNER JOIN q ON q.a = d.zip', ['END d', 'INNER JOIN q', '    ON q.a = d.zip;']],
+    [` d ${CASE_JOIN} e`, ['END d', ...CASE_JOIN_LINES, 'END e;']],
+  ] as const) {
+    for (const options of [{}, { caseLayout: 'inline' }, { commaPosition: 'leading' }] as const) {
+      assert.deepStrictEqual(stableLines(`SELECT p.id FROM parcels p ${CASE_JOIN}${after};`, options), ['SELECT p.id', 'FROM parcels p', ...CASE_JOIN_LINES, ...expected], after);
+    }
+  }
+});
+
+test('a CASE JOIN follows the join before it, the subquery around it and an assignment', () => {
+  const indented = (n: number, ls: readonly string[]): string[] => ls.map((l) => ' '.repeat(n) + l);
+  const query = `SELECT p.id FROM parcels p JOIN x ON x.a = p.a ${CASE_JOIN} d`;
+  const laidOut = ['FROM parcels p', 'JOIN x', '    ON x.a = p.a', ...CASE_JOIN_LINES];
+  assert.deepStrictEqual(stableLines(`SELECT id FROM t WHERE id IN (${query});`, {}), [
+    'SELECT id',
+    'FROM t',
+    'WHERE id IN (',
+    ...indented(4, ['SELECT p.id', ...laidOut, 'END d']),
+    ');',
+  ]);
+  assert.deepStrictEqual(stableLines(`DO BEGIN lt = ${query}; END;`, {}), ['DO BEGIN', '    lt = SELECT p.id', ...indented(8, [...laidOut, 'END d;']), 'END;']);
+});
+
+test('a branch of a CASE JOIN holds subqueries and CASE expressions', () => {
+  const sql =
+    'SELECT p.id FROM parcels p MANY TO ONE CASE JOIN WHEN CASE WHEN p.a = 1 THEN 2 ELSE 3 END = 2 THEN RETURN (c) FROM (SELECT id, c FROM z WHERE a = 1 AND b = 2) t ON p.id = t.id END AS d;';
+  assert.deepStrictEqual(stableLines(sql, {}), [
+    'SELECT p.id',
+    'FROM parcels p',
+    'MANY TO ONE CASE JOIN',
+    '    WHEN CASE',
+    '        WHEN p.a = 1 THEN 2',
+    '        ELSE 3',
+    '    END = 2 THEN RETURN (c) FROM (',
+    '        SELECT',
+    '            id,',
+    '            c',
+    '        FROM z',
+    '        WHERE a = 1',
+    '            AND b = 2',
+    '    ) t ON p.id = t.id',
+    'END AS d;',
+  ]);
+});
+
+test('a CASE JOIN in a FROM list, in parentheses and with comments', () => {
+  const branch = "WHEN p.kind = 'A' THEN RETURN a, b FROM depots ON p.a = depots.id";
+  const join = `MANY TO ONE CASE JOIN ${branch} END d`;
+  // the comma of a RETURN list does not split the FROM list, the one after the END does
+  assert.deepStrictEqual(stableLines(`SELECT a FROM parcels p ${join};`, { oneItemPerLine: ['from'] }), [
+    'SELECT a',
+    'FROM parcels p',
+    'MANY TO ONE CASE JOIN',
+    `    ${branch}`,
+    'END d;',
+  ]);
+  assert.deepStrictEqual(stableLines(`SELECT a FROM parcels p ${join}, other o;`, { oneItemPerLine: ['from'] }), [
+    'SELECT a',
+    'FROM',
+    '    parcels p',
+    '    MANY TO ONE CASE JOIN',
+    `        ${branch}`,
+    '    END d,',
+    '    other o;',
+  ]);
+  assert.deepStrictEqual(stableLines(`SELECT a FROM (parcels p ${join});`, {}), [
+    'SELECT a',
+    'FROM (parcels p MANY TO ONE CASE JOIN',
+    `        ${branch}`,
+    '    END d);',
+  ]);
+  assert.deepStrictEqual(stableLines('SELECT a FROM p MANY TO ONE CASE JOIN -- one\nWHEN p.a = 1 THEN RETURN (c) FROM t ON p.id = t.id -- two\nEND d;', {}), [
+    'SELECT a',
+    'FROM p',
+    'MANY TO ONE CASE JOIN -- one',
+    '    WHEN p.a = 1 THEN RETURN (c) FROM t ON p.id = t.id -- two',
+    'END d;',
+  ]);
+});
+
+test('a long branch of a CASE JOIN breaks before its THEN first', () => {
+  const sql = "SELECT p.id FROM parcels p MANY TO ONE CASE JOIN WHEN p.kind = 'A' THEN RETURN (city) FROM depots ON p.a = depots.id END d;";
+  assert.deepStrictEqual(stableLines(sql, { maxLineLength: 60 }), [
+    'SELECT p.id',
+    'FROM parcels p',
+    'MANY TO ONE CASE JOIN',
+    "    WHEN p.kind = 'A'",
+    '        THEN RETURN (city) FROM depots ON p.a = depots.id',
+    'END d;',
+  ]);
+});

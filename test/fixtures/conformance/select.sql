@@ -217,7 +217,6 @@ LIMIT 10 OFFSET 20;
 SELECT id, qty FROM many WHERE qty > 1;
 
 -- @case CASE JOIN with several branches, an ELSE and clauses after its END
--- @todo formatter the CASE and its JOIN are on two lines, and the branches are not below the join
 SELECT p.id, d.city
 FROM parcels p
 LEFT OUTER MANY TO ONE CASE JOIN
@@ -229,9 +228,35 @@ WHERE d.zip IS NOT NULL
 ORDER BY p.id;
 
 -- @case CASE JOIN without ELSE and without an alias
--- @todo formatter the CASE and its JOIN are on two lines, and the branches are not below the join
 SELECT p.id
 FROM parcels p
 LEFT OUTER MANY TO ONE CASE JOIN
   WHEN p.kind = 'A' THEN RETURN (city) FROM depots ON p.depot_id = depots.id
 END;
+
+-- @case joins with a cardinality, with and without a join type
+SELECT o.id
+FROM orders o
+LEFT OUTER MANY TO ONE JOIN hubs h ON o.hub_id = h.id AND h.open = 1
+INNER EXACT ONE TO EXACT ONE JOIN notes n ON n.order_id = o.id
+ONE TO MANY JOIN items i ON i.order_id = o.id
+EXACT ONE TO MANY JOIN labels l ON l.item_id = i.id
+WHERE o.id > 10;
+
+-- @case words of a join cardinality as table names and aliases
+SELECT m.id
+FROM one
+JOIN many m ON one.id = m.id
+MANY TO ONE JOIN hubs h ON h.id = m.hub_id;
+
+-- @case CASE JOIN in a subquery, followed by another join
+SELECT id
+FROM parcels
+WHERE id IN (
+  SELECT p.id
+  FROM parcels p
+  MANY TO ONE CASE JOIN
+    WHEN p.kind = 'A' THEN RETURN (city) FROM (SELECT id, city FROM depots WHERE open = 1) s ON p.depot_id = s.id
+  END d
+  INNER JOIN towns t ON t.name = d.city
+);
