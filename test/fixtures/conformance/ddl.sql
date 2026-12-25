@@ -330,3 +330,17 @@ CREATE VIRTUAL TABLE v_parcels (id INT AUDIT READ, weight DECIMAL(9, 2) AUDIT NO
 -- @case statistics selected by their properties
 DROP STATISTICS ON orders (amount) HAVING TYPE HISTOGRAM;
 REFRESH STATISTICS ON orders (amount), items (qty) HAVING TYPE SIMPLE;
+
+-- @case HANA_CLOUD macro: columns by platform
+CREATE TABLE parcels (id INT, remark
+##ifdef HANA_CLOUD
+NVARCHAR(5000)
+##else
+TEXT
+##endif
+, weight INT);
+CREATE TABLE parcel_vectors (id INT
+##ifdef HANA_CLOUD
+, embedding REAL_VECTOR(3)
+##endif
+);

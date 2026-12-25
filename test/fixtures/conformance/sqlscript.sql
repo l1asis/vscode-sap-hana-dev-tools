@@ -983,3 +983,14 @@ BEGIN
   END FOR;
   :et_parcels.DELETE(1..3);
 END;
+
+-- @case HANA_CLOUD macro: statements by platform
+CREATE PROCEDURE count_parcels (OUT n INT) AS
+BEGIN
+  SELECT COUNT(*) INTO n FROM parcels;
+##ifdef HANA_CLOUD
+  n = :n + 1;
+##else
+  n = :n - 1;
+##endif
+END;

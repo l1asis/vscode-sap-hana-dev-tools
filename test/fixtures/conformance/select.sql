@@ -286,3 +286,16 @@ SELECT x.id FROM XMLTABLE (XMLNAMESPACE (DEFAULT 'http://b.example'), '/depot/pa
 -- @case set operation whose last query is in parentheses: ORDER BY, LIMIT and hints of the whole operation
 SELECT id, amount FROM orders UNION ALL (SELECT id, amount FROM archived_orders) ORDER BY amount DESC LIMIT 10 OFFSET 5;
 SELECT id FROM orders UNION (SELECT id FROM items) EXCEPT (SELECT id FROM archived_orders) WITH HINT (NO_USE_OLAP_PLAN);
+
+-- @case HANA_CLOUD macro: columns, tables and conditions by platform
+SELECT id,
+##ifdef HANA_CLOUD
+COSINE_SIMILARITY(a, b) AS score
+##else
+0 AS score
+##endif
+FROM parcels
+##ifdef HANA_CLOUD
+WHERE weight > 5
+##endif
+ORDER BY id;

@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
+import { macroBranches } from '../src/analyzer/macro-branches';
 import { applyTextEdits, DEFAULT_ANALYZER_OPTIONS, type AnalyzerDiagnostic } from '../src/analyzer/types';
 
 function syntaxDiags(text: string, languageId = 'hanasql'): AnalyzerDiagnostic[] {
@@ -1134,4 +1135,42 @@ test('clause order: clauses after a set operation whose last query is in parenth
     ['SELECT a FROM t UNION ALL (SELECT a FROM u) ORDER BY a UNION SELECT a FROM v;', "HANA-SYN-027:UNION|'UNION' cannot follow 'ORDER BY' at the same query level unless the preceding branch is wrapped in parentheses."],
   ];
   for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|').slice(0, 2).join('|')), [expected], src);
+});
+
+test('set operation without its next query before another set operator (HANA-SYN-025)', () => {
+  assert.deepEqual(rows('SELECT a FROM t UNION EXCEPT (SELECT a FROM u);'), ["HANA-SYN-025:UNION|Incomplete set operation: missing query after 'UNION'.|"]);
+  assert.deepEqual(rows('SELECT a FROM t UNION ALL MINUS SELECT a FROM u;'), ["HANA-SYN-025:UNION ALL|Incomplete set operation: missing query after 'ALL'.|"]);
+});
+
+test('HANA_CLOUD macro: the text of each platform is checked (syntax-rules.md §1 item 7)', () => {
+  const macro = (cloud: string, onPremise?: string): string => `\n##ifdef HANA_CLOUD\n${cloud}\n${onPremise === undefined ? '' : `##else\n${onPremise}\n`}##endif\n`;
+  const valid = [
+    `CREATE TABLE t (a${macro('NVARCHAR(5000)', 'TEXT')});`,
+    `CREATE TABLE t (a INT${macro(', b REAL_VECTOR(3)')}, c DATE);`,
+    `SELECT * FROM${macro('t', 'u')};`,
+    `SELECT a FROM t WHERE b = 1${macro('AND c = 2')}ORDER BY a;`,
+    `${macro('CREATE TABLE t (a INT);', 'CREATE COLUMN TABLE t (a INT);')}SELECT a FROM t;`,
+    block(`  x = 1;${macro('  x = 2;', '  x = 3;')}`),
+    `SELECT${macro('1', '2').toUpperCase()}AS a FROM DUMMY;`,
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+
+  // a mistake outside the macro is reported once, one in a branch where it is
+  const reports: Array<[string, string[]]> = [
+    [`CREATE TABLE t (a INT b${macro('NVARCHAR(5000)', 'TEXT')});`, ['HANA-SYN-023:b']],
+    [`SELECT a FROM t${macro('WHERE', 'WHERE a = 1')};`, ['HANA-SYN-025:WHERE']],
+    [`SELECT a FROM t${macro('WHERE a = 1', 'WHERE a 1')};`, ['HANA-SYN-024:1']],
+    [block(`${macro('  x = 1', '  x = 2;')}  y = 1;`), ['HANA-SYN-025:y']],
+  ];
+  for (const [src, expected] of reports) assert.deepEqual(rows(src).map((r) => r.split('|')[0]), expected, src);
+
+  // macros do not nest, and a macro line starts with its word: the text is read as it stands
+  assert.equal(macroBranches(macro(macro('a'))), null);
+  assert.equal(macroBranches('SELECT 1 ##ifdef HANA_CLOUD\n##endif'), null);
+  assert.equal(macroBranches('##ifdef HANA_CLOUD\n'), null);
+  assert.equal(macroBranches("SELECT '##ifdef' FROM t; -- ##endif"), null);
+  assert.deepEqual(macroBranches('a\r\n##ifdef X\r\nb\r\n##else\r\nc\r\n##endif\r\nd'), [
+    'a\r\n         \r\nb\r\n      \r\n \r\n       \r\nd',
+    'a\r\n         \r\n \r\n      \r\nc\r\n       \r\nd',
+  ]);
 });

@@ -77,7 +77,8 @@ export function drillSamples(): DrillSource[] {
 /** The samples and every conformance fixture case. */
 export function drillSources(): DrillSource[] {
   const fixtures = loadFixtureCases().map((c) => ({ id: `${c.file}#${c.title}`, text: c.text, languageId: c.languageId }));
-  return [...drillSamples(), ...fixtures];
+  // a macro line ends at its line break, so other white space is another text
+  return [...drillSamples(), ...fixtures.filter((f) => !/^##/m.test(f.text))];
 }
 
 // ---------------------------------------------------------------------------

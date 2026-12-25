@@ -50,6 +50,20 @@ test('the placeholders of a statement hint stay together', () => {
   assert.strictEqual(f(sql), sql);
 });
 
+test('HANA_CLOUD macro: each macro line keeps its own line', () => {
+  assert.strictEqual(
+    f('create table t (a int, b\n##ifdef HANA_CLOUD  \nnvarchar(10)\n  ##ELSE\ntext\n##endif\n, c int);'),
+    ['CREATE TABLE t (', '    a INT,', '    b', '    ##ifdef HANA_CLOUD', '    NVARCHAR(10)', '    ##ELSE', '    TEXT', '    ##endif', '    ,', '    c INT', ');', ''].join('\n')
+  );
+  // a comma does not leave its branch, in either comma style
+  const branch = 'create table t (a int\n##ifdef HANA_CLOUD\n, b int\n##endif\n);';
+  const after = 'create table t (a int,\n##ifdef HANA_CLOUD\nb int,\n##endif\nc int);';
+  for (const commaPosition of ['leading', 'trailing'] as const) {
+    assert.match(f(branch, { commaPosition }), /INT\n +##ifdef HANA_CLOUD\n +,\s+b INT\n +##endif\n\);/);
+    assert.match(f(after, { commaPosition }), /INT\s*,\n +##ifdef HANA_CLOUD\n +b INT\s*,\n +##endif\n +c INT\n\);/);
+  }
+});
+
 test('operator spacing, unary minus and wildcards', () => {
   assert.match(f('select a+b, -1, count(*), t.* from t', { oneItemPerLine: [] }), /a \+ b, -1, COUNT\(\*\), t\.\*/);
   assert.match(f('select a+b from t', { spacesAroundOperators: false }), /a\+b/);

@@ -70,6 +70,7 @@ import {
   WINDOW_FUNCTIONS,
 } from '../src/analyzer/keyword-sets';
 import { FUNCTIONS, RESERVED, TYPES } from '../src/formatter/keywords';
+import { macroBranches } from '../src/analyzer/macro-branches';
 import { isGeneratedRowEnd } from '../src/analyzer/sql-lexical';
 import { tokenize, type Token } from '../src/formatter/tokenizer';
 import { loadFixtureCases, syntaxErrors } from './helpers/conformance';
@@ -980,7 +981,10 @@ function mutants(src: Source): Mutant[] {
       // The first removed token, and the window from the cut to the next token after it, comments skipped. Removing
       // one `)` of `))` gives the same text as removing the other: the window runs past the `)` run.
       const token = tokenize(src.text.slice(from, to)).find((t) => !/^\s/.test(t.text))?.text.toUpperCase() ?? '';
-      const next = tokenize(text.slice(from + by.length), { collapseFormatOff: false }).find(
+      // In a branch of a macro, that is the next token which the same platform reads.
+      const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+      const read = macroBranches(text)?.find((t) => t.slice(lineStart, from).trim()) ?? text;
+      const next = tokenize(read.slice(from + by.length), { collapseFormatOff: false }).find(
         (t) => t.type !== 'lineComment' && t.type !== 'blockComment' && !/^\s/.test(t.text) && !(token === ')' && t.text === ')')
       );
       const nextAt = next ? from + by.length + next.start : text.length;

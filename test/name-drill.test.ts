@@ -25,8 +25,8 @@ const KEYWORDS_OUTSIDE_THE_CATALOG: readonly string[] = [
   'ACTIVATE', 'AUDITING', 'BACKINT', 'DEACTIVATE', 'FORCE_FIRST_PASSWORD_CHANGE', 'HISTOGRAM', 'INFO', 'INSENSITIVE',
   'ISSUER', 'MANUAL', 'MESSAGE_TEXT', 'OPERATOR', 'OPTIONS', 'PARTITIONS', 'PERSISTENCE', 'RANDOM', 'RECORD', 'SENSITIVE',
   'SUBJECT', 'VOLUME',
-  // the password of a user
-  'INITIAL1234',
+  // the password of a user, the word of a macro
+  'INITIAL1234', 'HANA_CLOUD',
 ];
 
 /** `<source> <identifier>` of occurrences that the classifier leaves to the grammar. Remove an entry once it passes. */
