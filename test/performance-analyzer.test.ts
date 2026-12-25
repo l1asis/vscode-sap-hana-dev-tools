@@ -218,6 +218,19 @@ test('HANA-PERF-011 / 012: a subquery is no part of the comparison around it', (
   assert.deepEqual(rules('SELECT t.id FROM t JOIN u ON t.a + (SELECT MAX(p.a) FROM p) = u.a;'), ['HANA-PERF-012: t.a + (SELECT MAX(p.a) FROM p) = u.a']);
 });
 
+test('HANA-PERF-011 / 012 / 013: the cardinality of the next join ends an ON condition', () => {
+  for (const cardinality of ['', 'MANY TO ONE ', 'EXACT ONE TO MANY ', 'ONE TO EXACT ONE ']) {
+    const found = (condition: string): string[] => {
+      const sql = `SELECT t.a FROM t LEFT JOIN u ON t.x = u.x AND ${condition} ${cardinality}JOIN v ON v.a = t.a;`;
+      return analyzeDocument({ text: sql, languageId: 'hanasql' }).map((d) => `${d.ruleId}: ${sql.slice(d.start, d.end)}`);
+    };
+    assert.deepEqual(found('u.q > 5'), [], cardinality);
+    assert.deepEqual(found('ABS(u.q) = 5'), [], cardinality);
+    assert.deepEqual(found('u.q > t.q'), ['HANA-PERF-011: u.q > t.q'], cardinality);
+    assert.deepEqual(found("TO_DATE(u.q) = '2026-01-01'"), ['HANA-PERF-013: TO_DATE(u.q)'], cardinality);
+  }
+});
+
 test('HANA-PERF-012: calculated join predicate and multi-table filter expression', () => {
   assert.equal(only('SELECT * FROM s JOIN c ON ADD_DAYS(s.d, 1) = c.d;', 'HANA-PERF-012').length, 1);
   assert.equal(only('SELECT * FROM s JOIN c ON s.amt + ? = c.target;', 'HANA-PERF-012').length, 1);
