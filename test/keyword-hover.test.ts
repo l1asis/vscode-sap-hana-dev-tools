@@ -31,7 +31,7 @@ test('catalog: every word with a card says what it does', () => {
 test('catalog: syntax lines have balanced brackets', () => {
   const pairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
   for (const k of SQL_KEYWORD_ENTRIES) {
-    for (const line of k.syntax ?? []) {
+    for (const line of k.syntax ?? (k.forms ?? []).map((f) => f.syntax)) {
       const open: string[] = [];
       for (const c of line.replace(/'[^']*'/g, '')) {
         if ('([{'.includes(c)) open.push(c);
