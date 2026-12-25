@@ -33,6 +33,7 @@ import { type Token } from '../formatter/tokenizer';
 import {
   assignsAfterCompleteStatement,
   assignsSectionVariable,
+  isLibraryCallStatement,
   isMapReduceCall,
   caseExpressionEnd,
   collectSectionVariables,
@@ -685,7 +686,7 @@ export function createClauseHooks(
     // `DECLARE v INT` + newline + `v = 1;`: an assignment to a variable of the section, not an operand
     if (assignsSectionVariable(T, k, sectionVariables())) return true;
     // `:a.INSERT((4))` + newline + `c = :a;`: no operand of the statement before, whatever `c` is
-    if (assignsAfterCompleteStatement(T, k) || isMapReduceCall(T, k)) return true;
+    if (assignsAfterCompleteStatement(T, k) || isMapReduceCall(T, k) || isLibraryCallStatement(T, k)) return true;
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
@@ -994,6 +995,15 @@ export function createClauseHooks(
     regexprChecked.add(open);
   };
 
+  /** `GROUP BY <column> {, <column>} AS <alias>` after the mapper of `MAP_REDUCE`, at its `GROUP`. */
+  const mapperGroup = (): void => {
+    i += 2;
+    do expr(0);
+    while (eat(','));
+    if (!eat('AS') || !isNameTok(i)) throw BAIL;
+    i++;
+  };
+
   /**
    * Parses a comma-separated function argument list. Two adjacent arguments are `HANA-SYN-023` and a `,` before `)` is a
    * trailing comma (`HANA-SYN-024`), except in special-syntax calls (`CAST(x AS INT)`, `TRIM(BOTH ' ' FROM s)`, catalog
@@ -1038,6 +1048,7 @@ export function createClauseHooks(
           i++;
           skipGroup();
         }
+        if (name === 'MAP_REDUCE' && isWord(i, 'GROUP') && isWord(i + 1, 'BY')) mapperGroup();
         if (eat(',')) {
           if (strict && tx(i) === ')') trailingComma(i - 1);
           continue;
@@ -2790,6 +2801,12 @@ export function createClauseHooks(
       }
       default:
         break;
+    }
+    if (scope === 'block' && isMapReduceCall(T, i)) {
+      i++;
+      callArgs();
+      finish('MAP_REDUCE statement');
+      return;
     }
     if (scope === 'block') {
       // Assignment `<target> (= | :=) <expr | query>`

@@ -21,7 +21,9 @@ import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
   ALTER_CLAUSE_NOUNS,
   ALTER_SYSTEM_CLAUSE_WORDS,
+  BLOCK_STOPS,
   CASE_BODY_STOPS,
+  COLUMN_SLOT_PREV,
   COMPOUND_BOUNDARY_PREV_WORDS,
   DDL_KEYWORDS,
   END_SUFFIXES,
@@ -29,6 +31,7 @@ import {
   IF_BODY_STOPS,
   LIBRARY_MEMBER_STARTERS,
   NAME_EQUALS_STATEMENT_WORDS,
+  PAREN_EXPRESSION_PREV,
   SET_OPERATORS,
   SQLSCRIPT_STATEMENT_STARTERS,
   SQL_STATEMENT_STARTERS,
@@ -38,6 +41,7 @@ import {
   UNAMBIGUOUS_STMT_START_WORDS,
   VALID_DDL_MODIFIERS,
   VALID_DDL_NOUNS,
+  VALUE_PREV_WORDS,
 } from './keyword-sets';
 import { isPrivilegeSelect } from './sql-order';
 export { SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS } from './keyword-sets';
@@ -122,6 +126,38 @@ export function isMapReduceCall(tokens: readonly Token[], i: number): boolean {
   return tokens[i]?.type === 'word' && tokens[i].text.toUpperCase() === 'MAP_REDUCE' && tokens[i + 1]?.text === '(';
 }
 
+/** `tokens[i]` is the `<library>:<member>` (one word) of a call without `CALL`. */
+function isLibraryCall(tokens: readonly Token[], i: number): boolean {
+  return tokens[i]?.type === 'word' && /^[^:]+:[^:]+$/.test(tokens[i].text) && tokens[i + 1]?.text === '(';
+}
+
+/** Words after which a library call is an operand, on the next line too (`LIMIT` + newline + `lib:f_max()`). */
+const LIBRARY_OPERAND_PREV: ReadonlySet<string> = new Set([...COLUMN_SLOT_PREV, ...PAREN_EXPRESSION_PREV, ...VALUE_PREV_WORDS]);
+
+/**
+ * `tokens[i]` starts a statement that is a library call (`LIB:PRINT_LINE('x');`) on a line after a statement without its
+ * `;` (`HANA-SYN-025` item 2a). A `;`, the end of the statement list or another such call follows its `)`: a call that
+ * anything else goes on with is an operand (`SELECT a` + newline + `lib:f(b) FROM t`).
+ */
+export function isLibraryCallStatement(tokens: readonly Token[], i: number): boolean {
+  const prev = tokens[i - 1];
+  if (!isLibraryCall(tokens, i) || (prev?.type === 'word' && LIBRARY_OPERAND_PREV.has(prev.text.toUpperCase()))) return false;
+  let k = i;
+  while (isLibraryCall(tokens, k) && (k === i || tokens[k].nlBefore > 0)) {
+    let depth = 0;
+    for (k++; k < tokens.length; k++) {
+      const x = tokens[k].text;
+      if (x === '(') depth++;
+      else if (x === ')' && --depth === 0) break;
+      else if (x === ';') return false;
+    }
+    if (k >= tokens.length) return false;
+    k++;
+  }
+  const next = tokens[k];
+  return !next || next.text === ';' || (next.type === 'word' && BLOCK_STOPS.has(next.text.toUpperCase()));
+}
+
 /** Returns `true` when `tokens[i]` starts an imperative assignment / method-call target. */
 export function isImperativeTarget(tokens: readonly Token[], i: number): boolean {
   const t = tokens[i];
@@ -141,7 +177,7 @@ export function isImperativeTarget(tokens: readonly Token[], i: number): boolean
     }
   }
   // Library member procedure call: `lib:proc(...)` (tokenized as one word).
-  if (t.type === 'word' && /^[^:]+:[^:]+$/.test(t.text) && tokens[i + 1]?.text === '(') return true;
+  if (isLibraryCall(tokens, i)) return true;
   let j = i;
   if (t.type === 'var' || t.type === 'qident') {
     j++;

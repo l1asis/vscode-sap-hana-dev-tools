@@ -637,6 +637,11 @@ export const PAREN_EXPRESSION_PREV: ReadonlySet<string> = new Set<string>([
   'THEN', 'TO', 'TOP', 'UNION', 'UNIQUE', 'UNTIL', 'USING', 'WHEN', 'WHERE', 'WHILE', 'WITH', 'WITHIN',
 ]);
 
+/** Word that a value follows, in addition to the roles `column-slot-prev` and `paren-expression-prev`. Context: Before a library call without `CALL` that starts a line: the call is an operand, not a new statement (HANA-SYN-025 item 2a). Catalog role `value-prev`. */
+export const VALUE_PREV_WORDS: ReadonlySet<string> = new Set<string>([
+  'DEFAULT', 'EXEC', 'IMMEDIATE',
+]);
+
 /** Calculation Engine plan operators (`builtin-functions.json` category `calculation-engine`) `[XSC]` `[XSA]` `[HDI]`. */
 export const CE_FUNCTIONS: ReadonlySet<string> = new Set<string>([
   'CE_AGGREGATION', 'CE_CALC', 'CE_CALC_VIEW', 'CE_COLUMN_TABLE', 'CE_CONVERSION', 'CE_JOIN', 'CE_JOIN_VIEW',

@@ -143,6 +143,76 @@ test('HANA-SYN-041: valid imperative statements, assignments, labels and pragmas
   assert.deepEqual(starterDiags('hanasql', lib), []);
 });
 
+/** The text after the first QuickFix of a diagnostic. */
+const applyFix = (text: string, d: AnalyzerDiagnostic): string => applyTextEdits(text, d.fixes![0].edits);
+
+/** The findings of category `syntax`: the variables of a snippet need no declaration. */
+const onlySyntax = (text: string): AnalyzerDiagnostic[] => syntaxDiags('hanasql', text).filter((d) => d.category === 'syntax');
+
+test('HANA-SYN-025: a missing ; before a library call without CALL', () => {
+  const print = "LIB:PRINT_LINE('x')";
+  const block = (...lines: string[]): string => ['DO BEGIN', ...lines.map((l) => `  ${l}`), 'END;'].join('\n');
+  for (const before of [
+    'lt = SELECT a FROM t',
+    'lt = SELECT a FROM t s',
+    'lt = SELECT a FROM t WHERE a = 1',
+    'lt = SELECT a FROM t ORDER BY a DESC',
+    'lt = SELECT a FROM t LIMIT 5',
+    'DECLARE v INT',
+    'v = :w',
+    'INSERT INTO t VALUES (1)',
+    'UPDATE t SET a = 1',
+    'DELETE FROM t',
+    'CALL p(1)',
+    'COMMIT',
+    'IF 1 = 1 THEN COMMIT; END IF',
+  ]) {
+    const text = block(before, `${print};`);
+    const d = onlySyntax(text);
+    assert.deepEqual(d.map((x) => x.ruleId), ['HANA-SYN-025'], before);
+    assert.equal(d[0].start, text.indexOf('LIB:'), before);
+    const fixed = applyFix(text, d[0]);
+    assert.equal(fixed, block(`${before};`, `${print};`));
+    assert.deepEqual(onlySyntax(fixed), [], before);
+  }
+  // Each one of several, and the last one before END or ELSE without its own ;
+  assert.equal(onlySyntax(block('lt = SELECT a FROM t', print, `${print};`)).length, 2);
+  assert.ok(onlySyntax(block('COMMIT', print)).some((d) => d.message.endsWith("before 'LIB:PRINT_LINE'.")));
+
+  // The call is an operand of the statement
+  for (const statement of [
+    'lt = SELECT DISTINCT\n lib:f(a) AS a FROM t WHERE\n lib:f(a) = 1 LIMIT\n lib:f(1);',
+    'lt = SELECT a FROM\n lib:rows(1);',
+    'DECLARE v INT DEFAULT\n lib:f(1);',
+    'v = 1 +\n lib:f(1);',
+    'EXEC\n lib:f(1);',
+    'EXECUTE IMMEDIATE\n lib:f(1);',
+    'CALL\n lib:p(1);',
+    'DECLARE EXIT HANDLER FOR SQLEXCEPTION\n lib:p(1);',
+    '@AnalyzerSuppress(\'X\')\n lib:p(1);',
+  ]) {
+    assert.deepEqual(onlySyntax(block(statement)), [], statement);
+  }
+  // A missing comma of a select list stays one
+  for (const end of [' FROM t;', '\n  FROM t;']) {
+    assert.deepEqual(onlySyntax(block(`lt = SELECT a\n lib:f(b)${end}`)).map((d) => d.ruleId), ['HANA-SYN-023']);
+  }
+});
+
+test('HANA-SYN-023: a missing , after the group of a MAP_REDUCE mapper', () => {
+  for (const [head, tail] of [['lt = ', ''], ['', ', lt_out']]) {
+    for (const [group, reducer] of [['id AS x', `f_sum(x.id, x${tail})`], ['id, "day" AS "x"', `demo.f_sum("x".id, "x"${tail})`]]) {
+      const text = `DO BEGIN\n  ${head}MAP_REDUCE(:lt_in, f_map(:lt_in.id) GROUP BY ${group}, ${reducer});\nEND;`;
+      assert.deepEqual(onlySyntax(text), [], text);
+      const broken = text.replace(`${group},`, group);
+      const d = onlySyntax(broken);
+      assert.deepEqual(d.map((x) => x.ruleId), ['HANA-SYN-023'], broken);
+      assert.equal(d[0].start, broken.indexOf(reducer));
+      assert.equal(applyFix(broken, d[0]), text);
+    }
+  }
+});
+
 test('HANA-SYN-041: MAP_REDUCE is a statement when its reducer is a procedure', () => {
   const call = 'MAP_REDUCE(:lt_calls, split_calls(:lt_calls.day) GROUP BY day AS g, sum_calls(g.day, g, lt_days))';
   const inBlock = (statement: string): string => `DO BEGIN\n  DECLARE lt_days TABLE (day DATE, calls INT);\n  lt_calls = SELECT day FROM calls;\n  ${statement}\nEND;`;
