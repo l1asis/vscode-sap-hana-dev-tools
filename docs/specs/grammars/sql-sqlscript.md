@@ -174,6 +174,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Dynamic SQL | `EXEC[UTE] IMMEDIATE`, `IMMEDIATE` before `;` |
 | Transactions, routines | `ISOLATION LEVEL`, `READ ONLY\|WRITE\|COMMITTED\|UNCOMMITTED`, `READS\|MODIFIES SQL DATA`, `HEADER\|DDL ONLY` |
 | Table data | `WITH [NO] DATA` (not before `(` or `AS`: a CTE named `data`), `IMPORT\|EXPORT DATA`, `[VALID] FOR DATA DEPENDENCY`, `DELETE\|PRESERVE ROWS` |
+| Cursors | `WITH\|WITHOUT HOLD` (not before `(` or `AS`: a CTE named `hold`) |
 | Predicates | `ESCAPE` before `'` |
 | Join cardinalities | `MANY\|ONE\|EXACT ONE` on both sides of `TO`, before `[CASE] JOIN` (`LEFT OUTER MANY TO ONE JOIN`, `WITH ASSOCIATIONS (MANY TO ONE JOIN ...)`, `t:a[b > 1 USING ONE TO MANY JOIN]`); `TO` keeps `keyword.other.preposition`. Not `RENAME TABLE one TO many` |
 | Regular expression functions | `AFTER` before `'` or `:<name>` (`LOCATE_REGEXPR(AFTER '[0-9]+' IN s)`; `docs/specs/diagnostics/syntax-rules.md`, `HANA-SYN-023` *Clause-Syntax Function Exclusions*) |
@@ -197,7 +198,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 
 **Limits:** a phrase does not match across a line break (`NULLS` at the end of one line, `LAST` on the next); the semantic tokens of §3.4.6 scope its words there. The exceptions are the regions, and the `SERIES (` and `FILE <name> '...'` forms of §4.17 that open a line. Anywhere else, a bare `range`, `data`, `first`, `source` or `no` stays unscoped. A phrase that ends at `;` (`ALTER AUDIT POLICY p ENABLE;`, `ALTER REMOTE SUBSCRIPTION s RESET;`, `DROP TRIGGER t ONLINE;`) also scopes a column of that name right before `;` (`... ORDER BY enable;`), like `IMMEDIATE` before `;`. A word that is scoped everywhere but not reserved (`TYPE`, `KEY`, `DATE`) has the keyword scope in a name position too. The semantic tokens of §3.4.6 give both the colour of a name.
 
-**Catalog words of these phrases** (role `clause-word`, so the conformance check measures them): `ALLOW`, `ANALYSIS`, `BTREE`, `CPBTREE`, `DEFERRED`, `DENY`, `DETECTION`, `ENFORCED`, `FLEXIBILITY`, `INITIALLY`, `INVERTED`, `MANY`, `MIME`, `ONE`, `PHRASE`, `PREPROCESS`, `RATIO`, `RECOMPILED`, `THRESHOLD`, `VALIDATED`. Left out on purpose:
+**Catalog words of these phrases** (role `clause-word`, so the conformance check measures them): `ALLOW`, `ANALYSIS`, `BTREE`, `CPBTREE`, `DEFERRED`, `DENY`, `DETECTION`, `ENFORCED`, `FLEXIBILITY`, `HOLD`, `INITIALLY`, `INVERTED`, `MANY`, `MIME`, `ONE`, `PHRASE`, `PREPROCESS`, `RATIO`, `RECOMPILED`, `THRESHOLD`, `VALIDATED`. Left out on purpose:
 
 - `STATEMENT_NAME` is a column of `EXPLAIN_PLAN_TABLE` and `EXPLAIN_CALL_PLANS`, and the reference code uses it as one in most blocks (`WHERE statement_name = 'x'`). The `EXPLAIN ... PLAN SET STATEMENT_NAME` phrase highlights it; as a catalog keyword it would turn those identifiers into conformance findings.
 - Words that only occur inside the phrases above (`SEPARATORS`, `FLUSH`, `QUEUE`, `MINUTES`, `DOCUMENTS`, `NODE`, `MODE`, `VARIANT`, `CLIENT`, `ADMIN`, `PARAMETER`, `OTHERS`, `IP`, `AUTHENTICATION`, `BIDIRECTIONAL`, `DECREASING`, `INCREASING`, `INDIVIDUAL`) are highlighted there but not cataloged, so they get no hover. `RANDOM` / `DETERMINISTIC` after `CLIENTSIDE ENCRYPTION ... WITH <key>` stay unscoped: the key name in between has no fixed shape.
@@ -521,7 +522,7 @@ header_decl ::=                                          (* AS lv_n INTEGER; CUR
     ( identifier { "," identifier } [ "CONSTANT" ] ( sql_type [ "ARRAY" ] | "TABLE" "(" column_def_list ")" | table_type )
         [ "NOT" "NULL" ] [ ( "DEFAULT" | ":=" | "=" ) expression ]
     | identifier "CONDITION" [ "FOR" "SQL_ERROR_CODE" unsigned_integer ]
-    | "CURSOR" identifier [ "(" param_list ")" ] "FOR" query )
+    | "CURSOR" identifier [ "(" param_list ")" ] [ holdability ] "FOR" query )
     ";" ;
 
 (* 2. User-Defined Function Definition (.hdbfunction, .hdbtablefunction, .hdbscalarfunction) *)
@@ -595,12 +596,13 @@ proc_block ::=
 declare_stmt ::=
     "DECLARE"
     ( identifier [ "," identifier ] [ "CONSTANT" ] data_type [ "NOT" "NULL" ] [ ( ":=" | "=" | "DEFAULT" ) expression ]
-    | "CURSOR" identifier [ "(" param_list ")" ] "FOR" query
-    | identifier "CURSOR" [ "(" param_list ")" ] "FOR" query
+    | "CURSOR" identifier [ "(" param_list ")" ] [ holdability ] "FOR" query
+    | identifier "CURSOR" [ "(" param_list ")" ] [ holdability ] "FOR" query
     | identifier "CONDITION" [ "FOR" "SQL_ERROR_CODE" unsigned_integer ]
     | "EXIT" "HANDLER" "FOR" condition_value { "," condition_value } sqlscript_stmt
     | "CONTINUE" "HANDLER" "FOR" condition_value { "," condition_value } sqlscript_stmt
     ) ";" ;
+holdability ::= ( "WITH" | "WITHOUT" ) "HOLD" ;
 
 (* No CASE statement: only the guides for Data Lake Relational Engine document CASE ... END CASE. CASE is an expression
    here. The formatter and the analyzer accept the statement for tolerance (sql-formatting.md §6.2) *)

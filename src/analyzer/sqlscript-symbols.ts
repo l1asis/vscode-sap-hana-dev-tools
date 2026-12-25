@@ -1439,22 +1439,7 @@ class Resolver {
     }
 
     if (this.up(i) === 'CURSOR' && this.isName(i + 1)) {
-      let k = i + 2;
-      let params: SqlScriptSpan | undefined;
-      let paramScope: MutableScope | null = null;
-      if (this.text(k) === '(') {
-        const close = this.matchClose(k, end);
-        paramScope = this.pushScope(k);
-        for (const [a, b] of this.segments(k + 1, close)) {
-          this.declare('cursor-parameter', a, paramScope, { type: this.span(a + 1, b - 1) });
-          this.typeRegion(a + 1, b);
-        }
-        params = this.span(k, close);
-        k = close + 1;
-      }
-      const forIdx = this.findStop(k, (j) => this.up(j) === 'FOR', end);
-      this.walk(forIdx + 1, end, 'sql');
-      if (paramScope) this.popScope(end);
+      const { params, forIdx } = this.cursorQuery(i + 2, end);
       const cursor = this.declare('cursor', i + 1, undefined, { type: params, definition: this.span(forIdx + 1, end - 1) });
       if (cursor) this.step({ kind: 'declare', cursor });
       return end;
@@ -1474,8 +1459,39 @@ class Resolver {
       this.declare('condition', i, undefined, this.up(k + 1) === 'FOR' ? { definition: this.span(k + 2, end - 1) } : {});
       return end;
     }
-    this.typedDeclaration(header ? 'header-declaration' : 'variable', names, k, end);
+    const kind = header ? 'header-declaration' : 'variable';
+    // `DECLARE <name> CURSOR [(<params>)] FOR <query>`, the form of other databases: a variable, whose query is read like
+    // that of a cursor (an `=` in it starts no initial value)
+    if (this.up(k) === 'CURSOR' && names.length === 1) {
+      this.cursorQuery(k + 1, end);
+      this.declare(kind, i, undefined, { type: this.span(k, end - 1) });
+      return end;
+    }
+    this.typedDeclaration(kind, names, k, end);
     return end;
+  }
+
+  /**
+   * `[(<params>)] ... FOR <query>` of a cursor at `k`: the query sees the parameters, nothing else does. Parentheses
+   * with a query are no parameters: the `FOR` before them is missing.
+   */
+  private cursorQuery(k: number, end: number): { readonly params: SqlScriptSpan | undefined; readonly forIdx: number } {
+    let params: SqlScriptSpan | undefined;
+    let paramScope: MutableScope | null = null;
+    if (this.text(k) === '(' && !this.isQueryStart(k)) {
+      const close = this.matchClose(k, end);
+      paramScope = this.pushScope(k);
+      for (const [a, b] of this.segments(k + 1, close)) {
+        this.declare('cursor-parameter', a, paramScope, { type: this.span(a + 1, b - 1) });
+        this.typeRegion(a + 1, b);
+      }
+      params = this.span(k, close);
+      k = close + 1;
+    }
+    const forIdx = this.findStop(k, (j) => this.up(j) === 'FOR', end);
+    this.walk(forIdx + 1, end, 'sql');
+    if (paramScope) this.popScope(end);
+    return { params, forIdx };
   }
 
   /** Declares `names` with the text `[k, end)` after them: `[CONSTANT] <type> [(DEFAULT | = | :=) <value>]`. */

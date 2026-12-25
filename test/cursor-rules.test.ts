@@ -210,6 +210,25 @@ test('HANA-LINT-425: declarations of cursors in routines of every kind', () => {
   }
 });
 
+test('HANA-LINT-405: the parameters of a cursor are declared for its query alone', () => {
+  for (const head of ['CURSOR e (p INTEGER, q INTEGER)', 'e CURSOR (p INTEGER, q INTEGER)', 'e CURSOR (p INTEGER, q INTEGER) WITH HOLD']) {
+    const undeclared = (rest: string): string[] => {
+      const text = `DO BEGIN DECLARE n INTEGER; DECLARE ${head} FOR SELECT id FROM stock WHERE id = :p AND qty > :${rest}; END;`;
+      return findings(text, 'HANA-LINT-405').map((d) => text.slice(d.start, d.end));
+    };
+    assert.deepEqual(undeclared('q'), [], head);
+    assert.deepEqual(undeclared('x'), ['x'], head);
+    assert.deepEqual(undeclared('q; OPEN e(1, 2); n = :p'), ['p'], head);
+  }
+  // the columns of the query are no variables, with or without parameters and a FOR
+  for (const head of ['CURSOR e', 'e CURSOR', 'e CURSOR WITH HOLD', 'e CURSOR (p INTEGER)']) {
+    for (const query of ['FOR SELECT id FROM stock WHERE id = qty AND zone = bin', 'FOR (SELECT id FROM stock WHERE id = qty)', '(SELECT id FROM stock WHERE id = qty)']) {
+      if (/\(p/.test(head) && !query.startsWith('FOR')) continue;
+      assert.deepEqual(findings(`DO BEGIN DECLARE ${head} ${query}; END;`, 'HANA-LINT-405'), [], `${head} ${query}`);
+    }
+  }
+});
+
 test('HANA-LINT-425: declarations that stay silent', () => {
   const count = (text: string): number => findings(text, 'HANA-LINT-425').length;
   // a syntax error in the statement

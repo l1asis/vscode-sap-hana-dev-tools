@@ -4390,6 +4390,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "HOLD",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Decides if a cursor stays open when the transaction ends: `WITH HOLD` keeps it open after a commit and a rollback, `WITHOUT HOLD` after neither. Without this clause, only a commit keeps it open.",
+    "syntax": [
+      "DECLARE CURSOR <name>[(<param> <type>, ...)] { WITH | WITHOUT } HOLD FOR <query>"
+    ]
+  },
+  {
     "name": "HOST_PORT_JOIN_COLOCATION",
     "kind": "hint",
     "category": "non-reserved",
@@ -16524,6 +16540,22 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "description": "Approximate nearest neighbor index on a vector column: searches get faster but can miss a neighbor.",
     "syntax": [
       "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>)\n  SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
+    ]
+  },
+  "HOLD": {
+    "name": "HOLD",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Decides if a cursor stays open when the transaction ends: `WITH HOLD` keeps it open after a commit and a rollback, `WITHOUT HOLD` after neither. Without this clause, only a commit keeps it open.",
+    "syntax": [
+      "DECLARE CURSOR <name>[(<param> <type>, ...)] { WITH | WITHOUT } HOLD FOR <query>"
     ]
   },
   "HOST_PORT_JOIN_COLOCATION": {

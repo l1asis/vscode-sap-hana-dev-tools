@@ -2061,13 +2061,22 @@ function isTypeListOpener(codeTokens: readonly Token[], openIdx: number): 'param
     // Handle `FUNCTION "pkg::name"` when tokenized as one qident: headerIdx is keyword
     while (headerIdx >= 0 && codeTokens[headerIdx].text === '.') headerIdx -= 2;
     const hdr = headerIdx >= 0 && codeTokens[headerIdx].type === 'word' ? codeTokens[headerIdx].text.toUpperCase() : '';
-    // `DECLARE CURSOR <name> (<param> <type>, ...)` is a typed parameter list too
-    if (hdr === 'PROCEDURE' || hdr === 'FUNCTION' || hdr === 'CURSOR') return 'params';
+    if (hdr === 'PROCEDURE' || hdr === 'FUNCTION' || isCursorParameterList(codeTokens, openIdx)) return 'params';
     if (hdr === 'TABLE') return 'columns';
     // Handle `DO (IN ...)`
     if (beforeUp === 'DO') return 'params';
   }
   return null;
+}
+
+/**
+ * `openIdx` opens the parameters of `DECLARE CURSOR <name> (<param> <type>, ...)` or `DECLARE <name> CURSOR (...)`, not
+ * the query of `DECLARE <name> CURSOR FOR (SELECT ...)` or of a declaration that lacks its `FOR`.
+ */
+function isCursorParameterList(codeTokens: readonly Token[], openIdx: number): boolean {
+  const upAt = (k: number): string => (codeTokens[k]?.type === 'word' ? codeTokens[k].text.toUpperCase() : '');
+  if (codeTokens[openIdx + 1]?.text === '(' || /^(?:SELECT|WITH)$/.test(upAt(openIdx + 1))) return false;
+  return upAt(openIdx - 2) === 'CURSOR' ? upAt(openIdx - 1) !== 'FOR' : upAt(openIdx - 1) === 'CURSOR' && upAt(openIdx - 3) === 'DECLARE';
 }
 
 /** `openIdx` is a top-level `(` between `[CREATE [OR REPLACE]] [PROJECTION] VIEW <name>` and its `AS`. */

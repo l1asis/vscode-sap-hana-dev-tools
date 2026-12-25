@@ -161,6 +161,11 @@ test('SQL IntelliSense: hover and signature help', () => {
   assert.match(sigCoalesce.signatures[0].label, /COALESCE/);
 });
 
+test('SQL IntelliSense: hover for the HOLD of a cursor', () => {
+  const code = 'DO BEGIN DECLARE CURSOR c WITHOUT HOLD FOR SELECT id FROM parcels; END;';
+  assert.match(getSqlHover(code, code.indexOf('HOLD') + 1)?.markdown ?? '', /\{ WITH \| WITHOUT \} HOLD FOR/);
+});
+
 test('SQL IntelliSense: hover for TO_CHAR, RECORD_COUNT and IS_EMPTY', () => {
   const code = "DO BEGIN\n  n = RECORD_COUNT(:t);\n  IF IS_EMPTY(:t) THEN s = TO_CHAR(:g); END IF;\nEND;";
   // signatures as printed by the SQLScript Reference; the format argument of TO_CHAR is shown by one monitoring query

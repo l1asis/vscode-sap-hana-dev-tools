@@ -3064,7 +3064,7 @@ export function createClauseHooks(
    * `FOR` is committed (`HANA-SYN-025` item 9); before any other word it stays speculative.
    */
   const cursorTail = (): void => {
-    if (tx(i) === '(') {
+    if (tx(i) === '(' && !queryGroupAt(i)) {
       typeTypo(i);
       skipGroup();
     }

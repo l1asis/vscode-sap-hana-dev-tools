@@ -499,8 +499,8 @@ Names compare normalized: an undelimited identifier upper-cased, a delimited one
 | Parameter | `IN` / `OUT` / `INOUT <name>` in the routine header; `<name> <type>` in the `RETURNS` list of a scalar function; `(IN \| OUT) <name> <type> => <value>` of an anonymous block | the routine body |
 | Header declaration | `<name> <type>;` between `AS` and `BEGIN` (`headerDeclaration` of `extractStatements`) | the routine body |
 | Variable | `DECLARE <name> [, <name>]... [CONSTANT] <type \| ROW ... \| TABLE ... \| <type> ARRAY \| LIKE ...>` | the enclosing block |
-| Cursor | `DECLARE CURSOR <name> [(<params>)] FOR <subquery>` | the enclosing block |
-| Cursor parameter | `<param> <type>` in the parentheses of `DECLARE CURSOR` | that cursor's subquery |
+| Cursor | `DECLARE CURSOR <name> [(<params>)] [{ WITH \| WITHOUT } HOLD] FOR <subquery>` | the enclosing block |
+| Cursor parameter | `<param> <type>` in the parentheses of `DECLARE CURSOR <name>`, or of `DECLARE <name> CURSOR`, whose name is a variable (`type-rules.md` §26.3) and whose query is read like that of a cursor | that cursor's subquery |
 | Condition | `DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <n>]` | the enclosing block |
 | Loop variable | `FOR <name> IN ... DO`, `FOR <name> AS <cursor> ... DO` | the loop, `DO` to `END FOR` (see below) |
 | Implicit table variable | `<name> = <subquery>` (or another table expression: `CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`, `:<table_variable>`) or a bare whole argument of `CALL` (an output table, `CALL p(:it_in, lt_out)`), with no visible declaration of `<name>`; the first binding is the definition, and its own value does not see it (`lt = SELECT * FROM lt` reads the table `LT`) | the routine body |
