@@ -1,0 +1,20 @@
+PROCEDURE "app.fleet::TRAILER_FEES" (
+  IN it_trailers TABLE (trailer_id INTEGER, size_code NVARCHAR(4)),
+  OUT et_fees TABLE (trailer_id INTEGER, fee DECIMAL(9, 2))
+)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+READS SQL DATA
+AS
+BEGIN
+  DECLARE lv_fee DECIMAL(9, 2);
+  DECLARE i INTEGER;
+
+  FOR i IN 1 .. RECORD_COUNT(:it_trailers) DO
+    -- HANA-PERF-030: one query for each row.
+    SELECT fee INTO lv_fee DEFAULT 0 FROM fees WHERE size_code = :it_trailers.size_code[:i];
+    -- HANA-PERF-029: two statements for one row.
+    et_fees.trailer_id[:i] = :it_trailers.trailer_id[:i];
+    et_fees.fee[:i] = :lv_fee;
+  END FOR;
+END

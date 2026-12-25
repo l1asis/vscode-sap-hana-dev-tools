@@ -17,6 +17,7 @@ import {
   CONVERSION_FUNCTIONS,
   EXPR_CLAUSE_TERMINATORS,
   RESERVED_OPERANDS,
+  SET_OPERATORS,
   TABLE_VARIABLE_METHODS,
 } from './keyword-sets';
 
@@ -89,7 +90,7 @@ function matchOpen(tokens: readonly Token[], close: number): number {
 }
 
 /** Splits at top-level tokens accepted by `isSep` (outside `()` and `[]`). */
-function splitTop(tokens: readonly Token[], isSep: (t: Token, i: number) => boolean): Token[][] {
+export function splitTop(tokens: readonly Token[], isSep: (t: Token, i: number) => boolean): Token[][] {
   const parts: Token[][] = [];
   let cur: Token[] = [];
   let depth = 0;
@@ -186,7 +187,7 @@ function withoutSubqueries(side: readonly Token[]): readonly Token[] {
 }
 
 /** Whether a side is only `ident(.ident)*`. */
-function isPlainColumn(side: readonly Token[]): boolean {
+export function isPlainColumn(side: readonly Token[]): boolean {
   if (side.length === 0 || side.length % 2 === 0) return false;
   for (let i = 0; i < side.length; i++) {
     if (i % 2 === 0 ? !isIdent(side[i]) : side[i].text !== '.') return false;
@@ -194,7 +195,7 @@ function isPlainColumn(side: readonly Token[]): boolean {
   return isColumnToken(side, side.length - 1);
 }
 
-interface Comparison {
+export interface Comparison {
   readonly tokens: readonly Token[];
   readonly op: string;
   readonly left: readonly Token[];
@@ -203,7 +204,7 @@ interface Comparison {
 }
 
 /** Splits a condition into atomic predicates (through `AND` / `OR` / parentheses) and returns its comparisons. */
-function comparisons(cond: readonly Token[], underOr = false, out: Comparison[] = []): Comparison[] {
+export function comparisons(cond: readonly Token[], underOr = false, out: Comparison[] = []): Comparison[] {
   const orParts = splitTop(cond, (t) => isWord(t, 'OR'));
   const inOr = underOr || orParts.length > 1;
   for (const part of orParts) {
@@ -243,14 +244,14 @@ function comparisons(cond: readonly Token[], underOr = false, out: Comparison[] 
   return out;
 }
 
-interface Condition {
+export interface Condition {
   readonly kind: 'WHERE' | 'HAVING' | 'ON';
   readonly outerJoin: boolean;
   readonly tokens: readonly Token[];
 }
 
 /** `WHERE`, `HAVING` and join `ON` conditions of a statement, at every query level. */
-function conditions(toks: readonly Token[]): Condition[] {
+export function conditions(toks: readonly Token[]): Condition[] {
   const out: Condition[] = [];
   for (let i = 0; i < toks.length; i++) {
     const u = upper(toks[i]);
@@ -385,6 +386,30 @@ function operandStart(toks: readonly Token[], inIdx: number): number {
   return j;
 }
 
+/** `HANA-PERF-028`: `DISTINCT` in the subquery `(` `open` ... `)` `close` of `EXISTS` or `IN`. */
+function checkRedundantDistinct(toks: readonly Token[], open: number, close: number, out: AnalyzerDiagnostic[]): void {
+  let first = open;
+  let last = close;
+  while (toks[first + 1]?.text === '(' && matchClose(toks, first + 1) === last - 1) {
+    first++;
+    last--;
+  }
+  const distinct = toks[first + 2];
+  if (close === -1 || !isWord(toks[first + 1], 'SELECT') || !isWord(distinct, 'DISTINCT')) return;
+  // `TOP` and `LIMIT` count the rows that are left, and a set operation compares them
+  let depth = 0;
+  for (let i = first + 1; i < last; i++) {
+    const t = toks[i];
+    if (t.text === '(') depth++;
+    else if (t.text === ')') depth--;
+    else if (depth === 0 && t.type === 'word' && (isWord(t, 'TOP') || isWord(t, 'LIMIT') || SET_OPERATORS.has(upper(t)))) return;
+  }
+  push(out, 'HANA-PERF-028', 'hint',
+    'DISTINCT has no effect in the subquery of EXISTS or IN, which only tests whether a row matches. It can add a step that removes duplicates.',
+    distinct.start, distinct.end,
+    { fixes: [{ title: 'Remove DISTINCT', kind: 'quickfix', isPreferred: true, edits: [{ start: distinct.start, end: toks[first + 3]?.start ?? distinct.end, newText: '' }] }] });
+}
+
 function checkSubqueryPredicates(toks: readonly Token[], out: AnalyzerDiagnostic[]): void {
   for (let i = 0; i < toks.length; i++) {
     const isExists = isWord(toks[i], 'EXISTS') && toks[i + 1]?.text === '(';
@@ -405,6 +430,9 @@ function checkSubqueryPredicates(toks: readonly Token[], out: AnalyzerDiagnostic
         'NOT IN with a subquery costs more than NOT EXISTS. Use NOT EXISTS with a correlated condition when the compared columns cannot be NULL.',
         toks[keyStart].start, toks[i].end);
     }
+
+    // HANA-PERF-028
+    checkRedundantDistinct(toks, i + 1, close, out);
 
     // HANA-PERF-009
     const predStart = isExists ? keyStart : operandStart(toks, keyStart);
@@ -887,6 +915,78 @@ function checkScalarSelect(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
   }
 }
 
+/** `<t>.<column>[<index>] = <value>;` */
+interface CellWrite {
+  readonly stmt: PerfStatement;
+  readonly table: Token;
+  readonly column: Token;
+  readonly index: readonly Token[];
+  readonly value: readonly Token[];
+}
+
+function cellWrite(stmt: PerfStatement): CellWrite | null {
+  const toks = stmt.tokens;
+  if (!stmt.inProcedureBody || !isIdent(toks[0]) || toks[1]?.text !== '.' || !isIdent(toks[2]) || toks[3]?.text !== '[') return null;
+  let close = 4;
+  for (let depth = 1; close < toks.length; close++) {
+    if (toks[close].text === '[') depth++;
+    else if (toks[close].text === ']' && --depth === 0) break;
+  }
+  if (toks[close + 1]?.text !== '=' || toks[toks.length - 1].text !== ';') return null;
+  return { stmt, table: toks[0], column: toks[2], index: toks.slice(4, close), value: toks.slice(close + 2, -1) };
+}
+
+const nameOf = (t: Token): string => (t.type === 'qident' ? t.text.slice(1, -1) : t.text.replace(/^:/, '').toUpperCase());
+const sameTokens = (a: readonly Token[], b: readonly Token[]): boolean =>
+  a.length === b.length && a.every((t, i) => (t.type === 'word' || t.type === 'var' ? upper(t) === upper(b[i]) : t.text === b[i].text));
+
+/** The statements `cells` of one row, as one row `UPDATE`; `undefined` where the result could differ or a comment would be lost. */
+function rowUpdate(text: string, cells: readonly CellWrite[]): TextEditSpan | undefined {
+  const [{ table, index, stmt }] = cells;
+  // the values of one UPDATE are read before it writes
+  const reads = (t: Token): boolean => isWord(t, 'SELECT') || ((isIdent(t) || t.type === 'var') && nameOf(t) === nameOf(table));
+  if (cells.some((c) => c.value.length === 0 || [...c.index, ...c.value].some(reads))) return undefined;
+  const end = cells[cells.length - 1].stmt.end;
+  if (/--|\/\*/.test(text.slice(stmt.start, end).replace(/'(?:[^']|'')*'/g, ''))) return undefined;
+  const source = (toks: readonly Token[]): string => text.slice(toks[0].start, toks[toks.length - 1].end);
+  return { start: stmt.start, end, newText: `${rowTarget(cells)}((${cells.map((c) => source(c.value)).join(', ')}), ${source(index)});` };
+}
+const rowTarget = (cells: readonly CellWrite[]): string => `:${cells[0].table.text}.(${cells.map((c) => c.column.text).join(', ')}).UPDATE`;
+
+/**
+ * `HANA-PERF-029`: consecutive statements that write cells of one row of a table variable. Rows that follow each other
+ * directly give one diagnostic, at the first of them.
+ */
+function checkCellWrites(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
+  let rows: CellWrite[][] = [];
+  let row: CellWrite[] = [];
+  const report = (): void => {
+    if (rows.length > 0) {
+      const [first] = rows;
+      const edits = rows.flatMap((cells) => rowUpdate(ctx.text, cells) ?? []);
+      const title = rows.length === 1 ? 'Write the cells with one UPDATE' : edits.length === rows.length ? 'Write each row with one UPDATE' : `Write ${edits.length} of the ${rows.length} rows with one UPDATE each`;
+      const what = rows.length === 1 ? `${first.length} statements write single cells of the same row of '${first[0].table.text}'. Write the row` : `${rows.length} rows of '${first[0].table.text}' are written cell by cell. Write each row`;
+      push(out, 'HANA-PERF-029', 'information', `${what} in one step with ${rowTarget(first)}((<values>), <index>).`, first[0].stmt.start, first[first.length - 1].stmt.end,
+        edits.length === 0 ? {} : { fixes: [{ title, kind: 'quickfix', isPreferred: true, edits }] });
+    }
+    rows = [];
+  };
+  const endRow = (): void => {
+    if (row.length > 1) rows.push(row);
+    else if (row.length === 1) report();
+    row = [];
+  };
+  for (const stmt of ctx.statements) {
+    const cell = cellWrite(stmt);
+    const sameTable = cell && [row, ...rows].every(([c]) => !c || nameOf(c.table) === nameOf(cell.table));
+    if (!sameTable || !sameTokens(row[0]?.index ?? [], cell.index) || row.some((c) => nameOf(c.column) === nameOf(cell.column))) endRow();
+    if (!sameTable) report();
+    if (cell && cell.index.length > 0) row.push(cell);
+  }
+  endRow();
+  report();
+}
+
 /** Names declared as `ARRAY` (their `CARDINALITY` is the array size, not a table count). */
 export function declaredArrays(statements: readonly PerfStatement[]): Set<string> {
   const out = new Set<string>();
@@ -913,6 +1013,7 @@ export function analyzeSqlPerformance(ctx: PerfContext, out: AnalyzerDiagnostic[
     checkPositionalCall(stmt, out);
     checkSelectInto(ctx, stmt, decls, out);
   }
+  checkCellWrites(ctx, out);
   checkScalarSelect(ctx, out);
   checkVariables(ctx, out);
   checkParameters(ctx, out);

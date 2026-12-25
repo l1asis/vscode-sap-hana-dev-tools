@@ -1050,3 +1050,79 @@ END`;
   assert.equal(dynamic("  -- @AnalyzerSuppress('SAP.USE_OF_DYNAMIC_SQL.SECURITY')").length, 0);
   assert.equal(dynamic("  -- @AnalyzerSuppress('SAP.ROW_COUNT_AFTER_SELECT.BEHAVIOR')").length, 1, 'another rule stays reported');
 });
+
+test('HANA-PERF-028: DISTINCT in the subquery of EXISTS or IN', () => {
+  const fixed = (sql: string): string[] => only(sql, 'HANA-PERF-028').map((d) => {
+    assert.equal(sql.slice(d.start, d.end).toUpperCase(), 'DISTINCT');
+    assert.equal(d.severity, 'hint');
+    assert.ok(d.fixes[0].isPreferred);
+    return applyTextEdits(sql, d.fixes[0].edits);
+  });
+  assert.deepEqual(fixed('SELECT a FROM t WHERE k IN (SELECT DISTINCT k FROM s);'), ['SELECT a FROM t WHERE k IN (SELECT k FROM s);']);
+  assert.deepEqual(fixed('SELECT a FROM t WHERE k NOT IN ((select distinct k FROM s));'), ['SELECT a FROM t WHERE k NOT IN ((select k FROM s));']);
+  assert.deepEqual(fixed('SELECT a FROM t WHERE NOT EXISTS (SELECT DISTINCT s.k FROM s WHERE s.k = t.k);'), ['SELECT a FROM t WHERE NOT EXISTS (SELECT s.k FROM s WHERE s.k = t.k);']);
+  // a set operation or TOP inside a nested subquery does not matter
+  assert.equal(only('SELECT a FROM t WHERE k IN (SELECT DISTINCT k FROM (SELECT TOP 5 k FROM s));', 'HANA-PERF-028').length, 1);
+  for (const sql of [
+    'SELECT a FROM t WHERE k IN (SELECT DISTINCT TOP 5 k FROM s);',
+    'SELECT a FROM t WHERE k IN (SELECT DISTINCT k FROM s LIMIT 5);',
+    'SELECT a FROM t WHERE k IN (SELECT DISTINCT k FROM s UNION ALL SELECT k FROM r);',
+    'SELECT a FROM t WHERE k IN (SELECT k FROM s);',
+    'SELECT a FROM t WHERE k = (SELECT DISTINCT k FROM s);',
+    'SELECT DISTINCT a FROM (SELECT DISTINCT a FROM t);',
+    'SELECT a FROM t WHERE k IN (SELECT DISTINCT k FROM s',
+  ]) assert.deepEqual(only(sql, 'HANA-PERF-028'), [], sql);
+});
+
+test('HANA-PERF-029: a row of a table variable written cell by cell', () => {
+  const report = (body: string): string[] => {
+    const text = proc(body);
+    return only(text, 'HANA-PERF-029', 'hdbprocedure').map((d) => `${text.slice(d.start, d.end)} => ${d.fixes.map((f) => `${f.title}: ${applyTextEdits(text, f.edits).split('BEGIN\n')[1].replace('\nEND', '')}`).join()}`);
+  };
+  assert.deepEqual(report("ot.id[1] = 1; ot.name[1] = 'x';"), ["ot.id[1] = 1; ot.name[1] = 'x'; => Write the cells with one UPDATE: :ot.(id, name).UPDATE((1, 'x'), 1);"]);
+  assert.deepEqual(report('"T".id[:i + 1] = :a; "T"."N.1"[:I + 1] = :b * (2 + 1);'), ['"T".id[:i + 1] = :a; "T"."N.1"[:I + 1] = :b * (2 + 1); => Write the cells with one UPDATE: :"T".(id, "N.1").UPDATE((:a, :b * (2 + 1)), :i + 1);']);
+  // rows directly after each other: one finding
+  assert.deepEqual(report('ot.id[1] = 1; ot.name[1] = 2;\not.id[2] = 3; ot.name[2] = 4;'), [
+    'ot.id[1] = 1; ot.name[1] = 2; => Write each row with one UPDATE: :ot.(id, name).UPDATE((1, 2), 1);\n:ot.(id, name).UPDATE((3, 4), 2);',
+  ]);
+  // the second row reads the table variable
+  assert.deepEqual(report('ot.id[1] = 1; ot.name[1] = 2;\not.id[2] = :ot.id[1]; ot.name[2] = 4;'), [
+    'ot.id[1] = 1; ot.name[1] = 2; => Write 1 of the 2 rows with one UPDATE each: :ot.(id, name).UPDATE((1, 2), 1);\not.id[2] = :ot.id[1]; ot.name[2] = 4;',
+  ]);
+  // another statement or table variable between them: two findings
+  assert.equal(report('ot.id[1] = 1; ot.name[1] = 2; i = 5; ot.id[2] = 3; ot.name[2] = 4;').length, 2);
+  assert.equal(report('ot.id[1] = 1; ot.name[1] = 2; lt.id[1] = 3; lt.name[1] = 4;').length, 2);
+  // no fix: a value reads the table variable or a query, a comment would be lost
+  for (const body of ['ot.id[1] = 1; ot.name[1] = :ot.id[1];', 'ot.id[1] = 1; ot.name[1] = (SELECT MAX(a) FROM s);', 'ot.id[1] = 1; -- first\not.name[1] = 2;', 'ot.id[1] = /* a */ 1; ot.name[1] = 2;']) {
+    const found = report(body);
+    assert.equal(found.length, 1, body);
+    assert.ok(found[0].endsWith(' => '), body);
+  }
+  assert.match(report("ot.id[1] = '--'; ot.name[1] = 2;")[0], /UPDATE\(\('--', 2\), 1\);$/);
+  for (const body of ['ot.id[1] = 1;', 'ot.id[1] = 1; ot.id[2] = 2;', 'ot.id[1] = 1; ot.name[2] = 2;', 'ot.id[1] = 1; lt.name[1] = 2;', 'ot.id[1] = 1; i = 2; ot.name[1] = 2;', 'la[1] = 1; lb[1] = 2;', 'ot[1] = (1, 2); ot[2] = (3, 4);']) {
+    assert.deepEqual(report(body), [], body);
+  }
+});
+
+test('HANA-PERF-030: a query that reads a table inside a loop', () => {
+  const count = (body: string): number => only(proc(body), 'HANA-PERF-030', 'hdbprocedure').length;
+  const loop = (body: string): string => `FOR i IN 1 .. 5 DO ${body} END FOR;`;
+  assert.equal(count(loop('SELECT a INTO x FROM t WHERE k = :i;')), 1);
+  assert.equal(count(loop('lt = SELECT a FROM t WHERE k = :i;')), 1);
+  assert.equal(count(loop('lt = SELECT q.a FROM :it p JOIN t q ON q.k = p.id;')), 1);
+  assert.equal(count(loop('IF EXISTS (SELECT 1 FROM t WHERE k = :i) THEN x = 1; END IF;')), 1);
+  assert.equal(count('WHILE :x < 5 DO SELECT MAX(a) INTO x FROM app.t; END WHILE;'), 1);
+  assert.equal(count('LOOP lt = SELECT a FROM get_rows(:x); BREAK; END LOOP;'), 1);
+  assert.equal(count(loop('lt = WITH w AS (SELECT a FROM t) SELECT a FROM w;')), 1);
+  for (const body of [
+    'SELECT a INTO x FROM t WHERE k = 1;',
+    `lt = SELECT a FROM t; ${loop('x = :lt.a[:i];')} SELECT a INTO x FROM t;`,
+    loop('lt = SELECT id FROM :it WHERE id = :i;'),
+    loop('SELECT CURRENT_TIMESTAMP INTO x FROM DUMMY;'),
+    loop('SELECT CURRENT_TIMESTAMP INTO x FROM SYS.DUMMY;'),
+    loop('INSERT INTO s SELECT a FROM t WHERE k = :i;'),
+    loop("EXEC 'SELECT a FROM t';"),
+    loop('BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION SELECT a INTO x FROM t; x = 1; END;'),
+    'DECLARE CURSOR c FOR SELECT a FROM t; FOR r AS c DO x = r.a; END FOR;',
+  ]) assert.equal(count(body), 0, body);
+});

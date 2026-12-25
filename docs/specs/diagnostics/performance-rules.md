@@ -1,7 +1,7 @@
 # SAP HANA SQLScript Performance & Lint Diagnostics Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-023` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-030` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -12,6 +12,7 @@
 > - SAP HANA Performance Guide for Developers, "Schema Design" … "Additional Recommendations" (2.0 SPS 08, §3)
 > - SAP HANA Performance Guide for Developers, "SQL Tuning Guidelines" … "Using ALTER SYSTEM to Pin Hints to Problematic Queries" (§5.5, §5.6)
 > - SAP HANA Performance Guide for Developers, "Case-Study Conclusions" (`HANA-PERF-023`)
+> - SAP HANA Performance Guide for Developers, "Absorption", "Pushdown Blocker" (`HANA-PERF-027`)
 > - SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>`, "CREATE TABLE Statement (Data Definition)" § `<unique_specification>` (`HANA-PERF-023`)
 > - SAP HANA Performance Guide for Developers, "SQLScript Performance Guidelines" … "Avoiding the No Data Found Exception" (§6.4)
 > - SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views" … "Avoid Long Build Times for Calculation Views" (chapter 7)
@@ -52,6 +53,13 @@
 | `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
 | `HANA-PERF-022` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` | SQL and SQLScript files | No | `ALTER SYSTEM ALTER CONFIGURATION` turns off the ESX or HEX execution engine. |
 | `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). The workspace index decides unqualified columns and key lookups. |
+| `HANA-PERF-024` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | String column compared with a number, a date or a time, so SAP HANA converts the column for every row. Column types come from the workspace index. |
+| `HANA-PERF-025` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Constant or `NULL`-replacing value, or a filter over several tables, in a subquery on the optional side of an outer join. |
+| `HANA-PERF-026` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Outer join that closes a cycle of join conditions. |
+| `HANA-PERF-027` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Tables that only a range or inequality comparison relates. |
+| `HANA-PERF-028` | `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `DISTINCT` in the subquery of `EXISTS` or `IN`. |
+| `HANA-PERF-029` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Row of a table variable written cell by cell instead of with one `UPDATE`. |
+| `HANA-PERF-030` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Query that reads a table on every iteration of a loop. |
 | `HANA-PERF-101` | `Information` | `checkJoinCardinalityInfo` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Join or star join without a cardinality. |
 | `HANA-PERF-102` | `Hint` | `checkOptimizeJoinColumns` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | Yes | Prunable join (outer or referential, `..1` cardinality) without _Optimize Join Columns_. |
 | `HANA-PERF-103` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used as a join attribute. |
@@ -100,7 +108,7 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 
 ---
 
-## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-023`)
+## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-030`)
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "Conditionals", "Loop", "DECLARE EXIT HANDLER"
 
@@ -391,7 +399,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 - **Severity:** `Information`
 - **AST / Lexical Trigger:** in a `WHERE`, `ON` or `HAVING` condition, a comparison (`=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `BETWEEN`, `IN (<list>)`) where one side is exactly `CAST(<column> AS <type>)` or `<fn>(<column> [, <args>])` with `<fn>` a function of `builtin-functions.json` category `conversion` (generated set `CONVERSION_FUNCTIONS`), and the other side references no column (a literal, `?`, `:<var>`, a reserved operand, or a function of those).
-- **Rationale:** a conversion of the column runs for every row and blocks index and dictionary use. Converting the single compared value is cheap. When neither is possible, compare a generated column of the needed type. The implicit conversion the guide also describes (a string column against a `DATE`) needs column types and is not checked offline.
+- **Rationale:** a conversion of the column runs for every row and blocks index and dictionary use. Converting the single compared value is cheap. When neither is possible, compare a generated column of the needed type. A conversion that SAP HANA adds itself, because the two sides have different types, is `HANA-PERF-024`.
 - **Diagnostic Span & Message:** the conversion call. `Conversion '<FN>' is applied to column '<column>' for every row. Convert the compared value to the column's type instead.`
 - **QuickFix:** none (the value's target type and format depend on the column).
   - **Before:**
@@ -693,6 +701,220 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
     ```
 
 - **Live connection (planned):** the columns and keys of tables that no file declares, and the `CROSS PRODUCT` operator of the plan, which can confirm a finding on request.
+
+---
+
+### `HANA-PERF-024` String Column Compared with a Number or a Date
+
+> Source: SAP HANA Performance Guide for Developers, "Avoiding Implicit Type Casting in Queries"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Avoiding Implicit Type Casting in Queries"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Data Type Conversion"
+
+- **Severity:** `Information`
+- **Facts:** when the two sides of a comparison have different types, SAP HANA converts the side with the lower precedence. Date and time types come before numbers, and numbers before strings (`type-rules.md` §7.4), so a string column is the side that is converted, whatever stands next to it. A string literal next to a numeric or `DATE` column is converted once and costs nothing.
+- **AST / Lexical Trigger:** in a condition as `HANA-PERF-013` reads it, a comparison (`=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`, `BETWEEN`, `IN (<list>)`) where one side is exactly a column of type `VARCHAR` or `NVARCHAR`, and the other side, a bound or a list value has a numeric, date or time type.
+- **Types:** those of `type-rules.md` §8 for literals, variables, functions and columns. In a query that joins tables, a column in an `ON` condition, and a column without a qualifier, also has the type that it has in the one source it belongs to (`HANA-PERF-023`, _With the workspace index_).
+- **Not reported:** a side whose type is not certain, which includes every column of a table that neither the text nor the workspace index declares; `LIKE`; a subquery or a row value in `IN`; `SHORTTEXT`, `ALPHANUM` and LOB columns; the conversion function on a column (`HANA-PERF-013`).
+- **Rationale:** the conversion runs for every row, and the filter can use neither the dictionary nor an index of the column. A value that is no number stops the query with a conversion error.
+- **Diagnostic Span & Message:** the column. `Column '<column>' of type <type> is compared with a number, so SAP HANA converts the column for every row. Compare values of the column's type, or give both sides the same type.` In place of `a number`: `a value of type <type>` or `a column of type <type>`.
+- **QuickFix** (not preferred), for unsigned integer literals after `=` or in an `IN` list: `Compare with the string '<n>' (matches this spelling only)`, for several numbers `Compare with strings (match this spelling only)`. It puts the numbers in quotes. The result can differ: `code = 5` also finds `'05'`, `code = '5'` does not. For other operators no fix is offered, because strings are ordered differently from numbers.
+  - **Before:**
+
+    ```sql
+    -- parcels.locker_code is NVARCHAR(10)
+    SELECT parcel_no FROM parcels WHERE locker_code = 417;
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT parcel_no FROM parcels WHERE locker_code = '417';
+    ```
+
+---
+
+### `HANA-PERF-025` Subquery of an Outer Join That Is Materialized
+
+> Source: SAP HANA Performance Guide for Developers, "Subquery Filter Predicates Over Multiple Tables Inside Outer Joins", "Subquery Projection of Constant or Calculated Values Below Outer Joins"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Subquery Filter Predicates Over Multiple Tables Inside Outer Joins", "Subquery Projection of Constant or Calculated Values Below Outer Joins"
+
+- **Severity:** `Information`
+- **Facts:** the _optional side_ of an outer join is the one whose rows may be missing: the right side of `LEFT`, the left side of `RIGHT`, both sides of `FULL`. The column engine merges a derived table of that side into the join only when the merge keeps the result. Two things prevent it, and the derived table is then calculated on its own and stored as an intermediate result:
+  1. a column whose value does not become `NULL` for a missing row: a constant, or an expression that replaces `NULL`;
+  2. a filter that compares columns of several tables of the derived table.
+- **AST / Lexical Trigger:** a derived table `( SELECT ... FROM ... )` on the optional side of an outer join, and in its own query one of the following. Each is reported once per derived table.
+  1. _Column:_ a select list item that reads no column and no `NULL` (`1 AS flag`, `CURRENT_DATE`, `:iv_day`), or that contains `CASE`, `COALESCE(` or `IFNULL(`. The span is the item.
+  2. _Filter:_ an operand of a top-level `AND` of the `WHERE` clause whose columns belong to two or more sources, and which contains `OR` or is no equality. `a.k = b.k` is a join condition and not reported. The span is the operand, without parentheses around it.
+- **Not reported:** a derived table whose rows SAP HANA collects anyway: with `GROUP BY`, `HAVING`, `DISTINCT`, `TOP`, `LIMIT`, a window function, a set operator, or an aggregate that leaves one row; an item with a subquery; a filter with a subquery or with a column whose table is not certain; a view, a `WITH` query or a table variable in place of the derived table.
+- **Rationale:** the intermediate result holds every row of the derived table, not only those that the join needs, and costs memory and time.
+- **Diagnostic Span & Message:**
+  - Column: `'<name>' is a constant or calculated value in the subquery of an outer join, so the subquery is materialized before the join. Calculate it in the outer select list, for example with CASE WHEN <key of the subquery> IS NOT NULL.` An item without an alias is `This column`.
+  - Filter: `This filter compares several tables in the subquery of an outer join, so the subquery is materialized before the join. Filter each table on its own columns, or keep the compared columns in one table.`
+- **QuickFix:** none: moving the value changes every reference to it, and the filter needs a decision about the tables.
+  - **Before:**
+
+    ```sql
+    SELECT p.parcel_no, x.is_late
+      FROM parcels p
+      LEFT OUTER JOIN (SELECT d.parcel_no, 1 AS is_late FROM delays d) x ON x.parcel_no = p.parcel_no;
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT p.parcel_no, CASE WHEN x.parcel_no IS NOT NULL THEN 1 END AS is_late
+      FROM parcels p
+      LEFT OUTER JOIN (SELECT d.parcel_no FROM delays d) x ON x.parcel_no = p.parcel_no;
+    ```
+
+---
+
+### `HANA-PERF-026` Outer Join That Closes a Cycle
+
+> Source: SAP HANA Performance Guide for Developers, "Cyclic Joins"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Cyclic Joins"
+
+- **Severity:** `Information`
+- **Facts:** tables and the conditions between them form a graph. The column engine runs a graph without cycles as one column search. It can also run a cycle of inner joins, and the optimizer chooses that by cost (`CYCLIC_JOIN`, §7.2). A cycle with an outer join it cannot run: one input is stored as an intermediate result to break the cycle.
+- **AST / Lexical Trigger:** the `ON` condition of a `LEFT`, `RIGHT` or `FULL` join relates the right table to two different tables of the left side, each by a condition of its own, and these two tables are related to each other: by the `ON` conditions of the joins before it, by a `NATURAL JOIN` or `USING` of two tables, or by the `WHERE` clause. Relations and sources are those of `HANA-PERF-023`; relation is transitive.
+- **Not reported:** a cycle of inner joins only (a decision of the optimizer); two tables of the left side that no condition relates; a condition with a subquery or with a column whose table is not certain.
+- **Rationale:** the intermediate result costs memory, and the filters and joins above it cannot reduce it.
+- **Diagnostic Span & Message:** `ON` through the end of the condition. `Outer join relates '<right>' to both '<a>' and '<b>', which are joined to each other (cyclic join). The column engine cannot run a cycle with an outer join, so an intermediate result is materialized. Take the compared columns from one table if possible.`
+- **QuickFix:** none: whether one table has both columns is a schema decision.
+  - **Before:**
+
+    ```sql
+    SELECT p.parcel_no, t.price
+      FROM parcels p
+      INNER JOIN routes r ON r.route_id = p.route_id
+      LEFT OUTER JOIN tariffs t ON t.size_code = p.size_code AND t.zone_code = r.zone_code;
+    ```
+
+  - **After** (`parcels` stores the zone of its route):
+
+    ```sql
+    SELECT p.parcel_no, t.price
+      FROM parcels p
+      INNER JOIN routes r ON r.route_id = p.route_id
+      LEFT OUTER JOIN tariffs t ON t.size_code = p.size_code AND t.zone_code = p.zone_code;
+    ```
+
+---
+
+### `HANA-PERF-027` Tables Joined Only by a Range Comparison
+
+> Source: SAP HANA Performance Guide for Developers, "Absorption", "Pushdown Blocker", "Choosing Preferred Algorithms", figure, loio6b7b4c385dd04b25a54faf2697761eda_LowRes.png (110 `RANGE_JOIN`)
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Choosing Preferred Algorithms"
+
+- **Severity:** `Information`
+- **Facts:** the column engine joins on equality. A join that has only `<`, `<=`, `>`, `>=`, `<>` or `BETWEEN` between its tables runs as a range join or nested loop of the row engine: the inputs are column searches of their own, whose results are stored first (§7.1, `RANGE_JOIN`). In an outer join any such comparison costs that much (`HANA-PERF-011`).
+- **AST / Lexical Trigger:** two tables, views, table variables or derived tables of a `FROM` clause with an inner join or a `,` between them, where a conjunct of `ON` or `WHERE` compares columns of both with `<`, `<=`, `>`, `>=`, `<>`, `!=`, `BETWEEN` or `LIKE`, and no equality relates them, directly or through other tables. Two bounds of one range are one finding.
+- **Not reported:** an outer join (`HANA-PERF-011`); a source with one row at most and a table function (`HANA-PERF-023`); a query where a condition has a subquery or a column whose table is not certain, because it may hold the equality.
+- **Rationale:** without an equality each row is compared with a range of rows of the other side, and filters above the join do not reach its inputs. An added equality lets the column engine join and leaves the range as a filter.
+- **Diagnostic Span & Message:** the comparison. `Only a range or inequality comparison relates '<a>' and '<b>'. The column engine joins on equality, so the inputs are materialized for a row engine join. Add an equality condition if possible, for example on a precomputed column.`
+- **QuickFix:** none.
+  - **Before:**
+
+    ```sql
+    SELECT s.scan_no, w.shift_name FROM scans s INNER JOIN shifts w ON s.scanned_at BETWEEN w.starts_at AND w.ends_at;
+    ```
+
+  - **After** (both tables store the day):
+
+    ```sql
+    SELECT s.scan_no, w.shift_name
+      FROM scans s
+      INNER JOIN shifts w ON w.shift_day = s.scan_day AND s.scanned_at BETWEEN w.starts_at AND w.ends_at;
+    ```
+
+---
+
+### `HANA-PERF-028` `DISTINCT` in the Subquery of `EXISTS` or `IN`
+
+> Source: SAP HANA Performance Guide for Developers, "Changing Query Transformation", figure, loio5c7d0b3607a940e4a069bf6a003cf061_LowRes.png (108 `GROUPING_REMOVAL`)
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Changing Query Transformation"
+
+- **Severity:** `Hint`
+- **Facts:** `EXISTS` and `IN` ask whether a row matches. How often it matches changes nothing. The optimizer can remove the duplicate elimination (`GROUPING_REMOVAL`), but decides so by cost.
+- **AST / Lexical Trigger:** `[NOT] EXISTS (` or `[NOT] IN (`, more `(` allowed, followed by `SELECT DISTINCT`.
+- **Not reported:** a subquery with `TOP` or `LIMIT`, which count the rows that are left, and one with a set operator.
+- **Diagnostic Span & Message:** `DISTINCT`. `DISTINCT has no effect in the subquery of EXISTS or IN, which only tests whether a row matches. It can add a step that removes duplicates.`
+- **QuickFix** (preferred): `Remove DISTINCT`. The result stays the same.
+  - **Before:**
+
+    ```sql
+    SELECT route_id FROM routes WHERE route_id IN (SELECT DISTINCT route_id FROM parcels);
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT route_id FROM routes WHERE route_id IN (SELECT route_id FROM parcels);
+    ```
+
+---
+
+### `HANA-PERF-029` Row of a Table Variable Written Cell by Cell
+
+> Source: SAP HANA Performance Guide for Developers, "Updating Individual Records in Table Variables"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Updating Individual Records in Table Variables"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Modifying the Content of Table Variables"
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "Modifying the Content of Table Variables"
+
+- **Severity:** `Information`
+- **Target Extensions:** SQL and SQLScript files, inside a routine or `DO` body
+- **AST / Lexical Trigger:** two or more statements `<table variable>.<column>[<index>] = <value>;` directly after each other that name the same table variable, the same index text and different columns.
+- **Rows that follow each other** without another statement between them give one diagnostic, at the first row: a table that is filled with a hundred rows would otherwise report each of them.
+- **Not reported:** a single cell; cells of the same column (`lt.a[1] = 1; lt.a[2] = 2;`).
+- **Rationale:** each assignment finds and changes the row on its own. The operator `UPDATE` of the table variable writes all cells in one step.
+- **Diagnostic Span & Message:** the statements of the first row. `<n> statements write single cells of the same row of '<table variable>'. Write the row in one step with :<table variable>.(<columns>).UPDATE((<values>), <index>).` For several rows: `<n> rows of '<table variable>' are written cell by cell. Write each row in one step with ...`
+- **QuickFix** (preferred): `Write the cells with one UPDATE`; for several rows `Write each row with one UPDATE`. The fix leaves out a row when
+  - a value or the index reads the same table variable (all values of one `UPDATE` are read before it writes, those of single statements are not) or contains a `SELECT`,
+  - a comment stands inside the statements or between them, which would be lost.
+
+  When it can write some of the rows only, the title is `Write <k> of the <n> rows with one UPDATE each`; when none, there is no fix.
+  - **Before:**
+
+    ```sql
+    lt_stops.stop_no[:i] = :i;
+    lt_stops.city[:i] = :lv_city;
+    ```
+
+  - **After:**
+
+    ```sql
+    :lt_stops.(stop_no, city).UPDATE((:i, :lv_city), :i);
+    ```
+
+---
+
+### `HANA-PERF-030` Query on a Table Inside a Loop
+
+> Source: SAP HANA Performance Guide for Developers, "Replacing Row-Based Calculations with Set-Based Calculations"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Replacing Row-Based Calculations with Set-Based Calculations"
+
+- **Severity:** `Information`: a loop over a few rows, or one that works in batches on purpose, is fine.
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
+- **AST / Lexical Trigger:** a statement in a loop (§3, _Statements_) with a query whose `FROM` clause names a table, a view or a table function: `SELECT ... INTO`, a table variable assignment, a condition with a subquery (`IF EXISTS (SELECT ...)`). Reported once per statement.
+- **Not reported:** DML (`HANA-PERF-005`); dynamic SQL (`HANA-PERF-006`); `DECLARE`; the code of an exception handler; a query that reads only table variables, `WITH` queries that read no table, or `DUMMY`; the query of a cursor loop, which runs once (`HANA-PERF-003`).
+- **Rationale:** the query is started and its result passed to SQLScript on every iteration. One query over all rows leaves the work to the database engines, which run it in parallel.
+- **Diagnostic Span & Message:** the `SELECT`. `This query reads a table on every iteration of the loop. Read the rows in one query before the loop, or replace the loop with a join.`
+- **QuickFix:** none: the set-based form depends on what the loop does.
+  - **Before:**
+
+    ```sql
+    FOR i IN 1 .. RECORD_COUNT(:it_parcels) DO
+      SELECT price INTO lv_price DEFAULT 0 FROM tariffs WHERE size_code = :it_parcels.size_code[:i];
+      lv_total = :lv_total + :lv_price;
+    END FOR;
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT IFNULL(SUM(t.price), 0) INTO lv_total
+      FROM :it_parcels p INNER JOIN tariffs t ON t.size_code = p.size_code;
+    ```
 
 ---
 
@@ -1260,6 +1482,16 @@ The topics show each hint only as a pair of plan-graph screenshots. Read from th
 | `CS_ORDERBY` | algorithm | row engine `Order By` above a `Column Search` | the sort is part of the `Column Search`; no separate `Order By` | Runs the sort in the column engine |
 | `RANGE_JOIN` | algorithm | a `Column Search` joining 2 tables on a `>` predicate | a row engine `Range Join (inner)` over two single-table `Column Search` inputs | Uses the range join algorithm for a non-equality join predicate |
 
+**Rules from the diagrams.** A diagram becomes a rule when the statement itself shows the plan before the change and a better way to write it.
+
+| Hint | Rule or reason |
+| :--- | :--- |
+| `GROUPING_REMOVAL` | `HANA-PERF-028`: the `DISTINCT` can be left out of the statement |
+| `RANGE_JOIN` | `HANA-PERF-027`: no equality relates the tables |
+| `GROUPING_SIMPLIFICATION` | None: SAP HANA rejects a selected column that is neither grouped nor aggregated (`HANA-LINT-419`), so the statement has to name the columns that the key determines |
+| `AGGR_THRU_JOIN`, `PREAGGR_BEFORE_JOIN`, `FILTER_THRU_JOIN` | None: which order is faster depends on the row counts, and the optimizer chooses it for each statement |
+| `CS_JOIN`, `CS_ORDERBY` | None: the statement does not show the engine of an operator. The conditions that keep a join out of the column engine are `HANA-PERF-011`, `012`, `025`, `026` and `027` |
+
 ### 7.2 Other hints the SQL tuning guidelines name
 
 | Hint | Effect | Topic |
@@ -1285,13 +1517,14 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Table type | `HANA-PERF-014` |
 | Indexes, partitioning, delta and main storage, denormalization | Not checked: depend on data volume and access patterns |
 | Typed columns; `NVARCHAR(<n>)` / `BINARY(<n>)` instead of `NCLOB` / `BLOB` up to 5000 | Not checked: whether a value fits needs the data. Conversions in predicates: `HANA-PERF-013` |
-| Implicit type casting | Explicit conversion of the column: `HANA-PERF-013`. Implicit casts need column types |
+| Implicit type casting | Explicit conversion of the column: `HANA-PERF-013`. Conversion that the types of the two sides cause: `HANA-PERF-024` |
 | Non-equijoin or `OR` in outer joins | `HANA-PERF-011` |
 | Calculated join predicates, parameters, several tables | `HANA-PERF-012` |
-| Rearranging join predicates | `HANA-PERF-012` (filter form, qualified columns); `HANA-PERF-023` when no condition relates the tables at all |
-| Cyclic joins | Not checked: needs the join graph with key relations over all predicates |
-| Multi-table filter or constant projection in a subquery below an outer join | Not checked: needs column-to-table resolution inside derived tables |
+| Rearranging join predicates | `HANA-PERF-012` (filter form, qualified columns); `HANA-PERF-023` when no condition relates the tables at all, `HANA-PERF-027` when only a range does |
+| Cyclic joins | `HANA-PERF-026` with an outer join. A cycle of inner joins is a choice of the optimizer by cost |
+| Multi-table filter or constant projection in a subquery below an outer join | `HANA-PERF-025` (derived tables) |
 | Disjunctive `EXISTS` / `IN` | `HANA-PERF-009` |
+| Duplicate elimination without effect | `HANA-PERF-028` (`EXISTS` / `IN`) |
 | `NOT IN` | `HANA-PERF-008` |
 | Set operations | `HANA-PERF-010` (`UNION` only) |
 | Multiple-column joins | Not checked: the concatenated index is a schema decision |
@@ -1303,12 +1536,13 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Cursors | `HANA-PERF-003` |
 | `IS_EMPTY`, `RECORD_COUNT` | `HANA-PERF-007` |
 | Index-based cell access | `HANA-PERF-016` |
-| `SEARCH`, row `UPDATE` / `DELETE` operators of table variables | Not checked: the slower forms (a loop of cell assignments, a `ROW_NUMBER` copy) have no reliable token pattern |
+| Row `UPDATE` operator of table variables | `HANA-PERF-029` |
+| `SEARCH`, row `DELETE` operator of table variables | Not checked: the slower forms (a loop that compares cells, a `ROW_NUMBER` copy) have no reliable token pattern |
 | `INSERT` of table variables | `HANA-PERF-015` |
 | Skipping expensive queries | Not checked: needs to know which query is expensive |
 | Dynamic SQL, `INTO` / `USING` | `HANA-PERF-006`, `HANA-SEC-001` / `002` |
 | `MAP_MERGE` / `MAP_REDUCE` | `HANA-PERF-015` names `MAP_MERGE` |
-| Row-based to set-based | `HANA-PERF-003`, `HANA-PERF-005` |
+| Row-based to set-based | `HANA-PERF-003`, `HANA-PERF-005`, `HANA-PERF-030` |
 | Busy waiting | `HANA-PERF-017` |
 | Named parameters, container signature | `HANA-PERF-018` |
 | Colon for reads | Not checked: output parameters need the callee's signature (`HANA-PERF-018`) |
