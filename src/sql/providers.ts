@@ -101,6 +101,7 @@ function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
     blockSnippets: cfg.get<boolean>('sql.blockSnippets', true),
     systemObjects: systemObjectsMode(),
     topLevelStatements: SQL_SCRIPT_LANGUAGE_SET.has(languageId),
+    languageId,
   };
 }
 

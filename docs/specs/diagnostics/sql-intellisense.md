@@ -205,6 +205,8 @@ Every word with a scoped role in `sql-keywords.json` has a card that says what i
 <syntax lines of the word, or its name>
 ```
 
+<block of the word, §2.12>
+
 <description>
 
 <facts of a data type>
@@ -253,6 +255,38 @@ A word with several uses has a list of `forms` in `sql-keywords.json`. Each form
 | `SELECT ... FOR UPDATE` | `SELECT ... FOR UPDATE [OF <columns>] ...` |
 | `a BETWEEN 1 AND 5 AND b = 2` | the first `AND`: `<expression> [NOT] BETWEEN <low> AND <high>`; the second: `<condition> AND <condition>` |
 | `ALTER TABLE t ADD COLUMN c INT` | `ALTER TABLE <table> ADD (<column> <type>[, ...])`: SAP HANA does not accept `COLUMN` here |
+
+### 2.12 The Block of `END`, `ELSE` and `THEN` `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Imperative SQLScript Logic"; SAP HANA SQL Reference Guide for SAP HANA Platform, "Expressions" § Case Expressions, "SELECT Statement (Data Manipulation)" § Syntax (`CASE JOIN`)
+
+The card of a word that belongs to a block has a line with the start of the block, between the syntax and the description:
+
+| Word | Line |
+| :--- | :--- |
+| `END`, and the word after it in `END IF`, `END WHILE`, `END FOR`, `END LOOP`, `END CASE` | *Closes* `<start>`*, line &lt;n&gt;.* |
+| `THEN`, `ELSE`, `ELSEIF` of an `IF`; `WHEN`, `THEN`, `ELSE` of a `CASE` statement, a `CASE` expression or a `CASE JOIN` | *Belongs to* `<start>`*, line &lt;n&gt;.* |
+
+`<start>` is the source text below without comments, with runs of whitespace collapsed to one space, cut to 80 characters with `…`. The line number is that of its first word.
+
+| Block | `<start>` |
+| :--- | :--- |
+| `IF`, `WHILE`, `FOR` | up to the `THEN` or `DO`: `IF :lv_count > 0`, `FOR i IN 1..3` |
+| `LOOP` | `LOOP` |
+| `CASE` with an operand | `CASE :lv_kind` |
+| `CASE JOIN` | `CASE JOIN` |
+| `CASE` without an operand | with its first condition: `CASE WHEN a = 1` |
+| body of a routine, trigger or library | the header up to the name: `CREATE PROCEDURE "s"."p"`; `DO` of an anonymous block |
+| block of an exception handler | the header of the handler: `DECLARE EXIT HANDLER FOR SQLEXCEPTION` |
+| block of an `SQL FUNCTION` in a query | `SQL FUNCTION` |
+| any other `BEGIN` | `BEGIN`, with its label: `outer: BEGIN` |
+
+- The `THEN` of an `ELSEIF` belongs to the `IF`, like the `ELSEIF`.
+- **No guesses:** in unbalanced code, a missing `END` moves every later `END` to another block. When a top-level statement, such as a whole routine, has a block or `CASE` without its `END`, an `END` without a block or with the wrong word (`WHILE ... END IF`), or a branch after `ELSE`, no word in it gets the line. An `END` too many at the top level counts back to the `CREATE`, `ALTER` or `DO` of the routine before it, because a `BEGIN` may be missing anywhere in between. So does an R or GraphScript body without its `END`, which runs into the next routine. All other statements keep their lines. The rest of the card stays (§2.10).
+- A block whose header lacks its `THEN` or `DO` gets no line on its `END` either.
+- **Without the line:** `WHEN` and `THEN` of a `MERGE`; the words that open a block; `DO`, `EXIT`, `BREAK` and `CONTINUE`; R and GraphScript bodies; completion.
+- **Code:** `blockLineAt(text, offset, languageId)` in `src/sql/block-owner.ts`, on the structure that folding reads (§17.5). The statement walker reports each block with its `END` through the hook `onBlockEnd`.
+- **Tests:** `test/block-hover.test.ts`: each row of both tables, nested blocks, comments and line breaks, each kind of unbalanced code, and `MERGE`. On every sample file and conformance fixture, each `END` of a block has the line; with any one block word removed, each other word has the line it had or none.
 
 ---
 

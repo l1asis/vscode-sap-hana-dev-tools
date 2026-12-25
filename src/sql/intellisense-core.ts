@@ -45,6 +45,7 @@ import {
 } from './workspace-intellisense';
 import { typeFactsMarkdown } from './type-facts';
 import { keywordFormsAt } from './keyword-forms';
+import { blockLineAt } from './block-owner';
 import { getSqlScriptSymbolHover, getSqlScriptVariables, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
@@ -87,6 +88,8 @@ export interface SqlIntelliSenseOptions {
   readonly schemaIndex?: SchemaIndex;
   /** `SYS` objects for bare names too (`all`, default) or only after `SYS.` / `PUBLIC.` (§7.6). */
   readonly systemObjects?: SystemObjectsMode;
+  /** The language of the document, which says how its top level reads (§17.5). Default `hanasql`. */
+  readonly languageId?: string;
 }
 
 export type SqlCompletionKind =
@@ -543,12 +546,13 @@ function previousWordUpper(masked: string, pos: number): string {
 
 /**
  * The card of a keyword, type, constant or system variable (sql-intellisense.md §2.10). `forms`: the forms that fit the
- * place of the word (§2.11); all of them when left out.
+ * place of the word (§2.11); all of them when left out. `blockLine`: the block that the word belongs to (§2.12).
  */
 function formatKeywordMarkdown(
   entry: SqlKeywordEntry,
   options?: SqlIntelliSenseOptions,
-  forms: readonly SqlKeywordForm[] = entry.forms ?? []
+  forms: readonly SqlKeywordForm[] = entry.forms ?? [],
+  blockLine?: string | null
 ): string {
   const platforms = entry.platforms.map((p) => `\`[${p}]\``).join(' ');
   const label =
@@ -570,6 +574,7 @@ function formatKeywordMarkdown(
   const displayName = entry.kind === 'sysvar' ? `::${entry.name}` : entry.name;
   const code = (forms.length > 0 ? forms.map((f) => f.syntax) : (entry.syntax ?? [displayName])).join('\n');
   const parts = [`\`\`\`sql\n${code}\n\`\`\``];
+  if (blockLine) parts.push(blockLine);
   const fitting = forms.length < (entry.forms?.length ?? 0) ? forms : [];
   if (fitting.length > 0) parts.push(...fitting.map((f) => f.description));
   else if (entry.description) parts.push(entry.description);
@@ -1145,7 +1150,7 @@ export function getSqlHover(
   if (kw && kw.kind === 'hint' && !isInHintList(masked, start)) return null;
   if (kw) {
     return {
-      markdown: formatKeywordMarkdown(kw, options, keywordFormsAt(kw, text, start)),
+      markdown: formatKeywordMarkdown(kw, options, keywordFormsAt(kw, text, start), blockLineAt(text, start, options.languageId)),
       start,
       end,
     };

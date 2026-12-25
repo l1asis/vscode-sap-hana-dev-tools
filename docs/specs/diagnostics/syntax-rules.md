@@ -396,7 +396,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
     - a labeled block closed with another label (`lbl: BEGIN ... END other;`): `Label 'other' after 'END' does not match the block label 'lbl'.`, QuickFix `Replace 'other' with 'lbl'` (preferred);
     - a nested block without a label closed with one (`BEGIN ... END lbl;` inside a body): `Unexpected label 'lbl' after 'END': the block has no label.`, QuickFix `Remove label 'lbl'` (preferred).
 
-    A label is a plain word, compared without regard to letter case. The `BEGIN` of a routine, trigger, library or `DO` body is not checked: its body has an implicit label, the routine's name, in data lake Relational Engine, and the SAP HANA guides do not describe labels. A label is a statement prefix only before `BEGIN`; `END IF | WHILE | FOR | LOOP` takes none.
+    A label is a plain word, compared without regard to letter case. The `:` right before a double-quoted name belongs to a variable: `IF :"lv_x" = 1` has no label. The `BEGIN` of a routine, trigger, library or `DO` body is not checked: its body has an implicit label, the routine's name, in data lake Relational Engine, and the SAP HANA guides do not describe labels. A label is a statement prefix only before `BEGIN`; `END IF | WHILE | FOR | LOOP` takes none.
     > Source: SAP HANA Cloud, Data Lake SQL Reference for Data Lake Relational Engine, "BEGIN … END Statement for Data Lake Relational Engine" § Syntax, § Parameters (`<statement-label>`)
 - **Diagnostic Examples:**
   - `Unexpected 'END' without matching 'BEGIN' or 'CASE'.`
