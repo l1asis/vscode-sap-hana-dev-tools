@@ -24,14 +24,14 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Define Cursor", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Cursor Holdability", "Supported Error Codes" (`ERR_SQLSCRIPT_NOT_CURSOR` 1296, `ERR_SQLSCRIPT_NUM_FETCH_VALUES` 1297, `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` 1304, `ERR_SQLSCRIPT_CURSOR_NOT_OPENED` 1354)
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts` and also has the values of `UPDATE` and `MERGE INTO`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values that an insert, an update or a merge writes against the columns they go into, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none.
 
 ## 1. Principles
 
 1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type that the index or a statement of the text gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
-2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1), and one that an object of the database may prevent (`HANA-LINT-427`, §28.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
+2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1; `HANA-LINT-412` on a column set twice, §13.5), and one that an object of the database may prevent (`HANA-LINT-427`, §28.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
 5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` and `HANA-LINT-420` read the queries that `HANA-LINT-415` reads (§20.2, §21.2). `HANA-LINT-422` reads the table definitions that `HANA-LINT-417` reads, and `.hdbconstraint` files (§23.2).
@@ -52,7 +52,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, in a routine body or at the top level of a script (§11.5), whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
-| `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert into a table variable or a table that does not fit its columns: more or fewer values than columns, a query that returns another number of columns (tables), a column list that names one twice or, for a table variable, one it does not have, a value whose type does not convert to its column's. |
+| `HANA-LINT-412` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert into a table variable or a table, the one of `MERGE INTO` included, that does not fit its columns: more or fewer values than columns, a query that returns another number of columns (tables), a column list that names one twice or, for a table variable, one it does not have, a value whose type does not convert to its column's. A value of `SET` whose type does not convert to its column's. A column that one `SET` clause sets twice is a `Warning`. |
 | `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
 | `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
 | `HANA-LINT-415` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column name in the select list, the `WHERE` clause or an `ON` condition of a query, or a column that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` or `DELETE` names in the table it changes (§16.2), that none of the tables it may read has, when the columns of all of them are known. |
@@ -60,7 +60,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-417` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A data type with a length, precision or scale outside the limits of the type: in a column definition, a table type, the declaration of a routine or a `CAST`. |
 | `HANA-LINT-418` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name that one statement gives twice: an alias of a `FROM` clause, a column of a table, table type or view, a constraint of a table, an association. A table named twice in a `FROM` clause without an alias is a `Warning`. |
 | `HANA-LINT-419` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column in the select list, `HAVING` or `ORDER BY` of a query with `GROUP BY` or an aggregate function that is neither grouped nor inside an aggregate function. |
-| `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON` or `GROUP BY` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
+| `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON`, `GROUP BY` or a value of `UPDATE ... SET` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
 | `HANA-LINT-421` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column without a qualifier that several tables of the query have, in the select list, `ON`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY` of a query, or in the `ON` condition of `MERGE INTO`. |
 | `HANA-LINT-422` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A foreign key whose columns do not match the referenced ones in number, whose referenced columns are no primary key or unique key of the referenced table, or that names none for a table without a primary key. |
 | `HANA-LINT-423` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A second primary key of a table (a `Warning` when a later statement of a script adds it), a `UNIQUE` constraint on a temporary table that takes none, more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, more than 1,000 in any other primary key. |
@@ -907,7 +907,8 @@ A literal is the whole value: a literal of §6.3, also with a sign or in parenth
 | The value of `<name> = <literal>;` or `<name> := <literal>;` | the type of the variable or parameter |
 | The value of `<array>[<index>] = <literal>;` | the element type |
 | The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)`, or of a table type, table or view of the index (§6.4); for a transition row (`new_row.amount = ...`), the type of the column of the trigger's table |
-| A value of an insert into a table variable (§13.2) or a table (§13.4), when every value has its column | the column's type |
+| A value of an insert into a table variable (§13.2) or a table (§13.4), that of `MERGE INTO` included (§13.5), when every value has its column | the column's type |
+| The value of `<column> = <literal>` in the `SET` clause of `UPDATE` or `MERGE INTO` (§13.5) | the column's type |
 
 Not a target: an array, table or row as a whole, a named type, `LIKE` (unless the index gives the column's type, §6.4), `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
 
@@ -1208,9 +1209,9 @@ END;
 
 ## 13. Inserts
 
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables" § Inserting Data Records into Table Variables, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272, `ERR_SQL_INS_LARGE_VALUE` 274); SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)" § Syntax Elements, "UPSERT Statement (Data Manipulation)" § Syntax, § Description, "REPLACE Statement (Data Manipulation)", "CREATE TABLE Statement (Data Definition)" § `<col_gen_as_ident>`, § `<col_calculated_field>`, § HIDDEN, "CREATE TRIGGER Statement (Data Definition)"; SAP HANA Cloud, the same topics
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables" § Inserting Data Records into Table Variables, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272, `ERR_SQL_INS_LARGE_VALUE` 274); SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)" § Syntax Elements, "UPSERT Statement (Data Manipulation)" § Syntax, § Description, "REPLACE Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)" § `<from_clause>`, § `<set_clause>`, § Examples, "MERGE INTO Statement (Data Manipulation)" § `<when_matched_clause>`, § `<when_not_matched_clause>`, "CREATE TABLE Statement (Data Definition)" § `<col_gen_as_ident>`, § `<col_calculated_field>`, § HIDDEN, "CREATE TRIGGER Statement (Data Definition)"; SAP HANA Cloud, the same topics
 
-§13.1 – §13.3 are the inserts into table variables, §13.4 those into tables.
+§13.1 – §13.3 are the inserts into table variables, §13.4 those into tables, §13.5 the values of `UPDATE` and `MERGE INTO`.
 
 A row added to a table variable must match its columns, like a row added to a table. `HANA-LINT-412` compares the values of an insert with the columns of the table variable when the typer knows them (§6.2, §6.4, §6.5): from a `TABLE (...)` declaration, a table type or `TABLE LIKE`, or from what binds the variable: a query, another table variable, or a `CALL` with an `OUT` table parameter. A literal that the column's type cannot hold is `HANA-LINT-408`'s, a literal that needs an implicit conversion `HANA-LINT-409`'s (§10.1).
 
@@ -1249,7 +1250,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 ### 13.3 `HANA-LINT-412` — Insert Does Not Fit the Table
 
 - **Trigger:** an insert of §13.2 into a table variable whose columns are known (§6.2, §6.4, §6.5), in one of the rows below.
-- **Severity:** `error`.
+- **Severity:** `error`; row 7 is a `warning`.
 
 | # | Finding | Span | Message |
 | :--- | :--- | :--- | :--- |
@@ -1259,6 +1260,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 | 4 | Fewer values | the value list | the same |
 | 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
 | 6 | Tables only (§13.4): a query that returns more or fewer columns than the table has, or than the column list names | the first `SELECT` of the query | `"app::orders" has 3 columns, and this query returns 2.` / `The column list names 2 columns, and this query returns 3.` |
+| 7 | `SET` only (§13.5): a column that one `SET` clause sets again | the second name | `Column weight is set twice in this SET clause: only one of the values can count.` |
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
@@ -1324,7 +1326,7 @@ REPLACE <table> [( <columns> )] { VALUES ( <values> ) | <query> }
 - **CDS entities.** Their columns have no certain order (§6.4), so they are checked only with a column list.
 - **Required columns.** A `NOT NULL` column without a default that the column list leaves out (287, `ERR_SQL_NOT_NULL`) is not reported: a `BEFORE INSERT` trigger may fill it, and the index holds no defaults. A `NULL` that the statement writes is `HANA-LINT-427`'s (§28).
 
-**Not reported:** `MERGE INTO`; a view without a column list; a value list with a missing `,` (`HANA-SYN-023`), an empty item or a client's placeholder (§11.5), or with a row variable among its values, and the same for a select list; a table whose name may be a table variable; routines with conditional compilation (§9.2), dynamic SQL.
+**Not reported:** a view without a column list; a value list with a missing `,` (`HANA-SYN-023`), an empty item or a client's placeholder (§11.5), or with a row variable among its values, and the same for a select list; the literal of a string with a placeholder in it (`'&zone'`), which SAP HANA HDBSQL replaces too; a table whose name may be a table variable; routines with conditional compilation (§9.2), dynamic SQL.
 
 ```sql
 -- Another file: COLUMN TABLE "app::orders" (id INTEGER, item NVARCHAR(3), created TIME)
@@ -1340,6 +1342,50 @@ INSERT INTO "app::log" VALUES (1, 'started', 2);                  -- HANA-LINT-4
 
 INSERT INTO "app::log" VALUES ('started');                        -- no finding: the database fills id
 INSERT INTO "other::missing" VALUES (1);                          -- no finding: the table is not known
+```
+
+### 13.5 Updates and Merges
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| `UPDATE` and the `WHEN MATCHED` branch of `MERGE INTO` set columns with `SET <column> = <expression>, ...` | "UPDATE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)" |
+| The `WHEN NOT MATCHED` branch of `MERGE INTO` inserts one row: `INSERT [( <columns> )] VALUES ( <values> )`. In the examples without a column list, the row has a value for every column | "MERGE INTO Statement (Data Manipulation)" |
+| `UPDATE ... FROM` `[XSC]` `[XSA]` `[HDI]`: the `FROM` clause names the changed table too, by its name or by an alias, and `UPDATE` may name that alias | "UPDATE Statement (Data Manipulation)" |
+
+| Written | Rows of §13.3 | Literals (`HANA-LINT-408` / `409`) |
+| :--- | :--- | :--- |
+| `INSERT [( <columns> )] VALUES ( <values> )` of `MERGE INTO` | 2 – 5, as for the `INSERT` of §13.4 | yes |
+| `SET` of `MERGE INTO` | 5, 7 | yes |
+| `SET` of `UPDATE`, also of a table variable | 5, 7 | yes |
+| `SET` of `UPDATE ... FROM` | 5, 7, when the changed table is certain | yes, then |
+
+- **Column of an assignment:** `c`, or `a.c` with the name or alias of the changed table. Its type is known when all columns of the table are (§16.2). Rows 2 – 4 with a column list and row 7 need no table.
+- **Row 5 in `SET`:** `Cannot set column due of PARCELS to a TIME value: it is declared as DATE. SAP HANA does not convert TIME to DATE.` The conversions are those of an insert.
+- **Changed table of `UPDATE ... FROM`:** when the name after `UPDATE` has no schema and is the alias of exactly one item of the `FROM` clause, the table of that item; else the table of the name. Not certain when the alias belongs to several items or to a subquery, or when an item is not read. The columns may carry the alias that the `FROM` clause gives the changed table.
+- **Aggregate functions** in a value of `UPDATE ... SET` are `HANA-LINT-420`'s (§21.2).
+
+**Read with care:**
+
+- **A column set twice.** The guides give 272 (`ERR_SQL_DPLC_COLUMN`) no statement, and no source shows it, or another error, for `SET` (`EXTERNAL_SOURCES.md` S22). SAP HANA may accept the statement, but one of the two values is lost. So row 7 is a `warning`.
+- **Too large a value.** An SAP Community question shows 274 (`ERR_SQL_INS_LARGE_VALUE`) for an `UPDATE ... SET` (S22). No source shows the codes for `MERGE INTO`; the values must fit the same columns.
+
+**Not reported:** `SET (<columns>) = (<query>)` and `SET (<query>)`; a column with more parts than `a.c` or another qualifier, also for row 7; the names of columns in the values, whose types are not compared; a column that is set by two branches of `MERGE INTO`; the cases that §13.4 does not check.
+
+```sql
+CREATE COLUMN TABLE parcels (id INTEGER PRIMARY KEY, zone NVARCHAR(2), weight TINYINT, due DATE);
+
+UPDATE parcels SET zone = 'north' WHERE id = 1;           -- HANA-LINT-408: 5 characters for NVARCHAR(2)
+UPDATE parcels SET due = CURRENT_TIME WHERE id = 1;       -- HANA-LINT-412: TIME does not convert to DATE
+UPDATE parcels SET weight = 1, weight = 2 WHERE id = 1;   -- HANA-LINT-412, a warning: weight is set twice
+UPDATE p SET p.weight = 300 FROM parcels AS p, arrivals AS a
+  WHERE p.id = a.id;                                      -- HANA-LINT-408: outside 0 to 255
+MERGE INTO parcels AS p USING arrivals AS a ON p.id = a.id
+  WHEN MATCHED THEN UPDATE SET p.weight = 'heavy'         -- HANA-LINT-408: no number
+  WHEN NOT MATCHED THEN INSERT (id, zone) VALUES (a.id);  -- HANA-LINT-412: 1 value for 2 columns
+
+UPDATE parcels SET zone = NULL, weight = weight + 1;      -- no finding
+UPDATE parcels SET (zone, weight) = (SELECT 'north', 1 FROM DUMMY);  -- no finding: a query is not compared
 ```
 
 ## 14. Table Type Names
@@ -1630,7 +1676,7 @@ A name counts as a column when it stands where an operand does: at the start of 
   - `GROUP BY`, `HAVING` and `ORDER BY` of the query; their subqueries are checked;
   - a name that two tables have, which `HANA-LINT-421` reports (§22);
   - `UPDATE ... FROM`, the branches of `MERGE INTO` but for the columns of the changed table, and the parts of a statement that §16.2 does not read;
-  - the column list of an insert into a table variable, and a column that a list names twice, which `HANA-LINT-412` checks (§13);
+  - the column list of an insert into a table variable, and a column that a list names twice, which `HANA-LINT-412` checks (§13), as it does one that a `SET` clause sets twice (§13.5);
   - a column of the changed table whose qualifier names neither the changed table nor its alias, or that has more parts than `a.c`;
   - a query with a bracket that does not close, a `WITH` clause that does not read, dynamic SQL, and routines with conditional compilation (§9.2).
 
@@ -2029,6 +2075,7 @@ SELECT c.id, (SELECT MAX(o.amount) + c.credit FROM orders AS o WHERE o.customer_
 **Read with care:**
 
 - **Codes.** The guides give the names of the codes and no statement that raises them. The messages of the rule name no code. By an SAP Community question, an unknown qualifier gives 260 (`EXTERNAL_SOURCES.md` S15), so 263 may stand for more than the rule reports.
+- **`SET`.** An SAP Community question shows 275 for a `SUM` in the `SET` of an `UPDATE ... FROM` (S22). `SET` computes one value for each changed row, so the rule takes it that no aggregate function may stand there. No source covers the branches of `MERGE INTO`, which are not checked.
 - **Nested aggregate functions.** 278 suggests that they need a `GROUP BY`, 279 that they are never allowed. An SAP Community question shows 279 for `SUM(COUNT(...))` without `GROUP BY`; no source shows a query with one. So one function inside another is reported only without `GROUP BY`; a third level is reported always, since both names rule it out.
 - **Set operators.** The guides state the equal number of columns for unions. They say nothing about `INTERSECT` and `EXCEPT`, which are not checked. No source names the code.
 - **`LATERAL`.** As in §16.1, a subquery in the `FROM` clause does not read the tables next to it without `LATERAL`.
@@ -2040,7 +2087,7 @@ The rule reads the queries and the statements that change a table as §16.2 does
 | Check | Place |
 | :--- | :--- |
 | Qualifier | `x.c` and `x.*` in the select list; `x.c` in `ON`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` (not after a set operation), and where §16.2 checks names in a statement that changes a table |
-| Aggregate function | `WHERE` and `ON`, also of `UPDATE`, `DELETE`, `UPSERT`, `REPLACE` and `MERGE INTO`; `GROUP BY` |
+| Aggregate function | `WHERE` and `ON`, also of `UPDATE`, `DELETE`, `UPSERT`, `REPLACE` and `MERGE INTO`; `GROUP BY`; the values of `UPDATE ... SET`, also with a `FROM` clause |
 | Nested aggregate function | select list, `HAVING`, `ORDER BY` |
 | Position | each item of the query's `ORDER BY` that is an integer and nothing else but `COLLATE`, `ASC`, `DESC` or `NULLS` |
 | Union | each query after `UNION [ALL]`, against the first query of the set operation |
@@ -2071,6 +2118,7 @@ Table variables have neither associations nor documents and count as known.
 | Qualifier of a table next to a subquery | `C stands next to this subquery in the FROM clause. A subquery reads the tables next to it only after LATERAL.` | the qualifier |
 | `WHERE` of a query | `'SUM' cannot stand in WHERE, which picks the rows before they are grouped. A condition on a group belongs in HAVING.` | the function name |
 | `WHERE` of a statement that changes a table | `'SUM' cannot stand in WHERE, which picks single rows. Compute the value in a subquery.` | the function name |
+| `SET` of `UPDATE` | `'SUM' cannot stand in SET, which computes a value for each row. Compute the value in a subquery.` | the function name |
 | `ON` | `'SUM' cannot stand in an ON condition, which matches single rows. Compute the value in a subquery.` | the function name |
 | `GROUP BY` | `'SUM' cannot stand in GROUP BY, which forms the groups that aggregate functions read.` | the function name |
 | Nested | `'SUM' stands inside the aggregate function 'MAX'. Compute the inner value in a subquery.` | the inner function name |
@@ -2086,7 +2134,7 @@ Table variables have neither associations nor documents and count as known.
   - the name of a table that has an alias (`SELECT orders.id FROM orders AS o`): the guides do not say whether it may still be used;
   - names in a query whose `FROM` clause holds an item that is not read (`workspace-index.md` §3.8), and in a subquery of a statement whose tables are not read;
   - a `SELECT` whose clauses do not read: the next statement follows without a `;`, a `BY` follows neither `GROUP` nor `ORDER`, or the query groups by `GROUP CLUSTER BY`; a condition in which two operands follow each other without an operator (`WHERE a = 1 HAVNG SUM(b) > 1`);
-  - window functions in `WHERE`, `ON` or `GROUP BY`; aggregate functions in the values of `UPDATE ... SET` and in the branches of `MERGE INTO`;
+  - window functions in `WHERE`, `ON`, `GROUP BY` or `SET`; aggregate functions in the branches of `MERGE INTO` and in the `WHERE` of `UPDATE ... FROM`;
   - a position in the `ORDER BY` of a window or an aggregate function, and a number in `GROUP BY` (§20.1);
   - the column list of a `WITH` query or of an alias, for whose length the guides state no rule;
   - a view with `WITH ASSOCIATIONS`, whose select list may name associations; CDS views; dynamic SQL that is no static string; routines with conditional compilation (§9.2).

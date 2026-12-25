@@ -1,7 +1,8 @@
 /**
  * `HANA-LINT-412` for `INSERT`, `UPSERT` and `REPLACE` of a table, with the literal values of these statements as targets
  * of `HANA-LINT-408` / `409` (`docs/specs/diagnostics/type-rules.md` §13.4), and the `generated` columns of the index
- * (`docs/specs/diagnostics/workspace-index.md` §2.1). Inserts into table variables are in `test/insert-rules.test.ts`.
+ * (`docs/specs/diagnostics/workspace-index.md` §2.1). Inserts into table variables are in `test/insert-rules.test.ts`,
+ * `UPDATE` and `MERGE INTO` in `test/table-update-rules.test.ts`.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -176,7 +177,7 @@ test('HANA-LINT-412: tables that the script creates', () => {
   }
 });
 
-test('HANA-LINT-412: unfinished statements, placeholders, row variables and other statements are silent', () => {
+test('HANA-LINT-412: unfinished statements, placeholders, row variables and dynamic SQL are silent', () => {
   silent([
     'INSERT INTO stock',
     'INSERT INTO stock (',
@@ -197,9 +198,9 @@ test('HANA-LINT-412: unfinished statements, placeholders, row variables and othe
     'INSERT INTO stock (id, qty) SELECT 1 2 FROM dummy;',
     'INSERT INTO stock VALUES (&row);',
     'INSERT INTO stock (&names) VALUES (1, 2);',
+    "INSERT INTO \"app::orders\" (id, item) VALUES ('&&id', '&item');",
     'INSERT INTO stock (id, qty) SELECT &items FROM "app::orders";',
     'INSERT INTO docs VALUES ({"a": 1, "b": 2});',
-    'MERGE INTO stock s USING "app::orders" o ON s.id = o.id WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (1);',
     'DO BEGIN\n  DECLARE lr ROW LIKE stock;\n  INSERT INTO stock VALUES (:lr);\nEND;',
     // a table variable without the colon
     'DO BEGIN\n  DECLARE stock TABLE (a INTEGER);\n  INSERT INTO stock VALUES (1);\nEND;',
