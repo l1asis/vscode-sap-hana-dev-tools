@@ -47,6 +47,10 @@ const assignment = (i) => `  lt_step_${i + 1} = SELECT a.id, b.amount FROM order
   IF :lv_count > ${i} THEN lv_count = :lv_count + 1; END IF;
 `;
 
+const calls = (i) => `  lt_due_${i} = SELECT id, ADD_DAYS(order_date, :lv_days) AS due FROM orders WHERE region = UPPER(:lv_region);
+  lv_day_${i} = ADD_DAYS(:lv_day, :lv_days);
+`;
+
 const cdsEntities = (i) => `  entity Order_${i} {
     key id : Integer;
     customer : Association to Customer_${i};
@@ -76,7 +80,10 @@ const jsFunction = (i) => `function load_${i}(conn, region) {
 }
 `;
 
-/** The kinds of generated files: the language, the text of `n` units, and the largest size in KB where it is limited. */
+/**
+ * The kinds of generated files: the language, the text of `n` units, the largest size in KB where it is limited, and the
+ * text that the cursor stands in, where it matters.
+ */
 const KINDS = {
   procedures: { languageId: 'hanasql', text: (n) => units(n, '\n', procedure) },
   script: { languageId: 'hanasql', text: (n) => units(n, '\n', script) },
@@ -88,6 +95,12 @@ const KINDS = {
     languageId: 'hdbprocedure',
     text: (n) =>
       `PROCEDURE "app::big" (OUT ov INTEGER) LANGUAGE SQLSCRIPT AS\nBEGIN\n  DECLARE lv_count INTEGER = 0;\n  lt_step_0 = SELECT id, amount FROM orders;\n${units(n, '', assignment)}  ov = :lv_count;\nEND`,
+  },
+  calls: {
+    languageId: 'hanasql',
+    cursor: 'ADD_DAYS(',
+    text: (n) =>
+      `CREATE COLUMN TABLE orders (id INTEGER, region NVARCHAR(10), order_date DATE);\nCREATE PROCEDURE due_dates (IN lv_days INTEGER, IN lv_region NVARCHAR(10)) AS\nBEGIN\n  DECLARE lv_day DATE = CURRENT_DATE;\n${units(n, '', (i) => `  DECLARE lv_day_${i} DATE;\n`)}${units(n, '', calls)}END;\n`,
   },
   columns: {
     languageId: 'hanasql',
@@ -140,6 +153,14 @@ function generate(kind, kb) {
   const { text } = KINDS[kind];
   const unit = (text(1200).length - text(200).length) / 1000;
   return text(Math.max(1, Math.round((kb * 1024) / unit)));
+}
+
+/** The cursor position in the middle of a generated file: in the next `cursor` of its kind, when it has one. */
+function middleOf(kind, text) {
+  const middle = text.length >> 1;
+  const { cursor } = KINDS[kind];
+  const next = cursor ? text.indexOf(cursor, middle) : -1;
+  return next < 0 ? middle : next + 1;
 }
 
 // ---- files -----------------------------------------------------------------------------------------------------------
@@ -207,4 +228,4 @@ function describe({ name, text }, edit) {
   return `${name}, ${edit.kind === 'cut' ? `cut off after ${token}` : `${token} ${edit.kind}d`} at ${at}`;
 }
 
-module.exports = { ROOT, KINDS, generate, readSources, editedText, describe };
+module.exports = { ROOT, KINDS, generate, middleOf, readSources, editedText, describe };

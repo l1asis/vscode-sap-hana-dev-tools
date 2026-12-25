@@ -27309,7 +27309,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "description": "Months to add; negative values go back."
       }
     ],
-    "returnType": "DATE",
+    "returnType": "type of <date>",
     "description": "Shifts a date by a number of months; the day is clamped to the end of a shorter month."
   },
   {
@@ -27342,7 +27342,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "description": "Months to add; negative values go back."
       }
     ],
-    "returnType": "DATE",
+    "returnType": "type of <date>",
     "description": "Like ADD_MONTHS, but a month-end input always yields the month-end of the target month."
   },
   {
@@ -31720,7 +31720,8 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "description": ""
       }
     ],
-    "returnType": "type of <expression1>",
+    "returnType": "type of <expression1> or <expression2>",
+    "returnDescription": "When the types differ, the one of higher precedence.",
     "description": "`<expression1>` unless it is NULL, else `<expression2>`."
   },
   {
@@ -33176,7 +33177,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "description": "OVER clause."
       }
     ],
-    "returnType": "type of <expression>",
+    "returnType": "type of <expression> / 2",
     "description": "Median of a numeric expression."
   },
   {
@@ -33278,7 +33279,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "description": "OVER clause."
       }
     ],
-    "returnType": "numeric (by input type)",
+    "returnType": "type of <expression>",
     "description": "Smallest value."
   },
   {

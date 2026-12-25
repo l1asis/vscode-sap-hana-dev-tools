@@ -276,10 +276,8 @@ test('expressions: built-in functions by their catalog return type', () => {
   assert.equal(expr('CURRENT_TIMESTAMP'), 'TIMESTAMP');
   assert.equal(expr('current_timestamp(3)'), 'TIMESTAMP');
   assert.equal(expr("ADD_DAYS(DATE'2024-01-31', 1)"), 'DATE', 'type of <date>');
-  assert.equal(expr("UPPER(N'abc')"), 'NVARCHAR(3)', 'type of <string>');
-  assert.equal(expr("IFNULL(CAST(NULL AS DATE), '2024-01-31')"), 'DATE', 'type of <expression1>');
-  assert.equal(expr('IFNULL(NULL, 1)'), 'unknown');
-  assert.equal(expr("SUBSTRING('abcdef', 1, 3)"), 'VARCHAR(6)');
+  assert.equal(expr("UPPER(N'abc')"), 'NVARCHAR', 'type of <string>, no length');
+  assert.equal(expr("SUBSTRING('abcdef', 1, 3)"), 'VARCHAR');
   assert.equal(expr('MEMBER_AT(ARRAY(1.5, 2.5), 1)'), 'numeric', 'element type of <array_or_vector>');
   assert.equal(expr('MEMBER_AT(1, 1)'), 'unknown');
   assert.equal(expr('COUNT(*) OVER (PARTITION BY a)'), 'BIGINT');
@@ -290,6 +288,43 @@ test('expressions: built-in functions by their catalog return type', () => {
   assert.equal(expr('app.my_func(1)'), 'unknown');
   assert.equal(expr("SQLSCRIPT_STRING:SPLIT_TO_TABLE('a,b', ',')"), 'unknown');
   assert.equal(expr('LENGTH'), 'unknown', 'a function that takes arguments, without them');
+});
+
+test('expressions: the result of a function takes the type of an argument only when it is certain', () => {
+  // converted first
+  for (const text of ["ADD_DAYS('2024-01-31', 1)", 'LEFT(CURRENT_DATE, 4)', 'UPPER(TO_INTEGER(1))', "ABS('5')", 'UPPER(ARRAY(N\'a\'))']) {
+    assert.equal(expr(text), 'unknown', text);
+  }
+  assert.equal(expr('ADD_MONTHS(CURRENT_TIMESTAMP, 1)'), 'TIMESTAMP');
+  assert.equal(expr('BITAND(TO_INTEGER(1), 2)'), 'INTEGER');
+  // a length or dimension may change, a precision does not
+  assert.equal(expr("LPAD(CAST('a' AS NVARCHAR(3)), 10)"), 'NVARCHAR');
+  assert.equal(expr('SUBVECTOR(CAST(:a AS REAL_VECTOR(3)), 1, 2)'), 'REAL_VECTOR');
+  assert.equal(expr('ABS(CAST(1 AS DECIMAL(5, 2)))'), 'DECIMAL(5, 2)');
+  // an optional group before the argument
+  assert.equal(expr('MAX(TO_DATE(:a))'), 'DATE');
+  assert.equal(expr('MIN(TO_DATE(:a)) OVER (PARTITION BY :b)'), 'DATE');
+  assert.equal(expr('MAX(DISTINCT TO_DATE(:a))'), 'unknown');
+  assert.equal(expr("TRIM(N'a')"), 'NVARCHAR');
+  assert.equal(expr("TRIM(LEADING 'x' FROM N'a')"), 'unknown');
+  // one of several values
+  assert.equal(expr("MAP(1, 2, N'a')"), 'NVARCHAR');
+  assert.equal(expr("MAP(1, 2, N'a', 'b')"), 'unknown');
+  assert.equal(expr("MAP(1, 2, N'a', 3, 4)"), 'unknown');
+  assert.equal(expr('MEDIAN(TO_INTEGER(:a))'), 'unknown', 'type of <expression> / 2');
+});
+
+test('expressions: IFNULL has the type of higher precedence', () => {
+  assert.equal(expr("IFNULL(CAST(NULL AS DATE), '2024-01-31')"), 'DATE');
+  assert.equal(expr("IFNULL('2024-01-31', CURRENT_TIMESTAMP)"), 'TIMESTAMP');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), TO_DOUBLE(1))'), 'DOUBLE');
+  assert.equal(expr('IFNULL(CAST(1 AS DECIMAL(5, 2)), CAST(1 AS DECIMAL(5, 2)))'), 'DECIMAL(5, 2)');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), CAST(1 AS DECIMAL(5, 2)))'), 'numeric', 'the precision is not known');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), 1)'), 'numeric');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), NULL)'), 'INTEGER');
+  assert.equal(expr('IFNULL(NULL, NULL)'), 'unknown');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), :a)'), 'unknown');
+  assert.equal(expr("IFNULL('a', N'b')", { platforms: ['hdi'] }), 'NVARCHAR');
 });
 
 test('expressions: conditions and unknown operands are unknown', () => {

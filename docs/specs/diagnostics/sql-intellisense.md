@@ -305,7 +305,7 @@ The card of a word that belongs to a block has a line with the start of the bloc
 | `platforms` | yes | Platforms whose reference documents the function: Platform references → `[XSC]` `[XSA]` `[HDI]`, Cloud references → `[CLOUD]`. |
 | `signatures` | yes | Every documented form, as in the reference, brackets balanced. Never a `NAME(...)` placeholder. |
 | `params` | no | `{ name, type?, optional?, keyword?, accepts?, description }` per argument. `keyword` marks a clause argument (`SOURCE`, `START WHERE`, `AS`, `FROM`, `RETURNING`, `ON EMPTY`); its value is the clause text as written in the signature. `description` may be empty when the name says enough. `type` lists what the argument may be, the alternatives separated by `,` or `or` (`BIGINT, INTEGER or DOUBLE`); `TABLE` and `ARRAY` mark an argument that is a table variable or an array. `accepts`: the same as a list of type names, families, `TABLE`, `ARRAY` or `any` (`SPEC_RULES.md` §C.1), required for every argument of a `SYS` function, aggregate or window function and read by `HANA-LINT-407` and `411` (`type-rules.md` §9.3, §12); hover and signature help show `type`. |
-| `returnType` | yes | A data type (`BIGINT`, `ST_Point`, `TABLE`), a dependent type (`type of <string>`, `<data_type>`, `numeric (by input type)`), or a short rule (`CHAR(9), or INTEGER with a pattern`). Never a union guessed from the category. |
+| `returnType` | yes | A data type (`BIGINT`, `ST_Point`, `TABLE`), a dependent type (`type of <string>`, `type of <expression1> or <expression2>`, `<data_type>`, `numeric (by input type)`; the type checks read the first two, `type-rules.md` §8.4), or a short rule (`CHAR(9), or INTEGER with a pattern`). Never a union guessed from the category. |
 | `returnDescription` | no | Result details: output columns of table functions (`Columns: ...`), the input → result type mapping of aggregates (`By input type: ...`), or a short note such as `NULL for an empty geometry`. Omitted when the return type says enough. |
 | `description` | yes | One short statement in our own words of what the function returns or does, without platform badges. Never a sentence copied from the reference. |
 | `source` | no | Chapter cited as `<guide>/<file>.md § <heading>`. |
@@ -321,6 +321,8 @@ Functions not documented by any SAP HANA reference are not cataloged. GraphScrip
 ### 6.2 Hover card
 
 ````text
+<types of the call, §6.6>
+
 ```sql
 <signature 1> -> <returnType>
 <signature 2> -> <returnType>
@@ -368,6 +370,29 @@ Category `graphscript-body` (`region: "graph-body"`) holds the GraphScript built
 - **Signature help:** inside a graph body the call name resolves in the category first, then globally.
 - **Completion:** not offered from the category. The words are already offered as keywords, data types or SQL functions, and a second item with the same label would only differ in the inserted parentheses.
 - **Formatter:** the category is not in `FUNCTIONS`. `INTEGER(:x)` keeps the data type case and `SOURCE(:e)` stays as written.
+
+### 6.6 The Types of a Call `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: `type-rules.md` §6 – §8, §12.1
+
+On the name of a function that is called, the card starts with a block that shows the call with the types of its arguments and of its result:
+
+| Code | Block |
+| :--- | :--- |
+| `ADD_DAYS(order_date, 5)` | `ADD_DAYS(order_date DATE, 5) -> DATE` |
+| `SUM(DISTINCT o.amount)` | `SUM(DISTINCT o.amount DECIMAL(15, 2))`: the type of the result is not known |
+| `CAST(:lv_text AS DATE)` | `CAST(:lv_text NVARCHAR(10) AS DATE) -> DATE` |
+| `EXTRACT(YEAR FROM order_date)` | `EXTRACT(YEAR FROM order_date DATE) -> INTEGER` |
+| `"app::net_price"(amount, rate => :lv_rate)` | `"app::net_price"(amount DECIMAL(15, 2), rate => :lv_rate DECIMAL(5, 2)) -> DECIMAL(15, 2)` |
+| `LENGTH('abc')` | no block: the general signature says the same |
+
+- **Same types as the checks:** each type is the one that `typeOfRange` gives (`type-rules.md` §8), with the target platforms and the index of the diagnostics. A call that reads a variable with an uncertain declaration has no block (`type-rules.md` §9.2: a name declared twice, conditional compilation).
+- **Without a type:** a literal, which shows its type itself; `NULL`; a type of which only the family is known (`amount + 1`); a table, row or cursor; what follows `AS`, `RETURNING` and `ORDER BY`; the name of a named argument. A result without a type has no `->`.
+- **No block** when no argument has a type and the result has none or that of the general signature; when the call is not complete; in completion and signature help.
+- **Functions:** built-in functions, constructors (`NEW ST_Point(...)`), spatial methods without what is before the `.`, members of the built-in libraries, and the functions of the workspace where they have a card (`workspace-index.md` §6.4), whose names keep their schema. Not the built-ins of GraphScript bodies (§6.5).
+- **Layout:** the source text of each argument without comments, with runs of whitespace collapsed, cut to 40 characters with `…`. A call of more than 80 characters has one argument per line. After ten arguments, `…` stands for the others.
+- **Code:** `callTypesAt(text, nameEnd, options)` in `src/sql/call-types.ts`.
+- **Tests:** `test/call-types-hover.test.ts`; `npm run perf -- scale --kind calls --operation hover` measures the card on a call in the middle of a long procedure.
 
 ---
 

@@ -786,20 +786,60 @@ class Typer {
     if (!fn) return UNKNOWN_TYPE;
     const fixed = catalogReturnType(fn.returnType);
     if (fixed) return fixed;
-    // `type of <x>` / `element type of <x>`: the type of the argument in the place of <x>.
+    /** The type of the argument in the place of `<param>`, when the function takes it without a conversion. */
+    const argument = (param: string): SqlType => {
+      const index = argumentIndex(fn.signatures, param);
+      if (index === undefined || index >= args.length) return UNKNOWN_TYPE;
+      // `MAP(..., <result> [, <search_value>, <result> [...]])`: one of several values is the result
+      const repeats = fn.signatures.some((sig) => sig.split(`<${param}>`).length > 2);
+      if (repeats && index < args.length - 1) return UNKNOWN_TYPE;
+      const type = withoutLiteral(this.type(args[index][0], args[index][1]));
+      return isAccepted(type, fn.params?.find((p) => p.name === param)?.accepts) ? type : UNKNOWN_TYPE;
+    };
+    // `type of <x> or <y>`: the type of higher precedence
+    const either = /^type of <([a-z0-9_]+)> or <([a-z0-9_]+)>$/.exec(fn.returnType);
+    if (either) return withoutSize(this.higher(argument(either[1]), argument(either[2])));
+    // `type of <x>` / `element type of <x>`
     const m = /^(element )?type of <([a-z0-9_]+)>$/.exec(fn.returnType);
     if (!m) return UNKNOWN_TYPE;
-    const index = argumentIndex(fn.signatures, m[2]);
-    if (index === undefined || index >= args.length) return UNKNOWN_TYPE;
-    const arg = withoutLiteral(this.type(args[index][0], args[index][1]));
+    const arg = argument(m[2]);
     if (m[1]) return arg.kind === 'array' ? arg.element : UNKNOWN_TYPE;
-    return arg.kind === 'null' ? UNKNOWN_TYPE : arg;
+    return withoutSize(arg);
+  }
+
+  /** The type of a value that is one of two: their common type (§8.5), else the one of higher precedence (§7.4). */
+  private higher(left: SqlType, right: SqlType): SqlType {
+    const common = commonType([left, right]);
+    if (left.kind !== 'scalar' || right.kind !== 'scalar' || !left.name || !right.name || left.name === right.name) return common;
+    const winner = higherPrecedence(left, right, this.platforms);
+    if (!winner) return common;
+    // A fixed-point DECIMAL that wins over another type takes a precision the guides do not give.
+    return { kind: 'scalar', family: winner.family, ...(winner.precision === undefined ? { name: winner.name } : {}) };
   }
 }
 
 /**
+ * The type of a function result that is taken from an argument (§8.4): without a length or dimension, which the function
+ * may change (`LPAD`, `REPLACE`, `SUBVECTOR`). `NULL` gives no type.
+ */
+function withoutSize(t: SqlType): SqlType {
+  if (t.kind === 'null') return UNKNOWN_TYPE;
+  if (t.kind !== 'scalar') return t;
+  const { length: _length, dimension: _dimension, ...rest } = t;
+  return rest;
+}
+
+/** `false` for an argument that SAP HANA converts first: `accepts` (§12.1) has neither its type nor its family. */
+function isAccepted(t: SqlType, accepts: readonly string[] | undefined): boolean {
+  if (!accepts || accepts.includes('any') || t.kind === 'null') return true;
+  if (t.kind === 'scalar') return accepts.includes(t.family) || (t.name !== undefined && accepts.some((a) => dataType(a)?.name === t.name));
+  return accepts.includes(t.kind.toUpperCase());
+}
+
+/**
  * The argument position of `<param>` in every signature that names it, when they agree and nothing before it is an
- * alternative (`|`, `{`); `undefined` otherwise.
+ * alternative (`|`, `{`); `undefined` otherwise. An optional group at the start (`[ALL | DISTINCT]`) does not count: with
+ * its words, the argument is no expression and has no type.
  */
 function argumentIndex(signatures: readonly string[], param: string): number | undefined {
   let index: number | undefined;
@@ -807,7 +847,7 @@ function argumentIndex(signatures: readonly string[], param: string): number | u
     const open = sig.indexOf('(');
     const at = sig.indexOf(`<${param}>`, open);
     if (open < 0 || at < 0) continue;
-    const before = sig.slice(open + 1, at);
+    const before = sig.slice(open + 1, at).replace(/^\[(?:[^[\],]|\[[^[\]]*\])*\]/, '');
     if (/[|{]/.test(before)) return undefined;
     let depth = 0;
     let commas = 0;
