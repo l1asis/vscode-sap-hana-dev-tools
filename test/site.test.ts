@@ -3,6 +3,7 @@
  *
  * - headings get the anchors that GitHub gives them, so a link leads to the same section on both;
  * - the sidebar has every page of the guide, in the groups and the order of its index;
+ * - images have their size, so a link to a heading below one ends at the heading;
  * - links to other files of the repository lead to GitHub, and a link to a missing file stops the build;
  * - the site and its setup are not part of the extension package.
  */
@@ -19,6 +20,7 @@ interface Site {
   githubSlug(heading: string): string;
   guideGroups(index?: string): { text: string; pages: { text: string; file: string; description: string }[] }[];
   siteLink(href: string, file: string, ref: string): string;
+  imageSizes(md: unknown): void;
   grammars(): { name: string; aliases: string[]; scopeName: string }[];
   deadLinks(dir: string, base: string): string[];
 }
@@ -64,6 +66,19 @@ test('site: links lead to pages of the site or to GitHub', async () => {
   assert.throws(() => link('none.md'), /Dead link .*none\.md/);
   assert.throws(() => link('../specs/none.md'), /Dead link/);
   assert.throws(() => link('../../../outside.md'), /Dead link/);
+});
+
+test('site: images of the guide get their size', async () => {
+  const { imageSizes } = await site();
+  const sizeOf = (src: string): Record<string, string> => {
+    const attrs: Record<string, string> = { src };
+    const image = { type: 'image', attrGet: (name: string) => attrs[name], attrSet: (name: string, value: string) => { attrs[name] = value; } };
+    const state = { env: { path: path.join(GUIDE, 'README.md') }, tokens: [{ children: null }, { children: [{ type: 'text' }, image] }] };
+    imageSizes({ core: { ruler: { push: (_name: string, rule: (s: typeof state) => void) => rule(state) } } });
+    return attrs;
+  };
+  assert.deepEqual(sizeOf('../media/demo.gif'), { src: '../media/demo.gif', width: '1200', height: '750' });
+  assert.deepEqual(sizeOf('https://example.com/a.gif'), { src: 'https://example.com/a.gif' });
 });
 
 test('site: the build finds links to missing pages and headings', async (t) => {
