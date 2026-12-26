@@ -192,7 +192,7 @@ Renamed or HDI-unsupported XS Classic suffixes (`.searchruleset`, `.hdbtablefunc
 
 ## Roadmap & Feedback
 
-Coming next: live connections to SAP HANA, `_SYS_REPO` / HDI activation from the editor, and a command-line analyzer for CI. See [ROADMAP.md](./ROADMAP.md) for the full plan.
+Coming next: a live connection to SAP HANA, to activate XS Classic files and deploy to HDI from the editor, browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 
