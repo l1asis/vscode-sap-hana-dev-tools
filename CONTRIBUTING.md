@@ -106,6 +106,22 @@ npm run perf -- fuzz
 
 * `.vscodeignore` is an allow list: the VSIX holds only the files it names (`out/src/`, `syntaxes/`, `resources/`, `snippets/`, `images/`, the language configurations and the TypeScript server plugin). A new runtime file ships only once it is listed there.
 
+## User Guide Website
+
+The [website of the user guide](https://l1asis.github.io/vscode-sap-hana-dev-tools/) is built from `docs/guide/` with VitePress. Its setup and dependencies are in `site/` and are not part of the extension. To preview it:
+
+```bash
+cd site
+npm ci
+npm run dev
+```
+
+* `npm run dev` shows your edits at once. Its warnings about `optimizeDeps` and `@localSearchIndex` are harmless. `npm run build` builds the site as it is published and fails on links that lead to no page or heading. `npm run preview` then serves the result.
+* The Markdown files are the only source, and they must read the same on GitHub. Write relative links and no components of VitePress. Links to other files of the repository, such as the specs, lead to GitHub on the site.
+* The sidebar is read from the tables in `docs/guide/README.md`: each heading is a group, and each row a page. A new page appears in the sidebar once it has a row there.
+* Code blocks take the colors of the grammars in `syntaxes/`. Use `sql` for SQL and SQLScript, and the language of the file type for other artifacts, such as `hdbtable`.
+* A pull request that changes the guide or the site builds it (`.github/workflows/site.yml`). A release publishes it. To publish corrections in between, run the workflow **User Guide Website** on `main`.
+
 ## README Demo GIF
 
 `docs/media/demo.gif` is recorded by a script, so record it again when a change alters what it shows. The script needs x64 Linux or WSL and a packaged extension:
