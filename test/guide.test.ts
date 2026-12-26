@@ -13,12 +13,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
 import { headingAnchors, linesOutsideFences } from './helpers/markdown';
+import { WEBSITE, brokenWebsiteLinks, pageFile, websiteLinks } from './helpers/website';
 
 const GUIDE = path.join(REPO_ROOT, 'docs', 'guide');
 const README = path.join(REPO_ROOT, 'README.md');
 const ROADMAP = path.join(REPO_ROOT, 'ROADMAP.md');
-/** The website of the guide (site/): its start page is the index of the guide, and `guide/<page>` the file `<page>.md`. */
-const WEBSITE = 'https://l1asis.github.io/vscode-sap-hana-dev-tools';
 const guidePages = (): string[] => fs.readdirSync(GUIDE).filter((f) => f.endsWith('.md')).map((f) => path.join(GUIDE, f));
 const documents = (): string[] => [README, ROADMAP, ...guidePages()];
 const read = (file: string): string => fs.readFileSync(file, 'utf8');
@@ -63,28 +62,6 @@ export const brokenLinks = (markdown: string, dir: string): string[] => {
   }
   return broken;
 };
-
-/** The links to the website of the guide, with their lines. */
-const websiteLinks = (markdown: string): { target: string; line: number }[] =>
-  linesOutsideFences(markdown).flatMap((source, i) =>
-    source.split(WEBSITE).slice(1).map((rest) => ({ target: /^[^\s)>"]*/.exec(rest)![0], line: i + 1 })));
-
-/** The file of the guide that a page of the website is built from. */
-const pageFile = (page: string): string | undefined => {
-  if (page === '/') return path.join(GUIDE, 'README.md');
-  const name = /^\/guide\/([\w-]+)$/.exec(page)?.[1];
-  const file = path.join(GUIDE, `${name}.md`);
-  return name && name !== 'README' && existsExactly(file) ? file : undefined;
-};
-
-/** What is wrong with the links of `markdown` to the website. */
-export const brokenWebsiteLinks = (markdown: string): string[] =>
-  websiteLinks(markdown).flatMap(({ target, line }) => {
-    const [page, anchor] = target.split('#').map(decodeURIComponent);
-    const file = pageFile(page);
-    if (!file) return [`line ${line}: no page ${target}`];
-    return anchor === undefined || headingAnchors(read(file)).has(anchor) ? [] : [`line ${line}: no heading ${target}`];
-  });
 
 interface Contributes {
   commands: { title: string }[];

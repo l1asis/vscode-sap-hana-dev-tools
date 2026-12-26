@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
-import { linesOutsideFences } from './helpers/markdown';
+import { countWords, linesOutsideFences } from './helpers/markdown';
 
 interface Limits {
   /** The most words of the whole file. */
@@ -24,9 +24,6 @@ const LIMITS: Record<string, Limits> = {
   'ROADMAP.md': { total: 1000, line: 60 },
 };
 const ADVICE = 'Move details to the user guide (docs/guide/) or shorten the text. AGENTS.md §8 says when a limit may grow.';
-
-/** The parts between white space that have a letter or digit, so table borders, list marks and dashes are no words. */
-export const countWords = (text: string): number => text.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part)).length;
 
 /** For each line, whether it is in the section with this heading, its subsections included. */
 const inSection = (markdown: string, title: string): boolean[] => {

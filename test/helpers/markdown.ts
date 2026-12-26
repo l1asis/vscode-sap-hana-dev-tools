@@ -1,4 +1,4 @@
-/** Reads Markdown as GitHub does, for the tests of the user guide and its website. */
+/** Reads Markdown as GitHub does, for the tests of the documents, the user guide and its website. */
 
 /** The lines outside fenced code blocks; the others are empty, so line numbers stay. */
 export const linesOutsideFences = (markdown: string): string[] => {
@@ -29,3 +29,6 @@ export const headingAnchors = (markdown: string): Set<string> => {
   }
   return anchors;
 };
+
+/** The parts between white space that have a letter or digit, so table borders, list marks and dashes are no words. */
+export const countWords = (text: string): number => text.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part)).length;
