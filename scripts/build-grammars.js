@@ -1120,6 +1120,32 @@ write('hanasql-syntax', {
 });
 
 // ---------------------------------------------------------------------------
+// Syntax lines on the hover cards of CDS, OData services and Classic roles, with `<name>` for a part to fill in
+// docs/specs/diagnostics/sql-intellisense.md §2.15
+// ---------------------------------------------------------------------------
+write('hana-artifact-syntax', {
+  name: 'SAP HANA Artifact Syntax Notation',
+  scopeName: 'source.hana-artifact-syntax',
+  patterns: [
+    { include: '#placeholder' },
+    { name: 'string.quoted.double.hana-artifact-syntax', begin: '"', end: '"', patterns: [{ include: '#placeholder' }] },
+    { name: 'string.quoted.single.hana-artifact-syntax', begin: "'", end: "'", patterns: [{ include: '#placeholder' }] },
+    { name: 'entity.name.tag.annotation.hana-artifact-syntax', match: R(/@[A-Za-z_][\w.]*/) },
+    { name: 'constant.language.enum.hana-artifact-syntax', match: R(/#[A-Za-z_]\w*/) },
+    { name: 'variable.language.hana-artifact-syntax', match: R(/\$[A-Za-z_]\w*/) },
+    { name: 'constant.language.hana-artifact-syntax', match: R(/\b(?:true|false)\b/) },
+    { name: 'constant.numeric.hana-artifact-syntax', match: R(/(?<![\w.])\d+(?:\.\d+)?(?![\w])/) },
+    { name: 'keyword.operator.hana-artifact-syntax', match: R(/[=<>*+-]=?/) },
+    { name: 'punctuation.separator.hana-artifact-syntax', match: R(/[{}()\[\],;:.]/) },
+    // a privilege of a package is one name: `REPO.READ`
+    { name: 'keyword.other.hana-artifact-syntax', match: R(/[A-Za-z_][\w-]*(?:\.[A-Z][A-Z_]*)?/) },
+  ],
+  repository: {
+    placeholder: { name: 'variable.parameter.placeholder.hana-artifact-syntax', match: R(/<[A-Za-z][^<>\n=]*>/) },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // XS Classic procedure template (.proceduretemplate): SQLScript with `<Parameter>` placeholders
 // docs/specs/artifacts/artifact-registry.md §3.2
 // ---------------------------------------------------------------------------

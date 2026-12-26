@@ -48,6 +48,7 @@ import { OBJECT_SITE_LANGUAGES, XSJS_LANGUAGES } from './object-sites';
 import { ARTIFACT_OBJECT_LANGUAGES, artifactCompletions, artifactDefinitions, artifactHover } from './artifact-objects';
 import { systemViewReader } from './object-intellisense';
 import { currentXsjsMode } from '../xsjs/mode';
+import { getKeywordCard, KEYWORD_CARD_LANGUAGES } from './keyword-cards';
 import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost, openFile } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
@@ -73,6 +74,11 @@ export const SQLSCRIPT_SYMBOL_LANGUAGES: readonly string[] = [
 
 export const ALL_INTELLISENSE_LANGUAGES: readonly string[] = [
   ...new Set([...SQL_LANGUAGE_SET, ...ARTIFACT_INTELLISENSE_LANGUAGES]),
+];
+
+/** The languages of the hover provider: also those with cards for their keywords, but without completion of them. */
+const HOVER_LANGUAGES: readonly string[] = [
+  ...new Set([...ALL_INTELLISENSE_LANGUAGES, ...KEYWORD_CARD_LANGUAGES]),
 ];
 
 function isSqlIntelliSenseEnabled(): boolean {
@@ -205,7 +211,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
         ? getArtifactHover(document.languageId, text, offset)
         : SQL_LANGUAGE_SET.has(document.languageId)
           ? getSqlHover(text, offset, { ...readSqlOptions(document), keywordUses: keywordUsesOf(document) })
-          : null;
+          : getKeywordCard(document.languageId, text, offset);
       if (!hover) return undefined;
       const range = new vscode.Range(
         document.positionAt(hover.start),
@@ -247,7 +253,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
 
   return [
     vscode.languages.registerCompletionItemProvider(allSelector, completionProvider, '.', ':', '"', '=', "'"),
-    vscode.languages.registerHoverProvider(allSelector, hoverProvider),
+    vscode.languages.registerHoverProvider(HOVER_LANGUAGES.map((language) => ({ language })), hoverProvider),
     vscode.languages.registerSignatureHelpProvider(signatureSelector, signatureProvider, '(', ','),
     ...registerSqlScriptSymbolProviders(),
     registerStringLiteralRefactors(signatureSelector),
