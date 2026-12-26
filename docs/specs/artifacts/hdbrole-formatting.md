@@ -1,6 +1,7 @@
 # Classic `.hdbrole` & HDI `.hdbmigrationtable` Formatting Specification (`hdbrole-formatting.md`)
 
 > Source: SAP HANA Developer Guide, "Repository Roles" … "Application Privileges"
+> Source: SAP HANA Developer Guide, "Package Privilege Options"
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "SAP HDI Artifact Types and Build Plug-ins Reference" … "Virtual Packages (.hdbvirtualpackage)" (`hdbmigrationtable`)
 
 ---
@@ -35,6 +36,18 @@
   - `catalog analytic privilege: "sp3";`
   - `package pkg1, pkg2: REPO.READ;`
   - `application privilege: pkg::Execute, pkg::Save;`
+
+- **What the statements grant** (hover cards: `docs/specs/diagnostics/sql-intellisense.md` §2.15):
+
+  | Statement | Fact |
+  | :--- | :--- |
+  | `extends role` | The role has all privileges of the other roles. |
+  | `catalog sql object` | An object by its catalog name. For an object of the repository, the next activation of its file drops the privilege: use `sql object`. |
+  | `sql object` | The object that a design-time file creates. |
+  | `package` | Also applies to the sub-packages. |
+  | `application privilege` | Defined in the `.xsprivileges` of the package. |
+
+- **Package privileges:** `REPO.READ`; for packages of this system `REPO.EDIT_NATIVE_OBJECTS`, `REPO.ACTIVATE_NATIVE_OBJECTS`, `REPO.MAINTAIN_NATIVE_PACKAGES`; for packages of another system `REPO.EDIT_IMPORTED_OBJECTS`, `REPO.ACTIVATE_IMPORTED_OBJECTS`, `REPO.MAINTAIN_IMPORTED_PACKAGES`.
 
 ### Canonical Layout Rules
 1. **Header Alignment:** Keep `role <name>` at indent `0`; place each `extends role ...` / `extends catalog role ...` clause on its own line at indent `0`; place `{` at end of the last header line after a single space (matching VS Code/CDS conventions), or at indent `0` for anonymous `{ ... }` blocks. Close `}` at indent `0` without trailing `;`.

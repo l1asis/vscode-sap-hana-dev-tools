@@ -74,6 +74,30 @@
 - **`support.constant.odata4sap.xsodata` `[XSC]` `[XSA]`:** `OData4SAP` (`annotations { enable OData4SAP; }`)
 - **`constant.other.multiplicity.xsodata` `[XSC]` `[XSA]`:** `"1"`, `"0..1"`, `"1..*"`, `"*"` (after `multiplicity`)
 
+### 3.5 What the Clauses Do
+
+> Source: SAP HANA Developer Guide, "Defining Web-based Data Access in XS Classic" … "OData Batch Requests (XS Advanced)"
+
+The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
+
+| Clause | Fact |
+| :--- | :--- |
+| `namespace` | Default: the package with the name of the service file. |
+| `with`, `without` | The key columns of a table must stay in the entity set. |
+| `key (...)` | For objects without a primary key. The service does not check that the values are unique. |
+| `key generate local` | Numbers the rows of a result, starting with 1, for the session. Not for filters, sorting and navigation. |
+| `concurrencytoken`, `etag` | ETag of the listed properties, else of all without the key. Not with `AVG`. |
+| `navigates ... from` | Needed when both ends are the same entity set. |
+| `aggregates always` | Without a list: the functions of the view metadata. Needs a generated key. |
+| `parameters via entity` | Default names: the entity set with `Parameters` after it, and `Results` for the property. `via key and entity` adds the parameters to the key, which an association `via parameters` needs. |
+| `principal`, `dependent` | The same number of columns, in the same order. |
+| `with referential constraint` | Checked at activation, and part of `$metadata`. |
+| `using`, `events` | `using` replaces the generic change. Order: `before`, `using`, `after`, `precommit`, `postcommit`; the last one cannot stop the request. |
+| `annotations` | Directly after the `service` block. |
+| `support null` | Allows `null` in `$filter`, which is an error otherwise. |
+| `hints` | Default `NO_CALC_VIEW_UNFOLDING`; any own hint, and `null`, replaces it. |
+| `limits` | Defaults: `max_records` 1000, `max_expanded_records` 10000. A larger result is an error (400). |
+
 ---
 
 ## 4. Embedded Language Injections

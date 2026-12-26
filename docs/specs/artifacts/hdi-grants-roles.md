@@ -185,7 +185,7 @@ Invalid: `{ "Ref1": { "schema": "S" } }` (missing role-name level); `{ "R": { "R
 
 ## 5. IntelliSense Reconciliation
 
-`src/sql/artifact-intellisense.ts` now follows §2 and §3:
+`src/sql/json-artifact-keys.ts` follows §2, §3 and §4. Every list offers only the keys of its items.
 
 | Table | Change |
 | :--- | :--- |
