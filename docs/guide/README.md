@@ -1,8 +1,25 @@
-# User Guide
+# Developer Tools for SAP HANA
 
-This guide explains what Developer Tools for SAP HANA does and how to use it: what each feature covers, when it stays silent, and which settings change it. For a short overview, see the [README](../../README.md).
+Developer Tools for SAP HANA is a free, open-source extension for Visual Studio Code. It adds highlighting, formatting, error checking, completion, diagrams and migration help for the development files of SAP HANA: SQLScript procedures, tables, views, CDS, XSJS, roles and more. It covers XS Classic, XS Advanced / HDI and SAP HANA Cloud.
 
-Everything works offline, on the files of your workspace. No feature needs a database connection.
+![Formatting an untidy SQLScript procedure, fixing an SQL injection with a QuickFix, and converting an XS Classic table to HDI](../media/demo.gif)
+
+## Why use it
+
+VS Code does not know these files on its own: a `.hdbprocedure` or `.hdbdd` opens as plain text, and many mistakes show up only when you deploy. This extension finds many of them while you type.
+
+It works offline on the files of your workspace, without a database connection. So it also suits an exported XS Classic repository that you want to read, clean up or migrate.
+
+## Install
+
+- **VS Code:** get it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=l1asis.sap-hana-dev-tools), or search for `l1asis.sap-hana-dev-tools` in the Extensions view.
+- **VSCodium and other editors that use Open VSX:** get it from [Open VSX](https://open-vsx.org/extension/l1asis/sap-hana-dev-tools).
+
+Then open a folder with SAP HANA files. There is nothing to set up.
+
+## About this guide
+
+Each page below explains one feature: what it covers, when it stays silent, and which settings change it.
 
 ## Write and format code
 

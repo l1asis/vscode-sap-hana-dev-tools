@@ -113,7 +113,7 @@ test('guide: the helpers find relative links outside code', () => {
 });
 
 test('guide: the helpers report missing files and headings', () => {
-  const text = '# Here\n[1](README.md) [2](readme.md) [3](none.md) [4](#here) [5](#there) [6](README.md#user-guide) [7](README.md#none) [8](../../../outside.md)';
+  const text = '# Here\n[1](README.md) [2](readme.md) [3](none.md) [4](#here) [5](#there) [6](README.md#install) [7](README.md#none) [8](../../../outside.md)';
   assert.deepEqual(brokenLinks(text, GUIDE), [
     'line 2: no file readme.md',
     'line 2: no file none.md',
