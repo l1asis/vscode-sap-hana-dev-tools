@@ -4,12 +4,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSqlCompletions, getSqlHover } from '../src/sql/intellisense-core';
-import { keywordFormsAt } from '../src/sql/keyword-forms';
-import { SQL_KEYWORD_ENTRIES, SQL_KEYWORDS_MAP } from '../src/sql/sql-catalog';
+import { keywordForms, keywordFormsAt, listedForms } from '../src/sql/keyword-forms';
+import { SQL_CURSOR_ATTRIBUTES, SQL_KEYWORD_ENTRIES, SQL_KEYWORDS_MAP } from '../src/sql/sql-catalog';
+import { syntaxExamples } from './helpers/syntax-example';
 
 const script = (body: string): string => `CREATE PROCEDURE p AS BEGIN ${body} END;`;
+/** A procedure with a GraphScript body. */
+const graph = (body: string): string => `CREATE PROCEDURE p () LANGUAGE GRAPH READS SQL DATA AS BEGIN ${body} END;`;
 
-/** One statement for each form of each word, in the order of the catalog; `|` marks the place in front of the word. */
+/** Statements for the first forms of words with several, in the order of the catalog; `|` marks the place in front of the word. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   ALL: ['SELECT a FROM t UNION |ALL SELECT a FROM u', 'SELECT a FROM t WHERE a >= |ALL (SELECT b FROM u)'],
   AND: [
@@ -125,7 +128,12 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   SNAPSHOT: ['ALTER VIRTUAL TABLE t ADD SHARED |SNAPSHOT REPLICA', 'BACKUP DATA FOR FULL SYSTEM CREATE |SNAPSHOT'],
   SOURCE: ['CREATE REMOTE |SOURCE r ADAPTER "hanaodbc"', 'CREATE GRAPH WORKSPACE g EDGE TABLE e |SOURCE COLUMN a', 'SELECT * FROM HIERARCHY(|SOURCE t START WHERE a = 1)'],
   SQL: ['CREATE PROCEDURE p |SQL SECURITY INVOKER AS BEGIN END;', 'CREATE PROCEDURE p READS |SQL DATA AS BEGIN END;'],
-  SQL_ERROR_CODE: [script('x = ::|SQL_ERROR_CODE;'), script('DECLARE EXIT HANDLER FOR |SQL_ERROR_CODE 301 x = 1;')],
+  SQL_ERROR_CODE: [
+    script('x = ::|SQL_ERROR_CODE;'),
+    script('DECLARE c CONDITION FOR |SQL_ERROR_CODE 10001;'),
+    script('DECLARE EXIT HANDLER FOR |SQL_ERROR_CODE 301 x = 1;'),
+    script("SIGNAL |SQL_ERROR_CODE 10001 SET MESSAGE_TEXT = 'x';"),
+  ],
   START: ['CREATE SEQUENCE s |START WITH 10', 'SELECT * FROM HIERARCHY(SOURCE t |START WHERE a = 1)'],
   STOP: ['ALTER SYSTEM |STOP DATABASE d', "ALTER SYSTEM |STOP SERVICE 'h:30003'"],
   SYSTEM: ['ALTER |SYSTEM CLEAR SQL PLAN CACHE', 'INSERT INTO t OVERRIDING |SYSTEM VALUE SELECT a FROM u'],
@@ -177,21 +185,18 @@ const card = (code: string): string => {
 /** The syntax lines of the forms at `|` in `code`. */
 const fitting = (word: string, code: string): string[] => {
   const { text, offset } = at(code);
-  return keywordFormsAt(SQL_KEYWORDS_MAP[word], text, offset).map((f) => f.syntax);
+  return (keywordFormsAt(SQL_KEYWORDS_MAP[word], text, offset) ?? []).map((f) => f.syntax);
 };
-const allForms = (word: string): string[] => (SQL_KEYWORDS_MAP[word].forms ?? []).map((f) => f.syntax);
+const allForms = (word: string): string[] => listedForms(SQL_KEYWORDS_MAP[word]).map((f) => f.syntax);
 
-/** Forms that are never on a keyword card: `ARRAY(` shows the function, `<cursor>::ROWCOUNT` has no card. */
-const NO_KEYWORD_CARD = new Set(['ARRAY(<value>[, <value> ...])', '<cursor>::ROWCOUNT']);
+/** Forms that are never on a keyword card: `ARRAY(` shows the function. */
+const NO_KEYWORD_CARD = new Set(['ARRAY(<value>[, <value> ...])']);
 
-test('forms: every form of every word has a place that shows it alone', () => {
-  const words = SQL_KEYWORD_ENTRIES.filter((k) => k.forms).map((k) => k.name);
-  assert.deepEqual(Object.keys(PLACES).sort(), [...words].sort());
-  for (const word of words) {
+test('forms: common words have a place for each of their first forms, which shows that form alone', () => {
+  for (const [word, codes] of Object.entries(PLACES)) {
     const forms = SQL_KEYWORDS_MAP[word].forms ?? [];
-    assert.equal(PLACES[word].length, forms.length, `${word}: one place for each form`);
-    forms.forEach((form, i) => {
-      const code = PLACES[word][i];
+    codes.forEach((code, i) => {
+      const form = forms[i];
       assert.deepEqual(fitting(word, code), [form.syntax], code);
       if (NO_KEYWORD_CARD.has(form.syntax)) return;
       assert.ok(card(code).startsWith(`\`\`\`sql\n${form.syntax}\n\`\`\`\n\n${form.description}\n\n`), `${code}\n${card(code)}`);
@@ -199,29 +204,155 @@ test('forms: every form of every word has a place that shows it alone', () => {
   }
 });
 
-test('forms: a place that decides nothing shows all forms and the general text', () => {
+/** Forms whose syntax line is no example of their place, with one. */
+const EXAMPLES: Readonly<Record<string, string>> = {
+  // SAP HANA does not accept the word, so the line is without it
+  'COLUMN ALTER TABLE <table> ADD (<column> <type>[, ...])': 'ALTER TABLE t ADD |COLUMN c INT',
+  'IN IN <param> <type>': 'CREATE PROCEDURE p (|IN i INT) AS BEGIN END;',
+  'ON <setting> { ON | OFF }': "ALTER LDAP PROVIDER p SSL |ON",
+};
+
+test('forms: every syntax line is an example of its own place', () => {
+  const wrong: string[] = [];
+  let count = 0;
+  for (const word of [...SQL_KEYWORD_ENTRIES, ...SQL_CURSOR_ATTRIBUTES]) {
+    for (const form of keywordForms(word)) {
+      count++;
+      const inPlace = form.region ? graph : (line: string): string => line;
+      const own = EXAMPLES[`${word.name} ${form.syntax}`];
+      const places = own
+        ? [at(own)]
+        : syntaxExamples(form.syntax).map(inPlace).flatMap((text) => [...text.matchAll(new RegExp(`(?<!\\w)${word.name}(?!\\w)`, 'gi'))].map((m) => ({ text, offset: m.index })));
+      const alone = places.some(({ text, offset }) => {
+        const fits = keywordFormsAt(word, text, offset) ?? [];
+        return fits.length === 1 && fits[0].syntax === form.syntax && fits[0].description === form.description;
+      });
+      if (!alone) wrong.push(`${word.name}: ${form.syntax}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(count > 1000, String(count));
+});
+
+test('forms: a word without places has the same use wherever it is a keyword', () => {
+  // reviewed one by one: a word may join this list only when no statement gives it another use
+  const everywhere =
+    'ALPHANUM ASC BEGIN CALL CHAR CLOSE CONSTANT CONTAINS CURRENT_LINE_NUMBER CURRENT_OBJECT_NAME CURRENT_OBJECT_SCHEMA DEC DECIMAL DESC ' +
+    'ELSEIF ENFORCED EXEC FETCH FLOAT FOLLOWING FOREACH HALF_VECTOR HAVING INOUT LEFT LIKE_REGEXPR LIMIT MINUS MULTIPARENT NCHAR ' +
+    'NVARCHAR OCCURRENCE OFFSET ONLINE OPEN ORPHAN OUT OVER PRECEDING PRELOAD REAL_VECTOR REFERENCES RESIGNAL RETURNS REVERSE RIGHT ROLLBACK SATISFIES ' +
+    'SHORTTEXT SIGNAL SQLEXCEPTION SQLSCRIPT_LOGGING_TABLE_TYPE SQLSCRIPT_STATEMENT_STATISTICS_TYPE SQL_ERROR_MESSAGE ST_GEOMETRY ST_POINT TABLESAMPLE ' +
+    'TRUNCATE UPSERT VALIDATED VARBINARY VARCHAR XMLNAMESPACE';
+  const found = SQL_KEYWORD_ENTRIES.filter((k) => k.syntax && !k.when && !k.hintCategory).map((k) => k.name);
+  assert.deepEqual([...found].sort(), everywhere.split(' ').sort());
+  assert.equal(keywordFormsAt(SQL_KEYWORDS_MAP.HAVING, 'x HAVING', 2), null);
+});
+
+test('hover: the card shows the use at the place, not another statement with the word', () => {
+  const table = 'COLUMN TABLE "s"."t" (a INT, PRIMARY KEY (a)) ';
+  for (const [code, syntax] of [
+    [`${table}|UNLOAD PRIORITY 5 AUTO MERGE`, 'CREATE TABLE <table> (<columns>) UNLOAD PRIORITY <0 to 9>'],
+    [`${table}UNLOAD |PRIORITY 5 AUTO MERGE`, 'UNLOAD PRIORITY <0 to 9>'],
+    [`${table}UNLOAD PRIORITY 5 |AUTO MERGE`, 'CREATE COLUMN TABLE <table> (<columns>) AUTO MERGE'],
+    [`${table}UNLOAD PRIORITY 5 AUTO |MERGE`, 'CREATE COLUMN TABLE <table> (<columns>) AUTO MERGE'],
+    ['|UNLOAD t', 'UNLOAD <table>'],
+    [script('DECLARE x |AUTO = 1;'), 'DECLARE <name> AUTO = <value>'],
+    ['SEQUENCE "s" START WITH 1 |RESET BY SELECT IFNULL(MAX(a), 0) + 1 FROM t', 'CREATE SEQUENCE <name> ... RESET BY <subquery>'],
+    ['SEQUENCE "s" START WITH 1 RESET |BY SELECT IFNULL(MAX(a), 0) + 1 FROM t', 'CREATE SEQUENCE <name> ... RESET BY <subquery>'],
+    ['ALTER SYSTEM |RESET MONITORING VIEW v', 'ALTER SYSTEM RESET MONITORING VIEW <view>'],
+    ["== version = 2\n|COLUMN TABLE t (a INT)\n== migration=2\nALTER TABLE t ADD (b INT)", 'CREATE COLUMN TABLE <table> (<columns>)'],
+    ['== version = 2\nCOLUMN TABLE t (a INT)\n== migration=2\n|ALTER TABLE t ADD (b INT)', 'ALTER <object kind> <name> ...'],
+    // the more telling place wins
+    ['MERGE INTO t USING u ON t.a = u.a WHEN MATCHED AND u.b > CASE u.c WHEN 1 |THEN 2 END THEN DELETE', 'WHEN <condition> THEN <result>'],
+    ['MERGE INTO t USING u ON t.a = u.a WHEN MATCHED AND u.b > CASE u.c WHEN 1 THEN 2 END |THEN DELETE', 'WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }'],
+    ['SELECT * FROM a JOIN b JOIN c ON b.x = c.x |ON a.x = b.x', 'JOIN <table> ON <condition>'],
+    ['SELECT * FROM a LEFT OUTER MANY TO ONE CASE JOIN WHEN a.k = 1 THEN RETURN x, y FROM b c |ON a.i = c.i END d', 'JOIN <table> ON <condition>'],
+    // each `ON` of a `MERGE` from joined tables
+    ['MERGE INTO t USING s JOIN c |ON s.a = c.a ON t.a = s.a WHEN MATCHED THEN DELETE', 'JOIN <table> ON <condition>'],
+    ['MERGE INTO t USING s JOIN c ON s.a = c.a |ON t.a = s.a WHEN MATCHED THEN DELETE', 'MERGE INTO <target> USING <source> ON <condition>'],
+    ['MERGE INTO t USING s AS x INNER JOIN c AS y ON x.a = y.a |ON t.a = x.a WHEN MATCHED THEN DELETE', 'MERGE INTO <target> USING <source> ON <condition>'],
+    ['MERGE INTO t USING s JOIN c JOIN r ON c.a = r.a |ON s.a = c.a ON t.a = s.a WHEN MATCHED THEN DELETE', 'JOIN <table> ON <condition>'],
+    ['MERGE INTO t USING s JOIN c JOIN r ON c.a = r.a ON s.a = c.a |ON t.a = s.a WHEN MATCHED THEN DELETE', 'MERGE INTO <target> USING <source> ON <condition>'],
+    ['MERGE INTO t USING s CROSS JOIN c x |ON t.a = s.a WHEN MATCHED THEN DELETE', 'MERGE INTO <target> USING <source> ON <condition>'],
+    ['MERGE INTO t USING s CROSS JOIN c JOIN r |ON c.a = r.a ON t.a = s.a WHEN MATCHED THEN DELETE', 'JOIN <table> ON <condition>'],
+    // keywords after a dot
+    ['SELECT q.|NEXTVAL FROM DUMMY', '<sequence>.NEXTVAL'],
+    ['SELECT q.|CURRVAL FROM DUMMY', '<sequence>.CURRVAL'],
+    [script('DECLARE lt TABLE (a INT); :lt.|INSERT((1), 2);'), ':<table variable>.INSERT((<values>)[, <index>])'],
+    [script('DECLARE lt TABLE (a INT); :lt.(a).|UPDATE((1), 2);'), ':<table variable>.UPDATE((<values>), <index>)'],
+    [script('DECLARE lt TABLE (a INT); :lt.|DELETE(1..3);'), ':<table variable>.DELETE([<index> | <from>..<to> | <array>])'],
+    [script('DECLARE lt TABLE (a INT); x = :lt.|SEARCH((a), (1));'), ':<table variable>.SEARCH((<columns>), (<values>)[, <start>])'],
+    // cursor attributes
+    [script('DECLARE CURSOR c FOR SELECT a FROM t; x = c::|ROWCOUNT;'), '<cursor>::ROWCOUNT'],
+    [script('DECLARE CURSOR c FOR SELECT a FROM t; IF c::|NOTFOUND THEN x = 1; END IF;'), '<cursor>::NOTFOUND'],
+    [script('DECLARE CURSOR c FOR SELECT a FROM t; IF c::|ISCLOSED THEN x = 1; END IF;'), '<cursor>::ISCLOSED'],
+    // GraphScript
+    [graph('|IF (:i > 0) { x = 1; } ELSE { x = 2; }'), 'IF (<condition>) { <statements> } [ELSE { <statements> }]'],
+    [graph('IF (:i > 0) { x = 1; } |ELSE { x = 2; }'), 'IF (<condition>) { <statements> } ELSE { <statements> }'],
+    [graph('|WHILE (:i > 0) { x = 1; }'), 'WHILE (<condition>) { <statements> }'],
+    [graph('RETURN |SELECT :v.id FOREACH v IN VERTICES(:g);'), 'SELECT <expressions> FOREACH <element> IN <container>'],
+    [graph('b = :i > 0 |AND :j > 0;'), '<condition> AND <condition>'],
+    [script('|IF a > 0 THEN x = 1; END IF;'), SQL_KEYWORDS_MAP.IF.forms![0].syntax],
+    [graph('|GRAPH g = GRAPH("W");'), 'GRAPH <name> = GRAPH(...)'],
+    [graph('|VERTEX v(:g, 1);'), 'VERTEX <name> = <vertex>'],
+    [graph('MULTISET<|EDGE> m = {};'), 'EDGE <name> = <edge>'],
+    [graph('FOREACH e |IN EDGES(:g) { x = 1; }'), 'FOREACH <element> IN <container> { <statements> }'],
+    [graph('TRAVERSE BFS :g FROM :v ON VISIT |VERTEX (VERTEX x) { y = 1; };'), 'ON VISIT VERTEX (<parameters>) { <statements> }'],
+    [graph('TRAVERSE BFS :g FROM :v ON VISIT EDGE (EDGE x) { END |TRAVERSE ALL; };'), 'END TRAVERSE [ALL]'],
+    [graph('TRAVERSE BFS :g FROM :v ON VISIT EDGE (EDGE x) { END TRAVERSE |ALL; };'), 'END TRAVERSE ALL'],
+    [script('FOR i IN 1..|CASE WHEN a = 1 THEN 2 ELSE 3 END DO x = 1; END FOR;'), 'CASE WHEN <condition> THEN <value> [ELSE <value>] END'],
+  ]) {
+    assert.ok(card(code).startsWith(`\`\`\`sql\n${syntax}\n\`\`\`\n`), `${code}\n${card(code)}`);
+  }
+});
+
+test('hover: a place without a known use says so, before the uses of the word', () => {
   for (const [word, code] of [
     ['ON', '|ON'],
     ['ON', 'SELECT * FROM t |ON'],
-    ['SELECT', 'CREATE STRUCTURED PRIVILEGE p FOR |SELECT ON v WHERE a = 1'],
     ['UPDATE', 'x |UPDATE'],
     ['WITH', 'SELECT a FROM t |WITH'],
-    ['COLUMN', '|COLUMN'],
-    ['IN', 'SELECT a FROM t WHERE a |IN'],
-    ['TABLE', 'ALTER |TABLE t ADD (a INT)'],
-    // words that look like a known form but are none
-    ['BY', 'CREATE USER u PASSWORD x IDENTIFIED |BY y'],
-    ['ELSE', 'SELECT * FROM a LEFT OUTER MANY TO ONE CASE JOIN WHEN a.k = 1 THEN RETURN (x) FROM b ON a.x = b.x |ELSE RETURN (x) FROM c ON a.x = c.x END AS j'],
-    ['THEN', '|THEN'],
-    ['CASE', 'ALTER JWT PROVIDER p |CASE INSENSITIVE IDENTITY'],
-    ['CASCADE', 'DROP STATISTICS ON t (a) |CASCADE TYPE ALL'],
-    ['GENERATED', 'CREATE TABLE t (a TIMESTAMP |GENERATED ALWAYS AS ROW START)'],
-    ['SELECT', 'CREATE AUDIT POLICY p AUDITING SUCCESSFUL |SELECT ON t LEVEL INFO'],
+    ['IN', 'SELECT a FROM t WHERE x = 1 |IN'],
+    // a word with one use, too
+    ['TRAVERSE', 'SELECT a FROM t WHERE 1 = 1 |TRAVERSE'],
+    ['KERNEL', 'SELECT a FROM t WHERE 1 = 1 |KERNEL'],
   ]) {
-    assert.deepEqual(fitting(word, code), allForms(word), code);
-    const { syntax, description } = { syntax: allForms(word).join('\n'), description: SQL_KEYWORDS_MAP[word].description };
-    assert.ok(card(code).startsWith(`\`\`\`sql\n${syntax}\n\`\`\`\n\n${description}\n\n`), `${code}\n${card(code)}`);
+    assert.deepEqual(fitting(word, code), [], code);
+    const lines = allForms(word);
+    assert.ok(lines.length > 0, word);
+    const expected = `\`\`\`sql\n${word}\n\`\`\`\n\nNo known use of this word fits here. Its uses:\n\n\`\`\`sql\n${lines.join('\n')}\n\`\`\`\n\nSAP HANA `;
+    assert.ok(card(code).startsWith(expected), `${code}\n${card(code)}`);
   }
+});
+
+test('hover: a word used as a name has no card of a keyword, type or function', () => {
+  for (const code of [
+    'SELECT |type, unit FROM t',
+    'SELECT type, |unit FROM t',
+    'SELECT a AS |location FROM t',
+    'SELECT 1 AS |source FROM orders',
+    'SELECT t.|date FROM t',
+    'SELECT t.|insert, t.type FROM t',
+    graph('VERTEX |start(:g, 1);'),
+    // no attribute of a cursor
+    script('x = c::|SQL_ERROR_CODE;'),
+    'SELECT a FROM t WHERE |type = 1',
+    'INSERT INTO t (a, |user, b) VALUES (1, 2, 3)',
+    'CREATE TABLE t (|date DATE)',
+    'SELECT a FROM t ORDER BY |length',
+    'CREATE PROCEDURE p () LANGUAGE SQLSCRIPT DEFAULT SCHEMA |test AS BEGIN x = 1; END;',
+    script('|load: BEGIN x = 1; END load;'),
+    // R code has no SQL keywords
+    'CREATE PROCEDURE p (OUT o t) LANGUAGE RLANG AS BEGIN o <- |if (TRUE) data.frame(a = 1) END;',
+  ]) {
+    assert.equal(card(code), '', code);
+  }
+  assert.match(card('CREATE TABLE t (date |DATE)'), /data type/);
+  assert.match(card('SELECT a FROM t WHERE type = 1 AND |LENGTH(type) > 2'), /_String function_/);
+  // the dots of a range qualify nothing
+  assert.match(card(script('DECLARE a INT ARRAY; FOR i IN 1..|CARDINALITY(:a) DO x = 1; END FOR;')), /^```sql\nCARDINALITY\(/);
+  // a function without a call and without a use as a keyword
+  assert.equal(card('SELECT a FROM t WHERE x = 1 |CARDINALITY'), '');
+  assert.match(card('CREATE HNSW VECTOR INDEX i ON t (v) SIMILARITY FUNCTION |COSINE_SIMILARITY'), /COSINE_SIMILARITY\(/);
 });
 
 test('forms: a statement without its semicolon does not lend its form to the next one', () => {

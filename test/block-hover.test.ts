@@ -4,14 +4,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { maskForeignBodies } from '../src/analyzer/foreign-bodies';
-import { isDesignTimeConfigOrKvMode } from '../src/sql/artifact-intellisense';
 import { blockLineAt } from '../src/sql/block-owner';
-import { getSqlCompletions, getSqlHover, SQL_INTELLISENSE_LANGUAGES } from '../src/sql/intellisense-core';
+import { getSqlCompletions, getSqlHover } from '../src/sql/intellisense-core';
 import { SQL_KEYWORDS_MAP } from '../src/sql/sql-catalog';
-import { REPO_ROOT, sampleLanguageId, walkSamples } from './helpers/samples';
+import { validSqlTexts, type SqlText } from './helpers/sql-texts';
 
 const LINE = /^(?:Closes|Belongs to) .*, line \d+\.$/m;
 
@@ -216,22 +213,8 @@ const BLOCK_WORDS = /(?<![\w$#.@:])(?:END|ELSE|ELSEIF|THEN|WHEN|IF|WHILE|FOR|LOO
 /** `text` with blanks for its comments, strings, quoted names, and R and GraphScript bodies. */
 const codeOf = (text: string): string => maskForeignBodies(text).replace(/--.*|\/\*[^]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (m) => m.replace(/[^\n]/g, ' '));
 
-/** The valid texts: the samples and each case of the conformance fixtures. */
-function validTexts(): { readonly name: string; readonly text: string; readonly languageId: string }[] {
-  const out: { name: string; text: string; languageId: string }[] = [];
-  for (const file of walkSamples({ includeBroken: false })) {
-    const languageId = sampleLanguageId(file);
-    const text = fs.readFileSync(file, 'utf8');
-    if (languageId && SQL_INTELLISENSE_LANGUAGES.includes(languageId) && !isDesignTimeConfigOrKvMode(languageId, text)) out.push({ name: file, text, languageId });
-  }
-  const fixtures = path.join(REPO_ROOT, 'test', 'fixtures', 'conformance');
-  for (const file of fs.readdirSync(fixtures).filter((f) => f.endsWith('.sql'))) {
-    for (const text of fs.readFileSync(path.join(fixtures, file), 'utf8').split(/^(?=-- @case)/m).slice(1)) {
-      out.push({ name: `${file}: ${text.slice(0, text.indexOf('\n'))}`, text, languageId: 'hanasql' });
-    }
-  }
-  return out.filter((t) => /\bEND\b/i.test(codeOf(t.text)));
-}
+/** The valid texts with an `END`. */
+const validTexts = (): readonly SqlText[] => validSqlTexts().filter((t) => /\bEND\b/i.test(codeOf(t.text)));
 
 /** The opener of each `END` without a kind and of each `END CASE` in the valid code `code`: its word and line, by the offset of the `END`. */
 function openers(code: string): Map<number, { readonly word: string; readonly line: number }> {

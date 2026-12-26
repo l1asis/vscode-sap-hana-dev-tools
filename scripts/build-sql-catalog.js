@@ -55,30 +55,31 @@ function classifyKeywordKind(scope) {
 
 function buildSqlCatalogTs(model = lib.loadCatalog()) {
   const keywords = [];
+  const cursorAttributes = [];
   for (const w of [...model.words.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    const cursorAttribute = w.roles.includes('cursor-attribute');
     const primary = lib.primaryScopedRole(model, w);
-    if (!primary) continue; // context-only words are not keywords of their own
-    keywords.push({
+    if (!primary && !cursorAttribute) continue; // context-only words are not keywords of their own
+    const scope = primary ? primary.scope : 'support.variable.system.hanasql';
+    const entry = {
       name: w.name,
-      kind: classifyKeywordKind(primary.scope),
+      kind: classifyKeywordKind(scope),
       category: w.roles.includes('reserved') ? 'reserved' : 'non-reserved',
-      scope: primary.scope,
+      scope,
       platforms: w.platforms,
       ...(w.roles.includes('hint') ? { hint: true } : {}),
       ...(w.description ? { description: w.description } : {}),
       ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
       ...(w.syntax ? { syntax: w.syntax } : {}),
+      ...(w.when ? { when: w.when } : {}),
       ...(w.forms ? { forms: w.forms } : {}),
       ...(w.deprecated ? { deprecated: true } : {}),
-    });
+    };
+    if (primary) keywords.push(entry);
+    if (cursorAttribute) cursorAttributes.push(entry);
   }
 
-  const keywordMap = {};
-  const systemVariables = [];
-  for (const k of keywords) {
-    keywordMap[k.name] = k;
-    if (k.kind === 'sysvar') systemVariables.push(k);
-  }
+  const systemVariables = keywords.filter((k) => k.kind === 'sysvar');
 
   const libraryNames = new Set(SQL_BUILT_IN_LIBRARIES.map((l) => l.name));
   const globalFunctions = [];
@@ -141,6 +142,8 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     'export interface SqlKeywordForm {\n' +
     '  readonly syntax: string;\n' +
     '  readonly description: string;\n' +
+    '  /** The only place of the form: the body of a GraphScript routine. */\n' +
+    "  readonly region?: 'graph-body';\n" +
     '  /** Patterns of the places where the form fits. */\n' +
     '  readonly when: readonly string[];\n' +
     '}\n\n' +
@@ -155,6 +158,8 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     '  readonly description?: string;\n' +
     '  readonly hintCategory?: string;\n' +
     '  readonly syntax?: readonly string[];\n' +
+    '  /** Patterns of the places where `syntax` fits; a word without them has the same use everywhere. */\n' +
+    '  readonly when?: readonly string[];\n' +
     '  /** The forms of a word with several uses, in place of `syntax`. */\n' +
     '  readonly forms?: readonly SqlKeywordForm[];\n' +
     '  readonly deprecated?: boolean;\n' +
@@ -214,8 +219,10 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     header +
     `export const SQL_BUILT_IN_LIBRARIES: readonly SqlBuiltinLibraryInfo[] = ${JSON.stringify(libraries, null, 2)};\n\n` +
     `export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = ${JSON.stringify(keywords, null, 2)};\n\n` +
-    `export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = ${JSON.stringify(keywordMap, null, 2)};\n\n` +
+    'export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = Object.fromEntries(SQL_KEYWORD_ENTRIES.map((k) => [k.name, k]));\n\n' +
     `export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = ${JSON.stringify(systemVariables, null, 2)};\n\n` +
+    '/** The words after `<cursor>::`. */\n' +
+    `export const SQL_CURSOR_ATTRIBUTES: readonly SqlKeywordEntry[] = ${JSON.stringify(cursorAttributes, null, 2)};\n\n` +
     `export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = ${JSON.stringify(globalFunctions, null, 2)};\n\n` +
     '/** GraphScript built-ins named like SQL words, resolved only inside `LANGUAGE GRAPH` bodies (category region `graph-body`). */\n' +
     `export const SQL_GRAPH_BODY_FUNCTIONS: readonly SqlFunctionEntry[] = ${JSON.stringify(graphBodyFunctions, null, 2)};\n\n` +

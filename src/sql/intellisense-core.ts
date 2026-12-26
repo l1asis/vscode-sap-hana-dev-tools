@@ -10,6 +10,7 @@ import {
   SQL_BUILT_IN_LIBRARIES,
   SQL_FUNCTIONS,
   SQL_GRAPH_BODY_FUNCTIONS,
+  SQL_CURSOR_ATTRIBUTES,
   SQL_KEYWORD_ENTRIES,
   SQL_KEYWORDS_MAP,
   SQL_LIBRARY_MEMBERS,
@@ -45,7 +46,8 @@ import {
   type WorkspaceCompletion,
 } from './workspace-intellisense';
 import { typeFactsMarkdown } from './type-facts';
-import { keywordFormsAt } from './keyword-forms';
+import { keywordFormsAt, listedForms } from './keyword-forms';
+import { isInOtherLanguageBody, sqlNameStarts } from './sql-tokens';
 import { blockLineAt } from './block-owner';
 import { callTypesAt } from './call-types';
 import { getSqlScriptSymbolHover, getSqlScriptVariables, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
@@ -568,13 +570,14 @@ function previousWordUpper(masked: string, pos: number): string {
 }
 
 /**
- * The card of a keyword, type, constant or system variable (sql-intellisense.md §2.10). `forms`: the forms that fit the
- * place of the word (§2.11); all of them when left out. `blockLine`: the block that the word belongs to (§2.12).
+ * The card of a keyword, type, constant or system variable (sql-intellisense.md §2.10). `fitting`: the forms that fit the
+ * place of the word (§2.11), none when no known use fits; left out for all forms. `blockLine`: the block that the word
+ * belongs to (§2.12).
  */
 function formatKeywordMarkdown(
   entry: SqlKeywordEntry,
   options?: SqlIntelliSenseOptions,
-  forms: readonly SqlKeywordForm[] = entry.forms ?? [],
+  fitting?: readonly SqlKeywordForm[] | null,
   blockLine?: string | null
 ): string {
   const platforms = entry.platforms.map((p) => `\`[${p}]\``).join(' ');
@@ -582,7 +585,9 @@ function formatKeywordMarkdown(
     entry.kind === 'type'
       ? 'data type'
       : entry.kind === 'sysvar'
-        ? 'system variable'
+        ? fitting?.some((f) => f.syntax.startsWith('<cursor>'))
+          ? 'cursor attribute'
+          : 'system variable'
         : entry.kind === 'constant'
           ? 'constant'
           : entry.kind === 'pragma'
@@ -595,11 +600,14 @@ function formatKeywordMarkdown(
                 ? 'built-in function'
                 : `${entry.category} keyword`;
   const displayName = entry.kind === 'sysvar' ? `::${entry.name}` : entry.name;
-  const code = (forms.length > 0 ? forms.map((f) => f.syntax) : (entry.syntax ?? [displayName])).join('\n');
-  const parts = [`\`\`\`sql\n${code}\n\`\`\``];
+  const block = (lines: readonly string[]): string => `\`\`\`sql\n${lines.join('\n')}\n\`\`\``;
+  const syntaxOf = (forms: readonly SqlKeywordForm[]): string[] => forms.map((f) => f.syntax);
+  const forms = entry.forms ?? [];
+  const unknownUse = fitting?.length === 0;
+  const parts = [block(unknownUse ? [displayName] : fitting ? syntaxOf(fitting) : forms.length > 0 ? syntaxOf(listedForms(entry)) : (entry.syntax ?? [displayName]))];
   if (blockLine) parts.push(blockLine);
-  const fitting = forms.length < (entry.forms?.length ?? 0) ? forms : [];
-  if (fitting.length > 0) parts.push(...fitting.map((f) => f.description));
+  if (unknownUse) parts.push('No known use of this word fits here. Its uses:', block(syntaxOf(listedForms(entry))));
+  else if (fitting && fitting.length > 0 && (fitting.length < forms.length || forms.length === 0)) parts.push(...new Set(fitting.map((f) => f.description)));
   else if (entry.description) parts.push(entry.description);
   const facts = entry.kind === 'type' ? typeFactsMarkdown(entry.name, options?.targetPlatforms) : undefined;
   if (facts) parts.push(facts);
@@ -1088,8 +1096,11 @@ export function getSqlHover(
           end,
         };
       }
+      return null;
     }
-    return null;
+    // `<cursor>::NOTFOUND`
+    const attribute = SQL_CURSOR_ATTRIBUTES.find((v) => v.name === identUpper);
+    return attribute ? { markdown: formatKeywordMarkdown(attribute, options, keywordFormsAt(attribute, text, start)), start: start - 2, end } : null;
   }
 
   // 2. Colon context: `<libAlias>:<member>` or `:<localVar>`; `<label>:BEGIN` is neither
@@ -1126,17 +1137,27 @@ export function getSqlHover(
   }
 
   // After `.`: spatial methods (`p1.ST_Distance(p2)`, `ST_Point.ST_GeomFromText(...)`) and `SYS.<member>`;
-  // anything else is a qualified column name (`t.DATE`, `t.USER`), not a keyword.
-  if (start >= 1 && masked[start - 1] === '.') {
+  // anything else is a qualified column name (`t.DATE`, `t.USER`), not a keyword. A range (`1..CARDINALITY(:a)`) has two dots.
+  if (start >= 1 && masked[start - 1] === '.' && masked[start - 2] !== '.') {
     const method = FUNCTIONS_BY_NAME.get(identUpper);
     if (method && (method.kind === 'method' || method.category === 'spatial')) {
       return { markdown: withCallTypes(formatFunctionMarkdown(method, options), text, end, options, method), start, end };
     }
+    // `seq.NEXTVAL`, `:lt.INSERT((1))`: the keywords that follow a dot
+    const member = SQL_KEYWORDS_MAP[identUpper];
+    const uses = member && keywordFormsAt(member, text, start);
+    if (uses?.length) return { markdown: formatKeywordMarkdown(member, options, uses), start, end };
     const beforeDot = masked.slice(0, start - 1);
     if (!/(?:^|[^a-zA-Z0-9_$#])SYS\s*$/i.test(beforeDot)) {
       return null;
     }
   }
+
+  // R code has no keywords and functions of SQL
+  const isCall = nextCharIsOpenParen(masked, end);
+  const graphBody = isInGraphBody(masked, start);
+  if (!graphBody && isInOtherLanguageBody(text, start)) return null;
+  const fn = FUNCTIONS_BY_NAME.get(identUpper);
 
   // 3. Routine language after `LANGUAGE` (sql-intellisense.md §2.8): `LANGUAGE RLANG`, `LANGUAGE GRAPH`, ...
   const languageCard = ROUTINE_LANGUAGE_CARDS[identUpper];
@@ -1153,21 +1174,26 @@ export function getSqlHover(
       end,
     };
   }
+  // A word used as a name (`t.type` without a dot: `SELECT type, rank FROM t`) is no keyword and no function (§2.13)
+  if (!graphBody && !(isCall && fn) && sqlNameStarts(text).has(start)) return null;
 
   // 5. Built-in SQL/GraphScript/CE function, unless the context makes the word a keyword or type:
   //    `LEFT JOIN` (no call parentheses), `geom ST_POINT(4326)` (a column type, not `NEW ST_POINT(...)`).
   //    Inside a GraphScript body a call of a graph-body built-in comes first (`SOURCE(:e)`, `INTEGER(:x)`, §6.5).
-  const isCall = nextCharIsOpenParen(masked, end);
-  const graphFn = isCall ? GRAPH_BODY_FUNCTIONS_BY_NAME.get(identUpper) : undefined;
-  if (graphFn && isInGraphBody(masked, start)) {
+  // `ON VISIT VERTEX (VERTEX v)` calls nothing
+  const hook = graphBody && /^(?:VISIT|EXIT)$/.test(previousWordUpper(masked, start) ?? '');
+  const graphFn = isCall && !hook ? GRAPH_BODY_FUNCTIONS_BY_NAME.get(identUpper) : undefined;
+  if (graphFn && graphBody) {
     return { markdown: formatFunctionMarkdown(graphFn, options), start, end };
   }
-  const fn = FUNCTIONS_BY_NAME.get(identUpper);
   const kw = SQL_KEYWORDS_MAP[identUpper];
-  if (fn) {
+  if (fn && !hook) {
+    // `SIMILARITY FUNCTION COSINE_SIMILARITY` names a function without a call
+    const withoutCall = !isCall && requiresCallParens(fn) && previousWordUpper(masked, start) !== 'FUNCTION';
+    if (withoutCall && !kw) return null;
     const keywordContext =
       kw !== undefined &&
-      ((!isCall && requiresCallParens(fn)) ||
+      (withoutCall ||
         (isCall && kw.kind === 'type' && fn.kind === 'function' && isInTypePosition(text, masked, start)) ||
         (fn.kind === 'constructor' &&
           kw.kind === 'type' &&
@@ -1186,8 +1212,11 @@ export function getSqlHover(
   // `FROM RESULT_CACHE` names the system view.
   if (kw && kw.kind === 'hint' && !isInHintList(masked, start)) return null;
   if (kw) {
+    const uses = keywordFormsAt(kw, text, start);
+    // GraphScript has names and words of its own
+    if (graphBody && uses?.length === 0) return null;
     return {
-      markdown: formatKeywordMarkdown(kw, options, keywordFormsAt(kw, text, start), blockLineAt(text, start, options.languageId)),
+      markdown: formatKeywordMarkdown(kw, options, uses, blockLineAt(text, start, options.languageId)),
       start,
       end,
     };

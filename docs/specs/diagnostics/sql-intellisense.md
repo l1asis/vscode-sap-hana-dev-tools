@@ -234,7 +234,7 @@ SAP HANA <kind> (<platform badges>).
 ````
 
 - **`description`** is required for every word with a scoped role. The only exception is a word that is always the documented function of the same name (`CURRENT_DATE`, `SESSION_USER`): it shows the function card (§6.2).
-- **`syntax`** gives the usual form, not the whole production; a word with several uses has **`forms`** instead (§2.11). `<name>` is a placeholder, `[ ]` optional, `{ | }` a choice. A form too long for one line has line breaks, with the clauses indented by two spaces.
+- **`syntax`** gives the usual form, not the whole production; a word with several uses has **`forms`** instead (§2.11). A word has this card only where it is a keyword, never where it is a name (§2.13). `<name>` is a placeholder, `[ ]` optional, `{ | }` a choice. A form too long for one line has line breaks, with the clauses indented by two spaces.
 - The description of a word with several meanings names the most common one first. A word that the guides only list, such as the reserved word `LATERAL`, says that they document no syntax for it.
 
 **Facts of a data type** (`src/sql/type-facts.ts`) come from `type-conversions.json` (`type-rules.md` §7.1), never from the description, so the card and the type checks give the same limits:
@@ -256,12 +256,22 @@ A type without a limit in the catalog (`REAL`, `TIME`, `BLOB`) shows none.
 ### 2.11 The Form That Fits the Place `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Statements" and "Compliance With Mandatory ANSI SQL Features" (`COLUMN` in `ALTER TABLE ... ADD`); SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SQL Statements"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Attributes of a Cursor", "Modifying the Content of Table Variables", "Search in Table Variables"
+> Source: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, "Language Fundamentals", "Graph Traversal Statements", "Table Operations"; SAP HANA Graph Reference, "Language Fundamentals", "Basic Graph Operations" (`ALTER ... ADD TEMPORARY`)
 
-A word with several uses has a list of `forms` in `sql-keywords.json`. Each form has its syntax, its own description, and patterns of the places where it fits (`SPEC_RULES.md` §C.1).
+A card shows a syntax line only where it applies. So the catalog says for every syntax line where it fits, with patterns of its places (`SPEC_RULES.md` §C.1):
 
-- **Hover** compares the patterns with the code around the word (`src/sql/keyword-forms.ts`). The card shows the syntax and the description of the forms that fit, in place of all forms and the description of the word. The rest of the card is the same (§2.10).
-- **No guesses:** when no form fits, the card shows all forms and the description of the word. This is the case in unfinished code (`SELECT * FROM t ON`), in uses that the catalog does not have (`FOR SELECT ON` of a structured privilege), and in R and GraphScript bodies.
-- Several forms can fit: `END FOR` closes both kinds of loop, so `FOR` shows both.
+- A word with several uses has a list of `forms`. Each form has its syntax, its own description and its patterns.
+- A word with one use has `syntax` and, in `when`, the patterns of that use: `RECLAIM` alone does not stand for `ALTER SYSTEM RECLAIM`.
+- A word without patterns has the same use everywhere (`HAVING`, `OFFSET`, `TRUNCATE`). A test keeps the reviewed list of these words.
+
+**Hover** compares the patterns with the code around the word (`src/sql/keyword-forms.ts`) and shows the syntax and the description of the form that fits. The rest of the card is the same (§2.10).
+
+- **The most specific place wins.** When several forms fit, only the ones with the most telling pattern are shown: words and signs count for a pattern, open elements such as `<name>` and `...` against it. `UPDATE SET` alone says less than `WHEN MATCHED THEN UPDATE SET`. Forms with equal patterns are shown together.
+- **No guesses.** When no form fits, the card does not present another use as if it were this one. Its first block is the word alone, followed by the sentence *No known use of this word fits here. Its uses:* and a block with all syntax lines. This is the case in unfinished code (`SELECT * FROM t ON`), in invalid code, and in uses that the catalog does not have yet.
+- **GraphScript bodies** have statements of their own, such as `IF (<condition>) { <statements> }`. Forms with the region `graph-body` give them and come first there. The other forms stand for what both languages share (`AND`, `IS NULL`). A word without a fitting form has no card there, since the guides describe it for SQL. SQL code, completion and the list of uses leave the forms of the region out. The body of an R routine has no keyword cards.
+- **After a dot** a word is a keyword only in the few forms that are written so: `<sequence>.NEXTVAL`, `:<table variable>.INSERT(...)`. After `<cursor>::`, the words of role `cursor-attribute` have a card with the label *cursor attribute*.
+- The marker line of a `.hdbmigrationtable` section (`== version = 2`) ends a statement: a statement starts after it.
 - **Completion** documentation always has all forms and the description of the word.
 
 | Code | Form on the card |
@@ -274,6 +284,14 @@ A word with several uses has a list of `forms` in `sql-keywords.json`. Each form
 | `SELECT ... FOR UPDATE` | `SELECT ... FOR UPDATE [OF <columns>] ...` |
 | `a BETWEEN 1 AND 5 AND b = 2` | the first `AND`: `<expression> [NOT] BETWEEN <low> AND <high>`; the second: `<condition> AND <condition>` |
 | `ALTER TABLE t ADD COLUMN c INT` | `ALTER TABLE <table> ADD (<column> <type>[, ...])`: SAP HANA does not accept `COLUMN` here |
+| `COLUMN TABLE t (a INT) UNLOAD PRIORITY 5 AUTO MERGE` `[HDI]`, on `UNLOAD` and on `AUTO` | `CREATE TABLE <table> (<columns>) UNLOAD PRIORITY <0 to 9>`, `CREATE COLUMN TABLE <table> (<columns>) AUTO MERGE`, not the statement `UNLOAD <table>` |
+| `SEQUENCE s RESET BY SELECT ...` `[HDI]`, on `RESET` | `CREATE SEQUENCE <name> ... RESET BY <subquery>`, not `ALTER SYSTEM RESET` |
+| `SQL_ERROR_CODE` after `CONDITION FOR`, `HANDLER FOR`, `SIGNAL` and `::` | the form of each: only the first two have `FOR` |
+| `MERGE INTO t USING a JOIN b ON a.x = b.x ON t.x = a.x` | the first `ON`: `JOIN <table> ON <condition>`; the second: `MERGE INTO <target> USING <source> ON <condition>` |
+| `:lt.DELETE(1..3)`, `c::NOTFOUND` | `:<table variable>.DELETE([<index> \| <from>..<to> \| <array>])`, `<cursor>::NOTFOUND` |
+| `WHILE (:i < 5) { ... }` in a GraphScript body `[XSA]` `[HDI]` `[CLOUD]` | `WHILE (<condition>) { <statements> }`, not `WHILE <condition> DO <statements> END WHILE` |
+
+**Tests** (`test/keyword-forms.test.ts`): one place for every form of every word, which shows that form alone; places with no form; the reviewed list of words without patterns. **Drill** (`test/hover-drill.test.ts`): every word with a card in the valid samples and the conformance fixtures is hovered. None may get the card of an unknown use or of two uses at once, no name (§2.13) the card of a keyword or function, and every other keyword has a card.
 
 ### 2.12 The Block of `END`, `ELSE` and `THEN` `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -306,6 +324,23 @@ The card of a word that belongs to a block has a line with the start of the bloc
 - **Without the line:** `WHEN` and `THEN` of a `MERGE`; the words that open a block; `DO`, `EXIT`, `BREAK` and `CONTINUE`; R and GraphScript bodies; completion.
 - **Code:** `blockLineAt(text, offset, languageId)` in `src/sql/block-owner.ts`, on the structure that folding reads (§17.5). The statement walker reports each block with its `END` through the hook `onBlockEnd`.
 - **Tests:** `test/block-hover.test.ts`: each row of both tables, nested blocks, comments and line breaks, each kind of unbalanced code, and `MERGE`. On every sample file and conformance fixture, each `END` of a block has the line; with any one block word removed, each other word has the line it had or none.
+
+### 2.13 A Word That Is a Name `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
+
+Most keywords are not reserved, so `TYPE`, `UNIT`, `KEY` or `LOCATION` is often the name of a column, an alias, a label or a user. The name reader of `grammars/sql-sqlscript.md` §3.4.6 tells where a word is certain to be a name. There the word has no card of a keyword, a data type or a function. What the extension knows about the name comes first, as always: a local symbol (§8.8), a column or an object of the workspace (`workspace-index.md` §6.4) or of a system schema (§7.4).
+
+| Code | Card |
+| :--- | :--- |
+| `SELECT type, unit FROM t`, on both words | none |
+| `FROM orders AS source`, on `source` | the alias (`workspace-index.md` §6.4) |
+| `t.DATE` | none, unless the column is known |
+| `WHERE type = 1 AND LENGTH(type) > 2`, on `LENGTH` | the function: a call of a built-in function is no name |
+| `CREATE TABLE t (type DATE)`, on `DATE` | the data type |
+| `FOR i IN 1..CARDINALITY(:a)`, on `CARDINALITY` | the function: the dots of a range are no qualifier |
+
+The name reader does not read GraphScript bodies. In R bodies no word has a card.
 
 ---
 
@@ -364,8 +399,8 @@ _<Category label>[, <kind label>]_[ of `<receiverType>`] · `[XSC]` `[XSA]` `[HD
 - **One result type:** the list of result types by input type is shown only when they differ. When all are the same, that type stands in the signatures and after **Returns**, once. No `returnDescription` holds such a list.
 - Niladic values render their name only (`CURRENT_DATE -> DATE`), never `NAME(...)`.
 - A built-in procedure returning `VOID` has no **Returns** line.
-- After `.`, a spatial method name gets its method card (`p1.ST_Distance(p2)`, `ST_Point.ST_GeomFromText(...)`). Any other identifier after `.` is a qualified column name and gets no hover, except `SYS.<member>`.
-- Call context: a word that is both a keyword and a function whose signatures all need `(` shows the keyword card unless `(` follows (`LEFT JOIN` vs `LEFT(`). A `NEW`-only constructor that is also a data type (`ST_POINT`) shows the type card unless `NEW` precedes it (`geom ST_POINT(4326)` vs `NEW ST_POINT(1, 2)`).
+- After `.`, a spatial method name gets its method card (`p1.ST_Distance(p2)`, `ST_Point.ST_GeomFromText(...)`). Any other identifier after `.` is a qualified column name and gets no hover, except `SYS.<member>` and the keywords that follow a dot (§2.11). The two dots of a range qualify nothing (§2.13).
+- Call context: a word that is both a keyword and a function whose signatures all need `(` shows the keyword card unless `(` follows (`LEFT JOIN` vs `LEFT(`). Without a call, a function that is no keyword has a card only after `FUNCTION` (`SIMILARITY FUNCTION COSINE_SIMILARITY`). A `NEW`-only constructor that is also a data type (`ST_POINT`) shows the type card unless `NEW` precedes it (`geom ST_POINT(4326)` vs `NEW ST_POINT(1, 2)`).
 - A catalog keyword whose kind is `function` is labelled "built-in function".
 
 ### 6.3 Signature help

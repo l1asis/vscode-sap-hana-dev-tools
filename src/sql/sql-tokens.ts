@@ -288,6 +288,12 @@ export function sqlNameStarts(text: string): ReadonlySet<number> {
   return starts;
 }
 
+/** `true` when the word at `start` lies in the body of an R or GraphScript routine. */
+export function isInOtherLanguageBody(text: string, start: number): boolean {
+  const table = sqlScriptSymbolsOf(text);
+  return table.tokens.some((t) => t.start === start) && !sqlCodeTokens(table).some((t) => t.start === start);
+}
+
 /** One token per line of `piece`, without the white space and comments at its line ends. */
 function* byLine(text: string, piece: Piece, lineStarts: readonly number[], line: number): Generator<SqlSemanticToken> {
   for (let s = piece.start; s < piece.end; line++) {

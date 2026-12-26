@@ -523,7 +523,8 @@ class NameReader {
   /** The operand of an expression at `k`, when it is certain to be a column (`column-slots.ts`). */
   private isOperand(k: number, top: Level): boolean {
     // `FROM t[type < 5]`, `:la[i]`
-    if (this.code[k - 1]?.text === '[') return (this.code[k + 1]?.type === 'op' || this.code[k + 1]?.text === ']') && !isKeyword(up(this.code[k]));
+    // `#[NO_INLINE]` is a pragma
+    if (this.code[k - 1]?.text === '[') return this.code[k - 2]?.text !== '#' && (this.code[k + 1]?.type === 'op' || this.code[k + 1]?.text === ']') && !isKeyword(up(this.code[k]));
     if (top.clause !== 'list' && top.clause !== 'on' && top.clause !== 'expression') return false;
     const { code } = this;
     const prev = up(code[k - 1]);
@@ -660,7 +661,8 @@ class NameReader {
     if (this.grants && !granted && last === k + 1 && /^(?:TO|FROM)$/.test(next)) this.mark(last, 'object');
     if (!trigger && !granted && !columns) return k;
     const end = this.objectAfter(k, 'relation');
-    if (columns && end > k) this.listAt = after;
+    // `ADJACENCY INDEX i ON c (ID "id", SOURCE "from", ...)`: a keyword before each path
+    if (columns && end > k && !this.startsWith('ADJACENCY') && !this.startsWith('CREATE', 'ADJACENCY')) this.listAt = after;
     if (columns && prev === 'STATISTICS') this.moreStatistics(closeOf(code, after) + 1);
     return end;
   }
@@ -1112,6 +1114,8 @@ class NameReader {
   /** The name after the object kind at `k`, when the statement defines it; returns the index of its last token. */
   private definition(at: number): number {
     const { code } = this;
+    // `DECLARE user VARCHAR(20)`: a variable
+    if (up(code[at - 1]) === 'DECLARE') return at;
     const noun = up(code[at]);
     // `CREATE TABLE IF NOT EXISTS t (...)`, `DROP TABLE IF EXISTS t`
     const exists = up(code[at + 1]) === 'IF' ? (up(code[at + 2]) === 'NOT' ? at + 3 : at + 2) : -1;
@@ -1162,7 +1166,7 @@ class NameReader {
     const far = k - i > (up(code[i + 1]) === 'OR' ? 4 : 2) && (STATEMENT_NOUNS.has(name) || DROP_NAME_NOUNS.has(name));
     const refreshed = verb === 'REFRESH' && /^(?:VIEW|STATISTICS)$/.test(up(code[k]));
     const head = ((DDL_KEYWORDS.has(verb) || verb === 'ADD' || refreshed) && up(code[i + 1]) !== 'SYSTEM' && !far) || up(code[k - 1]) === 'WORKLOAD';
-    if (head || this.grants || (up(code[k]) === 'SCHEMA' && /^(?:SET|ON)$/.test(up(code[k - 1]))) || (up(code[k - 1]) === 'ON' && up(code[k - 2]) === 'COMMENT')) this.mark(k + 1, 'object');
+    if (head || this.grants || (up(code[k]) === 'SCHEMA' && /^(?:SET|ON|DEFAULT)$/.test(up(code[k - 1]))) || (up(code[k - 1]) === 'ON' && up(code[k - 2]) === 'COMMENT')) this.mark(k + 1, 'object');
     return k;
   }
 
