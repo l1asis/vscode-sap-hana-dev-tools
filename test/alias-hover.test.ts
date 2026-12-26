@@ -41,9 +41,9 @@ const goesTo = (code: string, alias: string): void => {
   assert.equal(definition(code), `here ${start}: ${alias.slice(alias.search(/\S+$/))}`, code);
 };
 
-const CUSTOMERS = /^_Alias of CUSTOMERS_\n\n```sql\nTABLE CUSTOMERS \([\s\S]*NAME NVARCHAR\(60\)[\s\S]*_Workspace table_ · `c\.hdbtable`$/;
-const ORDERS = /^_Alias of "shop::Orders"_\n\n```sql\nTABLE "shop::Orders" \(/;
-const ITEMS = /^_Alias of ITEMS_\n\n```sql\nTABLE ITEMS \(/;
+const CUSTOMERS = /^_Alias of CUSTOMERS_\n\n```hanasql\nTABLE CUSTOMERS \([\s\S]*NAME NVARCHAR\(60\)[\s\S]*_Workspace table_ · `c\.hdbtable`$/;
+const ORDERS = /^_Alias of "shop::Orders"_\n\n```hanasql\nTABLE "shop::Orders" \(/;
+const ITEMS = /^_Alias of ITEMS_\n\n```hanasql\nTABLE ITEMS \(/;
 
 test('alias of a table: declared and used, with and without AS, quoted, before a star', () => {
   for (const code of [
@@ -80,15 +80,15 @@ test('alias: from a use to the declaration, and from there to the object', () =>
 });
 
 test('alias of a view, a synonym and a system view', () => {
-  assert.match(hover('SELECT b|.id FROM big b'), /^_Alias of BIG_\n\n```sql\nVIEW BIG/);
-  assert.match(hover('SELECT k|.id FROM kunden k'), /^_Alias of KUNDEN_\n\n```sql\nSYNONYM KUNDEN FOR CUSTOMERS[\s\S]*TABLE CUSTOMERS/);
-  assert.match(hover('SELECT s|.view_name FROM sys.views s'), /^_Alias of SYS\.VIEWS_\n\n```sql\nSYS\.VIEWS \(/);
-  assert.match(hover('SELECT s.view_name FROM views s|'), /^_Alias of VIEWS_\n\n```sql\nSYS\.VIEWS \([\s\S]*Public synonym/);
+  assert.match(hover('SELECT b|.id FROM big b'), /^_Alias of BIG_\n\n```hanasql\nVIEW BIG/);
+  assert.match(hover('SELECT k|.id FROM kunden k'), /^_Alias of KUNDEN_\n\n```hanasql\nSYNONYM KUNDEN FOR CUSTOMERS[\s\S]*TABLE CUSTOMERS/);
+  assert.match(hover('SELECT s|.view_name FROM sys.views s'), /^_Alias of SYS\.VIEWS_\n\n```hanasql\nSYS\.VIEWS \(/);
+  assert.match(hover('SELECT s.view_name FROM views s|'), /^_Alias of VIEWS_\n\n```hanasql\nSYS\.VIEWS \([\s\S]*Public synonym/);
   assert.equal(hover('SELECT s|.view_name FROM views s', { ...WITH_INDEX, systemObjects: 'qualified' }), '_Alias of VIEWS_');
 });
 
 test('alias of a query of the statement shows its columns', () => {
-  const derived = '_Alias of a derived table_\n\n```sql\nTABLE (\n  D\n)\n```';
+  const derived = '_Alias of a derived table_\n\n```hanasql\nTABLE (\n  D\n)\n```';
   assert.equal(hover('SELECT x|.d FROM (SELECT 1 AS d FROM dummy) x'), derived);
   assert.equal(hover('SELECT x.d FROM (SELECT 1 AS d FROM dummy) AS x|'), derived);
   assert.equal(hover('SELECT x|.d FROM (SELECT 1 FROM dummy) AS x (d)'), derived);
@@ -97,7 +97,7 @@ test('alias of a query of the statement shows its columns', () => {
   assert.equal(definition('SELECT x.d FROM (SELECT 1 AS d FROM dummy) x|'), 'here 43: x');
 
   const q = 'WITH q AS (SELECT name FROM customers) SELECT';
-  const columns = '```sql\nWITH Q (\n  NAME NVARCHAR(60)\n)\n```';
+  const columns = '```hanasql\nWITH Q (\n  NAME NVARCHAR(60)\n)\n```';
   assert.equal(hover(`${q} a|.name FROM q a`), `_Alias of Q_\n\n${columns}`);
   assert.equal(hover(`${q} a.name FROM q a|`), `_Alias of Q_\n\n${columns}`);
   assert.equal(hover(`${q} q|.name FROM q`), `${columns}\n\n_Query of the WITH clause_`);
@@ -109,16 +109,16 @@ test('alias of a query of the statement shows its columns', () => {
 
 test('alias in SQLScript: a table variable, and a variable with the name of the alias', () => {
   const body = 'DO BEGIN lt = SELECT * FROM customers;';
-  const card = '_Alias of `:lt`_\n\n```sql\nTABLE (\n  ID INTEGER,\n  NAME NVARCHAR(60)\n)\n```';
+  const card = '_Alias of `:lt`_\n\n```hanasql\nTABLE (\n  ID INTEGER,\n  NAME NVARCHAR(60)\n)\n```';
   assert.equal(hover(`${body} SELECT t|.name FROM :lt t; END`), card);
   assert.equal(hover(`${body} SELECT t.name FROM :lt t|; END`), card);
   assert.equal(hover(`${body} SELECT lt|.name FROM :lt AS lt; END`), card);
   goesTo(`${body} SELECT lt|.name FROM :lt AS lt; END`, 'AS lt');
   assert.match(hover('DO BEGIN DECLARE c INT; x = SELECT c|.name FROM customers c; END'), CUSTOMERS);
   // Without the alias, and as a definite occurrence, the variable keeps its card.
-  assert.match(hover(`${body} SELECT lt|.name FROM :lt; END`), /^```sql\n\(TABLE VARIABLE\) :lt/);
-  assert.match(hover(`${body} SELECT lt.name FROM :l|t AS lt; END`), /^```sql\n\(TABLE VARIABLE\) :lt/);
-  assert.match(hover('DO BEGIN DECLARE c INT; x = SELECT :c| FROM customers c; END'), /^```sql\n\(DECLARE\) :c INT/);
+  assert.match(hover(`${body} SELECT lt|.name FROM :lt; END`), /^```hanasql\n\(TABLE VARIABLE\) :lt/);
+  assert.match(hover(`${body} SELECT lt.name FROM :l|t AS lt; END`), /^```hanasql\n\(TABLE VARIABLE\) :lt/);
+  assert.match(hover('DO BEGIN DECLARE c INT; x = SELECT :c| FROM customers c; END'), /^```hanasql\n\(DECLARE\) :c INT/);
 });
 
 test('alias at two query levels, and one with the name of another table', () => {
@@ -154,7 +154,7 @@ test('alias of the tables of UPDATE, DELETE and MERGE', () => {
   assert.match(hover(merge), ITEMS);
   goesTo(merge, 'items i');
   goesTo('UPDATE c| SET name = 1 FROM customers AS c', 'AS c');
-  assert.match(hover('UPDATE customers| SET name = 1'), /^```sql\nTABLE CUSTOMERS/);
+  assert.match(hover('UPDATE customers| SET name = 1'), /^```hanasql\nTABLE CUSTOMERS/);
 });
 
 test('table name as a qualifier: the card of the table, and Go to Definition to it', () => {
@@ -164,10 +164,10 @@ test('table name as a qualifier: the card of the table, and Go to Definition to 
     'SELECT * FROM customers c WHERE customers|.id = 1',
     'UPDATE customers SET customers|.name = 1',
   ]) {
-    assert.match(hover(code), /^```sql\nTABLE CUSTOMERS \(/, code);
+    assert.match(hover(code), /^```hanasql\nTABLE CUSTOMERS \(/, code);
     assert.equal(definition(code), 'c.hdbtable: customers', code);
   }
-  assert.match(hover('SELECT shop.goods|.id FROM shop.goods'), /^```sql\nTABLE GOODS/);
+  assert.match(hover('SELECT shop.goods|.id FROM shop.goods'), /^```hanasql\nTABLE GOODS/);
   assert.equal(hover('SELECT shop|.goods.id FROM shop.goods'), '');
   assert.match(hover('SELECT orders|.id FROM "shop::Orders" AS orders'), ORDERS);
   assert.equal(hover('SELECT missing|.id FROM missing'), '');
@@ -184,7 +184,7 @@ test('an object outside the index and a built-in table function: the line of the
 test('without the index: aliases of queries and system views, else the line alone', () => {
   assert.equal(hover('SELECT c|.name FROM customers c', {}), '_Alias of CUSTOMERS_');
   assert.match(hover('SELECT x|.d FROM (SELECT 1 AS d FROM dummy) x', {}), /TABLE \(\n  D\n\)/);
-  assert.match(hover('SELECT s|.view_name FROM sys.views s', {}), /^_Alias of SYS\.VIEWS_\n\n```sql\nSYS\.VIEWS \(/);
+  assert.match(hover('SELECT s|.view_name FROM sys.views s', {}), /^_Alias of SYS\.VIEWS_\n\n```hanasql\nSYS\.VIEWS \(/);
   assert.equal(hover('SELECT customers|.name FROM customers', {}), '');
 });
 
@@ -222,7 +222,7 @@ test('no alias: other words, column aliases, schemas, calls, comments and string
     'SELECT ST_ClusterID() FROM customers GROUP CLUSTER BY id USING DBSCAN EPS| 42 MINPTS 4',
   ]) assert.doesNotMatch(hover(code), /Alias of/, code);
   assert.match(hover('INSERT INTO customers AS c| (id) VALUES (1)'), CUSTOMERS);
-  assert.match(hover('SELECT numbers|.NEXTVAL FROM customers numbers'), /^```sql\nSEQUENCE NUMBERS/);
+  assert.match(hover('SELECT numbers|.NEXTVAL FROM customers numbers'), /^```hanasql\nSEQUENCE NUMBERS/);
 });
 
 test('aliases in the SQL strings of XSJS code', () => {

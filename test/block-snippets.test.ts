@@ -91,7 +91,7 @@ test('block snippets: inserted as snippets, filtered by their first keyword, wit
   assert.equal(item.filterText, 'WHILE');
   assert.equal(item.insertText, 'WHILE ${1:bool_expr} DO\n\t$0\nEND WHILE;');
   assert.equal(item.detail, 'SQLScript block');
-  assert.match(item.documentation, /^```sql\nWHILE bool_expr DO\n\t\nEND WHILE;\n```\n\n\S/);
+  assert.match(item.documentation, /^```hanasql\nWHILE bool_expr DO\n\t\nEND WHILE;\n```\n\n\S/);
 });
 
 test('block snippets: keywords follow keywordCase, placeholders and strings do not', () => {

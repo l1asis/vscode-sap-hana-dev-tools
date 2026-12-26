@@ -90,7 +90,7 @@ test('completion: the item has the type and the reference, after a qualifier the
   const [plain] = items('SELECT TABLE_N| FROM M_TABLES AS t');
   assert.equal(plain.detail, 'NVARCHAR(256) · t');
   assert.equal(plain.sortPrefix, '0');
-  assert.match(plain.documentation, /^```sql\nTABLE_NAME NVARCHAR\(256\)\n```\n\n_Column of `SYS\.M_TABLES`_ · `\[XSC\]`/);
+  assert.match(plain.documentation, /^```hanasql\nTABLE_NAME NVARCHAR\(256\)\n```\n\n_Column of `SYS\.M_TABLES`_ · `\[XSC\]`/);
   assert.equal(items('SELECT t.TABLE_N| FROM PUBLIC.M_TABLES AS t')[0].detail, 'NVARCHAR(256) · SYS.M_TABLES');
   assert.equal(items('SELECT k.STAT| FROM M_KERNEL_PROFILER k')[0].detail, 'SYS.M_KERNEL_PROFILER', 'the catalog has no type');
 });
@@ -236,7 +236,7 @@ test('synonyms: no columns for any other target, and no system view of the same 
 
 test('synonyms: the card of the synonym ends with that of the view, and a column has its card', () => {
   const card = hover('SELECT * FROM my_tables_|mon', INDEXED);
-  assert.match(card, /^```sql\nSYNONYM MY_TABLES_MON FOR SYS\.M_TABLES\n```\n\n_Workspace synonym_ · `s\.hdbsynonym`\n\n```sql\nSYS\.M_TABLES \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
+  assert.match(card, /^```hanasql\nSYNONYM MY_TABLES_MON FOR SYS\.M_TABLES\n```\n\n_Workspace synonym_ · `s\.hdbsynonym`\n\n```hanasql\nSYS\.M_TABLES \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
   assert.match(card, /_Monitoring view_ · `\[XSC\]`/);
   assert.doesNotMatch(card, /Public synonym/);
   assert.match(hover('SELECT * FROM cha|in', INDEXED), /SYNONYM CHAIN FOR MY_TABLES_MON[\s\S]*SYNONYM MY_TABLES_MON FOR[\s\S]*SYS\.M_TABLES \(/);
@@ -255,7 +255,7 @@ test('synonyms: the card of the synonym ends with that of the view, and a column
 // ---------------------------------------------------------------------------
 
 test('hover: name, type, unit and view of a column', () => {
-  const card = '```sql\nTABLE_NAME NVARCHAR(256)\n```\n\n_Column of `SYS.M_TABLES`_ · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`';
+  const card = '```hanasql\nTABLE_NAME NVARCHAR(256)\n```\n\n_Column of `SYS.M_TABLES`_ · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`';
   for (const code of [
     'SELECT table_n|ame FROM m_tables',
     'SELECT "TABLE_N|AME" FROM SYS.M_TABLES',
@@ -269,8 +269,8 @@ test('hover: name, type, unit and view of a column', () => {
   ]) {
     assert.equal(hover(code), card, code);
   }
-  assert.match(hover('SELECT dura|tion FROM _SYS_STATISTICS.HOST_SAVEPOINTS'), /^```sql\nDURATION BIGINT {2}-- Microsecond\n```\n\n_Column of `_SYS_STATISTICS\.HOST_SAVEPOINTS`_ · /);
-  assert.match(hover('SELECT sta|tus FROM M_KERNEL_PROFILER'), /^```sql\nSTATUS\n```/, 'a column without a type');
+  assert.match(hover('SELECT dura|tion FROM _SYS_STATISTICS.HOST_SAVEPOINTS'), /^```hanasql\nDURATION BIGINT {2}-- Microsecond\n```\n\n_Column of `_SYS_STATISTICS\.HOST_SAVEPOINTS`_ · /);
+  assert.match(hover('SELECT sta|tus FROM M_KERNEL_PROFILER'), /^```hanasql\nSTATUS\n```/, 'a column without a type');
   assert.match(hover('SELECT du|mmy FROM dummy'), /_Column of `SYS\.DUMMY`_/);
 });
 

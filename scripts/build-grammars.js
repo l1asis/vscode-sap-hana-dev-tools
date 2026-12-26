@@ -1085,6 +1085,41 @@ jsonGrammar('hdbafllangprocedure', 'SAP HANA HDI AFL Language Procedure (.hdbafl
 }
 
 // ---------------------------------------------------------------------------
+// Syntax lines on the cards of hover and completion: SQL with `<name>`, `[ ]`, `{ | }` and `...`
+// docs/specs/grammars/sql-sqlscript.md §3.5
+// ---------------------------------------------------------------------------
+write('hanasql-syntax', {
+  name: 'SAP HANA SQL Syntax Notation',
+  scopeName: 'source.hanasql-syntax',
+  // injections, so that the notation is read inside the regions of source.hanasql (parentheses, strings), too
+  injections: {
+    'L:source.hanasql-syntax -comment': {
+      patterns: [{ name: 'variable.parameter.placeholder.hanasql-syntax', match: R(/<[A-Za-z0-9][^<>\n]*>/) }],
+    },
+    'L:source.hanasql-syntax -comment -string -variable.other.quoted-identifier': {
+      patterns: [
+        { name: 'punctuation.definition.notation.hanasql-syntax', match: R(/\.\.\.|[\[\]{}]|(?<!\|)\|(?!\|)/) },
+        // source.hanasql reads a quoted name in one match, which leaves no place for the placeholder in it
+        // no scope: names of parameters and the words of a return type, `-> type of the first argument`
+        { match: R(/(?<![\w$#])[a-z][a-z0-9_]*(?![\w$#])/) },
+        { name: 'variable.other.quoted-identifier.hanasql', begin: R(/"(?=<[A-Za-z0-9][^<>"\n]*>")/), end: '"' },
+      ],
+    },
+    // The words that source.hanasql colors only in a phrase, which the notation splits: `{ BEFORE | AFTER } <event>`.
+    // `R:` is the lowest priority: a rule of source.hanasql that matches at the same place wins.
+    'R:source.hanasql-syntax -comment -string -variable.other.quoted-identifier -variable.parameter.placeholder': {
+      patterns: [
+        // no scope: the name of a parameter or a column before its type
+        { match: R(/(?<=\b(?:IN|OUT|INOUT)\s|\bTABLE\s?\()[A-Z][A-Z0-9_]*(?=\s+(?:<|[A-Z][A-Z0-9_]*\b(?:\s*\(|\s*[,)]|\s+DEFAULT\b)))/) },
+        { name: 'support.function.hanasql', match: R(/(?:^|(?<=\.))[A-Z][A-Z0-9_]*(?=(?:<[A-Za-z0-9][^<>\n]*>)?\()/) },
+        { name: 'keyword.other.clause.hanasql', match: R(/(?<![\w$#.])[A-Z][A-Z0-9_]*(?![\w$#]|\.\w)/) },
+      ],
+    },
+  },
+  patterns: [{ include: 'source.hanasql' }],
+});
+
+// ---------------------------------------------------------------------------
 // XS Classic procedure template (.proceduretemplate): SQLScript with `<Parameter>` placeholders
 // docs/specs/artifacts/artifact-registry.md §3.2
 // ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import { ALL_PLATFORMS, availableOn, onlyPlatform, unavailableNote, type TargetP
 import type { ResultColumn, ResultColumns, SystemViewReader } from '../analyzer/query-columns';
 import { parseSqlType } from '../analyzer/sqlscript-types';
 import { tokenize, type Token } from '../formatter/tokenizer';
+import { sqlBlock, syntaxBlock } from './card-text';
 import { objectPositionAt } from './workspace-intellisense';
 import type * as SchemaObjects from './schema-objects';
 import type { AflProcedureEntry, AflProcedureParam, SystemViewColumn, SystemViewEntry } from './schema-objects';
@@ -135,10 +136,10 @@ function viewMarkdown(v: SystemViewEntry, target: TargetPlatforms, reach: Object
   const name = qualified(v.schema, v.name);
   const lines = [
     columns
-      ? `\`\`\`sql\n${name} (\n${columnLines(columns)}\n)\n\`\`\``
+      ? sqlBlock(`${name} (\n${columnLines(columns)}\n)`)
       : v.kind === 'procedure'
-        ? `\`\`\`sql\nCALL ${name};\n\`\`\``
-        : `\`\`\`sql\n${name}\n\`\`\``,
+        ? sqlBlock(`CALL ${name};`)
+        : sqlBlock(name),
     ...platformLines(`_${viewKind(v)}_`, v.platforms, target),
   ];
   if (v.cloudColumns && v.columns) {
@@ -211,7 +212,7 @@ function viewColumns(v: SystemViewEntry, target: TargetPlatforms, everything: bo
 
 function viewColumnMarkdown(v: SystemViewEntry, c: SystemViewColumn, platforms: readonly string[], target: TargetPlatforms): string {
   const code = `${c.name}${c.type ? ` ${c.type}` : ''}${c.unit ? `  -- ${c.unit}` : ''}`;
-  return [`\`\`\`sql\n${code}\n\`\`\``, ...platformLines(`_Column of \`${qualified(v.schema, v.name)}\`_`, platforms, target)].join('\n\n');
+  return [sqlBlock(code), ...platformLines(`_Column of \`${qualified(v.schema, v.name)}\`_`, platforms, target)].join('\n\n');
 }
 
 /**
@@ -252,10 +253,8 @@ function aflSignatureLabel(p: AflProcedureEntry, sig: readonly AflProcedureParam
 
 function aflMarkdown(p: AflProcedureEntry, target: TargetPlatforms): string {
   const sigs = p.signatures ?? [];
-  const code = sigs.length
-    ? sigs.map((s) => `CALL ${aflSignatureLabel(p, s)};`).join('\n')
-    : `CALL ${qualified(p.schema, p.name)}(...);`;
-  const lines = [`\`\`\`sql\n${code}\n\`\`\``, ...platformLines(`_${LIBRARY_LABELS[p.library]}_`, p.platforms, target)];
+  const calls = sigs.length ? sigs.map((s) => `CALL ${aflSignatureLabel(p, s)};`) : [`CALL ${qualified(p.schema, p.name)}(...);`];
+  const lines = [syntaxBlock(calls), ...platformLines(`_${LIBRARY_LABELS[p.library]}_`, p.platforms, target)];
   if (!sigs.length) lines.push('The guide prints no parameter table for this procedure.');
   return lines.join('\n\n');
 }

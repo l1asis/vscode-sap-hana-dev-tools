@@ -57,7 +57,7 @@ test('hover: data types show their limits and synonyms', () => {
   assert.match(column('INTEGER'), /`-2147483648` to `2147483647`[\s\S]*\*\*Synonym:\*\* `INT`/);
   assert.match(column('BIGINT'), /`-9223372036854775808` to `9223372036854775807`/);
   const decimal = column('DECIMAL(10, 2)');
-  assert.match(decimal, /^```sql\nDECIMAL\[\(<p>\[, <s>\]\)\]\n```/);
+  assert.match(decimal, /^```hanasql-syntax\nDECIMAL\[\(<p>\[, <s>\]\)\]\n```/);
   assert.match(decimal, /\*\*Precision `<p>`:\*\* `1` to `38`/);
   assert.match(decimal, /\*\*Scale `<s>`:\*\* `0` to `<p>`, `0` when left out/);
   assert.match(decimal, /precision `1` to `34`, scale `-6111` to `6176`/);
@@ -108,7 +108,7 @@ test('hover: CHAR before a parenthesis is the type after a name or AS, and the f
 });
 
 test('hover: keywords, annotations and system variables say what they do', () => {
-  assert.match(hover('T|RUNCATE TABLE t'), /^```sql\nTRUNCATE TABLE <table>[\s\S]*cannot be rolled back[\s\S]*keyword/);
+  assert.match(hover('T|RUNCATE TABLE t'), /^```hanasql-syntax\nTRUNCATE TABLE <table>[\s\S]*cannot be rolled back[\s\S]*keyword/);
   assert.match(hover('DO BEGIN x = ::ROW|COUNT; END;'), /::ROWCOUNT[\s\S]*SAP HANA 2\.0 SPS 04[\s\S]*system variable/);
   assert.match(hover('DO BEGIN WH|ILE :i < 3 DO i = :i + 1; END WHILE; END;'), /WHILE <condition> DO <statements> END WHILE/);
   assert.match(hover("DO BEGIN @Analyzer|Suppress('SAP.UNUSED_VARIABLE_VALUE.CONSISTENCY') DECLARE a INT; END;"), /@AnalyzerSuppress\(/);

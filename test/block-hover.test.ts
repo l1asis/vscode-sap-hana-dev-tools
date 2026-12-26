@@ -202,7 +202,7 @@ test('the line stands between the syntax and the description; completion has non
   const code = 'DO BEGIN IF a = 1 THEN x = 1; END IF; END;';
   const { syntax, description } = SQL_KEYWORDS_MAP.END.forms![1];
   const card = getSqlHover(code, code.indexOf('END IF'))!.markdown;
-  assert.ok(card.startsWith(`\`\`\`sql\n${syntax}\n\`\`\`\n\nCloses \`IF a = 1\`, line 1.\n\n${description}\n\n`), card);
+  assert.ok(card.startsWith(`\`\`\`hanasql-syntax\n${syntax}\n\`\`\`\n\nCloses \`IF a = 1\`, line 1.\n\n${description}\n\n`), card);
   const typed = 'DO BEGIN IF a = 1 THEN x = 1; EN';
   assert.doesNotMatch(getSqlCompletions(typed, typed.length).find((c) => c.label === 'END')?.documentation ?? '', LINE);
 });

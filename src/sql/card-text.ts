@@ -1,7 +1,15 @@
 /**
- * A comment of a table, view or column as text on a hover card (docs/specs/diagnostics/workspace-index.md §6.4). Pure
- * TypeScript, no VS Code dependency.
+ * The code blocks of the cards (docs/specs/diagnostics/sql-intellisense.md §2.14), and a comment of a table, view or
+ * column as text on a card (docs/specs/diagnostics/workspace-index.md §6.4). Pure TypeScript, no VS Code dependency.
  */
+
+const block = (language: string, code: string): string => `\`\`\`${language}\n${code}\n\`\`\``;
+
+/** SQL or SQLScript code as a code block. */
+export const sqlBlock = (code: string): string => block('hanasql', code);
+
+/** Syntax lines, with placeholders (`<name>`), optional parts (`[ ]`) and choices (`{ | }`), as a code block. */
+export const syntaxBlock = (lines: readonly string[]): string => block('hanasql-syntax', lines.join('\n'));
 
 /** The most characters of a comment in the column list of an object. */
 const SHORT = 60;

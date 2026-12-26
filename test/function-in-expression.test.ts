@@ -36,7 +36,7 @@ const at = (code: string): [string, number] => [code.replace('|', ''), code.inde
 /** The code blocks of the card at `|`, joined by ` / `; `-` without a card. */
 function card(code: string): string {
   const found = getSqlHover(...at(code), { schemaIndex: INDEX, schemaIndexFile: `${ROOT}/query.sql` });
-  return found ? [...found.markdown.matchAll(/```sql\n([^]*?)\n```/g)].map((m) => m[1]).join(' / ') : '-';
+  return found ? [...found.markdown.matchAll(/```hanasql(?:-syntax)?\n([^]*?)\n```/g)].map((m) => m[1]).join(' / ') : '-';
 }
 const definitions = (code: string): string[] =>
   findWorkspaceDefinitions(...at(code), INDEX).map((l) => `${l.file!.slice(ROOT.length + 1)}: ${SITES.find((f) => f.file === l.file)!.text.slice(l.start, l.end)}`);

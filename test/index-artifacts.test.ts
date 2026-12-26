@@ -485,7 +485,7 @@ test('calculation view of the repository: _SYS_BIC and the package path', () => 
   assert.deepEqual(complete('SELECT * FROM _SYS_BIC.|'), ['"repo.acme.sales/CV_SALES"']);
   assert.deepEqual(complete('SELECT v.| FROM "_SYS_BIC"."acme.sales/CV_SALES" AS v'), ['"Region"', 'LABEL', 'NET', 'PER_DAY']);
   const query = 'SELECT "Region" FROM "_SYS_BIC"."acme.sales/CV_SA|LES"';
-  assert.match(getWorkspaceHover(...at(query), index)!.markdown, /^```sql\nVIEW _SYS_BIC\."repo\.acme\.sales\/CV_SALES" \(/);
+  assert.match(getWorkspaceHover(...at(query), index)!.markdown, /^```hanasql\nVIEW _SYS_BIC\."repo\.acme\.sales\/CV_SALES" \(/);
   const [definition] = findWorkspaceDefinitions(...at(query), index);
   assert.equal(scenario('CV_SALES').slice(definition.start, definition.end), 'CV_SALES');
   // a reader of the view is analyzed again when it changes

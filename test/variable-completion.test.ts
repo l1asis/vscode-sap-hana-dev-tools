@@ -159,7 +159,7 @@ test('variable completion: the declaration of the hover card', () => {
     [...items.values()].map((c) => `${c.label} ${c.detail}`).sort(),
     [':i FOR', ':lt TABLE VARIABLE', ':lt_out TABLE VARIABLE', ':lv_tax DECLARE CONSTANT DECIMAL(5, 2)', ':new_row NEW ROW ON orders']
   );
-  assert.equal(items.get(':lt_out')!.documentation, '```sql\n(TABLE VARIABLE) :lt_out\n```\n\nBound by `CALL load(:lv_tax, lt_out)` at line 4.');
+  assert.equal(items.get(':lt_out')!.documentation, '```hanasql\n(TABLE VARIABLE) :lt_out\n```\n\nBound by `CALL load(:lv_tax, lt_out)` at line 4.');
   for (const [label, item] of items) {
     const name = label.slice(1);
     const plain = text.replace('|', name);

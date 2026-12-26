@@ -484,12 +484,13 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
   };
   // Graph workspace edge / vertex table specs (§4.4): `SOURCE | TARGET | KEY [COLUMN] <name> {, <name>}`. The rule
   // takes the unquoted name right after the clause word, so `SOURCE COLUMN source TARGET COLUMN target` keeps both
-  // columns as identifiers. Quoted names are left to #quoted-identifiers.
+  // columns as identifiers. Quoted names are left to #quoted-identifiers. `TABLE` is reserved and no column: `TARGET TABLE`
+  // is a clause of another statement, after a workspace without its `;`.
   const graphName = '[A-Za-z_#$][\\w#$]*';
   const graphClauseWords = alternation([...words('graph-workspace-clause'), 'COLUMN']);
   const graphColumnClause = {
     match:
-      `(?i)\\b(SOURCE|TARGET|KEY)\\b` +
+      `(?i)\\b(SOURCE|TARGET|KEY)\\b(?!\\s+TABLE\\b)` +
       `(?:\\s+(COLUMN)\\b(?:\\s+${graphName})?|\\s+(?!(?:${graphClauseWords})\\b)${graphName})?`,
     captures: { 1: { name: clauseScope }, 2: { name: scope('ddl') } },
   };
@@ -649,8 +650,8 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       'entity-definitions': {
         "patterns": [
           {
-            "comment": "CREATE [OR REPLACE] <object> [IF NOT EXISTS] <name>; IF NOT EXISTS: data lake Relational Engine",
-            "match": "(?i)\\b(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:(IF\\s+NOT\\s+EXISTS)\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)" + likeTail,
+            "comment": "CREATE [OR REPLACE] <object> [IF NOT EXISTS] <name>; IF NOT EXISTS: data lake Relational Engine; not TO of GRANT CREATE SCHEMA TO u",
+            "match": "(?i)\\b(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:(IF\\s+NOT\\s+EXISTS)\\s+)?(?!TO\\s+[\\w\"#$<])(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)" + likeTail,
             "captures": {
               "1": {
                 "name": "keyword.control.ddl.hanasql"
@@ -1050,7 +1051,7 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
         patterns: [
           {
             name: scope('alter-system-word'),
-            match: `(?i)\\bALTER\\s+SYSTEM\\b(?:\\s+(?:${alternation(words('alter-system-word'))}))*`,
+            match: `(?i)\\bALTER\\s+SYSTEM\\b(?:\\s+(?:${alternation(words('alter-system-word'))})\\b)*`,
           },
           {
             "name": "keyword.other.statement.hanasql",

@@ -7,6 +7,7 @@ import { referenceText, type IndexedInputParameter, type IndexedObject, type Sch
 import { codeTokens, isName, readName, up } from '../analyzer/schema-tokens';
 import { readSqlNames } from '../analyzer/sql-names';
 import type { Token } from '../formatter/tokenizer';
+import { sqlBlock } from './card-text';
 import type { WorkspaceCompletion, WorkspaceHover } from './workspace-intellisense';
 
 // ---- the argument list ---------------------------------------------------------------------------------------------
@@ -91,15 +92,14 @@ function parameterLine(p: IndexedInputParameter): string {
   return `PLACEHOLDER.${quoted(p.name, '"')}${p.type ? ` ${p.type}` : ''}${facts ? `  -- ${facts}` : ''}`;
 }
 
-const codeBlock = (lines: readonly string[]): string => `\`\`\`sql\n${lines.join('\n')}\n\`\`\``;
 
 /** The input parameters in the card of a view; `undefined` without one. */
 export function inputParameterBlock(o: IndexedObject): string | undefined {
-  return o.inputParameters && codeBlock(o.inputParameters.map(parameterLine));
+  return o.inputParameters && sqlBlock(o.inputParameters.map(parameterLine).join('\n'));
 }
 
 const parameterCard = (index: SchemaIndex, view: IndexedObject, p: IndexedInputParameter): string =>
-  [codeBlock([parameterLine(p)]), `_Input parameter of ${referenceText(index, view)}_ · \`${view.path}\``].join('\n\n');
+  [sqlBlock(parameterLine(p)), `_Input parameter of ${referenceText(index, view)}_ · \`${view.path}\``].join('\n\n');
 
 // ---- hover and definition ------------------------------------------------------------------------------------------
 

@@ -1,0 +1,50 @@
+{
+  "name": "SAP HANA SQL Syntax Notation",
+  "scopeName": "source.hanasql-syntax",
+  "injections": {
+    "L:source.hanasql-syntax -comment": {
+      "patterns": [
+        {
+          "name": "variable.parameter.placeholder.hanasql-syntax",
+          "match": "<[A-Za-z0-9][^<>\\n]*>"
+        }
+      ]
+    },
+    "L:source.hanasql-syntax -comment -string -variable.other.quoted-identifier": {
+      "patterns": [
+        {
+          "name": "punctuation.definition.notation.hanasql-syntax",
+          "match": "\\.\\.\\.|[\\[\\]{}]|(?<!\\|)\\|(?!\\|)"
+        },
+        {
+          "match": "(?<![\\w$#])[a-z][a-z0-9_]*(?![\\w$#])"
+        },
+        {
+          "name": "variable.other.quoted-identifier.hanasql",
+          "begin": "\"(?=<[A-Za-z0-9][^<>\"\\n]*>\")",
+          "end": "\""
+        }
+      ]
+    },
+    "R:source.hanasql-syntax -comment -string -variable.other.quoted-identifier -variable.parameter.placeholder": {
+      "patterns": [
+        {
+          "match": "(?<=\\b(?:IN|OUT|INOUT)\\s|\\bTABLE\\s?\\()[A-Z][A-Z0-9_]*(?=\\s+(?:<|[A-Z][A-Z0-9_]*\\b(?:\\s*\\(|\\s*[,)]|\\s+DEFAULT\\b)))"
+        },
+        {
+          "name": "support.function.hanasql",
+          "match": "(?:^|(?<=\\.))[A-Z][A-Z0-9_]*(?=(?:<[A-Za-z0-9][^<>\\n]*>)?\\()"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?<![\\w$#.])[A-Z][A-Z0-9_]*(?![\\w$#]|\\.\\w)"
+        }
+      ]
+    }
+  },
+  "patterns": [
+    {
+      "include": "source.hanasql"
+    }
+  ]
+}

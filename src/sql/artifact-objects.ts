@@ -10,6 +10,7 @@ import type { SystemViewReader } from '../analyzer/query-columns';
 import { CALCULATION_VIEW_LANGUAGES, fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
 import { isCdsName } from '../analyzer/schema-tokens';
 import { cdsTokenize } from '../formatter/cds';
+import { sqlBlock } from './card-text';
 import type { ColumnTarget, NodeColumnTarget } from './column-references';
 import { keyOf, ObjectReferences, type ObjectTarget } from './object-references';
 import { cdsUsings, readObjectSites, type ObjectSite, type SitePlace, type SiteFile, type SiteRange } from './object-sites';
@@ -74,7 +75,7 @@ function columnOf(index: SchemaIndex, o: IndexedObject, name: string): { locatio
     return { location: at, card: columnCard(index, object, column), path: object.path };
   }
   if (!c) return undefined;
-  const card = [`\`\`\`sql\n${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}\n\`\`\``, `_Column of ${referenceText(index, built)}_ · \`${built.path}\``].join('\n\n');
+  const card = [sqlBlock(`${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}`), `_Column of ${referenceText(index, built)}_ · \`${built.path}\``].join('\n\n');
   return { location: c.start !== undefined && c.end !== undefined ? { file: built.file, start: c.start, end: c.end } : nameLocation(built), card, path: built.path };
 }
 

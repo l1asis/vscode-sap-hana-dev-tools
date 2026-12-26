@@ -472,11 +472,11 @@ test('completion: nothing from the index outside object positions, in comments, 
 
 test('hover: objects in object positions and with ::, qualified columns, synonyms with their target', () => {
   const hover = (code: string): string | undefined => getSqlHover(...at(code), { schemaIndex: WS })?.markdown;
-  assert.match(hover('SELECT * FROM "shop::Ord|ers"') ?? '', /^```sql\nTABLE "shop::Orders" \(/);
+  assert.match(hover('SELECT * FROM "shop::Ord|ers"') ?? '', /^```hanasql\nTABLE "shop::Orders" \(/);
   assert.match(hover('SELECT * FROM "shop::Ord|ers"') ?? '', /_Workspace table_ · `db\/src\/Orders.hdbtable`/);
   assert.match(hover('SELECT * FROM CUSTO|MERS') ?? '', /TABLE CUSTOMERS/);
   assert.equal(hover('SELECT CUSTO|MERS FROM t'), undefined);
-  assert.match(hover('SELECT o.STA|TUS FROM "shop::Orders" o') ?? '', /^```sql\nSTATUS NVARCHAR\(10\)\n```\n\n_Column of "shop::Orders"_/);
+  assert.match(hover('SELECT o.STA|TUS FROM "shop::Orders" o') ?? '', /^```hanasql\nSTATUS NVARCHAR\(10\)\n```\n\n_Column of "shop::Orders"_/);
   const syn = hover('CALL x; SELECT * FROM "shop::ORDERS_|SYN"') ?? '';
   assert.match(syn, /SYNONYM "shop::ORDERS_SYN" FOR "shop::Orders"/);
   assert.match(syn, /TABLE "shop::Orders"/);

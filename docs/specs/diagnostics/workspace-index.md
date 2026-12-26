@@ -1033,7 +1033,7 @@ On a reference in an object position, on a function that an expression calls (be
 ````text
 Sales orders of the shop
 
-```sql
+```hanasql
 TABLE "demo.app::Orders" (
   ID INTEGER NOT NULL,  -- key · Order number
   STATUS NVARCHAR(10),  -- OP = open, CL = closed
@@ -1260,7 +1260,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 **Hover** on `"$$<name>$$"` and `'$$<name>$$'` of such a list, with the letter case of the file:
 
 ````text
-```sql
+```hanasql
 PLACEHOLDER."$$IP_YEAR$$" NVARCHAR(4)  -- mandatory, default 2026
 ```
 

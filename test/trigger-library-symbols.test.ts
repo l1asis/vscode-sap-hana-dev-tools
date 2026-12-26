@@ -98,8 +98,8 @@ test('transitions: features work from the declaration and from each reference', 
     assert.match(r.text, /NEW ROW n, OLD ROW AS old_row/);
     assert.match(r.text, /VALUES \(:n\.id, :old_row\.amount\);\n {2}n\.amount = :n\.amount \+ 1;/);
   }
-  assert.equal(getSqlScriptSymbolHover(text, starts[1])?.markdown, '```sql\n(NEW ROW) :new_row ON orders\n```');
-  assert.equal(getSqlScriptSymbolHover(text, at(text, ':old_row'))?.markdown, '```sql\n(OLD ROW) :old_row ON orders\n```');
+  assert.equal(getSqlScriptSymbolHover(text, starts[1])?.markdown, '```hanasql\n(NEW ROW) :new_row ON orders\n```');
+  assert.equal(getSqlScriptSymbolHover(text, at(text, ':old_row'))?.markdown, '```hanasql\n(OLD ROW) :old_row ON orders\n```');
 });
 
 test('transitions: names like NEW, delimited names, headerless triggers and qualified tables', () => {
@@ -109,7 +109,7 @@ test('transitions: names like NEW, delimited names, headerless triggers and qual
     table.symbols.map((s) => `${s.kind} ${s.name} ${s.detail.transition?.records} ${s.detail.transition?.shape} ${table.occurrences.filter((o) => o.symbol === s).length}`),
     ['transition OLD OLD ROW 2', 'transition NEW NEW ROW 2', 'transition NewTab NEW TABLE 2']
   );
-  assert.equal(getSqlScriptSymbolHover(text, at(text, ':"NewTab"'))?.markdown, '```sql\n(NEW TABLE) :"NewTab" ON "app"."V"\n```');
+  assert.equal(getSqlScriptSymbolHover(text, at(text, ':"NewTab"'))?.markdown, '```hanasql\n(NEW TABLE) :"NewTab" ON "app"."V"\n```');
   // the trigger's table is a database object
   const name = prepareSqlScriptRename(text, at(text, '"V"'));
   assert.deepEqual(name, { error: 'Renaming database objects needs the workspace index.' });
@@ -210,12 +210,12 @@ test('library variables: features work from the declaration and from each member
   // a private variable has no references outside
   assert.deepEqual(renamed(LIBRARY, at(LIBRARY, 'hits'), 'n_hits').labels, []);
 
-  assert.equal(getSqlScriptSymbolHover(LIBRARY, starts[1])?.markdown, '```sql\n(PUBLIC VARIABLE) :max_rows CONSTANT INT = 100\n```');
+  assert.equal(getSqlScriptSymbolHover(LIBRARY, starts[1])?.markdown, '```hanasql\n(PUBLIC VARIABLE) :max_rows CONSTANT INT = 100\n```');
   assert.match(getSqlScriptSymbolHover(LIBRARY, at(LIBRARY, 'hits'))?.markdown ?? '', /\(PRIVATE VARIABLE\) :hits INT/);
 });
 
 test('library variables: the last write of the hover is one of the same member', () => {
-  assert.match(getSqlScriptSymbolHover(LIBRARY, at(LIBRARY, ':hits', 1))?.markdown ?? '', /^```sql\n\(PRIVATE VARIABLE\) :hits INT\n```$/);
+  assert.match(getSqlScriptSymbolHover(LIBRARY, at(LIBRARY, ':hits', 1))?.markdown ?? '', /^```hanasql\n\(PRIVATE VARIABLE\) :hits INT\n```$/);
   const text = 'CREATE LIBRARY l AS BEGIN\n  PRIVATE VARIABLE v INT;\n  PUBLIC PROCEDURE p (OUT o INT) AS BEGIN\n    v = 1;\n    o = :v;\n  END;\nEND;';
   assert.match(getSqlScriptSymbolHover(text, at(text, ':v'))?.markdown ?? '', /Last assignment above, line 4: `v = 1`/);
 });

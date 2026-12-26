@@ -265,7 +265,7 @@ test('hover: the card of a table, a column and an alias shows the comment', () =
     [
       'Sales orders of the shop',
       '',
-      '```sql',
+      '```hanasql',
       'TABLE ORDERS (',
       '  ID INTEGER NOT NULL,  -- key · Order number',
       '  STATUS NVARCHAR(2),  -- OP = open, CL = closed',
@@ -277,20 +277,20 @@ test('hover: the card of a table, a column and an alias shows the comment', () =
       '_Workspace table_ · `ORDERS.hdbtable`',
     ].join('\n')
   );
-  const status = '```sql\nSTATUS NVARCHAR(2)\n```\n\nOP \\= open\\, CL \\= closed\n\n_Column of ORDERS_ · `ORDERS.hdbtable`';
+  const status = '```hanasql\nSTATUS NVARCHAR(2)\n```\n\nOP \\= open\\, CL \\= closed\n\n_Column of ORDERS_ · `ORDERS.hdbtable`';
   assert.equal(hover(index, 'SELECT STA|TUS FROM ORDERS'), status);
   assert.equal(hover(index, 'SELECT o.STA|TUS FROM ORDERS o'), status);
   // a column of a query that shows the column of the table
   assert.equal(hover(index, 'WITH q AS (SELECT STATUS FROM ORDERS) SELECT q.STA|TUS FROM q'), status);
-  assert.match(hover(index, 'SELECT o|.ID FROM ORDERS o'), /^_Alias of ORDERS_\n\nSales orders of the shop\n\n```sql\n/);
-  assert.equal(hover(index, 'SELECT NO|TE FROM ORDERS'), '```sql\nNOTE NVARCHAR(100)\n```\n\n_Column of ORDERS_ · `ORDERS.hdbtable`');
+  assert.match(hover(index, 'SELECT o|.ID FROM ORDERS o'), /^_Alias of ORDERS_\n\nSales orders of the shop\n\n```hanasql\n/);
+  assert.equal(hover(index, 'SELECT NO|TE FROM ORDERS'), '```hanasql\nNOTE NVARCHAR(100)\n```\n\n_Column of ORDERS_ · `ORDERS.hdbtable`');
 });
 
 test('hover: the cards in artifact files show the comment', () => {
   const text = 'namespace shop; context m { @Comment: \'Buyers\' entity Buyer { key ID : Integer; }; entity Line { key ID : Integer; BY : Association to Buyer; }; };';
   const index = indexOf({ 'm.hdbcds': text });
   const file = { file: 'mem://ws/m.hdbcds', root: 'mem://ws', path: 'm.hdbcds', languageId: 'hdbcds', text };
-  assert.match(artifactHover(file, text.lastIndexOf('Buyer'), index)?.markdown ?? '', /^Buyers\n\n```sql\n/);
+  assert.match(artifactHover(file, text.lastIndexOf('Buyer'), index)?.markdown ?? '', /^Buyers\n\n```hanasql\n/);
 });
 
 test('hover: a long comment is cut in the column list and whole on the card of the column', () => {
