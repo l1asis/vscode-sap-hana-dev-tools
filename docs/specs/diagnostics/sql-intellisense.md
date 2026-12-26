@@ -92,6 +92,20 @@ Key completion and hover offer exactly the keys, types, defaults and enum values
 
 The other JSON artifacts (`hdi-target-configs.md`, the rest of `xsc-application-artifacts.md`) have no key completion yet.
 
+**Hover** on a key shows the key with its type, and its description. On a value of a fixed list, it shows the value and what it means.
+
+- **The place decides**, as in completion: `name` is the name of an object in `object_privileges` of a `.hdbrole` and that of the role in `role`; `unique` in `table.indexes` is another key than `unique` in `table.columns`. A key that its place does not have, and a value that its key does not take (`"name": "roles"`), has no card.
+- **Other spellings** that the specs list (`table.SchemaName`, `table.tableLoggingType`, `DSC`, `CPBTREE`) have the card of the usual one. Completion offers only the usual one.
+- **`sqlType`** of a Classic table: every data type of SAP HANA XS Classic has the description and the facts of its SQL card (§2.10), with the limits of that platform. The documentation of the completion items is the same.
+- `table.primaryKey = { ... };` takes `pkcolumns` and `indexType`.
+
+| Code | Card |
+| :--- | :--- |
+| `table.indexes = [{ name = "I"; order = DSC; }];` on `name`, on `DSC` | `name: string`, *Name of the index.*; `DSC`, *Descending.* |
+| `{ "headers": { "enabled": true } }` in a `.xsaccess`, on `enabled` | the switch of the custom headers, not that of `cors` |
+| `table.columns = [{ sqlType = NVARCHAR; }];` on `NVARCHAR` | what the type holds, and its length limits |
+| `{ "role": { "name": "roles" } }` on `roles` | none |
+
 ### 2.5 XSJS Inheritance, Overloads & Hover Cards `[XSC]` `[XSA]`
 
 Applies to `xsjs` / `xsjslib` completions, hover, and signature help driven by `docs/specs/catalogs/xsjs-api.json`. Its texts are our own wording (`SPEC_RULES.md` §1 rule 9).
@@ -105,7 +119,7 @@ Applies to `xsjs` / `xsjslib` completions, hover, and signature help driven by `
 - **Consolidated overload card:** Hover over an overloaded method (and method completion documentation) renders **one** card, never one card per overload:
   1. One `ts` code block stacking every overload signature. When the hovered identifier is directly followed by a call `(...)`, the overload whose arity accepts the call-site argument count is listed first.
   2. `**@deprecated**` notes: when every overload shares the same deprecation message it is shown once; otherwise each note is prefixed with the deprecated overload's signature (e.g. `$.db.getConnection(sqlcc, isolationLevel)`).
-  3. Description: shown once when all overloads share identical prose (`$.import`, `$.db.getConnection`); otherwise listed per overload as `` `name(p1, p2)` — description `` (`$.net.http.Client.request`).
+  3. Description: shown once when all overloads share identical prose (`$.import`, `$.db.getConnection`); otherwise listed per overload as `` `name(p1, p2)` — description `` (`$.net.http.Client.request`). A description that only repeats the name (`cookies`: "Cookies.") is left empty in the catalog. A constant shows its value (`` Value: `200` ``).
   4. `**Parameters**`: the union of all overload parameters, deduplicated by name + type + description, rendered as `` - `name` (`type`): description ``.
 
 ### 2.6 XS JavaScript Reference cross-check `[XSC]` `[XSA]`
@@ -120,15 +134,18 @@ Applies to `xsjs` / `xsjslib` completions, hover, and signature help driven by `
 
 ### 2.7 XSJS Local Bindings on Hover `[XSC]` `[XSA]`
 
-`inferXsjsLocalBindings` reads every binding of a `.xsjs` / `.xsjslib` file in text order: `var | let | const <name> = <value>`, `var | let <name>;`, and a reassignment `<name> = <value>` (not `==`, `===`, `=>` or a compound operator). Only the first declarator of a statement is read. Bindings are file-wide: function scopes are not modeled, a later declaration of the same name starts a new binding, and a reassignment of a `const` is ignored. The shown type is the cataloged type of the latest value that has one; otherwise the type of the latest value, except that `any` keeps an earlier known type.
+`inferXsjsLocalBindings` reads every binding of a `.xsjs` / `.xsjslib` file in text order: `var | let | const <name> = <value>`, `var | let <name>;`, and a reassignment `<name> = <value>` (not `==`, `===`, `=>` or a compound operator). A declaration may have several names, separated by commas outside brackets, on one line or on several with the comma at the end or the start of a line: `var a = 1, b, c = f(x, y);`. Each is a binding with the keyword of the statement, and a value sees the names before it. After a value that goes on over several lines, a name counts as assigned only. Bindings are file-wide: function scopes are not modeled, a later declaration of the same name starts a new binding, and a reassignment of a `const` is ignored. The shown type is the cataloged type of the latest value that has one; otherwise the type of the latest value, except that `any` keeps an earlier known type.
 
 **Type of the value**, by the first rule that matches:
 
 | Value | Type | Value shown |
 | :--- | :--- | :--- |
 | A chain that resolves in `xsjs-api.json` (`$.hdb.getConnection()`, `new $.net.http.Request(...)`, a local of a cataloged type) | the cataloged type (§2.5) | no |
+| A chain of the catalog whose last call or property has another type, when the chain is the whole value and all overloads agree (`$.request.parameters.get('id')`, `$.session.getUsername()`) | that type (`string`); not `any` and `void` | no |
 | Number literal (`42`, `-0.19`, `1e3`, `0x1F`) | `number` | yes |
 | String literal (`'...'`, `"..."`, a template without `${`) | `string` | yes |
+| A template with `${` | `string` | no |
+| A sum with a string literal, also over several lines (`'SELECT ' + name`), without any other operator outside brackets: `'a' + b - 1` is a number | `string` | no |
 | `true`, `false` | `boolean` | yes |
 | `null`, `undefined` | `null`, `undefined` | yes |
 | Array literal | `number[]` / `string[]` when every element is a literal of that type, else `any[]` | when one line of 60 characters or less |
@@ -251,6 +268,8 @@ A word with several uses has a list of `forms` in `sql-keywords.json`. Each form
 | :--- | :--- |
 | `a JOIN b ON` | `JOIN <table> ON <condition>` |
 | `CREATE INDEX i ON`, `INDEX i ON` `[HDI]` | `CREATE INDEX <index> ON <table> (<columns>)` |
+| `GROUP BY a`, `INCREMENT BY 1`, on `BY` | `GROUP BY <expression>[, ...]`, `INCREMENT BY <n>` |
+| `CASE WHEN a = 1 THEN 2 ELSE 3 END` | `THEN`: `WHEN <condition> THEN <result>`; `ELSE`: `ELSE <value>` |
 | `GRANT SELECT ON`, on `ON` and on `SELECT` | `GRANT <privilege> ON ...`, `GRANT SELECT ON ...` |
 | `SELECT ... FOR UPDATE` | `SELECT ... FOR UPDATE [OF <columns>] ...` |
 | `a BETWEEN 1 AND 5 AND b = 2` | the first `AND`: `<expression> [NOT] BETWEEN <low> AND <high>`; the second: `<condition> AND <condition>` |
@@ -304,7 +323,7 @@ The card of a word that belongs to a block has a line with the start of the bloc
 | `receiverType` | methods | Type the method is called on (`ST_Geometry`, `ST_LineString`, ...). |
 | `platforms` | yes | Platforms whose reference documents the function: Platform references → `[XSC]` `[XSA]` `[HDI]`, Cloud references → `[CLOUD]`. |
 | `signatures` | yes | Every documented form, as in the reference, brackets balanced. Never a `NAME(...)` placeholder. |
-| `params` | no | `{ name, type?, optional?, keyword?, accepts?, description }` per argument. `keyword` marks a clause argument (`SOURCE`, `START WHERE`, `AS`, `FROM`, `RETURNING`, `ON EMPTY`); its value is the clause text as written in the signature. `description` may be empty when the name says enough. `type` lists what the argument may be, the alternatives separated by `,` or `or` (`BIGINT, INTEGER or DOUBLE`); `TABLE` and `ARRAY` mark an argument that is a table variable or an array. `accepts`: the same as a list of type names, families, `TABLE`, `ARRAY` or `any` (`SPEC_RULES.md` §C.1), required for every argument of a `SYS` function, aggregate or window function and read by `HANA-LINT-407` and `411` (`type-rules.md` §9.3, §12); hover and signature help show `type`. |
+| `params` | no | `{ name, type?, optional?, keyword?, accepts?, description }` per argument. `keyword` marks a clause argument (`SOURCE`, `START WHERE`, `AS`, `FROM`, `RETURNING`, `ON EMPTY`); its value is the clause text as written in the signature. `description` is empty when it could only repeat the name and the type (`SIN(<number>)`). It says what the argument is, not that it "specifies" it. `type` lists what the argument may be, the alternatives separated by `,` or `or` (`BIGINT, INTEGER or DOUBLE`); `TABLE` and `ARRAY` mark an argument that is a table variable or an array. `accepts`: the same as a list of type names, families, `TABLE`, `ARRAY` or `any` (`SPEC_RULES.md` §C.1), required for every argument of a `SYS` function, aggregate or window function and read by `HANA-LINT-407` and `411` (`type-rules.md` §9.3, §12); hover and signature help show `type`, and `accepts` in words when there is none. |
 | `returnType` | yes | A data type (`BIGINT`, `ST_Point`, `TABLE`), a dependent type (`type of <string>`, `type of <expression1> or <expression2>`, `<data_type>`, `numeric (by input type)`; the type checks read the first two, `type-rules.md` §8.4), or a short rule (`CHAR(9), or INTEGER with a pattern`). Never a union guessed from the category. |
 | `returnTypes` | no | The result type for each type of the first parameter, when the guides give it as a table: `{ "TINYINT": "INTEGER", "DECIMAL(p,s)": "DECIMAL(p',s)", ... }`. The keys are the type names of `type-conversions.json`. `DECIMAL(p,s)` is a decimal with a precision, `DECIMAL` one without. `p` and `s` in a result are those of the input, and `p'` is the smallest of 18, 28 and 38 that holds `p`. The card and the type checks read it (`type-rules.md` §8.4), and `returnType` is then `numeric (by input type)`. |
 | `returnDescription` | no | Result details: output columns of table functions (`Columns: ...`), or a short note such as `NULL for an empty geometry`. Omitted when the return type says enough. |
@@ -340,6 +359,9 @@ _<Category label>[, <kind label>]_[ of `<receiverType>`] · `[XSC]` `[XSA]` `[HD
 **Returns** `<returnType>`: By input type: <type> -> <type>, ... <returnDescription>      (the types of `returnTypes`)
 ````
 
+- **Type of a parameter:** `type`, else `accepts` in words: `["character", "binary", "lob"]` is *character, binary or lob*; `["any"]` shows none.
+- **Parameters without facts:** a parameter with neither a type nor a description has no line, since the signature has its name. Without any line, the heading is left out as well.
+- **One result type:** the list of result types by input type is shown only when they differ. When all are the same, that type stands in the signatures and after **Returns**, once. No `returnDescription` holds such a list.
 - Niladic values render their name only (`CURRENT_DATE -> DATE`), never `NAME(...)`.
 - A built-in procedure returning `VOID` has no **Returns** line.
 - After `.`, a spatial method name gets its method card (`p1.ST_Distance(p2)`, `ST_Point.ST_GeomFromText(...)`). Any other identifier after `.` is a qualified column name and gets no hover, except `SYS.<member>`.
@@ -351,7 +373,7 @@ _<Category label>[, <kind label>]_[ of `<receiverType>`] · `[XSC]` `[XSA]` `[HD
 - Parameters of a signature: the documented positional `params` whose `<name>` occurs in that signature, in signature order, so optional arguments are separate (`ROUND(<number> [, <position> [, <rounding_mode>]])` → three parameters). An undocumented signature is split on top-level commas. Clause `params` follow, labelled with their clause text.
 - A function whose `params` are all clauses (`HIERARCHY*`, `OPENCYPHER_TABLE`) has no positional part.
 - Active parameter: the clause whose keyword sequence was typed last at the call's top level (`ERROR ON EMPTY` activates `ON EMPTY`, not `ON ERROR`). Otherwise the top-level comma count. Variadic arguments keep counting, and a comma never reaches a clause parameter.
-- `ParameterInformation.documentation` is `(<type>, optional) <description>` from `params`.
+- `ParameterInformation.documentation` is `(<type>, optional) <description>` from `params`, with the type of §6.2.
 - Niladic values and library constants get no signature help.
 
 ### 6.4 Completion
