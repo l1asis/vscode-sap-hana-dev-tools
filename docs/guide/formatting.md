@@ -54,23 +54,23 @@ SELECT   MANDT,   BUKRS,   BELNR   FROM "BSEG";
 
 ## Settings
 
-Run **SAP HANA SQL: Open Formatter Settings** to see every option in the Settings editor. These are the ones that teams change most often:
+[Settings](settings.md#formatter) shows every option with an example of its result. Run **SAP HANA SQL: Open Formatter Settings** to change them. These are the ones that teams change most often:
 
 | Setting | Values (default first) | What it does |
 | :--- | :--- | :--- |
-| `hanasql.format.keywordCase` | `upper`, `lower`, `preserve` | Letter case of keywords |
-| `hanasql.format.functionCase` | `upper`, `lower`, `preserve` | Letter case of built-in functions |
-| `hanasql.format.dataTypeCase` | `upper`, `lower`, `preserve` | Letter case of data types |
-| `hanasql.format.identifierCase` | `preserve`, `upper`, `lower` | Letter case of unquoted names and `:variables` |
-| `hanasql.format.maxLineLength` | `120` | Wraps longer lines. `0` turns wrapping off |
-| `hanasql.format.commaPosition` | `trailing`, `leading` | Commas at the end of a line or at the start of the next one |
-| `hanasql.format.oneItemPerLine` | `["select", "set", "columnDefinitions", "parameters"]` | Lists that get one item per line. `groupBy` is another choice |
-| `hanasql.format.embeddedQueryLayout` | `hanging`, `aligned`, `newLine` | Layout of a query after `lt =`, `:=` or `RETURN` |
-| `hanasql.format.trailingSemicolon` | `preserve`, `add`, `remove` | Adds missing semicolons, or removes the last one |
-| `hanasql.format.identifierQuotes` | `preserve`, `removeUnnecessary` | Drops the quotes of `"UPPER_CASE_NAMES"` that don't need them |
-| `hanasql.format.notEqualOperator` | `preserve`, `<>`, `!=` | One spelling of the not-equal operator |
+| [`hanasql.format.keywordCase`](settings.md#hanasqlformatkeywordcase) | `upper`, `lower`, `preserve` | Letter case of keywords |
+| [`hanasql.format.functionCase`](settings.md#hanasqlformatfunctioncase) | `upper`, `lower`, `preserve` | Letter case of built-in functions |
+| [`hanasql.format.dataTypeCase`](settings.md#hanasqlformatdatatypecase) | `upper`, `lower`, `preserve` | Letter case of data types |
+| [`hanasql.format.identifierCase`](settings.md#hanasqlformatidentifiercase) | `preserve`, `upper`, `lower` | Letter case of unquoted names and `:variables` |
+| [`hanasql.format.maxLineLength`](settings.md#hanasqlformatmaxlinelength) | `120` | Wraps longer lines. `0` turns wrapping off |
+| [`hanasql.format.commaPosition`](settings.md#hanasqlformatcommaposition) | `trailing`, `leading` | Commas at the end of a line or at the start of the next one |
+| [`hanasql.format.oneItemPerLine`](settings.md#hanasqlformatoneitemperline) | `["select", "set", "columnDefinitions", "parameters"]` | Lists that get one item per line. `groupBy` is another choice |
+| [`hanasql.format.embeddedQueryLayout`](settings.md#hanasqlformatembeddedquerylayout) | `hanging`, `aligned`, `newLine` | Layout of a query after `lt =`, `:=` or `RETURN` |
+| [`hanasql.format.trailingSemicolon`](settings.md#hanasqlformattrailingsemicolon) | `preserve`, `add`, `remove` | Adds missing semicolons, or removes the last one |
+| [`hanasql.format.identifierQuotes`](settings.md#hanasqlformatidentifierquotes) | `preserve`, `removeUnnecessary` | Drops the quotes of `"UPPER_CASE_NAMES"` that don't need them |
+| [`hanasql.format.notEqualOperator`](settings.md#hanasqlformatnotequaloperator) | `preserve`, `<>`, `!=` | One spelling of the not-equal operator |
 
-The indentation follows the editor (`editor.tabSize`, `editor.insertSpaces`). The settings apply to SQL. The other formats use the ones that fit them, such as the indentation.
+The indentation follows the editor (`editor.tabSize`, `editor.insertSpaces`). The settings apply to SQL. The other formats use [the ones that fit them](settings.md#formatter), such as the indentation.
 
 ### Example
 

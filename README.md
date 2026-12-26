@@ -23,7 +23,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 | **New artifacts** | Creates a table, view, procedure, role, OData service and more from a template, with the right file name and namespace. |
 | **Snippets** | Starter templates for procedures, functions, tables, CDS entities, roles, and XSJS queries. |
 
-The [user guide](https://l1asis.github.io/vscode-sap-hana-dev-tools/) explains each feature with its settings, limits and examples.
+The [user guide](https://l1asis.github.io/vscode-sap-hana-dev-tools/) explains each feature and [every setting](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings), with limits and examples.
 
 ## Highlighting
 

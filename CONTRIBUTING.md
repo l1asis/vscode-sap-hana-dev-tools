@@ -126,6 +126,7 @@ npm run dev
 * `npm run dev` shows your edits at once. Its warnings about `optimizeDeps` and `@localSearchIndex` are harmless. `npm run build` builds the site as it is published and fails on links that lead to no page or heading. `npm run preview` then serves the result.
 * The Markdown files are the only source, and they must read the same on GitHub. Write relative links and no components of VitePress. Links to other files of the repository, such as the specs, lead to GitHub on the site.
 * The sidebar is read from the tables in `docs/guide/README.md`: each heading is a group, and each row a page. A new page appears in the sidebar once it has a row there.
+* `docs/guide/settings.md` has every setting of `package.json`, in the same groups. After a change there, run `npm run build:settings-guide`: it writes the type, default and values of each setting, and adds a heading for a new one. Write the text and the examples by hand. `test/settings-guide.test.ts` checks the facts and formats every example. The line above an example says what it shows: `Before:`, or a value such as ``With `"upper"` (default):``.
 * Code blocks take the colors of the grammars in `syntaxes/`. Use `sql` for SQL and SQLScript, and the language of the file type for other artifacts, such as `hdbtable`.
 * A pull request that changes the guide or the site builds it (`.github/workflows/site.yml`). A release publishes it. To publish corrections in between, run the workflow **User Guide Website** on `main`.
 
