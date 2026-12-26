@@ -6,6 +6,8 @@ Developer Tools for SAP HANA is a free, open-source extension for Visual Studio 
 
 ## Why use it
 
+This project began because SAP's development tools for Eclipse felt outdated and not flexible enough to its author. It brings the work on SAP HANA files to VS Code, next to your other code and extensions.
+
 VS Code does not know these files on its own: a `.hdbprocedure` or `.hdbdd` opens as plain text, and many mistakes show up only when you deploy. This extension finds many of them while you type.
 
 It works offline on the files of your workspace, without a database connection. So it also suits an exported XS Classic repository that you want to read, clean up or migrate.
