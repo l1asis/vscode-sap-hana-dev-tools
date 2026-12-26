@@ -39,7 +39,7 @@ In a procedure body, type `if` to get `IF … END IF`, `IF … ELSE` and the lon
 
 ### Sequences
 
-Where a statement may take a value of a sequence, completion offers `<sequence>.NEXTVAL` after the columns. These places are the select list of a query that is no subquery, the `VALUES` of an `INSERT`, and the right side of `SET` in an `UPDATE`. After `<sequence>.`, it offers `NEXTVAL` and `CURRVAL`.
+Where a statement may take a value of a sequence, completion offers `<sequence>.NEXTVAL` after the columns, also for a synonym of a sequence. These places are the select list of a query that is no subquery, the `VALUES` of an `INSERT`, and the right side of `SET` in an `UPDATE`. After `<sequence>.`, it offers `NEXTVAL` and `CURRVAL`.
 
 ### Input parameters of a calculation view
 

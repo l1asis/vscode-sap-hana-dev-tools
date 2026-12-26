@@ -241,7 +241,7 @@ A QuickFix writes the declared name as the alias. The check stays silent when a 
 
 ### Unknown columns
 
-`HANA-LINT-415` reports a column that none of the tables has, such as `prize` for `price`, or `note` for a column that was created as `"Note"`. It reads:
+`HANA-LINT-415` reports a column that none of the tables has, such as `prize` for `price`, or `note` for a column that was created as `"Note"`. In routines, views and scripts, it reads:
 
 - the select list, `WHERE` and join conditions of queries, with subqueries and joins
 - the columns that `INSERT`, `UPDATE`, `UPSERT`, `MERGE` and `DELETE` name in the table they change
