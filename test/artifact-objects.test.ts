@@ -569,6 +569,23 @@ test('completion: the type of a CDS element offers the types of the file and of 
   assert.deepEqual(names('entity E { key id : Integer; a : Association to |; };'), ['d.Order', 'use.E']);
 });
 
+test('completion: the objects of a CDS file are read once, however many types it has', () => {
+  const reads = (types: number): number => {
+    const own = Array.from({ length: types }, (_, k) => `type T${k} : Integer; table type R${k} { id : Integer; };`).join('\n  ');
+    const text = `namespace app;\ncontext c {\n  ${own}\n  entity E { key id : ; };\n};`;
+    const ws = new Workspace({ 'db/c.hdbcds': text });
+    let count = 0;
+    const objectsOf = ws.index.objectsOf.bind(ws.index);
+    ws.index.objectsOf = (...args) => (count++, objectsOf(...args));
+    const items = artifactCompletions(ws.files[0], text.indexOf('key id : ') + 'key id : '.length, ws.index);
+    assert.equal(items.length, 2 * types);
+    // a table type has the card of its object, any other type the one of its definition
+    assert.match(items.find((i) => i.label === 'c.R1')!.detail, /^table type · 1 columns · db\/c\.hdbcds$/);
+    return count;
+  };
+  assert.equal(reads(40), reads(2));
+});
+
 test('completion: objects of the workspace folder of the file come first, and a name is offered once', () => {
   const { items } = complete({ ...TABLES, 'db/S.hdbsynonym': '{ "a::S": { "target": { "object": "|" } } }' }, 'db/S.hdbsynonym', { 'x/T.hdbtable': 'COLUMN TABLE "a::T" (ID INTEGER)', 'x/W.hdbview': 'VIEW "a::W" AS SELECT 1 AS X FROM DUMMY' });
   assert.equal(items.filter((i) => i.label === 'a::T').length, 1);
