@@ -13,7 +13,7 @@ import { changedSignatureNames, SchemaIndex } from '../src/analyzer/schema-index
 import { applyTextEdits, type AnalyzerDiagnostic, type AnalyzerOptions } from '../src/analyzer/types';
 import { analyzeWorkspaceFile, indexNames, readsAny } from '../src/analyzer/workspace-analysis';
 import { DEFAULT_ANALYZER_OPTIONS } from '../src/analyzer/types';
-import { HDI_PLUGIN_VALUES } from '../src/sql/artifact-intellisense';
+import { HDI_PLUGIN_VALUES } from '../src/sql/json-artifact-keys';
 import { REPO_ROOT } from './helpers/samples';
 
 const ROOT = 'mem://ws';

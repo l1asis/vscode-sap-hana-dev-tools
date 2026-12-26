@@ -8,10 +8,14 @@
 > Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "Table Data (.hdbtabledata)"
 > Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "Table Data Properties (.properties)"
 > Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "Virtual Tables (.hdbvirtualtable and .hdbvirtualtableconfig)"
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Virtual Functions (.hdbvirtualfunction and .hdbvirtualfunctionconfig)"
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Virtual Procedures (.hdbvirtualprocedure and .hdbvirtualprocedureconfig)"
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "_SYS_BIC Synonym (.hdbsysbicsynonym)"
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "AFL Language Procedures (.hdbafllangprocedure)"
 > Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "SAP HDI Containers" … "Creating the Data Persistence Artifacts in XS Advanced"
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Hadoop Map Reduce Jobs (.hdbmrjob or .jar)"
 
-Layout rules: `json-formatting.md`. The XS Classic `.hdbsynonym` is in `xsc-application-artifacts.md` §11. None of these artifacts has key completion yet. The JSON ones get highlighting, formatting and the JSON syntax checks (`HANA-SYN-010` / `-011`); `.hdbtabledata` also gets the checks, completion, hover and definition of the workspace index (§7.7); the binary `.hdbmrjob` gets none of these (§10).
+Layout rules: `json-formatting.md`. The XS Classic `.hdbsynonym` is in `xsc-application-artifacts.md` §11. The JSON ones get completion and hover of their keys (`diagnostics/sql-intellisense.md` §2.4), highlighting, formatting and the JSON syntax checks (`HANA-SYN-010` / `-011`); `.hdbtabledata` also gets the checks, completion, hover and definition of the workspace index (§7.7); the binary `.hdbmrjob` gets none of these (§10).
 
 ---
 
@@ -23,14 +27,18 @@ Layout rules: `json-formatting.md`. The XS Classic `.hdbsynonym` is in `xsc-appl
 | `.hdbsynonymconfig` | `hdbsynonymconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.synonym.config` | §2 |
 | `.hdbsynonymtemplate` | `hdbsynonymconfig` | JSON (old-style template) | `[XSA]` `[HDI]` | none (HDI Deployer turns it into `.hdbsynonymconfig`) | §2.4 |
 | `.hdbpublicsynonym` | `hdbpublicsynonym` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.publicsynonym` (not a default library; an administrator enables it) | §3 |
+| `.hdbsysbicsynonym` | `hdbsysbicsynonym` | JSON | `[XSA]` `[HDI]` | `com.sap.hana.di.sysbicsynonym` (not a default library; an administrator enables it) | §3.1 |
 | `.hdblogicalschema` | `hdblogicalschema` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.logicalschema` | §4 |
 | `.hdblogicalschemaconfig` | `hdblogicalschemaconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.logicalschema.config` | §4 |
 | `.hdbvirtualtableconfig` | `hdbvirtualtableconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.virtualtable.config` | §5 |
+| `.hdbvirtualfunctionconfig` | `hdbvirtualfunctionconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.virtualfunction.config` | §5.1 |
+| `.hdbvirtualprocedureconfig` | `hdbvirtualprocedureconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.virtualprocedure.config` | §5.1 |
 | `.hdbprojectionviewconfig` | `hdbprojectionviewconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.projectionview.config` | §6 |
 | `.hdbtabledata` | `hdbtabledata` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.tabledata` | §7 |
 | `.hdinamespace` | `hdinamespace` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | none (always deployable, like `.hdiconfig`) | §8 |
 | `.hdbeshconfig` | `hdbeshconfig` | JSON | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.eshconfig` | §9 |
 | `.hdbmrjob` | `hdbmrjob` | binary (Hadoop JAR, optionally with a metadata header) | `[XSA]` `[HDI]` | `com.sap.hana.di.virtualfunctionpackage.hadoop` (deprecated) | §10 |
+| `.hdbafllangprocedure` | `hdbafllangprocedure` | JSON | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.afllangprocedure` | §11 |
 
 ---
 
@@ -122,6 +130,16 @@ Intended for migration scenarios. Creates synonyms in `PUBLIC` that point to obj
 
 Invalid: `"target": { "schema": "OTHER", "object": "T" }` (only container objects).
 
+### 3.1 `.hdbsysbicsynonym`
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "_SYS_BIC Synonym (.hdbsysbicsynonym)"
+
+The same keys as a `.hdbpublicsynonym`. The synonyms are created in the schema `_SYS_BIC`, for migrated applications that still read it. Only one container can create a synonym of a given name.
+
+```json
+{ "demo.sales::CV_ORDERS": { "target": { "object": "demo.sales::CV_ORDERS" } } }
+```
+
 ---
 
 ## 4. Logical Schemas (`.hdblogicalschema`, `.hdblogicalschemaconfig`)
@@ -165,6 +183,22 @@ Overrides the `AT <remote>.<object>` default of a `.hdbvirtualtable` (`VIRTUAL T
 ```
 
 Invalid: `"target": { "logical_schema": "L", "remote": "R", "object": "T" }`.
+
+### 5.1 `.hdbvirtualfunctionconfig`, `.hdbvirtualprocedureconfig`
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Virtual Functions (.hdbvirtualfunction and .hdbvirtualfunctionconfig)"
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Virtual Procedures (.hdbvirtualprocedure and .hdbvirtualprocedureconfig)"
+
+Replace the remote source after `AT` in a `.hdbvirtualfunction` or `.hdbvirtualprocedure`. The object owner needs `CREATE VIRTUAL FUNCTION` or `CREATE VIRTUAL PROCEDURE` on the remote source.
+
+| Key | Type | Required | Allowed values / constraints |
+| :--- | :--- | :---: | :--- |
+| `"<function or procedure name>"` | `Object` | Yes | Root keys. |
+| `.target.remote` | `String` | Yes | Remote source. The only key of `target` in the reference. |
+
+```json
+{ "demo.erp::GET_STOCK_LEVEL": { "target": { "remote": "ERP_PRODUCTION" } } }
+```
 
 ---
 
@@ -340,3 +374,30 @@ Deprecated: use `.hdbvirtualpackagehadoop` (`hdbvirtualpackage.md`). The plug-in
 **Extension support:** `.hdbmrjob`, `.hdbhadoopmrjob` and the XS Classic alias `.hdbrmjob` `[XSC]` are registered as language `hdbmrjob` for the file icon only. The language has no grammar, no language configuration and no formatter. It is not in `JSON_ARTIFACT_LANGUAGES`, so the JSON syntax checks (`HANA-SYN-010` / `-011`) do not run on it. The only diagnostic is the file-name hint `HANA-MIG-013` on `.hdbhadoopmrjob` (`migration-xsc-to-hdi.md`). The repository has no sample, because a real file is a JAR archive. `[XSC]` The same holds in the repository: SAP HANA studio's _Hadoop MR Jobs Archive_ wizard packs the Java project into a JAR with all its dependencies, and activation stores it as the catalog object `.hdbmrjob`.
 
 The extension does not inspect the content to choose a mode. Every documented form is binary, and VS Code asks before it opens a binary file in a text editor.
+
+---
+
+## 11. `.hdbafllangprocedure`
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "AFL Language Procedures (.hdbafllangprocedure)"
+
+Creates a procedure that calls a function of an Application Function Library (AFL). An administrator installs the library.
+
+| Key | Type | Required | Default | Allowed values / constraints |
+| :--- | :--- | :---: | :--- | :--- |
+| `procedure` | `String` | No | name of the file, with its name space | Name of the procedure. |
+| `area` | `String` | Yes ¹ | — | Function area (`"AFLPAL"`). |
+| `function` | `String` | Yes ¹ | — | Function of the area (`"KMEANS"`). |
+| `parameters` | `Array<Object>` | Yes ¹ | — | In the order of the function. |
+| `parameters[].type` | `String` | Yes ¹ | — | Table type. |
+| `parameters[].direction` | `Enum` | Yes ¹ | — | `"IN"`, `"OUT"`. |
+
+¹ Present in the reference example; the reference states only that `procedure` may be omitted.
+
+```json
+{
+  "area": "AFLPAL",
+  "function": "KMEANS",
+  "parameters": [{ "type": "demo.pal::CUSTOMER_FEATURES", "direction": "IN" }, { "type": "demo.pal::KMEANS_RESULT", "direction": "OUT" }]
+}
+```

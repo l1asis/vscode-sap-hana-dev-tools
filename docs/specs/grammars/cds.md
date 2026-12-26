@@ -71,7 +71,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `String(n)` | `n`: `1..5000` | `NVARCHAR(n)` | `Edm.String` | `support.type.cds.<ext>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
 | `LargeString` | Up to 2 GB | `NCLOB` | `Edm.String` | `support.type.cds.<ext>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
-| `Binary(n)` | `n`: `1..5000` | `VARBINARY(n)` | `Edm.Binary` | `support.type.cds.<ext>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
+| `Binary(n)` | `n`: `1..4000` | `VARBINARY(n)` | `Edm.Binary` | `support.type.cds.<ext>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
 | `LargeBinary` | Up to 2 GB | `BLOB` | `Edm.Binary` | `support.type.cds.<ext>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
 | `Integer` | Signed 32-bit integer | `INTEGER` | `Edm.Int32` | `support.type.cds.<ext>` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
 | `Integer32` | Signed 32-bit integer | `INTEGER` | `Edm.Int32` | `support.type.cds.<ext>` | `[XSA]` `[HDI]` |
@@ -166,7 +166,40 @@
 
 `@EnterpriseSearch.hierarchy` is in the Cloud guide only `[CLOUD]`.
 
-### 3.5 Built-In SQL Functions Allowed in CDS Views & Calculated Fields
+### 3.5 What the Clauses Do
+
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Entity Syntax Options"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Entity Syntax Options in XS Advanced"
+> Source: SAP HANA Core Data Services (CDS) Reference, "Entity Element Modifiers"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Associations"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS View Syntax Options in XS Advanced"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Access Policies in XS Advanced"
+> Source: SAP HANA Core Data Services (CDS) Reference, "The CDS Extension Descriptor Syntax"
+
+The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
+
+| Clause | Fact | Platform |
+| :--- | :--- | :--- |
+| `key` | Primary key of the table, always `not null`. The default target of managed associations. | all |
+| `= <expression>` | Computed when it is read; not stored. | all |
+| `generated always as <expression>` | Computed when the row is written, and stored. Column store only. | `[XSA]` `[HDI]` |
+| `generated ... as identity` | `always`: every value comes from the database; `by default`: only missing ones. Column store only. | `[XSA]` `[HDI]` |
+| `Association` without `on` | Adds columns for the listed elements, else for the key of the target. Default cardinality `[0..1]`; `[]` is `[0..*]`; `[n]` is `[0..n]`. | all |
+| `Association ... on` | Adds no columns. | all |
+| `temporary entity`, `table type` | Global temporary table; structured type that is also a table type. | `[XSA]` `[HDI]` |
+| `column store`, `index`, `fulltext index` | Excluded by `@Catalog.tableType`, `@Catalog.index` and `@SearchIndex`. | all |
+| `fulltext index`, `fuzzy search index` | Not both for one element. | all |
+| `migration disabled` | The activation fails when the change needs a migration of the table. | `[XSA]` `[HDI]` |
+| `partition by`, `group`, `unload priority`, `auto merge` | As in the SQL statement `CREATE TABLE`. | `[XSA]` `[HDI]` |
+| `partition by keeping existing layout` | Keeps partitions that were created outside of CDS; an activation removes them otherwise. Excludes `with partitioning on any columns on`. | `[XSA]` `[HDI]` |
+| `equidistant piecewise` | CDS only, not in SQL. Excludes `increment by` and `missing elements`. | all |
+| `top`, `distinct` | Before the `{` of the element list. `top` excludes `limit`. | all |
+| `with parameters`, subqueries, `<element> : <type>` in the element list | — | `[XSA]` `[HDI]` |
+| `mixin ... into` | Associations of the view; `$projection` names the elements of its list. | all |
+| `extend ... with` | Needs `in package`, and `package` in the file `package.hdbcds`. | `[XSA]` `[HDI]` |
+| `grant select on` | Only on views with `with structured privilege check`. The rows of several roles add up. | `[XSA]` `[HDI]` |
+
+### 3.6 Built-In SQL Functions Allowed in CDS Views & Calculated Fields
 
 > Source: SAP HANA Core Data Services (CDS) Reference, "CDS View Syntax Options"
 
@@ -358,7 +391,10 @@ assoc_spec ::=
     [ assoc_binding ] ;
 
 cardinality ::=
-    "[" ( unsigned_integer ".." ( unsigned_integer | "*" ) | unsigned_integer | "*" ) "]" ;
+    "[" [ [ ( unsigned_integer | "*" ) "," ] cardinality_range ] "]" ;      (* "[]" is "[0..*]"; before ",": most rows of the source *)
+
+cardinality_range ::=
+    unsigned_integer ".." ( unsigned_integer | "*" ) | unsigned_integer | "*" ;
 
 assoc_binding ::=
     managed_foreign_keys
@@ -383,7 +419,8 @@ tech_config_statement ::=
     | [ "unique" ] "index" identifier "on" "(" element_path [ "asc" | "desc" ] { "," element_path [ "asc" | "desc" ] } ")" [ "asc" | "desc" ] ";"
     | "fulltext" "index" identifier "on" "(" element_path ")" { fulltext_parameter } ";"
     | "fuzzy" "search" "index" "on" "(" element_path { "," element_path } ")" ";"
-    | "partition" "by" partition_spec ";"
+    | "partition" "by" ( partition_spec [ "with" "partitioning" "on" "any" "columns" "on" ] | "keeping" "existing" "layout" ) ";"
+    | "migration" "disabled" ";"
     | ( "group" { ( "type" | "subtype" | "name" ) identifier } | "no" "group" ) ";"
     | "unload" "priority" unsigned_integer ";"
     | [ "no" ] "auto" "merge" ";"
@@ -423,7 +460,8 @@ select_stmt ::=
 select_query ::=
     "select" "from" data_source
     [ "mixin" "{" { identifier ":" assoc_spec ";" } "}" "into" ]
-    "{" [ "distinct" ] [ "top" unsigned_integer ] select_list "}"
+    [ "distinct" ] [ "top" unsigned_integer ]           (* "top" not together with "limit" *)
+    "{" select_list "}"
     [ "where" condition ]
     [ "group" "by" expression { "," expression } ]
     [ "having" condition ]
@@ -440,13 +478,13 @@ select_list ::=
    "as" is a configurable error there (`syntax-missing-as`). The [XSC] .hdbdd compiler is not published; it is
    assumed to accept the same form. *)
 select_item ::=
-    { annotation_assign } [ "key" ] expression [ [ "as" ] identifier ] ;
+    { annotation_assign } [ "key" ] expression [ [ "as" ] identifier ] [ ":" type_spec ] ;   (* ": type" [XSA] [HDI] *)
 
 (* 9. Extensions & DCL [XSA] [HDI] *)
 extend_def ::=
     { annotation_assign }
-    "extend" ( "context" | "entity" | "view" ) qualified_type_ref
-    [ "{" { extend_member } "}" ]
+    "extend" [ "context" | "entity" | "type" | "view" ] qualified_type_ref [ "with" ]
+    [ "{" { extend_member } "}" ]                        (* elements; artifacts of a context; a select_list for a view *)
     [ technical_configuration_clause ]
     [ "where" condition ]
     [ "group" "by" expression { "," expression } ]
@@ -467,8 +505,12 @@ aspect_def ::=
 
 role_def ::=
     [ "define" ] "role" identifier [ "extends" "role" qualified_type_ref ] "{"
-        { "grant" "select" "on" qualified_type_ref [ "where" dcl_condition ] ";" }
+        { "grant" "select" "on" qualified_type_ref [ "where" dcl_condition ] ";"
+        | "grant" qualified_type_ref ";" }                (* another role *)
     "}" [ ";" ] ;
+
+dcl_condition ::=
+    condition ;                                        (* an operand can be "aspect" ":" element_path or "$env" "." element_path *)
 ```
 
 ---

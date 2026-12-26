@@ -51,7 +51,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | **Formatter** | `sql`, `kv`, `kv / sql` (content-sniffed), `cds`, `role / json`, `xsodata`, `migration table`, `json`, `xsjs` (delegated), `—` (`src/formatter/dispatch.ts`) |
 | **Analyzer** | Checks that run (`src/analyzer/dispatch.ts`): `syntax`, `security`, `performance`, `calcview`, `xsjs`, `migration only` (`HANA-MIG-013` only), `—` (not in `ANALYZER_LANGUAGES`) |
 | **Migrator** | `HANA-MIG-*` rules that can fire (`docs/specs/diagnostics/migration-xsc-to-hdi.md`), `—` |
-| **IntelliSense** | `sql` (SQL completion, hover, signature help), `artifact` (JSON / KV key completion and hover), `xsjs`, `schema` (JSON schema via `contributes.jsonValidation`), `—` |
+| **IntelliSense** | `sql` (SQL completion, hover, signature help), `artifact` (JSON / KV key completion and hover), `keywords` (hover on keywords; a Classic `.hdbrole` has it, too), `xsjs`, `schema` (JSON schema via `contributes.jsonValidation`), `—` |
 
 ---
 
@@ -98,28 +98,28 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbtid` | `hdbtid` | `[XSC]` | replaced → .hdbtabledata | Repository | `source.hdbtid` | kv | syntax | `HANA-MIG-013` | — | M1 |
 | `.hdbtim` | `hdbtim` | `[XSC]` | replaced → .hdbtabledata | Repository | `source.hdbtim` | kv | syntax | `HANA-MIG-013` | — | M1 |
 | `.xshttpdest` | `xshttpdest` | `[XSC]` | current | Repository | `source.xshttpdest` | kv | syntax | — | artifact | S1 |
-| `.hdbdd` | `hdbdd` | `[XSC]` | replaced → .hdbcds | Repository | `source.hdbdd` | cds | syntax | `HANA-MIG-005` | — | S1, M1 |
-| `.hdbcds` | `hdbcds` | `[XSA]` `[HDI]` | current | `com.sap.hana.di.cds` | `source.hdbcds` | cds | syntax | `HANA-MIG-005` | — | H1 |
+| `.hdbdd` | `hdbdd` | `[XSC]` | replaced → .hdbcds | Repository | `source.hdbdd` | cds | syntax | `HANA-MIG-005` | keywords | S1, M1 |
+| `.hdbcds` | `hdbcds` | `[XSA]` `[HDI]` | current | `com.sap.hana.di.cds` | `source.hdbcds` | cds | syntax | `HANA-MIG-005` | keywords | H1 |
 | `.hdbrole` | `hdbrole` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.role` | `source.hdbrole` | role / json | syntax, security | `HANA-MIG-004` | artifact | S1, C1 |
-| `.hdbroleconfig` | `hdbroleconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.role.config` | `source.hdbroleconfig` | json | syntax | — | — | H1, C1 |
-| `.hdbsynonym` | `hdbsynonym` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.synonym` | `source.hdbsynonym` | json | syntax | — | — | S1, C1, M1 |
-| `.hdbsynonymconfig` | `hdbsynonymconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.synonym.config` | `source.hdbsynonymconfig` | json | syntax | — | — | C1 |
-| `.hdbsynonymtemplate` | `hdbsynonymconfig` | `[XSA]` `[HDI]` | alias of .hdbsynonymconfig | HDI Deployer | `source.hdbsynonymconfig` | json | syntax | — | — | X1 |
-| `.hdbpublicsynonym` | `hdbpublicsynonym` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.publicsynonym` | `source.hdbpublicsynonym` | json | syntax | — | — | C1 |
-| `.hdbsysbicsynonym` | `hdbsysbicsynonym` | `[XSA]` `[HDI]` | current | `com.sap.hana.di.sysbicsynonym` | `source.hdbsysbicsynonym` | json | syntax | — | — | H1 |
+| `.hdbroleconfig` | `hdbroleconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.role.config` | `source.hdbroleconfig` | json | syntax | — | artifact | H1, C1 |
+| `.hdbsynonym` | `hdbsynonym` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.synonym` | `source.hdbsynonym` | json | syntax | — | artifact | S1, C1, M1 |
+| `.hdbsynonymconfig` | `hdbsynonymconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.synonym.config` | `source.hdbsynonymconfig` | json | syntax | — | artifact | C1 |
+| `.hdbsynonymtemplate` | `hdbsynonymconfig` | `[XSA]` `[HDI]` | alias of .hdbsynonymconfig | HDI Deployer | `source.hdbsynonymconfig` | json | syntax | — | artifact | X1 |
+| `.hdbpublicsynonym` | `hdbpublicsynonym` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.publicsynonym` | `source.hdbpublicsynonym` | json | syntax | — | artifact | C1 |
+| `.hdbsysbicsynonym` | `hdbsysbicsynonym` | `[XSA]` `[HDI]` | current | `com.sap.hana.di.sysbicsynonym` | `source.hdbsysbicsynonym` | json | syntax | — | artifact | H1 |
 | `.hdbgrants` | `hdbgrants` | `[XSA]` `[HDI]` `[CLOUD]` | current | HDI Deployer | `source.hdbgrants` | json | syntax, security | — | artifact | X1 |
 | `.hdbsynonymgrantor` | `hdbgrants` | `[XSA]` `[HDI]` | renamed → .hdbgrants | HDI Deployer | `source.hdbgrants` | json | syntax, security | `HANA-MIG-013` | artifact | X1 |
 | `.hdbrevokes` | `hdbrevokes` | `[XSA]` `[HDI]` `[CLOUD]` | current | HDI Deployer | `source.hdbrevokes` | json | syntax, security | — | artifact | X1 |
-| `.hdbvirtualtableconfig` | `hdbvirtualtableconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.virtualtable.config` | `source.hdbvirtualtableconfig` | json | syntax | — | — | H2 |
-| `.hdbvirtualprocedureconfig` | `hdbvirtualprocedureconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.virtualprocedure.config` | `source.hdbvirtualprocedureconfig` | json | syntax | — | — | H1 |
-| `.hdbvirtualfunctionconfig` | `hdbvirtualfunctionconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.virtualfunction.config` | `source.hdbvirtualfunctionconfig` | json | syntax | — | — | H1 |
-| `.hdblogicalschema` | `hdblogicalschema` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.logicalschema` | `source.hdblogicalschema` | json | syntax | — | — | C1 |
-| `.hdblogicalschemaconfig` | `hdblogicalschemaconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.logicalschema.config` | `source.hdblogicalschemaconfig` | json | syntax | — | — | H1 |
-| `.hdbprojectionviewconfig` | `hdbprojectionviewconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.projectionview.config` | `source.hdbprojectionviewconfig` | json | syntax | — | — | C1 |
+| `.hdbvirtualtableconfig` | `hdbvirtualtableconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.virtualtable.config` | `source.hdbvirtualtableconfig` | json | syntax | — | artifact | H2 |
+| `.hdbvirtualprocedureconfig` | `hdbvirtualprocedureconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.virtualprocedure.config` | `source.hdbvirtualprocedureconfig` | json | syntax | — | artifact | H1 |
+| `.hdbvirtualfunctionconfig` | `hdbvirtualfunctionconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.virtualfunction.config` | `source.hdbvirtualfunctionconfig` | json | syntax | — | artifact | H1 |
+| `.hdblogicalschema` | `hdblogicalschema` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.logicalschema` | `source.hdblogicalschema` | json | syntax | — | artifact | C1 |
+| `.hdblogicalschemaconfig` | `hdblogicalschemaconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.logicalschema.config` | `source.hdblogicalschemaconfig` | json | syntax | — | artifact | H1 |
+| `.hdbprojectionviewconfig` | `hdbprojectionviewconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.projectionview.config` | `source.hdbprojectionviewconfig` | json | syntax | — | artifact | C1 |
 | `.hdbfabricvirtualtableconfig` | `hdbfabricvirtualtableconfig` | `[CLOUD]` | current | — | `source.hdbfabricvirtualtableconfig` | json | syntax | — | — | A-FABRIC |
-| `.hdbtabledata` | `hdbtabledata` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.tabledata` | `source.hdbtabledata` | json | syntax | — | — | C1 |
-| `.hdbeshconfig` | `hdbeshconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.eshconfig` | `source.hdbeshconfig` | json | syntax | — | — | C1 |
-| `.hdbafllangprocedure` | `hdbafllangprocedure` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.afllangprocedure` | `source.hdbafllangprocedure` | json | syntax | — | — | H1, M1 |
+| `.hdbtabledata` | `hdbtabledata` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.tabledata` | `source.hdbtabledata` | json | syntax | — | artifact | C1 |
+| `.hdbeshconfig` | `hdbeshconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.eshconfig` | `source.hdbeshconfig` | json | syntax | — | artifact | C1 |
+| `.hdbafllangprocedure` | `hdbafllangprocedure` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.afllangprocedure` | `source.hdbafllangprocedure` | json | syntax | — | artifact | H1, M1 |
 | `.hdbvirtualpackagehadoop` | `hdbvirtualpackagehadoop` | `[XSA]` `[HDI]` | current | `com.sap.hana.di.virtualpackage.hadoop` | — | — | — | — | — | H1, E1, A-VPKG |
 | `.hdbvirtualpackagesparksql` | `hdbvirtualpackagesparksql` | `[XSA]` `[HDI]` | current | `com.sap.hana.di.virtualpackage.sparksql` | — | — | — | — | — | H1, E1, A-VPKG |
 | `.hdbmrjob` | `hdbmrjob` | `[XSA]` `[HDI]` | deprecated | `com.sap.hana.di.virtualfunctionpackage.hadoop` | — | — | migration only | — | — | H1, A-TARGET |
@@ -127,18 +127,18 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbrmjob` | `hdbmrjob` | `[XSC]` | alias of .hdbmrjob | Repository | — | — | migration only | — | — | M1 |
 | `.hdbremotesource` | `hdbremotesource` | `[XSC]` | unsupported | Repository | — | — | migration only | `HANA-MIG-013` | — | M1, E2, E3 |
 | `.hdiconfig` | `hdiconfig` | `[XSA]` `[HDI]` `[CLOUD]` | current | — | `source.hdiconfig` | json | syntax | — | artifact | A-HDICONFIG |
-| `.hdinamespace` | `hdinamespace` | `[XSA]` `[HDI]` `[CLOUD]` | current | — | `source.hdinamespace` | json | syntax | — | — | H1 |
+| `.hdinamespace` | `hdinamespace` | `[XSA]` `[HDI]` `[CLOUD]` | current | — | `source.hdinamespace` | json | syntax | — | artifact | H1 |
 | `.xsaccess` | `xsaccess` | `[XSC]` | current | Repository | `source.xsaccess` | json | syntax, security | — | artifact | S1 |
 | `.xsapp` | `xsapp` | `[XSC]` | current | Repository | `source.xsapp` | json | syntax | — | — | S1, M2 |
-| `.xsjob` | `xsjob` | `[XSC]` | current | Repository | `source.xsjob` | json | syntax | — | — | S1 |
-| `.xssqlcc` | `xssqlcc` | `[XSC]` | current | Repository | `source.xssqlcc` | json | syntax | — | — | S1 |
-| `.xsprivileges` | `xsprivileges` | `[XSC]` | current | Repository | `source.xsprivileges` | json | syntax | — | — | S1 |
+| `.xsjob` | `xsjob` | `[XSC]` | current | Repository | `source.xsjob` | json | syntax | — | artifact | S1 |
+| `.xssqlcc` | `xssqlcc` | `[XSC]` | current | Repository | `source.xssqlcc` | json | syntax | — | artifact | S1 |
+| `.xsprivileges` | `xsprivileges` | `[XSC]` | current | Repository | `source.xsprivileges` | json | syntax | — | artifact | S1 |
 | `.xssecurestore` | `xssecurestore` | `[XSC]` | current | Repository | `source.xssecurestore` | json | syntax | — | — | S1 |
-| `.xsoauthappconfig` | `xsoauthappconfig` | `[XSC]` | current | Repository | `source.xsoauthappconfig` | json | syntax | — | — | S1 |
-| `.xsoauthclientconfig` | `xsoauthclientconfig` | `[XSC]` | current | Repository | `source.xsoauthclientconfig` | json | syntax | — | — | S1 |
-| `.xsoauthclientflavor` | `xsoauthclientflavor` | `[XSC]` | current | Repository | `source.xsoauthclientflavor` | json | syntax | — | — | S1 |
+| `.xsoauthappconfig` | `xsoauthappconfig` | `[XSC]` | current | Repository | `source.xsoauthappconfig` | json | syntax | — | artifact | S1 |
+| `.xsoauthclientconfig` | `xsoauthclientconfig` | `[XSC]` | current | Repository | `source.xsoauthclientconfig` | json | syntax | — | artifact | S1 |
+| `.xsoauthclientflavor` | `xsoauthclientflavor` | `[XSC]` | current | Repository | `source.xsoauthclientflavor` | json | syntax | — | artifact | S1 |
 | `.xsappsite` | `xsappsite` | `[XSC]` | current | Repository | `source.xsappsite` | json | syntax | — | — | S1, A-LEGACY |
-| `.xsodata` | `xsodata` | `[XSC]` `[XSA]` | current | Repository | `source.xsodata` | xsodata | syntax, security | `HANA-MIG-011` | — | S1, G-XSODATA |
+| `.xsodata` | `xsodata` | `[XSC]` `[XSA]` | current | Repository | `source.xsodata` | xsodata | syntax, security | `HANA-MIG-011` | keywords | S1, G-XSODATA |
 | `.xsjs` | `xsjs` | `[XSC]` `[XSA]` | current | Repository | `source.xsjs` | xsjs | xsjs | `HANA-MIG-011`, `HANA-MIG-020` | xsjs | S1 |
 | `.xsjslib` | `xsjslib` | `[XSC]` `[XSA]` | current | Repository | `source.xsjs` | xsjs | xsjs | `HANA-MIG-011`, `HANA-MIG-020` | xsjs | S1 |
 | `.xsxmla` | `xsxmla` | `[XSC]` | unsupported | Repository | `source.xsxmla` | — | syntax | — | — | M3, A-LEGACY |

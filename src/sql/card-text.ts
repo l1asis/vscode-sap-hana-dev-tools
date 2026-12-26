@@ -11,6 +11,9 @@ export const sqlBlock = (code: string): string => block('hanasql', code);
 /** Syntax lines, with placeholders (`<name>`), optional parts (`[ ]`) and choices (`{ | }`), as a code block. */
 export const syntaxBlock = (lines: readonly string[]): string => block('hanasql-syntax', lines.join('\n'));
 
+/** Syntax lines of CDS, OData services and Classic roles, with placeholders (`<name>`), as a code block. */
+export const artifactSyntaxBlock = (lines: readonly string[]): string => block('hana-artifact-syntax', lines.join('\n'));
+
 /** The most characters of a comment in the column list of an object. */
 const SHORT = 60;
 

@@ -1,0 +1,67 @@
+{
+  "name": "SAP HANA Artifact Syntax Notation",
+  "scopeName": "source.hana-artifact-syntax",
+  "patterns": [
+    {
+      "include": "#placeholder"
+    },
+    {
+      "name": "string.quoted.double.hana-artifact-syntax",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "include": "#placeholder"
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.hana-artifact-syntax",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "include": "#placeholder"
+        }
+      ]
+    },
+    {
+      "name": "entity.name.tag.annotation.hana-artifact-syntax",
+      "match": "@[A-Za-z_][\\w.]*"
+    },
+    {
+      "name": "constant.language.enum.hana-artifact-syntax",
+      "match": "#[A-Za-z_]\\w*"
+    },
+    {
+      "name": "variable.language.hana-artifact-syntax",
+      "match": "\\$[A-Za-z_]\\w*"
+    },
+    {
+      "name": "constant.language.hana-artifact-syntax",
+      "match": "\\b(?:true|false)\\b"
+    },
+    {
+      "name": "constant.numeric.hana-artifact-syntax",
+      "match": "(?<![\\w.])\\d+(?:\\.\\d+)?(?![\\w])"
+    },
+    {
+      "name": "keyword.operator.hana-artifact-syntax",
+      "match": "[=<>*+-]=?"
+    },
+    {
+      "name": "punctuation.separator.hana-artifact-syntax",
+      "match": "[{}()\\[\\],;:.]"
+    },
+    {
+      "name": "keyword.other.hana-artifact-syntax",
+      "match": "[A-Za-z_][\\w-]*(?:\\.[A-Z][A-Z_]*)?"
+    }
+  ],
+  "repository": {
+    "placeholder": {
+      "name": "variable.parameter.placeholder.hana-artifact-syntax",
+      "match": "<[A-Za-z][^<>\\n=]*>"
+    }
+  }
+}

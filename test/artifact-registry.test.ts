@@ -11,8 +11,10 @@ import * as path from 'node:path';
 import { ANALYZER_LANGUAGES, analyzeDocument } from '../src/analyzer/dispatch';
 import { fileSuffix, SUFFIX_MIGRATIONS, type SuffixMigration } from '../src/analyzer/suffix-migration';
 import { ALL_FORMATTER_LANGUAGES, JSON_ARTIFACT_LANGUAGES, SQL_LANGUAGES } from '../src/formatter/dispatch';
-import { ARTIFACT_INTELLISENSE_LANGUAGES, HDI_PLUGIN_VALUES } from '../src/sql/artifact-intellisense';
+import { ARTIFACT_INTELLISENSE_LANGUAGES } from '../src/sql/artifact-intellisense';
+import { HDI_PLUGIN_VALUES } from '../src/sql/json-artifact-keys';
 import { SQL_INTELLISENSE_LANGUAGES } from '../src/sql/intellisense-core';
+import { KEYWORD_CARD_LANGUAGES } from '../src/sql/keyword-cards';
 import { REPO_ROOT } from './helpers/samples';
 import { tokenize, has } from './helpers/tm';
 
@@ -154,6 +156,10 @@ function checkRegistry(markdown: string, impl: Implementation): string[] {
     }
     if ((r.intellisense === 'artifact') !== ARTIFACT_INTELLISENSE_LANGUAGES.includes(r.languageId)) {
       errors.push(`${where}: IntelliSense "artifact" disagrees with ARTIFACT_INTELLISENSE_LANGUAGES`);
+    }
+    // a `.hdbrole` has both: its row says `artifact`
+    if ((r.intellisense === 'keywords') !== (KEYWORD_CARD_LANGUAGES.includes(r.languageId) && r.languageId !== 'hdbrole')) {
+      errors.push(`${where}: IntelliSense "keywords" disagrees with KEYWORD_CARD_LANGUAGES`);
     }
 
     const mig = impl.suffixMigrations[r.suffix];

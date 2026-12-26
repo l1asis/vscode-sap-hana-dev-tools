@@ -31,8 +31,9 @@ Triggered for:
 ### 1.2 Design-Time Config & Classic KV IntelliSense (`hanasql.sql.enableIntelliSense`)
 
 Triggered for:
-- JSON Config / Security Artifacts: `xsaccess`, `hdiconfig`, `hdbgrants`, `hdbrevokes`, `hdbrole` (when JSON)
+- JSON artifacts with known keys (§2.4): every language of the table there; `hdbrole` when it is JSON
 - Classic Key-Value Artifacts: `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti`, `xshttpdest` (when `isKeyValueArtifact(languageId, text)`)
+- Hover only (§2.15): the keywords of `hdbcds`, `hdbdd`, `xsodata` and a Classic `hdbrole`
 
 ### 1.3 Extended XSJS / XSDS / XSUnit IntelliSense (`hanasql.xsjs.enableIntelliSense`)
 
@@ -79,18 +80,28 @@ Triggered for `xsjs`, `xsjslib`, covering:
 
 ### 2.4 Design-Time JSON & Classic KV Suggestions
 
-Key completion and hover offer exactly the keys, types, defaults and enum values of the artifact specs. `src/sql/artifact-intellisense.ts` holds one field table per context and must not add keys the specs do not list.
+Key completion and hover offer exactly the keys, types, defaults and enum values of the artifact specs. The code must not add keys the specs do not list. `src/sql/json-artifact-keys.ts` holds one tree of keys per JSON language, `src/sql/artifact-intellisense.ts` the tables of the Classic KV files.
 
 | Language | Contexts (cursor inside ...) | Key schema |
 | :--- | :--- | :--- |
-| `xsaccess` | root, `authentication`, `cors`, `headers` | `docs/specs/artifacts/xsc-application-artifacts.md` §3 |
+| `xsaccess` | root, `authentication`, `cors`, `headers` and its `customHeaders`, `mime_mapping`, `rewrite_rules` | `docs/specs/artifacts/xsc-application-artifacts.md` §3 |
 | `xshttpdest` (Classic KV) | file level; enum values of `authType`, `sslAuth`, `proxyType` | `xsc-application-artifacts.md` §8 |
 | `hdiconfig` | root, `file_suffixes.<suffix>`; `plugin_name` values | `docs/specs/artifacts/hdiconfig.md`, plug-in list `artifact-registry.md` §2 / §3 |
 | `hdbgrants`, `hdbrevokes` | grantee (`object_owner`, `application_user`), privilege-set items | `docs/specs/artifacts/hdi-grants-roles.md` §2 |
 | `hdbrole` (HDI JSON) | root, `role`, privilege and role entries | `hdi-grants-roles.md` §3 |
+| `hdbroleconfig` | the object of a reference | `hdi-grants-roles.md` §4 |
+| `xsprivileges`, `xssqlcc`, `xsjob` | root, entries of `privileges` and `schedules` | `xsc-application-artifacts.md` §4 – §6 |
+| `xsoauthappconfig`, `xsoauthclientconfig`, `xsoauthclientflavor` | root, entries of `parameters`; values of the fixed lists | `xsc-application-artifacts.md` §9, §10 |
+| `hdbsynonym`, `hdbsynonymconfig`, `hdbpublicsynonym`, `hdbsysbicsynonym`, `hdblogicalschema`, `hdblogicalschemaconfig`, `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig`, `hdbprojectionviewconfig` | the object of a name, its `target`; the template keys of `cfg/` | `hdi-target-configs.md` §2 – §6; `schema` next to `target` `[XSC]`: `xsc-application-artifacts.md` §11 |
+| `hdbtabledata` | root, `imports` and their objects, a mapping of `column_mappings` | `hdi-target-configs.md` §7 (columns against the workspace: §7.7 of that spec) |
+| `hdinamespace`, `hdbeshconfig`, `hdbafllangprocedure` | root, `EntityType` and its `Properties`, entries of `parameters` | `hdi-target-configs.md` §8, §9, §11 |
 | `hdbtable`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti` (Classic KV) | file level, column and index objects | `docs/specs/artifacts/classic-kv-formatting.md`, `docs/specs/grammars/hdb-classic-kv.md` |
 
-The other JSON artifacts (`hdi-target-configs.md`, the rest of `xsc-application-artifacts.md`) have no key completion yet.
+**A key that is a name.** Many files have names as keys: the synonym in a `.hdbsynonym`, the grantor service in a `.hdbgrants`, the column in `column_mappings`. Such a key gets no card and no completion here, and the tree goes on below it. The card of an object (§7.4) stays.
+
+**No comma.** A string after a complete value starts a new key, also without a comma: `.xssqlcc` files have this form (`xsc-application-artifacts.md` §5).
+
+**Without keys:** `.xsapp` (its content is ignored), `.xssecurestore` (only `{}`), `.xsappsite` (no reference describes its keys) and `.hdbfabricvirtualtableconfig` (its schema is inferred, `hdbfabricvirtualtable.md` §2).
 
 **Hover** on a key shows the key with its type, and its description. On a value of a fixed list, it shows the value and what it means.
 
@@ -105,6 +116,8 @@ The other JSON artifacts (`hdi-target-configs.md`, the rest of `xsc-application-
 | `{ "headers": { "enabled": true } }` in a `.xsaccess`, on `enabled` | the switch of the custom headers, not that of `cors` |
 | `table.columns = [{ sqlType = NVARCHAR; }];` on `NVARCHAR` | what the type holds, and its length limits |
 | `{ "role": { "name": "roles" } }` on `roles` | none |
+| `{ "schema": { "target": { "schema": "SYS", "object": "DUMMY" } } }` in a `.hdbsynonym` | the second `schema` has the card of the target; the first one is a synonym and has none |
+| `{ "flow": "authCode" }` in a `.xsoauthclientconfig`, on `authCode` | what the flow is, and the key that it needs |
 
 ### 2.5 XSJS Inheritance, Overloads & Hover Cards `[XSC]` `[XSA]`
 
@@ -350,16 +363,55 @@ The name reader does not read GraphScript bodies. In R bodies no word has a card
 
 ### 2.14 Code Blocks of the Cards `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
-The code blocks of hover, completion documentation and signature help name one of two languages. VS Code finds the language of a block by its aliases in `package.json`.
+The code blocks of hover, completion documentation and signature help name one of three languages. VS Code finds the language of a block by its aliases in `package.json`.
 
 | Block | Language | Function in `src/sql/card-text.ts` |
 | :--- | :--- | :--- |
 | SQL or SQLScript code: objects, columns, variables, calls, block snippets | `hanasql` | `sqlBlock` |
 | Syntax lines with the notation of §2.10: keywords, functions, libraries, AFL procedures | `hanasql-syntax` (`grammars/sql-sqlscript.md` §3.5) | `syntaxBlock` |
+| Syntax lines of CDS, OData services and Classic roles (§2.15) | `hana-artifact-syntax` | `artifactSyntaxBlock` |
 
 A block never names the language `sql`: the grammar of VS Code for it reads `[name]` as a quoted name and `]]` as an escaped bracket, so words in optional parts lose their color.
 
 **Tests** (`test/syntax-notation.test.ts`): the source has no `sql` block; the languages of both blocks have a grammar and the alias; every syntax line and signature of the catalogs is tokenized with the notation grammar, and each upper-case word of it that is no name has a color.
+
+### 2.15 Keywords of CDS, OData Services and Classic Roles `[XSC]` `[XSA]` `[HDI]`
+
+Hover on a keyword of a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file shows the syntax of the clause and what it does. The facts are those of `grammars/cds.md` §3, `grammars/xsodata.md` §3.5 and `artifacts/hdbrole-formatting.md` §1.
+
+**The place decides.** Almost every keyword of these languages can also be a name (`key key : Integer;`, `order : Integer;`). One reader per language follows the grammar and marks a word only where the grammar expects the keyword. It steps over names, which keep the card of the object or column (§7.4), or have none. A phrase (`technical configuration`) has one card on each of its words.
+
+| Reader | Grammar |
+| :--- | :--- |
+| `src/sql/cds-keywords.ts`, texts in `cds-keyword-cards.ts` | `grammars/cds.md` §4 |
+| `src/sql/odata-keywords.ts` | `grammars/xsodata.md` §5 |
+| `src/sql/role-keywords.ts` | `artifacts/hdbrole-formatting.md` §1 |
+
+The readers do not check the code. What they do not know ends at the next `;` or closing bracket, so a mistake hides the cards of its own statement at most.
+
+**The card** has the syntax lines, then the text. The text tells what the code does not show: defaults, what the clause creates in the database, what excludes it. A keyword that only one of the two CDS files has names that file.
+
+**Primitive types of CDS** show the SQL type of the column with the arguments of the code, then the description and the limits of the SQL type (§2.10). The SQL type comes from the type checks (`type-rules.md` §6.4). Where the references do not state it (`Integer32`, `hana.BINARY`), the card says so. An artifact or import of the file with the name of a primitive type hides it: such a word is a name.
+
+**Annotations of CDS** have a card on the annotation, on the known keys of its value (`tableType`, `elementNames`) and on their symbols (`#COLUMN`). An annotation of your own has none.
+
+**Privileges of Classic roles** on objects, schemas and packages have a card, with the texts of the JSON roles (§2.4). System, analytic and application privileges are names and have none.
+
+**Color.** The syntax lines have the language `hana-artifact-syntax` (`source.hana-artifact-syntax`), which has no files. Every bare word is a keyword, and `<name>` a part to fill in. Brackets and braces belong to the code: an optional part has a syntax line of its own.
+
+| Code | Card |
+| :--- | :--- |
+| `key key : Integer;` on the first `key`, on the second | the primary key; none |
+| `name : String(100);` on `String` | `NVARCHAR(100)`, with its limits |
+| `type String : LargeString;` in the file, then `name : String;` on `String` | none: it is the type of the file |
+| `@Catalog.tableType: #ROW` on `#ROW` | storage by row |
+| `"T" as "Items" key generate local "ID";` on `generate` | the generated key, and what it cannot be used for |
+| `navigates ("A" as "Next" from principal)` on `from` | the end where the navigation starts |
+| `catalog sql object "S"."T": SELECT;` on `object` | the privilege on the object, and why a design-time object needs `sql object` |
+
+**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `omitting`, `omit`, `read`, `link`, `join`, `for`, `disable`, `use` and `default` in OData services; `@Comment` and the annotations of `[CLOUD]`. The SQL functions in CDS expressions have none either, and these languages have no completion of keywords.
+
+**Tests** (`test/artifact-keyword-hover.test.ts`): every card belongs to a place in a test file, and every keyword at its place has a card; names have none; every start of a sample can be read; every word of a syntax line has a color.
 
 ---
 

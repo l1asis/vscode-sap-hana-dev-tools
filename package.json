@@ -1561,6 +1561,17 @@
         }
       },
       {
+        "id": "hana-artifact-syntax",
+        "aliases": [
+          "SAP HANA Artifact Syntax Notation",
+          "hana-artifact-syntax"
+        ],
+        "icon": {
+          "light": "./images/icons/sql.svg",
+          "dark": "./images/icons/dark/sql.svg"
+        }
+      },
+      {
         "id": "ignore",
         "filenames": [
           ".hdiignore"
@@ -1577,6 +1588,11 @@
         "language": "hanasql-syntax",
         "scopeName": "source.hanasql-syntax",
         "path": "./syntaxes/hanasql-syntax.tmLanguage.json"
+      },
+      {
+        "language": "hana-artifact-syntax",
+        "scopeName": "source.hana-artifact-syntax",
+        "path": "./syntaxes/hana-artifact-syntax.tmLanguage.json"
       },
       {
         "language": "hdbprocedure",

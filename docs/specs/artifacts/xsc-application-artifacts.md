@@ -352,6 +352,6 @@ Invalid: two root keys (one synonym per file); a root key that does not match th
 
 ## 12. IntelliSense Coverage
 
-`src/sql/artifact-intellisense.ts` offers key completion and hover for `.xsaccess` (§3) and `.xshttpdest` (§8). The tables there follow this spec; the other artifacts of this file have highlighting, formatting and syntax checks only.
+Key completion and hover (`diagnostics/sql-intellisense.md` §2.4) cover every artifact of this file with keys: §3 – §6 and §8 – §11. `src/sql/json-artifact-keys.ts` holds the keys of the JSON files, `src/sql/artifact-intellisense.ts` those of `.xshttpdest`. `.xsapp` (§2) and `.xssecurestore` (§7) have no keys.
 
 **Not in the guides** (accepted by the grammar, no completion): none for `.xsaccess`. Earlier completion lists offered `mime_types`, `max_request_runtime`, `authentication.realm`, `cors.allowCredential`, `headers.custom` and `headers.x_frame_options`, which the reference does not document. They were removed.

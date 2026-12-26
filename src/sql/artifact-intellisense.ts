@@ -2,288 +2,17 @@ import { isKeyValueArtifact } from '../formatter/detect';
 import { isClassicHdbrole } from '../formatter/hdbrole';
 import type { SqlCompletionCandidate, SqlHoverResult } from './intellisense-core';
 import { SQL_KEYWORDS_MAP } from './sql-catalog';
+import { JSON_KEY_LANGUAGES, jsonFieldsAt, type ArtifactEnumValue, type ArtifactFieldSpec } from './json-artifact-keys';
 import { typeFactsMarkdown } from './type-facts';
-
-interface ArtifactEnumValue {
-  readonly value: string;
-  readonly description: string;
-  readonly deprecated?: string;
-  /** Other spellings that the specs list: shown on hover, not offered in completion. */
-  readonly aliases?: readonly string[];
-}
-
-interface ArtifactFieldSpec {
-  readonly name: string;
-  readonly detail: string;
-  readonly description: string;
-  readonly defaultSnippet?: string;
-  readonly enumValues?: readonly ArtifactEnumValue[];
-  readonly deprecated?: string;
-  /** As for a value. */
-  readonly aliases?: readonly string[];
-}
 
 const isField = (name: string) => (f: ArtifactFieldSpec): boolean => f.name === name || !!f.aliases?.includes(name);
 
 /** Design-time artifact languages with JSON / KV key completion and hover (`artifact-registry.md` IntelliSense column). */
 export const ARTIFACT_INTELLISENSE_LANGUAGES: readonly string[] = [
-  'xsaccess',
-  'hdiconfig',
-  'hdbgrants',
-  'hdbrevokes',
-  'hdbrole',
+  ...JSON_KEY_LANGUAGES,
   'hdbschema',
   'hdbti',
   'xshttpdest',
-];
-
-/** Every `com.sap.hana.di.*` build plug-in in `docs/specs/artifacts/artifact-registry.md` (checked by `test/artifact-registry.test.ts`). */
-export const HDI_PLUGIN_VALUES: readonly { readonly value: string; readonly description: string }[] = [
-  { value: 'com.sap.hana.di.afllangprocedure', description: 'AFL language procedure plug-in (.hdbafllangprocedure)' },
-  { value: 'com.sap.hana.di.analyticprivilege', description: 'XML analytic privilege plug-in (.hdbanalyticprivilege)' },
-  { value: 'com.sap.hana.di.applicationtime', description: 'Application-time period table plug-in (.hdbapplicationtime)' },
-  { value: 'com.sap.hana.di.calculationview', description: 'Calculation view plug-in (.hdbcalculationview)' },
-  { value: 'com.sap.hana.di.cds', description: 'CDS artifact plug-in (.hdbcds)' },
-  { value: 'com.sap.hana.di.collection', description: 'JSON document collection plug-in (.hdbcollection)' },
-  { value: 'com.sap.hana.di.collection.adjacency_index', description: 'Document collection adjacency index plug-in (.hdbcollectionadjindex) [CLOUD]' },
-  { value: 'com.sap.hana.di.collection.index', description: 'Document collection index plug-in (.hdbcollectionindex) [CLOUD]' },
-  { value: 'com.sap.hana.di.constraint', description: 'Constraint plug-in (.hdbconstraint)' },
-  { value: 'com.sap.hana.di.copyonly', description: 'Copy-only plug-in: deploys an arbitrary design-time resource (for example .txt) without a database object' },
-  { value: 'com.sap.hana.di.dropcreatetable', description: 'Drop-and-create table plug-in (.hdbdropcreatetable)' },
-  { value: 'com.sap.hana.di.eshconfig', description: 'Enterprise search configuration plug-in (.hdbeshconfig)' },
-  { value: 'com.sap.hana.di.flowgraph', description: 'Flowgraph plug-in (.hdbflowgraph)' },
-  { value: 'com.sap.hana.di.fulltextindex', description: 'Full-text index plug-in (.hdbfulltextindex)' },
-  { value: 'com.sap.hana.di.function', description: 'SQLScript function plug-in (.hdbfunction)' },
-  { value: 'com.sap.hana.di.graphworkspace', description: 'Graph workspace plug-in (.hdbgraphworkspace)' },
-  { value: 'com.sap.hana.di.index', description: 'Index plug-in (.hdbindex)' },
-  { value: 'com.sap.hana.di.library', description: 'SQLScript library plug-in (.hdblibrary)' },
-  { value: 'com.sap.hana.di.logicalschema', description: 'Logical schema plug-in (.hdblogicalschema)' },
-  { value: 'com.sap.hana.di.logicalschema.config', description: 'Logical schema configuration plug-in (.hdblogicalschemaconfig)' },
-  { value: 'com.sap.hana.di.procedure', description: 'SQLScript procedure plug-in (.hdbprocedure)' },
-  { value: 'com.sap.hana.di.projectionview', description: 'Projection view plug-in (.hdbprojectionview)' },
-  { value: 'com.sap.hana.di.projectionview.config', description: 'Projection view configuration plug-in (.hdbprojectionviewconfig)' },
-  { value: 'com.sap.hana.di.publicsynonym', description: 'Public synonym plug-in (.hdbpublicsynonym)' },
-  { value: 'com.sap.hana.di.remotetablereplica', description: 'Remote table replication plug-in (.hdbremotetablereplica) [CLOUD]' },
-  { value: 'com.sap.hana.di.reptask', description: 'Replication task plug-in (.hdbreptask)' },
-  { value: 'com.sap.hana.di.resultcache', description: 'Result cache plug-in (.hdbresultcache)' },
-  { value: 'com.sap.hana.di.role', description: 'Role plug-in (.hdbrole)' },
-  { value: 'com.sap.hana.di.role.config', description: 'Role configuration plug-in (.hdbroleconfig)' },
-  { value: 'com.sap.hana.di.schedulerjob', description: 'Scheduler job plug-in (.hdbschedulerjob)' },
-  { value: 'com.sap.hana.di.searchruleset', description: 'Search rule set plug-in (.hdbsearchruleset)' },
-  { value: 'com.sap.hana.di.sequence', description: 'Sequence plug-in (.hdbsequence)' },
-  { value: 'com.sap.hana.di.sharedreplica', description: 'Fabric virtual table shared replica plug-in (.hdbfabricvirtualtable) [CLOUD]' },
-  { value: 'com.sap.hana.di.statistics', description: 'Statistics plug-in (.hdbstatistics)' },
-  { value: 'com.sap.hana.di.structuredfilter', description: 'Structured filter plug-in (.hdbstructuredfilter) [CLOUD]' },
-  { value: 'com.sap.hana.di.structuredprivilege', description: 'Structured privilege plug-in (.hdbstructuredprivilege)' },
-  { value: 'com.sap.hana.di.synonym', description: 'Synonym plug-in (.hdbsynonym)' },
-  { value: 'com.sap.hana.di.synonym.config', description: 'Synonym configuration plug-in (.hdbsynonymconfig)' },
-  { value: 'com.sap.hana.di.sysbicsynonym', description: '_SYS_BIC synonym plug-in (.hdbsysbicsynonym)' },
-  { value: 'com.sap.hana.di.systemversioning', description: 'System-versioned table plug-in (.hdbsystemversioning)' },
-  { value: 'com.sap.hana.di.table', description: 'Table plug-in (.hdbtable)' },
-  { value: 'com.sap.hana.di.table.migration', description: 'Migration table plug-in (.hdbmigrationtable)' },
-  { value: 'com.sap.hana.di.tabledata', description: 'Table data import plug-in (.hdbtabledata)' },
-  { value: 'com.sap.hana.di.tabledata.properties', description: 'Table data properties plug-in (.properties, .tags)' },
-  { value: 'com.sap.hana.di.tabledata.source', description: 'Table data source plug-in (.csv)' },
-  { value: 'com.sap.hana.di.tabletype', description: 'Table type plug-in (.hdbtabletype)' },
-  { value: 'com.sap.hana.di.textconfig', description: 'Text analysis configuration plug-in (.hdbtextconfig)' },
-  { value: 'com.sap.hana.di.textdictionary', description: 'Text analysis dictionary plug-in (.hdbtextdict)' },
-  { value: 'com.sap.hana.di.textminingconfig', description: 'Text mining configuration plug-in (.hdbtextminingconfig)' },
-  { value: 'com.sap.hana.di.textrule', description: 'CGUL text analysis rule plug-in (.hdbtextrule)' },
-  { value: 'com.sap.hana.di.textrule.include', description: 'CGUL text analysis rule include plug-in (.hdbtextinclude)' },
-  { value: 'com.sap.hana.di.textrule.lexicon', description: 'CGUL text analysis rule lexicon plug-in (.hdbtextlexicon)' },
-  { value: 'com.sap.hana.di.trigger', description: 'Trigger plug-in (.hdbtrigger)' },
-  { value: 'com.sap.hana.di.view', description: 'SQL view plug-in (.hdbview)' },
-  { value: 'com.sap.hana.di.virtualfunction', description: 'Virtual function plug-in (.hdbvirtualfunction)' },
-  { value: 'com.sap.hana.di.virtualfunction.config', description: 'Virtual function configuration plug-in (.hdbvirtualfunctionconfig)' },
-  { value: 'com.sap.hana.di.virtualfunctionpackage.hadoop', description: 'Deprecated Hadoop plug-in (.hdbmrjob, .hdbhadoopmrjob, .jar). Use com.sap.hana.di.virtualpackage.hadoop' },
-  { value: 'com.sap.hana.di.virtualpackage.hadoop', description: 'Virtual package Hadoop plug-in (.hdbvirtualpackagehadoop)' },
-  { value: 'com.sap.hana.di.virtualpackage.sparksql', description: 'Virtual package SparkSQL plug-in (.hdbvirtualpackagesparksql)' },
-  { value: 'com.sap.hana.di.virtualprocedure', description: 'Virtual procedure plug-in (.hdbvirtualprocedure)' },
-  { value: 'com.sap.hana.di.virtualprocedure.config', description: 'Virtual procedure configuration plug-in (.hdbvirtualprocedureconfig)' },
-  { value: 'com.sap.hana.di.virtualtable', description: 'Virtual table plug-in (.hdbvirtualtable)' },
-  { value: 'com.sap.hana.di.virtualtable.config', description: 'Virtual table configuration plug-in (.hdbvirtualtableconfig)' },
-];
-
-const PRIVILEGE_ENUM_VALUES: readonly { readonly value: string; readonly description: string; readonly deprecated?: string }[] = [
-  { value: 'SELECT', description: 'Read rows from tables, views, or calculation views.' },
-  { value: 'INSERT', description: 'Insert rows into target tables.' },
-  { value: 'UPDATE', description: 'Update rows in target tables.' },
-  { value: 'DELETE', description: 'Delete rows from target tables.' },
-  { value: 'EXECUTE', description: 'Execute stored procedures or functions.' },
-  { value: 'SELECT METADATA', description: 'Read catalog metadata definitions.' },
-  { value: 'REFERENCES', description: 'Create foreign key references to target tables.' },
-  { value: 'TRIGGER', description: 'Define triggers on target tables.' },
-  { value: 'CREATE ANY', description: 'High-privilege schema object creation right; apply least privilege.' },
-  { value: 'ALL PRIVILEGES', description: 'Overly broad privilege bundle (flagged by HANA-SEC-031/041).', deprecated: 'Avoid ALL PRIVILEGES; enumerate only required permissions.' },
-];
-
-const XSACCESS_ROOT_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'exposed', detail: 'boolean', description: 'Exposes the package content over HTTP(S). Default `false`.', defaultSnippet: 'true' },
-  {
-    name: 'authentication',
-    detail: 'object | null',
-    description: 'Required. `{ "method": "Form" }`; other methods are configured in the XS Administration Tool. `null` allows unauthenticated access (HANA-SEC-020).',
-    defaultSnippet: '{ "method": "Form" }',
-  },
-  { name: 'authorization', detail: 'string[] | null', description: 'Application privileges from `.xsprivileges` required for access. `null` disables inherited authorization.', defaultSnippet: '["$1"]' },
-  { name: 'anonymous_connection', detail: 'string | null', description: '`.xssqlcc` used when no credentials are provided. Default `null`; not recommended (HANA-SEC-022).', defaultSnippet: 'null' },
-  { name: 'default_connection', detail: 'string', description: '`.xssqlcc` used for every SQL execution in the package (HANA-SEC-022).', defaultSnippet: '"$1"' },
-  { name: 'cache_control', detail: 'string | null', description: 'HTTP `Cache-Control` directives. Default `null`; `"no-cache, no-store"` recommended.', defaultSnippet: '"no-cache, no-store"' },
-  { name: 'cors', detail: 'object', description: 'Cross-origin resource sharing (`enabled`, `allowMethods`, `allowOrigin`, `maxAge`, `allowHeaders`, `exposeHeaders`). Disabled by default.', defaultSnippet: '{ "enabled": true, "allowOrigin": ["https://$1"] }' },
-  { name: 'default_file', detail: 'string', description: 'File served for the package URL. Default `"index.html"`.', defaultSnippet: '"index.html"' },
-  { name: 'enable_etags', detail: 'boolean', description: 'Generates ETags. Default `true`.', defaultSnippet: 'true' },
-  { name: 'force_ssl', detail: 'boolean', description: 'Requires HTTPS. Default `false` (HANA-SEC-024).', defaultSnippet: 'true' },
-  { name: 'mime_mapping', detail: 'object[]', description: 'MIME type overrides `{ "extension", "mimetype" }`; the server defaults stay valid for other extensions.', defaultSnippet: '[{ "extension": "$1", "mimetype": "$2" }]' },
-  { name: 'prevent_xsrf', detail: 'boolean', description: 'Enforces the `X-CSRF-Token` check. Default `false` (HANA-SEC-021).', defaultSnippet: 'true' },
-  { name: 'rewrite_rules', detail: 'object[]', description: 'URL rewrite rules `{ "source": "<regex>", "target": "<path>" }`.', defaultSnippet: '[{ "source": "$1", "target": "$2" }]' },
-  { name: 'headers', detail: 'object', description: 'Custom response headers (`enabled`, `customHeaders`), e.g. X-Frame-Options (HANA-SEC-025).', defaultSnippet: '{ "enabled": true, "customHeaders": [{ "name": "X-Frame-Options", "value": "SAMEORIGIN" }] }' },
-];
-
-const XSACCESS_AUTH_FIELDS: readonly ArtifactFieldSpec[] = [
-  {
-    name: 'method',
-    detail: 'string',
-    description: 'Authentication method. Only `Form` is evaluated from `.xsaccess`; configure other methods in the SAP HANA XS Administration Tool.',
-    defaultSnippet: '"Form"',
-    enumValues: [
-      { value: 'Form', description: 'Form-based logon (the only method evaluated from `.xsaccess`).' },
-      { value: 'Basic', description: 'HTTP Basic authentication.', deprecated: 'Configure Basic authentication in the SAP HANA XS Administration Tool.' },
-      { value: 'SAML', description: 'SAML 2.0 single sign-on.', deprecated: 'Configure SAML in the SAP HANA XS Administration Tool.' },
-      { value: 'LogonTicket', description: 'SAP logon ticket.', deprecated: 'Configure logon tickets in the SAP HANA XS Administration Tool.' },
-      { value: 'X509', description: 'X.509 client certificate.', deprecated: 'Configure X.509 in the SAP HANA XS Administration Tool.' },
-      { value: 'SPNEGO', description: 'Kerberos / SPNEGO single sign-on.', deprecated: 'Configure SPNEGO in the SAP HANA XS Administration Tool.' },
-    ],
-  },
-];
-
-const XSACCESS_CORS_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'enabled', detail: 'boolean', description: 'Enables CORS. Default `false`: no preflight answers and no CORS headers.', defaultSnippet: 'true' },
-  { name: 'allowMethods', detail: 'string[]', description: 'Allowed methods. Default `["GET", "POST", "HEAD", "OPTIONS"]`.', defaultSnippet: '["GET", "POST"]' },
-  { name: 'allowOrigin', detail: 'string[]', description: 'Allowed origins (`*.sap.com` wildcards). Default `["*"]` (HANA-SEC-023).', defaultSnippet: '["https://$1"]' },
-  { name: 'maxAge', detail: 'string', description: 'Preflight cache time in seconds. Default `"3600"`.', defaultSnippet: '"3600"' },
-  { name: 'allowHeaders', detail: 'string[]', description: 'Allowed request headers. No default.', defaultSnippet: '["X-CSRF-Token", "Content-Type"]' },
-  { name: 'exposeHeaders', detail: 'string[]', description: 'Response headers exposed to the client. No default.' },
-];
-
-const XSACCESS_HEADERS_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'enabled', detail: 'boolean', description: 'Must be `true` for custom headers to apply. Runtime settings override design-time settings.', defaultSnippet: 'true' },
-  {
-    name: 'customHeaders',
-    detail: 'object[]',
-    description: '`{ "name", "value" }` headers, e.g. X-Frame-Options `DENY`, `SAMEORIGIN` or `ALLOW-FROM <URL>`.',
-    defaultSnippet: '[{ "name": "X-Frame-Options", "value": "SAMEORIGIN" }]',
-  },
-];
-
-const HDICONFIG_ROOT_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'plugin_version', detail: 'string', description: 'Minimum version of the build plug-ins, such as `"2.0.40.0"`. An entry of `file_suffixes` can set its own.', defaultSnippet: '"2.0.40.0"' },
-  { name: 'minimum_feature_version', detail: 'string', description: 'Minimum HDI feature version that the build plug-ins need, such as `"1000"`.', defaultSnippet: '"1000"' },
-  { name: 'file_suffixes', detail: 'object', description: 'Map of artifact file suffixes (`hdbtable`, `hdbprocedure`, ...) to HDI plug-in bindings.', defaultSnippet: '{\n  "$1": { "plugin_name": "com.sap.hana.di.$2" }\n}' },
-];
-
-const HDICONFIG_SUFFIX_FIELDS: readonly ArtifactFieldSpec[] = [
-  {
-    name: 'plugin_name',
-    detail: 'string',
-    description: 'Fully qualified `com.sap.hana.di.*` HDI build plug-in handling this file extension.',
-    defaultSnippet: '"com.sap.hana.di.$1"',
-    enumValues: HDI_PLUGIN_VALUES,
-  },
-  { name: 'plugin_version', detail: 'string', description: 'Minimum version of this plug-in; wins over the `plugin_version` of the file.', defaultSnippet: '"2.0.40.0"' },
-];
-
-const GRANTOR_OWNER_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'system_privileges', detail: 'object[]', description: 'System privileges: `{ "privileges", "privileges_with_admin_option" }`.' },
-  { name: 'global_roles', detail: 'object[]', description: 'Roles without a schema: `{ "roles", "roles_with_admin_option" }`. Not supported with an HDI container grantor.' },
-  { name: 'schema_privileges', detail: 'object[]', description: 'Schema privileges: `{ "schema"?, "privileges", "privileges_with_grant_option" }`.' },
-  { name: 'schema_roles', detail: 'object[]', description: 'Schema-local roles: `{ "schema"?, "roles", "roles_with_admin_option" }`.' },
-  { name: 'object_privileges', detail: 'object[]', description: 'Object privileges: `{ "schema"?, "name", "privileges", "privileges_with_grant_option" }`.' },
-  { name: 'global_object_privileges', detail: 'object[]', description: 'Objects without a schema: `{ "name", "type", "privileges", "privileges_with_grant_option" }`.' },
-  { name: 'roles', detail: 'string[]', description: 'Global roles (older form).', deprecated: 'Superseded by `global_roles`; still accepted for backward compatibility.' },
-  { name: 'container_roles', detail: 'string[]', description: 'Container roles (older form).', deprecated: 'Superseded by `schema_roles`; still accepted for backward compatibility.' },
-];
-
-const HDBGRANTS_ROOT_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'object_owner', detail: 'object', description: 'Privileges granted to the container object owner `<container>#OO`.' },
-  { name: 'application_user', detail: 'object', description: 'Privileges granted to the application users bound to the modules (least privilege; HANA-SEC-040).' },
-];
-
-/** Items of `.hdbgrants` / `.hdbrevokes` privilege sets (`hdi-grants-roles.md` §2.3). */
-const GRANTS_PRIVILEGE_ITEM_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'schema', detail: 'string', description: 'Fixed schema; overrides the schema of the grantor service.' },
-  { name: 'name', detail: 'string', description: 'Object name (`object_privileges`, `global_object_privileges`).' },
-  { name: 'type', detail: 'string', description: 'Object type for `global_object_privileges` (`REMOTE SOURCE`, `USERGROUP`, ...).' },
-  { name: 'privileges', detail: 'string[]', description: 'Privileges granted without grant or admin option.', defaultSnippet: '["SELECT"]', enumValues: PRIVILEGE_ENUM_VALUES },
-  {
-    name: 'privileges_with_grant_option',
-    detail: 'string[]',
-    description: 'Privileges granted `WITH GRANT OPTION` (needed by the object owner for exposed definer-mode objects; HANA-SEC-040 on `application_user`).',
-    defaultSnippet: '["SELECT"]',
-    enumValues: PRIVILEGE_ENUM_VALUES,
-  },
-  { name: 'privileges_with_admin_option', detail: 'string[]', description: 'System privileges granted `WITH ADMIN OPTION` (`system_privileges` only).' },
-  { name: 'roles', detail: 'string[]', description: 'Role names (`global_roles`, `schema_roles`). A name ending in `#` is for the object owner only.' },
-  { name: 'roles_with_admin_option', detail: 'string[]', description: 'Roles granted `WITH ADMIN OPTION` (not with an HDI container grantor).' },
-];
-
-/** `schema_privileges` items also take `reference` (@sap/hdi-deploy >= 3.0.0, hdi-grants-roles.md §2.3). */
-const GRANTS_REFERENCE_FIELD: ArtifactFieldSpec = {
-  name: 'reference',
-  detail: 'string',
-  description: 'Schema name, read in `schema_privileges` only. `schema` wins when both are set; without either, the grantor service\'s schema is used.',
-};
-const GRANTS_SCHEMA_PRIVILEGE_FIELDS: readonly ArtifactFieldSpec[] = [...GRANTS_PRIVILEGE_ITEM_FIELDS, GRANTS_REFERENCE_FIELD];
-
-/** `global_roles` items also take `names`, the same as `roles` (backward compatibility, hdi-grants-roles.md §2.3). */
-const GRANTS_NAMES_FIELD: ArtifactFieldSpec = {
-  name: 'names',
-  detail: 'string[]',
-  description: 'Global role names; the same as `roles` (backward compatibility).',
-  deprecated: 'Use `roles`.',
-};
-const GRANTS_GLOBAL_ROLE_FIELDS: readonly ArtifactFieldSpec[] = [...GRANTS_PRIVILEGE_ITEM_FIELDS, GRANTS_NAMES_FIELD];
-
-const HDBROLE_JSON_ROOT_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'role', detail: 'object', description: 'The role: its name, its privileges and the roles it includes.' },
-];
-
-const HDBROLE_JSON_BODY_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'name', detail: 'string', description: 'Run-time role name. A name ending in `#` may hold grant-option privileges (HANA-SEC-033).' },
-  { name: 'pattern_escape_character', detail: 'string', description: 'Escape character for `%` / `_` in wildcard object names. Default `\\`.' },
-  { name: 'global_roles', detail: 'string[]', description: 'Roles without a schema.' },
-  { name: 'schema_roles', detail: 'object[]', description: 'Schema-local roles: `{ "schema_reference"?, "names" }`.' },
-  { name: 'system_privileges', detail: 'string[]', description: 'System privileges (HANA-SEC-031 / -032 on administrative or broad privileges).' },
-  { name: 'schema_privileges', detail: 'object[]', description: 'Schema privileges: `{ "reference"?, "privileges", "privileges_with_grant_option"? }`.' },
-  { name: 'object_privileges', detail: 'object[]', description: 'Object privileges: `{ "name", "type", "privileges", "privileges_with_grant_option"?, "pattern_mode"? }`.' },
-  { name: 'global_object_privileges', detail: 'object[]', description: 'Objects without a schema: `{ "name", "type", "privileges", "schema_reference"? }`.' },
-  { name: 'schema_analytic_privileges', detail: 'object[]', description: 'Analytic privileges: `{ "schema_reference"?, "privileges", "privileges_with_grant_option"? }`.' },
-];
-
-/** Entries of `.hdbrole` privilege and role lists (`hdi-grants-roles.md` §3.2). */
-const ROLE_PRIVILEGE_ITEM_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'name', detail: 'string', description: 'Object name or synonym, or a wildcard pattern (`TABLE%`) with `pattern_mode`.' },
-  { name: 'type', detail: 'string', description: 'Object type (`TABLE`, `VIEW`, `PROCEDURE`, `FUNCTION`, `SEQUENCE`, `SYNONYM`, `INDEX`, `TRIGGER`, ...).' },
-  { name: 'privileges', detail: 'string[]', description: 'Privileges without grant option (non-empty).', defaultSnippet: '["SELECT"]', enumValues: PRIVILEGE_ENUM_VALUES },
-  {
-    name: 'privileges_with_grant_option',
-    detail: 'string[]',
-    description: 'Privileges with grant option; only in roles whose name ends with `#` (HANA-SEC-030 / -033).',
-    defaultSnippet: '["SELECT"]',
-    enumValues: PRIVILEGE_ENUM_VALUES,
-  },
-  {
-    name: 'pattern_mode',
-    detail: 'string',
-    description: 'Required with a wildcard `name`: `include` grants to matching objects, `exclude` revokes from them.',
-    defaultSnippet: '"include"',
-    enumValues: [
-      { value: 'include', description: 'Grant the privileges to every matching object at deployment.' },
-      { value: 'exclude', description: 'Revoke the privileges from every matching object at deployment.' },
-    ],
-  },
-  { name: 'reference', detail: 'string', description: 'Schema reference of a `schema_privileges` entry, resolved by `.hdbroleconfig`.' },
-  { name: 'schema_reference', detail: 'string', description: 'Schema reference resolved by `.hdbroleconfig`; omitted = the container schema.' },
-  { name: 'names', detail: 'string[]', description: 'Role or analytic privilege names (`schema_roles`, `schema_analytic_privileges`).' },
 ];
 
 // Classic KV schemas
@@ -492,11 +221,10 @@ interface JsonCursorContext {
   readonly inString: boolean;
   readonly quoteStart: number;
   readonly typedPrefix: string;
-  readonly parentContainerKey: string | null;
+  /** The keys around the object of the position, from the root; lists have none. */
+  readonly path: readonly string[];
   readonly currentPropertyKey: string | null;
   readonly isValuePosition: boolean;
-  readonly inArray: boolean;
-  readonly ancestorKeys: readonly string[];
 }
 
 function getJsonCursorContext(text: string, offset: number): JsonCursorContext {
@@ -506,6 +234,8 @@ function getJsonCursorContext(text: string, offset: number): JsonCursorContext {
   let inString = false;
   let quoteStart = -1;
   let lastParsedString: string | null = null;
+  // a value without a comma after it: the next string is a key, as `.xssqlcc` files have it
+  let afterValue = false;
 
   while (i < offset) {
     const c = text[i];
@@ -533,6 +263,8 @@ function getJsonCursorContext(text: string, offset: number): JsonCursorContext {
     }
     if (c === '"') {
       const start = i;
+      const object = stack[stack.length - 1];
+      if (afterValue && object?.type === 'object') object.expectingValue = false;
       i++;
       let closed = false;
       while (i < offset) {
@@ -556,10 +288,12 @@ function getJsonCursorContext(text: string, offset: number): JsonCursorContext {
         if (top && top.type === 'object' && !top.expectingValue) {
           top.activeKey = lastParsedString;
         }
+        afterValue = top?.expectingValue === true;
       }
       continue;
     }
 
+    if (/\S/.test(c)) afterValue = c === '}' || c === ']' || (/\w/.test(c) && stack[stack.length - 1]?.expectingValue === true);
     if (c === '{') {
       stack.push({ type: 'object', activeKey: null, expectingValue: false });
     } else if (c === '[') {
@@ -585,31 +319,21 @@ function getJsonCursorContext(text: string, offset: number): JsonCursorContext {
     ? text.slice(quoteStart + 1, offset)
     : /([a-zA-Z0-9_.$]*)$/.exec(text.slice(0, offset))?.[1] ?? '';
 
-  const ancestorKeys = stack.map((f) => f.activeKey).filter((k): k is string => Boolean(k));
   const top = stack[stack.length - 1];
   const prev = stack.length >= 2 ? stack[stack.length - 2] : undefined;
 
-  // the object of the property, and then the key that holds this object: `privileges: [ | ]` is in `object_privileges`
   let holder = stack.length - 1;
   while (holder >= 0 && stack[holder].type === 'array') holder--;
-  let parentContainerKey: string | null = null;
-  for (let idx = holder - 1; idx >= 0; idx--) {
-    if (stack[idx].type === 'object') {
-      parentContainerKey = stack[idx].activeKey;
-      break;
-    }
-  }
+  const path = stack.slice(0, Math.max(holder, 0)).flatMap((f) => (f.type === 'object' ? [f.activeKey ?? ''] : []));
 
   return {
     inComment,
     inString,
     quoteStart,
     typedPrefix,
-    parentContainerKey,
+    path,
     currentPropertyKey: top?.type === 'object' && top.expectingValue ? top.activeKey : top?.type === 'array' ? prev?.activeKey ?? null : null,
     isValuePosition: Boolean((top?.type === 'object' && top.expectingValue) || top?.type === 'array'),
-    inArray: top?.type === 'array',
-    ancestorKeys,
   };
 }
 
@@ -665,69 +389,6 @@ function toEnumValueCompletions(
     }));
 }
 
-function resolveJsonFieldsForContext(languageId: string, ctx: JsonCursorContext): readonly ArtifactFieldSpec[] {
-  if (languageId === 'xsaccess') {
-    if (ctx.parentContainerKey === 'authentication') return XSACCESS_AUTH_FIELDS;
-    if (ctx.parentContainerKey === 'cors') return XSACCESS_CORS_FIELDS;
-    if (ctx.parentContainerKey === 'headers') return XSACCESS_HEADERS_FIELDS;
-    return XSACCESS_ROOT_FIELDS;
-  }
-  if (languageId === 'hdiconfig') {
-    if (ctx.ancestorKeys.includes('file_suffixes') && ctx.ancestorKeys.length >= 2) {
-      return HDICONFIG_SUFFIX_FIELDS;
-    }
-    return HDICONFIG_ROOT_FIELDS;
-  }
-  if (languageId === 'hdbgrants' || languageId === 'hdbrevokes') {
-    if (ctx.parentContainerKey === 'schema_privileges') return GRANTS_SCHEMA_PRIVILEGE_FIELDS;
-    if (ctx.parentContainerKey === 'global_roles') return GRANTS_GLOBAL_ROLE_FIELDS;
-    if (
-      ctx.parentContainerKey === 'system_privileges' ||
-      ctx.parentContainerKey === 'schema_roles' ||
-      ctx.parentContainerKey === 'object_privileges' ||
-      ctx.parentContainerKey === 'global_object_privileges'
-    ) {
-      return GRANTS_PRIVILEGE_ITEM_FIELDS;
-    }
-    if (ctx.parentContainerKey === 'object_owner' || ctx.parentContainerKey === 'application_user') {
-      return GRANTOR_OWNER_FIELDS;
-    }
-    return HDBGRANTS_ROOT_FIELDS;
-  }
-  if (languageId === 'hdbrole') {
-    if (
-      ctx.parentContainerKey === 'schema_privileges' ||
-      ctx.parentContainerKey === 'object_privileges' ||
-      ctx.parentContainerKey === 'global_object_privileges' ||
-      ctx.parentContainerKey === 'schema_analytic_privileges' ||
-      ctx.parentContainerKey === 'schema_roles'
-    ) {
-      return ROLE_PRIVILEGE_ITEM_FIELDS;
-    }
-    if (ctx.parentContainerKey === 'role' || ctx.ancestorKeys[0] === 'role') {
-      return HDBROLE_JSON_BODY_FIELDS;
-    }
-    return HDBROLE_JSON_ROOT_FIELDS;
-  }
-  return [];
-}
-
-function allJsonFieldsForLanguage(languageId: string): readonly ArtifactFieldSpec[] {
-  switch (languageId) {
-    case 'xsaccess':
-      return [...XSACCESS_ROOT_FIELDS, ...XSACCESS_AUTH_FIELDS, ...XSACCESS_CORS_FIELDS, ...XSACCESS_HEADERS_FIELDS];
-    case 'hdiconfig':
-      return [...HDICONFIG_ROOT_FIELDS, ...HDICONFIG_SUFFIX_FIELDS];
-    case 'hdbgrants':
-    case 'hdbrevokes':
-      return [...HDBGRANTS_ROOT_FIELDS, ...GRANTOR_OWNER_FIELDS, ...GRANTS_PRIVILEGE_ITEM_FIELDS, GRANTS_REFERENCE_FIELD, GRANTS_NAMES_FIELD];
-    case 'hdbrole':
-      return [...HDBROLE_JSON_ROOT_FIELDS, ...HDBROLE_JSON_BODY_FIELDS, ...ROLE_PRIVILEGE_ITEM_FIELDS];
-    default:
-      return [];
-  }
-}
-
 function getJsonArtifactCompletions(
   languageId: string,
   text: string,
@@ -736,12 +397,10 @@ function getJsonArtifactCompletions(
   const ctx = getJsonCursorContext(text, offset);
   if (ctx.inComment) return [];
 
-  const scopeFields = resolveJsonFieldsForContext(languageId, ctx);
+  const scopeFields = jsonFieldsAt(languageId, ctx.path);
 
   if (ctx.isValuePosition && ctx.currentPropertyKey) {
-    const matchedField =
-      scopeFields.find((f) => f.name === ctx.currentPropertyKey) ??
-      allJsonFieldsForLanguage(languageId).find((f) => f.name === ctx.currentPropertyKey);
+    const matchedField = scopeFields.find((f) => f.name === ctx.currentPropertyKey);
     if (matchedField?.enumValues) {
       return toEnumValueCompletions(
         matchedField.enumValues,
@@ -776,7 +435,7 @@ function getJsonArtifactHover(languageId: string, text: string, offset: number):
   if (!span) return null;
 
   const at = getJsonCursorContext(text, span.start + 1);
-  const fields = resolveJsonFieldsForContext(languageId, at);
+  const fields = jsonFieldsAt(languageId, at.path);
   if (!at.isValuePosition) {
     const field = fields.find(isField(span.value));
     return field ? { markdown: hoverCard('json', `"${span.value}": ${field.detail}`, field), start: span.start, end: span.end } : null;
@@ -939,7 +598,7 @@ function getKvArtifactHover(languageId: string, text: string, offset: number): S
   return description !== undefined ? { markdown: hoverCard('ini', ident, { ...value, description }), start, end } : null;
 }
 
-const JSON_CONFIG_LANGUAGES = new Set(['xsaccess', 'hdiconfig', 'hdbgrants', 'hdbrevokes']);
+const JSON_CONFIG_LANGUAGES = new Set(JSON_KEY_LANGUAGES.filter((l) => l !== 'hdbrole'));
 
 export function isDesignTimeConfigOrKvMode(languageId: string, text: string): boolean {
   if (JSON_CONFIG_LANGUAGES.has(languageId)) {
