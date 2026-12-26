@@ -33,7 +33,7 @@ Triggered for:
 Triggered for:
 - JSON artifacts with known keys (§2.4): every language of the table there; `hdbrole` when it is JSON
 - Classic Key-Value Artifacts: `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti`, `xshttpdest` (when `isKeyValueArtifact(languageId, text)`)
-- Hover only (§2.15): the keywords of `hdbcds`, `hdbdd`, `xsodata` and a Classic `hdbrole`
+- Hover (§2.15) and completion (§2.16) of the keywords of `hdbcds`, `hdbdd`, `xsodata` and a Classic `hdbrole`
 
 ### 1.3 Extended XSJS / XSDS / XSUnit IntelliSense (`hanasql.xsjs.enableIntelliSense`)
 
@@ -397,6 +397,8 @@ The readers do not check the code. What they do not know ends at the next `;` or
 
 **Privileges of Classic roles** on objects, schemas and packages have a card, with the texts of the JSON roles (§2.4). System, analytic and application privileges are names and have none.
 
+**SQL functions in CDS.** A call of a function of `grammars/cds.md` §3.6 in an expression has the card that it has in SQL (§6.2), from the same catalog, with the notes for the target platforms. A function that only `.hdbcds` files have says so. A word counts as a function only before a `(`; `current_*`, `session_user` and `sysuuid` also without one. An element with the name of a function (`left : Integer`) and a path (`o.left`) are names. `cast` is a keyword of CDS with a card of its own. `bitat` and `to_tims` have no card, as no SQL reference describes them. The list is in `src/sql/cds-functions.ts`.
+
 **Color.** The syntax lines have the language `hana-artifact-syntax` (`source.hana-artifact-syntax`), which has no files. Every bare word is a keyword, and `<name>` a part to fill in. Brackets and braces belong to the code: an optional part has a syntax line of its own.
 
 | Code | Card |
@@ -407,11 +409,43 @@ The readers do not check the code. What they do not know ends at the next `;` or
 | `@Catalog.tableType: #ROW` on `#ROW` | storage by row |
 | `"T" as "Items" key generate local "ID";` on `generate` | the generated key, and what it cannot be used for |
 | `navigates ("A" as "Next" from principal)` on `from` | the end where the navigation starts |
+| `upper(name) as upper` on the first `upper`, on the second | the function of SQL; none |
 | `catalog sql object "S"."T": SELECT;` on `object` | the privilege on the object, and why a design-time object needs `sql object` |
 
-**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `omitting`, `omit`, `read`, `link`, `join`, `for`, `disable`, `use` and `default` in OData services; `@Comment` and the annotations of `[CLOUD]`. The SQL functions in CDS expressions have none either, and these languages have no completion of keywords.
+**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `omitting`, `omit`, `read`, `link`, `join`, `for`, `disable`, `use` and `default` in OData services; `@Comment` and the annotations of `[CLOUD]`.
 
-**Tests** (`test/artifact-keyword-hover.test.ts`): every card belongs to a place in a test file, and every keyword at its place has a card; names have none; every start of a sample can be read; every word of a syntax line has a color.
+**Tests** (`test/artifact-keyword-hover.test.ts`): every card belongs to a place in a test file, and every keyword at its place has a card; names have none; every start of a sample can be read; every word of a syntax line has a color; the list of functions is the one of `grammars/cds.md` §3.6.
+
+### 2.16 Completion of Keywords in CDS, OData Services and Classic Roles `[XSC]` `[XSA]` `[HDI]`
+
+Completion in a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file offers the keywords that can stand at the cursor. It comes with the objects and columns of `workspace-index.md` §6.12, which stay as they are.
+
+**The place decides**, by the readers of §2.15. Such a reader gets the code up to the cursor, and a token of its own for the word that is written there. Every keyword that the reader looks for at this token can come next. Where a name, a number or a string has to come next, it offers nothing.
+
+| Code | Offered |
+| :--- | :--- |
+| `entity E { \| }` | `key`, `element`, `const`, `series` |
+| `entity E { key \| }`, `"T" as \|` | nothing: a new name |
+| `id : Integer \|` | `not null`, `null`, `default`, and in `.hdbcds` the `generated` clauses |
+| `} technical \|` | `configuration` |
+| `service { "T" as "Items" \|` | the clauses that can follow the name, in the order of `grammars/xsodata.md` §5 |
+| `sql object "a::T" : \|` | the privileges on objects |
+| `package a.b : \|` | the `REPO.*` privileges |
+| `system privilege : \|` | nothing: names of the system |
+
+- **Once:** a clause that stands once is not offered again, and a clause that comes before one that is written is not offered after it.
+- **Kind of file:** a keyword, type, annotation or value that only one of the two CDS files has is offered only there.
+- **Types of CDS:** after the `:` of an element, a parameter or a type, the primitive types (without those that a name of the file hides), next to `type of`, `array of` and `Association` where they can stand. The types of the file and of its `using` declarations come from `workspace-index.md` §6.12.
+- **Annotations of CDS:** after `@` where an annotation can stand, the annotations of `grammars/cds.md` §3.4 that have a card; after the `:`, the values of the annotation, if they are fixed.
+- **Expressions of CDS:** the words that can stand at the place, `$projection` in a `mixin`, `$user` and `$env` in an access policy, `$parameters` in a view with parameters. SQL functions are not offered.
+- **Names of the file:** VS Code offers the words of a file only when no provider has an item. Where an expression can start with a name, the names of the file are therefore part of the list, after the keywords, unless `editor.wordBasedSuggestions` is `off`.
+- **Item:** the label is the words from the cursor on; the detail is the whole phrase, or the kind when the two are the same. The documentation is the card of §2.15. The item replaces the word at the cursor with its `@`, `#` or `$` and its dots (`REPO.READ`). Only items that start with the typed text are offered.
+- **Nothing** in comments, strings, quoted names and numbers, and in a JSON `.hdbrole`, which has the completion of §2.4.
+- **Trigger characters:** `@`, `#`, `$`, `:` and `.`.
+
+A keyword without a card (§2.15) is not offered.
+
+**Tests** (`test/artifact-keyword-completion.test.ts`): the table above and the other rules per language, positive and negative; at every keyword of a test file or sample that can stand there, completion offers this keyword with its card; every start of a sample can be completed. `test/host/keyword-completion.test.ts` checks the list in VS Code.
 
 ---
 

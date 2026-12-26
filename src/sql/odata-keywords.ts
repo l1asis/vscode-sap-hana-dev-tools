@@ -1,10 +1,10 @@
 /**
- * The keywords of an OData service definition (`.xsodata`) `[XSC]` `[XSA]` for the hover cards. Grammar:
- * docs/specs/grammars/xsodata.md §5; cards: docs/specs/diagnostics/sql-intellisense.md §2.15. Pure TypeScript, no VS Code
- * dependency.
+ * The keywords of an OData service definition (`.xsodata`) `[XSC]` `[XSA]` for the hover cards
+ * (docs/specs/diagnostics/sql-intellisense.md §2.15) and completion (§2.16). Grammar: docs/specs/grammars/xsodata.md §5. Pure
+ * TypeScript, no VS Code dependency.
  */
 import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
-import { KeywordReader, type KeywordCard, type KeywordMark } from './keyword-reader';
+import { KeywordReader, type KeywordCard, type KeywordMark, type KeywordOptions } from './keyword-reader';
 
 const EXIT = 'The exit is a SQLScript procedure `"<package>::<procedure>"` or a function of a library `"<package>:<file>.xsjslib::<function>"`.';
 
@@ -189,19 +189,47 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
 
 const MODIFICATIONS = ['create', 'update', 'delete'] as const;
 const EVENTS = ['before', 'after', 'precommit', 'postcommit'] as const;
+/** After these signs the next statement of a block starts. */
+const STATEMENT_START = /^[{;]$/;
+
+/** The clauses of an entity set in their order; each stands once. */
+const enum Clause {
+  Name = 1,
+  Columns,
+  Key,
+  Token,
+  Navigation,
+  Aggregates,
+  Parameters,
+  Modification,
+}
 
 class ServiceKeywordReader extends KeywordReader<XsodataToken> {
   read(): readonly KeywordMark[] {
+    /** The blocks that are read: `service` (1), `annotations` (2), `settings` (3). */
+    let last = 0;
     while (!this.done) {
-      if (this.take('service')) {
+      const starts = this.before === '' || this.before === '}';
+      if (this.take('service', 'service', starts && last === 0)) {
         this.take('namespace');
-        this.string();
+        if (this.word(-1) === 'namespace') this.text();
+        else this.string();
         this.block(() => this.entry());
-      } else if (this.take('annotations')) this.block(() => this.annotation());
-      else if (this.take('settings')) this.block(() => this.setting());
-      else this.i++;
+        last = 1;
+      } else if (this.take('annotations', 'annotations', starts && last === 1)) {
+        this.block(() => this.annotation());
+        last = 2;
+      } else if (this.take('settings', 'settings', starts && (last === 1 || last === 2))) {
+        this.block(() => this.setting());
+        last = 3;
+      } else this.i++;
     }
     return this.marks;
+  }
+
+  complete(): KeywordOptions {
+    this.read();
+    return this.recordedOptions();
   }
 
   private string(): boolean {
@@ -210,10 +238,22 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
     return true;
   }
 
+  /** A string that has to stand here. */
+  private text(): void {
+    if (!this.string()) this.stop();
+  }
+
+  /** `"<name>"` or `"<schema>"."<name>"` */
+  private object(): void {
+    this.text();
+    if (this.skip('.')) this.text();
+  }
+
   /** `{ <entry>; ... }`; every entry ends at `;`, at the latest at `}`. */
   private block(entry: () => void): void {
-    if (!this.skip('{')) return;
+    if (!this.skip('{')) return this.stop();
     while (!this.done && !this.skip('}')) {
+      if (this.insideItem(STATEMENT_START)) return;
       entry();
       while (!this.done && !this.is(';') && !this.is('}')) this.i = this.is('(') || this.is('{') ? this.afterClose(this.i) : this.i + 1;
       this.skip(';');
@@ -225,44 +265,70 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
     else if (this.take('association')) this.association();
     else {
       this.take('entity');
-      this.string();
-      if (this.skip('.')) this.string();
-      while (this.clause());
+      this.object();
+      let last = 0;
+      for (let next = this.clause(last); next > 0; next = this.clause(last)) last = Math.max(last, next);
     }
   }
 
   /** `( ... )` with columns or other names only. */
-  private list(): void {
+  private list(required = true): void {
     if (this.is('(')) this.i = this.afterClose(this.i);
+    else if (required) this.stop();
   }
 
-  private clause(): boolean {
-    if (this.take('as')) this.string();
-    else if (this.take('without') || this.take('with')) this.list();
-    else if (this.take('key generate local') || this.take('keys generate local', 'key generate local')) this.string();
-    else if (this.take('key') || this.take('keys', 'key')) this.list();
-    else if (this.take('concurrencytoken') || this.take('etag', 'concurrencytoken')) this.list();
-    else if (this.take('navigates')) {
+  /** Reads a clause of an entity set and returns its number, 0 for none. `last`: the clause before. */
+  private clause(last: number): number {
+    if (this.take('as', 'as', last < Clause.Name)) {
+      this.text();
+      return Clause.Name;
+    }
+    if (this.take('without', 'without', last < Clause.Columns) || this.take('with', 'with', last < Clause.Columns)) {
+      this.list();
+      return Clause.Columns;
+    }
+    if (this.take('key generate local', 'key generate local', last < Clause.Key) || this.take('keys generate local', 'key generate local', last < Clause.Key)) {
+      this.text();
+      return Clause.Key;
+    }
+    if (this.take('key', 'key', last < Clause.Key) || this.take('keys', 'key', last < Clause.Key)) {
+      this.list();
+      return Clause.Key;
+    }
+    if (this.take('concurrencytoken', 'concurrencytoken', last < Clause.Token) || this.take('etag', 'concurrencytoken', last < Clause.Token)) {
+      this.list(false);
+      return Clause.Token;
+    }
+    if (this.take('navigates', 'navigates', last < Clause.Navigation)) {
       this.items(() => {
-        this.string();
-        if (this.take('as', 'navigates as')) this.string();
-        if (this.word() === 'from' && /^(?:principal|dependent)$/.test(this.word(1))) this.mark('from', 2);
+        this.text();
+        if (this.take('as', 'navigates as')) this.text();
+        else this.stop();
+        if (!this.take('from principal', 'from')) this.take('from dependent', 'from');
       });
-    } else if (this.take('aggregates always')) {
-      this.items(() => {
-        if (/^(?:sum|avg|min|max)$/.test(this.word()) && this.word(1) === 'of') this.mark('aggregate', 2);
-      });
-    } else if (this.take('parameters via key and', 'parameters via') || this.take('parameters via')) {
-      if (this.take('entity', 'parameters entity')) this.string();
-      if (this.take('results property')) this.string();
-    } else return this.modification();
-    return true;
+      return Clause.Navigation;
+    }
+    if (this.take('aggregates always', 'aggregates always', last < Clause.Aggregates)) {
+      if (this.is('(')) this.items(() => void ['SUM', 'AVG', 'MIN', 'MAX'].some((f) => this.take(`${f} of`, 'aggregate')));
+      return Clause.Aggregates;
+    }
+    const parameters = last < Clause.Parameters;
+    if (this.take('parameters via key and', 'parameters via', false) || this.take('parameters via', 'parameters via', parameters)) {
+      const entity = this.take('entity', 'parameters entity');
+      if (entity) this.string();
+      else this.stop();
+      if (this.take('results property')) this.text();
+      return Clause.Parameters;
+    }
+    // `create` (8), `update` (9), `delete` (10)
+    return this.modification(last);
   }
 
   /** `( <item>, ... )` */
   private items(item: () => void): void {
-    if (!this.skip('(')) return;
+    if (!this.skip('(')) return this.stop();
     while (!this.done && !this.is(')') && !this.is(';') && !this.is('}')) {
+      if (this.insideItem()) return;
       item();
       while (!this.done && !this.is(',') && !this.is(')') && !this.is(';') && !this.is('}')) this.i++;
       this.skip(',');
@@ -270,48 +336,74 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
     this.skip(')');
   }
 
-  private modification(): boolean {
-    if (!MODIFICATIONS.some((m) => this.take(m))) return false;
-    if (this.take('forbidden')) return true;
-    if (this.take('using')) this.string();
-    if (this.take('events')) this.items(() => void EVENTS.some((e) => this.take(e)));
-    return true;
+  /** Reads `create`, `update` or `delete` and returns its number as a clause, 0 for none. */
+  private modification(last: number): number {
+    const k = MODIFICATIONS.findIndex((m, n) => this.take(m, m, last < Clause.Modification + n));
+    if (k < 0) return 0;
+    if (this.take('forbidden')) return Clause.Modification + k;
+    const using = this.take('using');
+    if (using) this.text();
+    if (this.take('events')) this.items(() => (EVENTS.some((e) => this.take(e)) ? this.text() : this.stop()));
+    else if (!using) this.stop();
+    return Clause.Modification + k;
   }
 
   private association(): void {
     this.take('via parameters');
-    this.string();
+    this.text();
     this.take('with referential constraint');
     for (const end of ['principal', 'dependent']) {
-      if (!this.take(end)) continue;
-      this.string();
-      this.list();
-      if (this.take('multiplicity')) this.string();
+      if (!this.take(end)) {
+        this.stop();
+        continue;
+      }
+      this.text();
+      this.list(false);
+      if (this.take('multiplicity')) this.text();
+      else this.stop();
     }
+    let last = 0;
     if (this.take('over')) {
-      this.string();
-      if (this.skip('.')) this.string();
+      this.object();
       if (this.take('principal', 'over principal')) this.list();
+      else this.stop();
       if (this.take('dependent', 'over dependent')) this.list();
-    }
-    if (!this.take('no storage') && this.ahead('storage on') && /^(?:principal|dependent)$/.test(this.word(2))) this.mark('storage on', 3);
-    while (this.modification());
+      else this.stop();
+    } else if (this.take('no storage')) last = Infinity;
+    else if (!this.take('storage on principal', 'storage on')) this.take('storage on dependent', 'storage on');
+    for (let next = this.modification(last); next > 0; next = this.modification(last)) last = Math.max(last, next);
   }
 
   private annotation(): void {
-    this.take('enable odata4sap', 'enable OData4SAP');
+    this.take('enable OData4SAP');
   }
 
   private setting(): void {
     if (this.take('limits')) {
-      while (this.take('max_records') || this.take('max_expanded_records')) {
+      const read = new Set<string>();
+      const limit = (name: string): boolean => {
+        if (!this.take(name, name, /^(?:limits|,)$/i.test(this.before) && !read.has(name))) return false;
+        read.add(name);
+        return true;
+      };
+      while (limit('max_records') || limit('max_expanded_records')) {
         if (this.skip('=')) this.i++;
+        else this.stop();
         this.skip(',');
       }
-    } else this.takeAny(['support null', 'content cache-control', 'metadata cache-control', 'hints']);
+      return;
+    }
+    for (const setting of ['support null', 'content cache-control', 'metadata cache-control', 'hints']) if (this.take(setting)) return;
   }
 }
 
+const isCode = (t: XsodataToken): boolean => t.type !== 'lineComment' && t.type !== 'blockComment' && t.type !== 'raw';
+
 export function odataKeywords(text: string): readonly KeywordMark[] {
-  return new ServiceKeywordReader(xsodataTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment' && t.type !== 'raw')).read();
+  return new ServiceKeywordReader(xsodataTokenize(text).filter(isCode)).read();
+}
+
+/** What can stand after the tokens `before`, which end at the cursor. */
+export function odataKeywordOptions(before: readonly XsodataToken[]): KeywordOptions {
+  return new ServiceKeywordReader(before.filter(isCode), true).complete();
 }

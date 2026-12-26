@@ -7,9 +7,11 @@
  */
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import type { SystemViewReader } from '../analyzer/query-columns';
-import { CALCULATION_VIEW_LANGUAGES, fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
+import { CALCULATION_VIEW_LANGUAGES, fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedCdsType, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
 import { isCdsName } from '../analyzer/schema-tokens';
 import { cdsTokenize } from '../formatter/cds';
+import { objectOfDefinition } from './column-sites';
+import { isCdsTypePlace } from './keyword-completion';
 import { sqlBlock } from './card-text';
 import type { ColumnTarget, NodeColumnTarget } from './column-references';
 import { keyOf, ObjectReferences, type ObjectTarget } from './object-references';
@@ -211,19 +213,19 @@ export function artifactCompletions(file: SiteFile, offset: number, index: Schem
   const end = offset + MARK.length;
   const read = readObjectSites(marked);
   const site = read.sites.find((s) => s.place !== undefined && s.written.start <= offset && s.written.end >= end && s.ref.name.toUpperCase().includes(MARK));
-  if (!site) return [];
+  if (!site && !isCdsTypePlace(file.languageId, file.text, offset)) return [];
   /** An offset of the marked text in `file`. */
   const back = (at: number): number => (at <= offset ? at : at - MARK.length);
 
   let range: SiteRange;
   let write: (name: string) => string;
   let candidates: Candidate[];
-  if (site.place === 'cdsUsing' || site.place === 'cdsTarget' || site.place === 'cdsSource') {
+  if (!site || site.place === 'cdsUsing' || site.place === 'cdsTarget' || site.place === 'cdsSource') {
     const path = cdsPathAt(marked.text, offset);
     if (!path) return [];
     range = path;
     write = (name) => name;
-    candidates = cdsCandidates(site.place, file, read.content.objects, marked.text, index);
+    candidates = site ? cdsCandidates(site.place!, file, read.content.objects, marked.text, index) : cdsTypes(file, (read.content.types ?? []).filter((t) => end < t.start || offset > t.end), marked.text, index);
   } else {
     const written = site.written.plain ?? site.written;
     const xml = site.place === 'dataSource' || site.place === 'dimension' || site.place === 'model' || site.place === 'columnObject';
@@ -285,6 +287,27 @@ function cdsCandidates(place: SitePlace, file: SiteFile, own: readonly IndexedOb
     for (const [alias, used] of usings) {
       if (full === used) out.push({ name: cdsStep(alias), object });
       else if (full.startsWith(`${used}.`)) out.push({ name: `${cdsStep(alias)}.${cdsPath(full.slice(used.length + 1))}`, object });
+    }
+  }
+  return out;
+}
+
+/**
+ * The types for an element, a parameter or a `cast` (§6.12): those of the file in `own` by their path, and those that its
+ * `using` declarations bring in.
+ */
+function cdsTypes(file: SiteFile, own: readonly IndexedCdsType[], marked: string, index: SchemaIndex): Candidate[] {
+  const out: Candidate[] = own.map((t) => ({ name: cdsPath(t.name), object: objectOfDefinition(t, index) }));
+  const usings = [...cdsUsings(marked)];
+  if (usings.length === 0) return out;
+  for (const key of index.keys()) {
+    if (key === file.file) continue;
+    for (const type of index.contentOf(key)?.types ?? []) {
+      const full = `${type.namespace ? `${type.namespace}::` : ''}${type.name}`;
+      for (const [alias, used] of usings) {
+        if (full === used) out.push({ name: cdsStep(alias), object: objectOfDefinition(type, index) });
+        else if (full.startsWith(`${used}.`)) out.push({ name: `${cdsStep(alias)}.${cdsPath(full.slice(used.length + 1))}`, object: objectOfDefinition(type, index) });
+      }
     }
   }
   return out;

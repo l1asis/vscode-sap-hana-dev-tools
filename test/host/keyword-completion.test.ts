@@ -1,0 +1,64 @@
+/**
+ * Completion of the keywords of CDS, OData services and Classic roles in a running extension host
+ * (docs/specs/diagnostics/sql-intellisense.md §2.16), and the cards of SQL functions in CDS (§2.15).
+ */
+import assert from 'node:assert/strict';
+import * as vscode from 'vscode';
+import { eventually, test } from './harness';
+
+const labelOf = (item: vscode.CompletionItem): string => (typeof item.label === 'string' ? item.label : item.label.label);
+
+/** The items at the `|` of `marked` that VS Code gets from all providers. */
+async function itemsAt(language: string, marked: string, trigger?: string): Promise<vscode.CompletionItem[]> {
+  const offset = marked.indexOf('|');
+  const doc = await vscode.workspace.openTextDocument({ language, content: marked.replace('|', '') });
+  const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, doc.positionAt(offset), trigger);
+  return list.items;
+}
+
+test('completion offers the keywords that fit, with their cards', async () => {
+  const cases: [string, string, string, RegExp][] = [
+    ['hdbcds', 'entity E { | };', 'key', /^`{3}hana-artifact-syntax\nkey /],
+    ['hdbdd', 'entity E { key id : | };', 'String', /SQL type: `NVARCHAR/],
+    ['hdbdd', '@| entity E { key id : Integer; };', '@Catalog.tableType', /^`{3}hana-artifact-syntax\n/],
+    ['xsodata', 'service { "a::T" as "T" | }', 'navigates', /^`{3}hana-artifact-syntax\n/],
+    ['hdbrole', 'role a::R { package a.b: | }', 'REPO.READ', /^`{3}hana-artifact-syntax\n/],
+  ];
+  for (const [language, marked, label, expected] of cases) {
+    await eventually(async () => {
+      const items = (await itemsAt(language, marked)).filter((i) => labelOf(i) === label);
+      assert.equal(items.length, 1, `${language}: ${marked}`);
+      assert.match((items[0].documentation as vscode.MarkdownString).value, expected);
+    });
+  }
+});
+
+test('completion offers no keyword for a new name, and keeps the names of the file', async () => {
+  const keywords = (items: vscode.CompletionItem[]): string[] => items.filter((i) => i.kind === vscode.CompletionItemKind.Keyword).map(labelOf);
+  await eventually(async () => assert.ok(keywords(await itemsAt('hdbcds', 'entity E { | };')).includes('key')));
+  assert.deepEqual(keywords(await itemsAt('hdbcds', 'entity E { key | };')), []);
+  const labels = (await itemsAt('hdbcds', 'entity E { key id : Integer; note : String(9); }; view V as select from E { id } where n|')).map(labelOf);
+  assert.ok(labels.includes('not') && labels.includes('note'), labels.join(', '));
+  // the types of the file stand next to the primitive ones
+  const types = (await itemsAt('hdbcds', 'type Amount : Integer; entity E { key id : Integer; sum : | };')).map(labelOf);
+  assert.ok(types.includes('Amount') && types.includes('Decimal'), types.join(', '));
+});
+
+test('a function in CDS has the card of SQL, and an element with its name that of the element', async () => {
+  const content = 'entity E { key id : Integer; left : String(9); }; view V as select from E { left, upper(left) as up };';
+  const cardsAt = async (word: string): Promise<string[]> => {
+    const doc = await vscode.workspace.openTextDocument({ language: 'hdbcds', content });
+    const hovers = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', doc.uri, doc.positionAt(content.indexOf(word)));
+    return hovers.flatMap((h) => (h.contents as vscode.MarkdownString[]).map((c) => c.value));
+  };
+  await eventually(async () => {
+    const cards = await cardsAt('upper(');
+    assert.equal(cards.length, 1, JSON.stringify(cards));
+    assert.match(cards[0], /UPPER/);
+  });
+  await eventually(async () => {
+    const cards = await cardsAt('left :');
+    assert.equal(cards.length, 1, JSON.stringify(cards));
+    assert.match(cards[0], /_Column of E_/);
+  });
+});
