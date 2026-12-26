@@ -34,8 +34,9 @@ import {
   type CdsRelation,
 } from './schema-relations';
 import { calculationView } from './schema-calculationview';
+import { cdsComment, cdsViewComments, commentAt, commentField, commentText, withComment } from './schema-comments';
 import { modeledView } from './schema-modeled-view';
-import { readScript, type ScriptDefinition } from './schema-script';
+import { readScript, type ScriptComment, type ScriptDefinition } from './schema-script';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
 import { HDI_CONFIG_LANGUAGE, isHdiConfigPath } from './hdi-config';
@@ -302,8 +303,9 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   if (!name) return EMPTY;
   const semi = indexFrom(code, name.next, (t) => t.text === ';');
   const stop = semi >= 0 ? semi : code.length;
-  const head = objectHead(code, name, base, kind);
   let j = name.next;
+  const comment = commentAt(code, j, kind === 'view' ? j + 2 : stop, splitFullName(name.full).name);
+  const head: IndexedObject = { ...objectHead(code, name, base, kind), ...commentField(comment) };
   if (kind === 'table') {
     if (code[j]?.text !== '(') return { objects: [head] };
     const close = closeOf(code, j);
@@ -417,7 +419,8 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
       const scale = kvString(f.get('scale'));
       const args = length ? `(${length})` : precision ? `(${precision}${scale ? `, ${scale}` : ''})` : '';
       const key = keys.has(name);
-      columns.push({ name, type: `${sqlType}${args}`, key, notNull: key || kvString(f.get('nullable')) === 'false' });
+      const comment = commentText(kvString(f.get('comment')), name);
+      columns.push({ name, type: `${sqlType}${args}`, key, notNull: key || kvString(f.get('nullable')) === 'false', ...commentField(comment) });
       if (kvString(f.get('unique')) === 'true') uniqueKeys.push([name]);
     }
   }
@@ -436,6 +439,7 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
         namespace: null,
         name: baseNameOf(base.path),
         schema: kvString(a.get('table.schemaname')) ?? null,
+        ...commentField(commentText(kvString(a.get('table.description')), baseNameOf(base.path))),
         // a column list that is being typed may miss columns
         ...(cols ? { columns, columnsComplete: cols.kind === 'array' && !cols.unclosed && columns.length === cols.items.length } : {}),
         ...(kind === 'table' && keys.size > 0 ? { primaryKey: [...keys] } : {}),
@@ -548,6 +552,27 @@ export function scriptObject(text: string, d: ScriptDefinition, base: Pick<Index
   return { ...o, schema: o.schema ?? d.schema ?? null, ...target, ...(d.certain ? {} : { certain: false as const }) };
 }
 
+/** The table or view `o` after the `COMMENT ON` statements `comments` (§2.17). */
+function commented(o: IndexedObject, comments: readonly ScriptComment[]): IndexedObject {
+  if (comments.length === 0) return o;
+  // the last statement counts
+  const texts = new Map(comments.map((c) => [c.column, c.text]));
+  const { comment, columns, columnComments, ...rest } = o;
+  const byName = new Map(columnComments);
+  if (o.kind === 'view') {
+    for (const [column, text] of texts) {
+      if (column !== undefined && text === undefined) byName.delete(column);
+      else if (column !== undefined) byName.set(column, text!);
+    }
+  }
+  return {
+    ...rest,
+    ...commentField(texts.has(undefined) ? texts.get(undefined) : comment),
+    ...(columns ? { columns: o.kind === 'table' ? columns.map((c) => (texts.has(c.name) ? withComment(c, texts.get(c.name)) : c)) : columns } : {}),
+    ...(byName.size > 0 ? { columnComments: byName } : {}),
+  };
+}
+
 /** The objects that the top-level statements of an `.sql` script create, and the names that they change. */
 function script(text: string, base: Base): FileSchemaContent {
   const reading = readScript(text);
@@ -556,17 +581,28 @@ function script(text: string, base: Base): FileSchemaContent {
     let object = scriptObject(text, d, base);
     if (!object) return [];
     // the changes of later statements of the script, with offsets in the whole text (§2.10)
-    for (const change of d.changes ?? []) {
-      const next = applyTableChange(object, change);
+    const comments = d.comments ?? [];
+    const changes = d.changes ?? [];
+    let done = 0;
+    for (; done < changes.length; done++) {
+      object = commented(object, comments.filter((c) => c.after === done));
+      const next = applyTableChange(object, changes[done]);
       if (!next) {
         changed.push(fullNameOf(object));
         break;
       }
       object = next;
     }
-    return [object];
+    // a change that does not fit the table ends the list, but not the comments after it
+    return [commented(object, comments.filter((c) => c.after >= done))];
   });
-  return { objects, ...(changed.length > 0 ? { changed: [...new Set(changed)] } : {}), ...(reading.keyed.length > 0 ? { keyed: reading.keyed } : {}) };
+  const comments = reading.comments.map(({ object, column, text }) => ({ object, ...(column !== undefined ? { column } : {}), text: text!, root: base.root }));
+  return {
+    objects,
+    ...(changed.length > 0 ? { changed: [...new Set(changed)] } : {}),
+    ...(reading.keyed.length > 0 ? { keyed: reading.keyed } : {}),
+    ...(comments.length > 0 ? { comments } : {}),
+  };
 }
 
 // ---- routines and libraries (§2.3) ---------------------------------------------------------------------------------
@@ -850,6 +886,7 @@ function cdsElements(
   let complete = true;
   let i = open + 1;
   while (i < close) {
+    const annotated = i;
     while (i < close && toks[i].type === 'annot') i = cdsSkipAnnotation(toks, i);
     let end = i;
     while (end < close && toks[end].text !== ';') {
@@ -869,6 +906,7 @@ function cdsElements(
     }
     const nameTok = toks[k];
     if (isCdsName(nameTok) && (toks[k + 1]?.text === ':' || toks[k + 1]?.text === '{')) names.add(within + cdsName(nameTok));
+    const comment = commentField(annotated < i && isCdsName(nameTok) ? cdsComment(toks, annotated, cdsName(nameTok)) : undefined);
     if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === ':' && k + 2 < end) {
       const typeStart = k + 2;
       const first = lower(toks[typeStart]);
@@ -877,7 +915,7 @@ function cdsElements(
         if (relation) relations.push(relation);
         if (!relation) complete = false;
         else if (relation.relation.kind === 'managed-association') {
-          const column = { name: within + cdsName(nameTok), type: '', key, notNull: key, nameStart: nameTok.start, nameEnd: nameTok.end };
+          const column = { name: within + cdsName(nameTok), type: '', key, notNull: key, ...comment, nameStart: nameTok.start, nameEnd: nameTok.end };
           out.push({ column, association: relation, start: typeStart, end, within });
         }
       } else {
@@ -888,11 +926,11 @@ function cdsElements(
           if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
           else if (lower(toks[n]) === 'generated' || toks[n].text === '=') generated = true;
         }
-        out.push({ column: { name: within + cdsName(nameTok), type, key, notNull, ...(generated ? { generated: true as const } : {}), nameStart: nameTok.start, nameEnd: nameTok.end }, ...span, within });
+        out.push({ column: { name: within + cdsName(nameTok), type, key, notNull, ...(generated ? { generated: true as const } : {}), ...comment, nameStart: nameTok.start, nameEnd: nameTok.end }, ...span, within });
       }
     } else if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === '{') {
       const nested = cdsElements(toks, k + 1, Math.min(cdsClose(toks, k + 1), close), [], `${within}${cdsName(nameTok)}.`, key, names);
-      out.push(...nested.elements);
+      out.push(...nested.elements.map((e) => ({ ...e, column: { ...comment, ...e.column } })));
       if (!nested.complete) complete = false;
     } else if (!skip && k < end) complete = false;
     i = end + 1;
@@ -1117,9 +1155,12 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
     let noTableType = false;
     /** The unique indexes that the annotations before the next definition declare `[XSC]`. */
     let annotatedKeys: string[][] = [];
+    /** The first of the annotations before the next definition. */
+    let annotated = -1;
     while (j < to) {
       const t = toks[j];
       if (t.type === 'annot') {
+        if (annotated < 0) annotated = j;
         if (depth === 0 && t.text === '@Schema' && toks[j + 1]?.text === ':' && toks[j + 2]?.type === 'string') {
           found.schema = toks[j + 2].text.slice(1, -1);
         }
@@ -1149,6 +1190,9 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
       noTableType = false;
       const uniqueKeys = annotatedKeys;
       annotatedKeys = [];
+      const annotations = annotated;
+      annotated = -1;
+      const commentOf = (name: string): { readonly comment?: string } => commentField(annotations >= 0 ? cdsComment(toks, annotations, name) : undefined);
       const nameTok = toks[j + 1];
       if (w === 'context' && isCdsName(nameTok)) {
         const open = indexFrom(toks, j + 1, (x) => x.text === '{');
@@ -1191,6 +1235,7 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
         const query = view ? cdsViewQuery(toks, j + 2, next, new Set(relations.map((r) => r.relation.name ?? '')), (path) => ({ name: path.written })) : null;
         const cols = view ? (query ? declaredColumns(query) : { columns: [], complete: false }) : { columns: [], complete: body!.complete };
         const order = view ? cdsViewOrder(toks, tail, next, cols.columns) : undefined;
+        const columnComments = view ? cdsViewComments(toks, j + 2, next, cols.columns) : undefined;
         if (view) relations.unshift(...cdsViewSources(toks, j + 2, next));
         declared.push({ relations, scope: prefix, ...(body ? { body } : { view: { from: j + 2, to: next } }) });
         objects.push({
@@ -1199,6 +1244,8 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
           namespace,
           name: full,
           schema: null,
+          ...commentOf(cdsName(nameTok)),
+          ...(columnComments?.size ? { columnComments } : {}),
           columns: cols.columns,
           columnsComplete: cols.complete,
           ...(view ? {} : { columnsOrdered: false as const }),
@@ -1234,6 +1281,7 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
               namespace,
               name,
               schema: null,
+              ...commentOf(cdsName(typeName)),
               columns: [],
               columnsComplete: body.complete,
               start: t.start,

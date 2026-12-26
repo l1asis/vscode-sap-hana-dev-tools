@@ -172,7 +172,7 @@ class Entities {
       const target = this.targetOf(added);
       return [`_Association added in \`<fields>\` of ${place}`, ...(target ? [objectCard(index, target.object)] : [])].join('\n\n');
     }
-    return [`\`\`\`sql\n${columns!.map((c, i) => columnLine(c, i === columns!.length - 1)).join('\n')}\n\`\`\``, `_Structure of ${place}`].join('\n\n');
+    return [`\`\`\`sql\n${columns!.map((c, i) => columnLine(c, i === columns!.length - 1, index.commentOf(object, c))).join('\n')}\n\`\`\``, `_Structure of ${place}`].join('\n\n');
   }
 
   fieldDetail(field: EntityField): string {

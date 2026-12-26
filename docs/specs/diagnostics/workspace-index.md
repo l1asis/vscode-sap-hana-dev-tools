@@ -34,6 +34,8 @@ The index holds the database objects that the files of the workspace define: tab
 | `primaryKey` | `String[]` | Tables: the key columns in the order of the key constraint, when the file lists them (`PRIMARY KEY (<columns>)`, Classic `pkcolumns`). Otherwise the key is the columns with `key`, in declaration order. |
 | `uniqueKeys` | `String[][]` | Tables: the columns of each unique constraint and unique index that the file declares (§2.9); of a CDS entity the paths of the indexed elements, which §3.9 turns into columns. Absent without one. |
 | `searchKey` | `true` | Table types: the definition has a `SEARCH KEY` (§2.1), so a variable of the type keeps its rows sorted by it. Absent otherwise. |
+| `comment` | `String` | Tables, views and table types: what the file says about the object (§2.17). Absent without a comment. |
+| `columnComments` | `Map<String, String>` | SQL and CDS views: the comments of columns, by the name of the column (§2.17). Absent without one. |
 | `relations` | `Relation[]` | Tables and views: the relations the object declares (§1.3, §2.8), in file order. Procedures, functions and libraries: what the routine reads, writes and calls (§2.14). Absent when there are none. |
 | `dynamicSql` | `true` | Procedures, functions and libraries: the body runs SQL that it builds at run time, so `relations` may miss objects (§2.14). Absent otherwise. |
 | `order` | `{ items?, positions? }` | Views and table functions whose result comes from a sorting query (§2.7). |
@@ -59,6 +61,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `notNull` | `NOT NULL`, `PRIMARY KEY`, CDS `not null`, Classic `nullable = false`. |
 | `hidden` | `true` for a column of a SQL table declared with `HIDDEN`: a `*` does not give it (§3.8). Absent otherwise. |
 | `generated` | `true` for a column of a SQL table or a CDS entity that the database fills: `GENERATED ...` or `AS <expression>` in its definition (§2.1), `generated ...` or `= <expression>` in CDS (§2.4). Absent otherwise. |
+| `comment` | What the file says about the column (§2.17). Absent without a comment. |
 | `nameStart`, `nameEnd` | The column's name in the file, the `*` for a column that a `*` gives; absent when it comes from a string (Classic `query`). |
 
 | `Parameter` field | Meaning |
@@ -82,7 +85,7 @@ The index holds the database objects that the files of the workspace define: tab
 
 ### 1.2 Store
 
-`SchemaIndex` holds the contents per file: the objects, and what §1.3, §1.4, §2.6, §2.9, §2.10 and §3.5 add. `set(file, content)` replaces the content of a file, `delete(file)` removes it, `objects()` lists the objects of all files in file order, those of scripts after all others. A file is read again whole; the index never patches part of a file.
+`SchemaIndex` holds the contents per file: the objects, and what §1.3, §1.4, §2.6, §2.9, §2.10, §2.17 and §3.5 add. `set(file, content)` replaces the content of a file, `delete(file)` removes it, `objects()` lists the objects of all files in file order, those of scripts after all others. A file is read again whole; the index never patches part of a file.
 
 ### 1.3 Relations
 
@@ -177,6 +180,7 @@ element    ::= column_name type_text { column_constraint } | [ "CONSTRAINT" name
 - **Keys:** `PRIMARY KEY` after a column; `[CONSTRAINT <n>] PRIMARY KEY [<index_type>] (<columns>)` as an element. Unique constraints: §2.9.
 - **Search key:** `SEARCH KEY (` after the column list of a table type sets `searchKey` (SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TYPE Statement (Procedural)" § Syntax).
 - **View columns:** the column list after the name when written; otherwise the select list of the outermost query (the first query of a `UNION`): an item's `[AS] <alias>`, else the last name part of an item that is a plain name (`t.c` gives `C`). `*`, `t.*` and an expression without alias set `columnsComplete` to `false`; the index replaces a `*` by the columns it stands for (§3.8). `FOR JSON` and `FOR XML` return one document, so such a query gives no columns.
+- **Comments:** §2.17.
 - **View query:** `query` holds what §3.8 reads: the select items (`*` with its qualifier; the name of an item, and the column it reads when the item is a plain name) and the sources (reference, alias, column list, derived table) of each `SELECT` of the query, with its `WITH` queries and the queries joined by set operators.
 - **Migration tables** `[XSA]` `[HDI]` `[CLOUD]`: a new container gets the table after `== version = <n>`, so this is the one the file defines. The table after `== dev-version = <n>` and the statements after `== migration = <n>` are not read. A file without a `== version` line gives no object.
 - **Drop-create tables** `[XSA]` `[HDI]` `[CLOUD]`: as `.hdbtable`, also `GLOBAL TEMPORARY`. A `DROP ...;` before the table is skipped.
@@ -187,7 +191,7 @@ element    ::= column_name type_text { column_constraint } | [ "CONSTRAINT" name
 
 | Language | Keys read |
 | :--- | :--- |
-| `hdbtable`, `hdbstructure` | `table.schemaName`; `table.columns` (`name`, `sqlType`, `length`, `precision`, `scale`, `nullable`, `unique`); `table.primaryKey.pkcolumns`; `table.indexes` (`unique`, `indexColumns`) |
+| `hdbtable`, `hdbstructure` | `table.schemaName`; `table.description`; `table.columns` (`name`, `sqlType`, `length`, `precision`, `scale`, `nullable`, `unique`, `comment`); `table.primaryKey.pkcolumns`; `table.indexes` (`unique`, `indexColumns`) |
 | `hdbview` | `schema`; `query` (the string value, read as a view's query, §2.1) |
 
 The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(<precision>)` when given. Column names of `table.columns` are taken as written (they are created quoted); the names of a `query` are SQL and normalize as §3.1. `columnsComplete` is `false` when `table.columns` has no `]` or has an item without a readable `name`: a file that is being typed may miss columns.
@@ -422,13 +426,14 @@ A name in `changed` counts for the objects of **all** scripts, whatever their sc
 | Statement | Effect on the table |
 | :--- | :--- |
 | `ALTER TABLE <t> ADD (<column>, ...)` | adds the columns at the end, read as the elements of §2.1; a `PRIMARY KEY` of a column becomes the key |
-| `ALTER TABLE <t> ALTER (<column>, ...)` | replaces the type, `NOT NULL` and `HIDDEN` of each column; a key column stays in the key, and a `generated` one stays generated. `<column> ALTER <load unit>` changes nothing. |
+| `ALTER TABLE <t> ALTER (<column>, ...)` | replaces the type, `NOT NULL` and `HIDDEN` of each column; a key column stays in the key, and a `generated` one stays generated. `<column> ALTER <load unit>` changes nothing. A `COMMENT` replaces that of the column, and without one the column keeps its own; `<column> COMMENT <string>` changes the comment only. |
 | `ALTER TABLE <t> DROP (<column>, ...)` | removes the columns |
 | `ALTER TABLE <t> ADD [CONSTRAINT <n>] PRIMARY KEY [<index type>] (<column>, ...)` | the primary key, its columns `NOT NULL` |
 | `ALTER TABLE <t> ADD [CONSTRAINT <n>] UNIQUE [<index type>] (<column>, ...)` | one more unique key (§2.9) |
 | `ALTER TABLE <t> DROP PRIMARY KEY` | removes the primary key; its columns are no longer `NOT NULL`, since no guide says that they stay so |
 | `RENAME COLUMN [<schema>.]<t>.<a> TO <b>` | renames the column, also in the keys and foreign keys; the name of the column is then `<b>` of this statement |
 | `RENAME TABLE <t> TO [<schema>.]<u>` | the name of the table is `<u>` of this statement, its schema the written one or the one it had |
+| `COMMENT ON` a table, view or column | sets or removes the comment (§2.17) |
 
 A list may end with `ONLINE [PREFERRED]`. Anything else leaves the table uncertain (`changed`), as before:
 
@@ -635,6 +640,41 @@ The XML is that of `artifacts/xsc-modeled-views.md` §2. The object is one `view
 - **Not offered:** `"<package>/<view>/olap"`. The repository creates it only for an analytic view with conversions, calculated attributes, or calculated measures over attributes or input parameters. Which files have one is not certain from their XML alone, and no cited file reads one.
 - **The root decides:** a file whose root is not that of its language gives no object.
 
+### 2.17 Comments and descriptions `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)" § `<column_definition>`, "CREATE VIEW Statement (Data Definition)" § Syntax, "ALTER TABLE Statement (Data Definition)" § `<alter_columns_clause>`, "COMMENT ON Statement (Data Definition)", "TABLES System View" § COMMENTS, "VIEW_COLUMNS System View" § COMMENTS
+> Source: SAP HANA HDBTable Syntax Reference, "Table Configuration Syntax" § Table-Definition Configuration Schema, § Table Column Definition
+> Source: SAP HANA Core Data Services (CDS) Reference, "Migrate an Entity from hdbtable to CDS (hdbdd)", "User-Defined CDS Annotations"
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the annotations `@Comment` and `@EndUserText.label` of its `.hdbcds` files
+
+`comment` is the text that tells what a table, view or column holds. It is for the reader of a card (§6.4), and no diagnostic reads it.
+
+| File | Table or view | Column |
+| :--- | :--- | :--- |
+| DDL table, migration, drop-create and virtual table | `COMMENT <string>` at depth 0 after the name and the element list | `COMMENT <string>` after the type |
+| DDL view, projection view | `COMMENT <string>` after the name | none: the column list takes names only |
+| `.hdbtable`, `.hdbstructure` in the Classic format `[XSC]` | `table.description` | `comment` of the item in `table.columns` |
+| `.hdbdd`, `.hdbcds` | an annotation before the entity, view or structured type | an annotation before the element, or before the item of the projection list |
+| calculation, attribute and analytic view | `defaultDescription` of `<descriptions>` below the root | the same below the column |
+| `.sql` | as in the DDL files, and `COMMENT ON` (below) | the same |
+
+- **Text:** `''` in a SQL or CDS string is one `'`. White space, line breaks and control characters, those that change the direction of text included, become one space each run. The text ends after 5,000 characters, the most that the catalog keeps (`COMMENTS` is an `NVARCHAR(5000)`).
+- **No comment:** an empty text, and one that only repeats the name, in any letter case. The modelers fill in the name of the column as its description.
+- **CDS annotations:** `@Comment` and `@Comments` with a string, else `@EndUserText.label` with a string or with a list of `{ language, text }`, whose first entry counts. CDS has no way to give a column a comment in the catalog, so these texts are in the file only. Source comments (`//`, `/* */`) are not read.
+- **CDS columns that stand for others** (§3.6, §3.7): the column of a structured type or of a foreign key has the comment of the element it comes from, else that of the structure or association around it.
+- **A view column** has the comment that its own file or a `COMMENT ON COLUMN` gives, never that of the column it reads: the two may mean different things, and the catalog keeps a comment for each.
+- **Views without their columns:** the comments of the columns of a SQL or CDS view are in `columnComments`, by name, since the column list may come from a `*` (§3.8).
+
+**`COMMENT ON`.** A top-level statement of an `.sql` script:
+
+```ebnf
+comment_on ::= "COMMENT" "ON" ( "TABLE" name | "VIEW" name | "COLUMN" [ schema "." ] object "." column ) "IS" ( string | "NULL" ) ;
+```
+
+- **In the script of the `CREATE`:** it sets the comment of the table or view that the script has created before, by the name and schema that the object has then (§2.10, *Changes in one script*). `NULL` removes the comment. A later `RENAME` keeps it.
+- **For any other object:** the statement is in `FileSchemaContent.comments`. It gives a comment to the objects that the reference matches (§3.2), those of its workspace folder first, when their own file gives none. Of several such statements the first in file order counts. `NULL` does nothing here.
+- The other kinds of object (`USER`, `ROLE`, ...) are not in the index, and a routine has no comment. A `COMMENT ON` makes no object uncertain.
+
 ---
 
 ## 3. Names
@@ -827,7 +867,7 @@ The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – 
 | :--- | :--- |
 | An open document of a SQLScript language, a `.hdbview`, a table or constraint file with a foreign key (`type-rules.md` §23.2), a `.hdbtabledata` (`tabledata-rules.md`), an `.xsodata` (`odata-rules.md`) or a calculation view (`artifacts/calculationview-schema.md` §5.1), a file that defines an object (§4.5), or a file with a suffix of `hdi-config-rules.md` §2.3, is analyzed | The analysis reads the current index while `hanasql.sql.workspaceIndex` is `true`. |
 | Workspace analysis analyzes a closed file (`workspace-analysis.md` §3) | The same, with the file's URI as `schemaIndexFile`. Analyze Workspace first waits for a running build to end. |
-| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`), returned columns or table type, or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names, types, SQL types, `hidden` and `generated`, read in full) or `order` differ, or that an extension starts or stops adding columns to (§3.5), or that moves between a CDS and a SQL file; a table type whose `searchKey` differs; a table whose key columns, `NOT NULL` columns or unique keys differ, and the table of an `.hdbindex` whose unique index differs (§2.9); a table that a script starts or stops adding such a key to (`keyed`, §2.10); a CDS type whose definition differs, by the same fields, or that an extension starts or stops adding columns to; the other CDS objects whose columns differ with that change, through types or foreign keys at any depth (§3.6, §3.7); a view whose query differs, and every view that reads one of these names, at any depth (§3.8); a synonym, or a configuration of a synonym or projection view, whose target differs; a sequence that appears or disappears, or whose namespace or schema differs; an object of a script that becomes certain or uncertain, and a name that a script starts or stops changing (§2.10); and the synonyms, also through a chain, that lead to one of these names; a data file that appears or goes, or whose `firstLine` or `multiKey` differs, by the last part of its path (§2.13); a `.hdiconfig` that appears or goes, or whose text differs, by the name `.hdiconfig` (§2.15). Offsets, `NOT NULL`, relations (§2.8, §2.14), `dynamicSql` and the types and columns that a calculation view takes from its sources and shared dimensions (§2.11) do not count: no diagnostic reads them, and an edit that moves a declaration is no change. |
+| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`), returned columns or table type, or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names, types, SQL types, `hidden` and `generated`, read in full) or `order` differ, or that an extension starts or stops adding columns to (§3.5), or that moves between a CDS and a SQL file; a table type whose `searchKey` differs; a table whose key columns, `NOT NULL` columns or unique keys differ, and the table of an `.hdbindex` whose unique index differs (§2.9); a table that a script starts or stops adding such a key to (`keyed`, §2.10); a CDS type whose definition differs, by the same fields, or that an extension starts or stops adding columns to; the other CDS objects whose columns differ with that change, through types or foreign keys at any depth (§3.6, §3.7); a view whose query differs, and every view that reads one of these names, at any depth (§3.8); a synonym, or a configuration of a synonym or projection view, whose target differs; a sequence that appears or disappears, or whose namespace or schema differs; an object of a script that becomes certain or uncertain, and a name that a script starts or stops changing (§2.10); and the synonyms, also through a chain, that lead to one of these names; a data file that appears or goes, or whose `firstLine` or `multiKey` differs, by the last part of its path (§2.13); a `.hdiconfig` that appears or goes, or whose text differs, by the name `.hdiconfig` (§2.15). Offsets, `NOT NULL`, comments (§2.17), relations (§2.8, §2.14), `dynamicSql` and the types and columns that a calculation view takes from its sources and shared dimensions (§2.11) do not count: no diagnostic reads them, and an edit that moves a declaration is no change. |
 | Names are announced | Every open document of a SQLScript language, every `.hdbview`, every table or constraint file with a foreign key, every `.hdbtabledata` (the names of `tabledata-rules.md` §5), every `.xsodata` (those of `odata-rules.md` §4) and every calculation view (those of its data sources), that names one of them, and every one with a suffix of `hdi-config-rules.md` §2.3 for the names `.hdiconfig` and `*`, and every one with the word `REFERENCES` for the name `*`, and every file of §2 for the names of the objects that it defines (§4.5), (for a Classic view, in the SQL of its `query`) is analyzed again, 200 ms later as after typing: a name of its text, after the last `::`, else after the first `/`, and normalized (§3.1), or either part of a library member call (`lib:member`); or a name of its text that is close to one of them by the rule of `type-rules.md` §14.3, the same letters in another case included, since an object of a close name may give, change or take away a `HANA-LINT-413` suggestion. Every workspace result of a closed file that names one, or a close one, is analyzed again from disk, in the background (`workspace-analysis.md` §4). A name the text uses for something else (a variable, a column) only costs one more analysis. |
 
 **Changes together.** The changes of files that arrive close together, as when a checkout writes many files, are announced together: 50 ms after the last of them, and at most 500 ms after the first (`SignatureChanges`). Each change is in the index at once, so the features read it before it is announced. The announcement holds the names that any of the changes changed, and the names that depend on them (`dependentsOf`) in the index after the last change, with the CDS types of the index before the first. After more than one change, every CDS object that uses a changed name counts, also one whose columns are the same in the end: a file analyzed between two of the changes may have read other columns. Working out the dependents reads every object of the index, so one announcement for each file would make a burst of n files cost n times the whole index. A build that ends first announces the changes that wait, then its own.
@@ -991,10 +1031,12 @@ A qualifier matches an alias first, then a name. The qualifier is normalized (§
 On a reference in an object position, on a function that an expression calls (below), or on any reference whose name holds `::`, that resolves (§3.2), on `<qualifier>.<column>` (§6.3) with a known column, on a column without a qualifier, and on an alias or a qualifier (below):
 
 ````text
+Sales orders of the shop
+
 ```sql
 TABLE "demo.app::Orders" (
-  ID INTEGER NOT NULL,  -- key
-  STATUS NVARCHAR(10),
+  ID INTEGER NOT NULL,  -- key · Order number
+  STATUS NVARCHAR(10),  -- OP = open, CL = closed
   ...
 )
 ```
@@ -1010,6 +1052,8 @@ _Workspace table_ · `src/Orders.hdbtable`
 - Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves, also that of a system view (`sql-intellisense.md` §7.4).
 - Sequences: `SEQUENCE <name>`.
 - Columns: `<column> <type>` with `key` / `not null`, and `_Column of <reference>_`.
+- **Comment** (§2.17): of a table, view or table type as a paragraph above the code block, where a long column list does not hide it; of a column as a paragraph below its code block. Both are whole. In the column list of an object, the comment ends the line of the column, after the notes (`-- key, NVARCHAR(3) · Order unit`), and only its first 60 characters: a longer one ends at a space with `…`.
+- **A comment is text:** in a paragraph, every ASCII punctuation character has a `\` before it, so that Markdown, HTML, links and entities show as they are written. In a code block nothing can end the block, since a comment is one line (§2.17) and stands after `--`.
 - **SQL type of a CDS type** (`sqlType`, §2.4), as a comment after the type: `"id" String(10)  -- NVARCHAR(10)` on the card of a column, when it is not the same word (`Integer`). In the list of an object only for a type that the application defines (`QUANTITYUNIT EPM.UnitT,  -- NVARCHAR(3)`; after `key`: `-- key, NVARCHAR(3)`), as the names of the primitive types say enough. A type whose SQL type is not certain has no comment.
 - **Column without a qualifier:** a name where an operand may start (§6.3) that is no reserved word and no call. The references of the innermost query that has the name count, and exactly one of them must have it. In `ORDER BY`, `GROUP BY` and `HAVING` a name that the select list gives to another expression is that item, and has no card.
 - A column of a `WITH` query, a derived table or a table variable (also in `:lt.<column>` and `lt.<column>[<i>]`) that shows a column of an object has the card of that column; any other has its name, its type when known, and `_Column of <query>_`.
@@ -1256,6 +1300,8 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 | `schema-modeled-view.ts` | `modeled-view-model.ts` (`artifacts/xsc-modeled-views.md` §2.3), `schema-calculationview.ts` (pure) | `modeledView`: the view of an attribute or analytic view file (§2.16) |
 | `calculationview-sources.ts` | the index, `schema-calculationview.ts`, the models of `artifacts/calculationview-schema.md` §8, §9 (pure) | `certainSources`: the certain columns of the data sources of a view; `analyzeSourceColumns`: `HANA-LINT-108`; `calculationViewNames`: the names that a view reads (§4.4) |
 | `schema-tokens.ts` | the tokenizers (pure) | names, types, library members, lists and brackets in SQL and CDS tokens |
+| `schema-comments.ts` | `schema-tokens.ts` (pure) | the readers of §2.17: `commentText`, `sqlComment`, `commentAt`, `cdsComment`, `commentStatement` |
+| `card-text.ts` (`src/sql/`) | none (pure) | `plainText`, `shortComment`: a comment as text on a card (§6.4) |
 | `cds-types.ts` | the generated type catalog (pure) | `cdsSqlType`: the SQL type of a CDS element type (§2.4) |
 | `cds-columns.ts` | none (pure) | `CdsTypeTable`: the types and entities of a set of file contents; `expand` gives an object with the columns of §3.6 and §3.7, `changedSince` the names of the objects whose columns differ from those of an earlier table |
 | `query-shape.ts`, `cds-query-shape.ts` | the tokenizers, the keyword sets, `schema-tokens.ts`, `schema-relations.ts` (pure) | `readQuery`, `readSelect`, `readCtes`, `isQuery`, `fromSources`, `readSource`; `cdsViewQuery`: the items and sources of a query (§2.1, §2.4) |
@@ -1311,6 +1357,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - The types of the columns that a calculation view calculates without stating one, and those of `count`, `avg` and the other aggregations that change the type (§2.11). The further objects that a calculation or analytic view creates (`<view>/<column>/hier/<column>`, `<view>/olap`). `.procedure` files.
 - The columns of a virtual table in the remote source.
 - The settings of a sequence in its card.
+- The comments of routines, sequences and the parameters of a calculation view. A comment that a view column could take from the column it reads (§2.17). The languages of a CDS label after the first.
 - Rename, Find All References and Document Highlight of a table alias. The card of an alias of an association path (`orders[...]:customer AS c`).
 - Names that a query reads from a system view and that the catalog does not have: the columns differ between platforms and revisions.
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
@@ -1342,6 +1389,8 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 `test/workspace-symbols.test.ts`, without VS Code: §6.11. Each row of its table with its name, symbol kind, container, file and name offsets. Queries without a qualifier, with a schema, a namespace and a package, a subsequence in another letter case, a query with a second word, and the empty query; a query that matches nothing. The objects of a `.sql` script with and without `SET SCHEMA`, also one that an artifact hides and one that is not certain; CDS entities, views and types in nested contexts, a structured type that is a table type listed once, `@Schema`, offsets of CDS types; members of a library with its namespace; a Classic object named by its file and a calculation view of the repository. An empty index, and a cancelled request.
 
 `test/artifact-objects.test.ts`, without VS Code: §6.12. Per language of its table, positive and negative: Go to Definition and hover of each form of a name (quoted, namespaced, schema-qualified, an object named by its file, a repository view of `_SYS_BIC`, a CDS path through contexts and `using`), a synonym and its target, a name that several objects have, a name of another schema or package, an unknown name, a place that names no object (wildcards, `pattern_mode`, an XSJS exit, `database` of a target), the name of an object in its own file, a file entry, the column places, and damaged files. Completion in each place of its table: an empty name, a typed prefix, a name with the cursor inside, the candidates of the place and the kinds it leaves out, the schema of the place, the escapes of the form, the CDS names of the file, of `using` and of a context that `using` brings in, no completion outside a place, and no index.
+
+`test/object-comments.test.ts`, without VS Code: §2.17 and the cards of §6.4. Each row of its table with and without a comment, an empty one and one that repeats the name; quotes, line breaks and control characters in a text; annotations in both forms, on views and through structured types and associations; `COMMENT ON` in the script of the `CREATE`, after a rename, with `NULL`, for an artifact, for a view with `*`, in two workspace folders, and those that name nothing; `ALTER TABLE` with and without a comment. Cards: a long comment in the list and in full, Markdown, HTML, links and code fences in a comment. A changed comment announces no name (§4.4).
 
 `test/alias-hover.test.ts`, without VS Code: the aliases of §6.4 and §6.6. Each row of the table, declared and used, with and without `AS`, quoted, before `.*`; joins, a self-join, set operations, the same alias at two query levels, an alias with the name of another table or of a variable; `UPDATE`, `DELETE`, `MERGE` and `UPDATE ... FROM`; a table name as a qualifier; SQL in XSJS strings. Negative: `non-alias` words, column aliases, schemas, calls, sequences, comments and strings, unknown qualifiers; and the cards without the index.
 

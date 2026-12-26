@@ -4,6 +4,7 @@
  * statement may change otherwise (docs/specs/diagnostics/workspace-index.md §2.10). Pure TypeScript, no VS Code dependency.
  */
 import type { Token } from '../formatter/tokenizer';
+import { commentStatement, type CommentStatement } from './schema-comments';
 import { normalizeNamePart, type IndexedColumn, type IndexedObjectKind } from './schema-index';
 import { codeTokens, findTop, isName, readName, up, type NameRead } from './schema-tokens';
 import { parseRoutineHeader } from './sql-header';
@@ -29,6 +30,14 @@ export interface ScriptDefinition {
   readonly conditional?: true;
   /** Tables: the changes of later statements of the script, in their order (§2.10, changes in one script). */
   readonly changes?: readonly TableChange[];
+  /** Tables and views: the later `COMMENT ON` statements, in their order (§2.17). */
+  readonly comments?: readonly ScriptComment[];
+}
+
+/** A `COMMENT ON` for an object of the script. */
+export interface ScriptComment extends Pick<CommentStatement, 'column' | 'text'> {
+  /** How many of the `changes` of the table come before it. */
+  readonly after: number;
 }
 
 /** A `CREATE` of a name that the script has created already, with nothing in between that may free the name (§4.5). */
@@ -57,13 +66,15 @@ export interface ScriptReading {
   readonly added: readonly AddedColumns[];
   /** The starts of the statements that may create, change or drop objects unseen (§4.5). */
   readonly unseen: readonly number[];
+  /** The `COMMENT ON` statements that give a comment to an object that the script has not created, with the schema of the last `SET SCHEMA`. */
+  readonly comments: readonly CommentStatement[];
 }
 
 /** The first words of the statements that may create, change or drop objects without naming them. */
 const UNSEEN = /^(?:DO|CALL|EXEC|EXECUTE|IMPORT|CONNECT|ROLLBACK)$/;
 
 /** A text without one of these words creates and changes nothing. */
-const DDL = /\b(?:CREATE|ALTER|RENAME)\b/i;
+const DDL = /\b(?:CREATE|ALTER|RENAME|COMMENT\s+ON)\b/i;
 /** The words between `CREATE` and the kind of the object. */
 const MODIFIERS = /^(?:OR|REPLACE|GLOBAL|TEMPORARY|HISTORY|COLUMN|ROW|VIRTUAL|PROJECTION|PUBLIC)$/;
 const KINDS: Readonly<Record<string, IndexedObjectKind>> = {
@@ -141,7 +152,8 @@ export function readScript(text: string): ScriptReading {
   const repeated: RepeatedDefinition[] = [];
   const added: AddedColumns[] = [];
   const unseen: number[] = [];
-  if (!DDL.test(text)) return { definitions, changed: [], keyed: [], repeated, added, unseen };
+  const comments: CommentStatement[] = [];
+  if (!DDL.test(text)) return { definitions, changed: [], keyed: [], repeated, added, unseen, comments };
   const code = codeTokens(text);
   const keyed = new Set(keyStatements(code).flatMap((s) => (s.read ? [] : [s.table])));
   let schema: string | undefined;
@@ -154,6 +166,7 @@ export function readScript(text: string): ScriptReading {
   /** By definition: the token range of its statement, and the changes that apply to it. */
   const ranges: [number, number][] = [];
   const changes = new Map<number, TableChange[]>();
+  const commented = new Map<number, ScriptComment[]>();
   const drop = (name: string): void => {
     for (const { at } of kept.get(name) ?? []) definitions[at] = { ...definitions[at], certain: false };
     kept.delete(name);
@@ -182,6 +195,21 @@ export function readScript(text: string): ScriptReading {
       for (let j = s; j < e; j++) if (readName(code, j)?.full === table.full) definitions[i] = { ...definitions[i], certain: false };
     }
     return true;
+  };
+  const comment = ({ on, object, column, text }: CommentStatement): void => {
+    const inSchema = object.schema ?? schema;
+    const found = (kept.get(object.name) ?? []).filter((e) => {
+      const { kind } = definitions[e.at];
+      return e.schema === inSchema && (kind === 'table' ? on !== 'VIEW' : kind === 'view' && on !== 'TABLE');
+    });
+    for (const { at } of found) {
+      const list = commented.get(at) ?? [];
+      if (list.length === 0) commented.set(at, list);
+      list.push({ after: changes.get(at)?.length ?? 0, column, text });
+    }
+    if (found.length === 0 && text !== undefined) {
+      comments.push({ on, object: { ...(inSchema !== undefined ? { schema: inSchema } : {}), name: object.name }, ...(column !== undefined ? { column } : {}), text });
+    }
   };
   for (let k = 0, end = 0; k < code.length; k = end) {
     end = statementEnd(code, k);
@@ -217,6 +245,9 @@ export function readScript(text: string): ScriptReading {
         if (name) changed.add(name.full);
         taken.clear();
       }
+    } else if (verb === 'COMMENT') {
+      const statement = commentStatement(code, k, end);
+      if (statement) comment(statement);
     } else if (verb === 'DROP') {
       const at = kindIndex(code, k);
       const dropped = at >= 0 ? readName(code, nameIndex(code, at))?.full : undefined;
@@ -257,5 +288,5 @@ export function readScript(text: string): ScriptReading {
       });
     }
   }
-  return { definitions: definitions.map((d, i) => (changes.has(i) ? { ...d, changes: changes.get(i)! } : d)), changed: [...changed], keyed: [...keyed], repeated, added, unseen };
+  return { definitions: definitions.map((d, i) => ({ ...d, ...(changes.has(i) ? { changes: changes.get(i)! } : {}), ...(commented.has(i) ? { comments: commented.get(i)! } : {}) })), changed: [...changed], keyed: [...keyed], repeated, added, unseen, comments };
 }

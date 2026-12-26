@@ -13,6 +13,7 @@ import {
   type CalculationViewModel,
   type CalculationViewSharedDimension,
 } from './calculationview-model';
+import { commentField, commentText } from './schema-comments';
 import {
   baseNameOf,
   REPOSITORY_SCHEMA,
@@ -41,6 +42,10 @@ export function typeOf(node: XmlElementNode): string {
   if (!TAKES_LENGTH.test(type) || !/^[1-9]\d*$/.test(value('length'))) return type;
   return `${type}(${value('length')}${type === 'DECIMAL' && /^\d+$/.test(value('scale')) ? `, ${value('scale')}` : ''})`;
 }
+
+/** `{ comment }` from the `<descriptions>` of the view or column `name` (§2.17). */
+export const describedBy = (node: XmlElementNode, name: string): { readonly comment?: string } =>
+  commentField(commentText(child(node, 'descriptions')?.attrMap.get('defaultDescription')?.value, name));
 
 /** The `<variable>` elements below `node`; one whose tag is not closed holds those after it. */
 export const variablesIn = (node: XmlElementNode): XmlElementNode[] => node.children.flatMap((c) => [...(c.tagName === 'variable' ? [c] : []), ...variablesIn(c)]);
@@ -235,6 +240,7 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
         ...(sources ? { typeSources: sources } : {}),
         key: false,
         notNull: false,
+        ...describedBy(node, name.value),
         nameStart: name.valueStart + 1,
         nameEnd: name.valueEnd - 1,
       });
@@ -247,10 +253,12 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
   // a dimension that the view reads already gives no second relation
   relations.push(...sourceRelations(dimensions.map(({ target, uri, element }) => ({ target, written: uri, element })), relations));
   const inputParameters = inputParametersOf(text, root);
+  const names = repository ? { namespace: null, name: baseNameOf(base.path), schema: REPOSITORY_SCHEMA } : { ...splitFullName(id.value), schema: null };
   return {
     ...base,
     kind: 'view',
-    ...(repository ? { namespace: null, name: baseNameOf(base.path), schema: REPOSITORY_SCHEMA } : { ...splitFullName(id.value), schema: null }),
+    ...names,
+    ...describedBy(root, names.name),
     ...(model ? { columns, columnsComplete: complete, columnsOrdered: false, columnsRevisable: true } : {}),
     ...dimensionFields(dimensions),
     ...(inputParameters.length > 0 ? { inputParameters } : {}),

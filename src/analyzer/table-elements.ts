@@ -6,6 +6,7 @@ import type { Token } from '../formatter/tokenizer';
 import { indexFrom } from '../formatter/token-search';
 import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { normalizeNamePart, type IndexedColumn, type IndexedRelation } from './schema-index';
+import { commentAt, commentField } from './schema-comments';
 import { columnForeignKey, constraintForeignKey } from './schema-relations';
 import { closeOf, findTop, isName, splitTop, tokText, typeEnd, up } from './schema-tokens';
 
@@ -86,6 +87,7 @@ export function elementList(code: readonly Token[], open: number, close: number)
         notNull: false,
         ...(hidden >= 0 && up(code[hidden - 1]) !== 'NOT' ? { hidden: true as const } : {}),
         ...(generated ? { generated: true as const } : {}),
+        ...commentField(commentAt(code, s + 1, e, name)),
         nameStart: code[s].start,
         nameEnd: code[s].end,
       },
