@@ -2,8 +2,9 @@
  * The README and the user guide (docs/guide/) stay true to the repository:
  *
  * - every relative link leads to an existing file, and to a heading of it when it has an anchor;
+ * - every link to the website of the guide leads to a page that is built from a file of the guide, and to a heading of it;
  * - every setting, command and rule ID that they name exists;
- * - the guide has every setting that the README names, and its index links every page;
+ * - the guide has every setting that the README names, its index links every page, and so does the README on the website;
  * - the number of built-in functions that they and the roadmap give is the number of names in the catalog.
  */
 import test from 'node:test';
@@ -15,6 +16,8 @@ import { headingAnchors, linesOutsideFences } from './helpers/markdown';
 
 const GUIDE = path.join(REPO_ROOT, 'docs', 'guide');
 const README = path.join(REPO_ROOT, 'README.md');
+/** The website of the guide (site/): its start page is the index of the guide, and `guide/<page>` the file `<page>.md`. */
+const WEBSITE = 'https://l1asis.github.io/vscode-sap-hana-dev-tools';
 const guidePages = (): string[] => fs.readdirSync(GUIDE).filter((f) => f.endsWith('.md')).map((f) => path.join(GUIDE, f));
 const documents = (): string[] => [README, ...guidePages()];
 const read = (file: string): string => fs.readFileSync(file, 'utf8');
@@ -60,6 +63,28 @@ export const brokenLinks = (markdown: string, dir: string): string[] => {
   return broken;
 };
 
+/** The links to the website of the guide, with their lines. */
+const websiteLinks = (markdown: string): { target: string; line: number }[] =>
+  linesOutsideFences(markdown).flatMap((source, i) =>
+    source.split(WEBSITE).slice(1).map((rest) => ({ target: /^[^\s)>"]*/.exec(rest)![0], line: i + 1 })));
+
+/** The file of the guide that a page of the website is built from. */
+const pageFile = (page: string): string | undefined => {
+  if (page === '/') return path.join(GUIDE, 'README.md');
+  const name = /^\/guide\/([\w-]+)$/.exec(page)?.[1];
+  const file = path.join(GUIDE, `${name}.md`);
+  return name && name !== 'README' && existsExactly(file) ? file : undefined;
+};
+
+/** What is wrong with the links of `markdown` to the website. */
+export const brokenWebsiteLinks = (markdown: string): string[] =>
+  websiteLinks(markdown).flatMap(({ target, line }) => {
+    const [page, anchor] = target.split('#').map(decodeURIComponent);
+    const file = pageFile(page);
+    if (!file) return [`line ${line}: no page ${target}`];
+    return anchor === undefined || headingAnchors(read(file)).has(anchor) ? [] : [`line ${line}: no heading ${target}`];
+  });
+
 interface Contributes {
   commands: { title: string }[];
   configuration: { properties: Record<string, unknown> } | { properties: Record<string, unknown> }[];
@@ -98,14 +123,36 @@ test('guide: the helpers report missing files and headings', () => {
   ]);
 });
 
+test('guide: the helpers report missing pages and headings of the website', () => {
+  const text = [
+    `[1](${WEBSITE}/) [2](${WEBSITE}/guide/checks) [3](${WEBSITE}/guide/checks#target-platforms) <${WEBSITE}/guide/xsjs>`,
+    `[4](${WEBSITE}/guide/none) [5](${WEBSITE}/guide/checks#none) [6](${WEBSITE}/guide/Checks) [7](${WEBSITE}/guide/checks.md)`,
+    `[8](${WEBSITE}/guide/README) [9](${WEBSITE}/checks) [10](${WEBSITE})`,
+  ].join('\n');
+  assert.deepEqual(brokenWebsiteLinks(text), [
+    'line 2: no page /guide/none',
+    'line 2: no heading /guide/checks#none',
+    'line 2: no page /guide/Checks',
+    'line 2: no page /guide/checks.md',
+    'line 3: no page /guide/README',
+    'line 3: no page /checks',
+    'line 3: no page ',
+  ]);
+});
+
+test('guide: links of the README and the guide to the website lead to pages and headings', () => {
+  assert.deepEqual(documents().flatMap((f) => brokenWebsiteLinks(read(f)).map((b) => `${shown(f)}, ${b}`)), []);
+});
+
 test('guide: relative links of the README and the guide lead to files and headings', () => {
   assert.deepEqual(documents().flatMap((f) => brokenLinks(read(f), path.dirname(f)).map((b) => `${shown(f)}, ${b}`)), []);
 });
 
-test('guide: the index links every page, and the README links the index', () => {
+test('guide: the index and the README link every page', () => {
   const linked = new Set(relativeLinks(read(path.join(GUIDE, 'README.md'))).map((l) => l.target));
   assert.deepEqual(guidePages().map((f) => path.basename(f)).filter((f) => f !== 'README.md' && !linked.has(f)), []);
-  assert.ok(relativeLinks(read(README)).some((l) => l.target === 'docs/guide/README.md'));
+  const onWebsite = new Set(websiteLinks(read(README)).map((l) => pageFile(l.target.split('#')[0])));
+  assert.deepEqual(guidePages().filter((f) => !onWebsite.has(f)).map(shown), []);
 });
 
 test('guide: every setting that the README and the guide name exists', () => {
