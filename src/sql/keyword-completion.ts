@@ -53,7 +53,15 @@ interface Found extends KeywordOptions {
   readonly types?: boolean;
 }
 
+/** The last place that was read: for one request, the keywords and the types of the file (§2.16) both ask for it. */
+let last: { readonly languageId: string; readonly text: string; readonly offset: number; readonly found: Found | undefined } | undefined;
+
 function optionsAt(languageId: string, text: string, offset: number): Found | undefined {
+  if (last?.offset !== offset || last.languageId !== languageId || last.text !== text) last = { languageId, text, offset, found: readOptions(languageId, text, offset) };
+  return last.found;
+}
+
+function readOptions(languageId: string, text: string, offset: number): Found | undefined {
   switch (languageId) {
     case 'hdbcds':
     case 'hdbdd': {

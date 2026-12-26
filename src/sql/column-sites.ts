@@ -909,8 +909,23 @@ const typeObjects = new WeakMap<IndexedCdsType, IndexedObject>();
 /** The object that a CDS definition stands for: a type stands for its table type, or for one that no catalog has. */
 export function objectOfDefinition(d: CdsDefinition, index: SchemaIndex): IndexedObject {
   if (!isCdsType(d)) return d;
-  const created = index.objectsOf(d.file).find((o) => o.kind === 'tableType' && o.start === d.start && o.name === d.name);
-  if (created) return created;
+  return index.objectsOf(d.file).find((o) => createdBy(o, d)) ?? typeObject(d);
+}
+
+/** `objectOfDefinition` for many types: it reads the objects of a file only once. For one use, as the index can change. */
+export function objectsOfTypes(index: SchemaIndex): (d: IndexedCdsType) => IndexedObject {
+  const files = new Map<string, ReadonlyMap<number, IndexedObject>>();
+  return (d) => {
+    let created = files.get(d.file);
+    if (!created) files.set(d.file, (created = new Map(index.objectsOf(d.file).flatMap((o) => (o.kind === 'tableType' ? [[o.start, o]] : [])))));
+    const o = created.get(d.start);
+    return o && createdBy(o, d) ? o : typeObject(d);
+  };
+}
+
+const createdBy = (o: IndexedObject, d: IndexedCdsType): boolean => o.kind === 'tableType' && o.start === d.start && o.name === d.name;
+
+function typeObject(d: IndexedCdsType): IndexedObject {
   let o = typeObjects.get(d);
   if (!o) {
     const path = decodeURIComponent(d.file.slice(d.root.length + 1));

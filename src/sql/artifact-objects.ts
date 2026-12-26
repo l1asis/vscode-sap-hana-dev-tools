@@ -10,7 +10,7 @@ import type { SystemViewReader } from '../analyzer/query-columns';
 import { CALCULATION_VIEW_LANGUAGES, fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedCdsType, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
 import { isCdsName } from '../analyzer/schema-tokens';
 import { cdsTokenize } from '../formatter/cds';
-import { objectOfDefinition } from './column-sites';
+import { objectsOfTypes } from './column-sites';
 import { isCdsTypePlace } from './keyword-completion';
 import { sqlBlock } from './card-text';
 import type { ColumnTarget, NodeColumnTarget } from './column-references';
@@ -297,7 +297,8 @@ function cdsCandidates(place: SitePlace, file: SiteFile, own: readonly IndexedOb
  * `using` declarations bring in.
  */
 function cdsTypes(file: SiteFile, own: readonly IndexedCdsType[], marked: string, index: SchemaIndex): Candidate[] {
-  const out: Candidate[] = own.map((t) => ({ name: cdsPath(t.name), object: objectOfDefinition(t, index) }));
+  const objectOf = objectsOfTypes(index);
+  const out: Candidate[] = own.map((t) => ({ name: cdsPath(t.name), object: objectOf(t) }));
   const usings = [...cdsUsings(marked)];
   if (usings.length === 0) return out;
   for (const key of index.keys()) {
@@ -305,8 +306,8 @@ function cdsTypes(file: SiteFile, own: readonly IndexedCdsType[], marked: string
     for (const type of index.contentOf(key)?.types ?? []) {
       const full = `${type.namespace ? `${type.namespace}::` : ''}${type.name}`;
       for (const [alias, used] of usings) {
-        if (full === used) out.push({ name: cdsStep(alias), object: objectOfDefinition(type, index) });
-        else if (full.startsWith(`${used}.`)) out.push({ name: `${cdsStep(alias)}.${cdsPath(full.slice(used.length + 1))}`, object: objectOfDefinition(type, index) });
+        if (full === used) out.push({ name: cdsStep(alias), object: objectOf(type) });
+        else if (full.startsWith(`${used}.`)) out.push({ name: `${cdsStep(alias)}.${cdsPath(full.slice(used.length + 1))}`, object: objectOf(type) });
       }
     }
   }

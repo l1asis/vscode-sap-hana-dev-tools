@@ -9,7 +9,7 @@ import { CDS_TYPES } from '../src/analyzer/type-catalog';
 import { CDS_CARDS } from '../src/sql/cds-keyword-cards';
 import type { SqlCompletionCandidate } from '../src/sql/intellisense-core';
 import { artifactKeywords, cardOf, getKeywordCard, KEYWORD_CARD_LANGUAGES } from '../src/sql/keyword-cards';
-import { getKeywordCompletions } from '../src/sql/keyword-completion';
+import { getKeywordCompletions, isCdsTypePlace } from '../src/sql/keyword-completion';
 import { CDS, DDD, ODATA, ROLE } from './helpers/artifact-keyword-files';
 import { sampleLanguageId, walkSamples } from './helpers/samples';
 
@@ -342,6 +342,19 @@ test('completion reads every start of a file, and every item has a text and repl
       }
     }
   }
+});
+
+test('completion at the same offset follows the text, the language and the place', () => {
+  const place = 'entity E { id : '.length;
+  const labels = (language: string, text: string, offset = place): string[] => getKeywordCompletions(language, text, offset).map((i) => i.label);
+  const types = labels('hdbcds', 'entity E { id : ; }');
+  assert.ok(types.includes('Integer') && types.includes('hana.ST_POINT'));
+  assert.deepEqual(labels('hdbcds', 'entity E { id : ; }'), types);
+  assert.ok(isCdsTypePlace('hdbcds', 'entity E { id : ; }', place));
+  assert.ok(!isCdsTypePlace('hdbcds', 'entity E { key id  ; }', place));
+  assert.ok(!labels('hdbcds', 'entity E { key id  ; }').includes('Integer'));
+  assert.notDeepEqual(labels('hdbdd', 'entity E { id : ; }'), types);
+  assert.ok(!labels('hdbcds', 'entity E { id : ; }', 'entity E { '.length).includes('Integer'));
 });
 
 test('words whose meaning no reference states are not offered', () => {
