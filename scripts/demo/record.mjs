@@ -131,10 +131,15 @@ async function open(file) {
 
 /** Opens a file in an editor group on the right. */
 async function openBeside(file) {
-  await page.keyboard.press('Control+\\');
-  await page.locator('.editor-group-container').nth(1).waitFor();
+  // The left editor takes the focus when its text is there. After that, the focus stays where the keyboard puts it.
+  await editor.locator('.view-line').first().waitFor();
+  await page.locator('.editor-group-container.active :focus').first().waitFor({ state: 'attached' });
+  await page.keyboard.press('Control+2');
+  const right = page.locator('.editor-group-container').nth(1);
+  await page.locator('.editor-group-container:not(.active)').first().waitFor();
   await open(file);
-  await command('View: Close Other Editors in Group');
+  const side = await right.evaluate((group) => group.classList.contains('active') && group.querySelectorAll('.tab').length === 1);
+  if (!side) throw new Error(`${file} did not open on the right`);
 }
 
 /** Goes to the next problem. Retries until the analyzer has caught up with the last edit and the problem is on `lineNumber`. */
