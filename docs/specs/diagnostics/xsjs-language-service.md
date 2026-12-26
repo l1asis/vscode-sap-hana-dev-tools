@@ -8,6 +8,7 @@
 > - `docs/specs/diagnostics/sql-intellisense.md` §1.3, §2.5–§2.7 (our XSJS completion, hover, signature help)
 > - `docs/specs/diagnostics/syntax-rules.md` `HANA-SYN-030`..`034` (our XSJS syntax checks)
 > - `docs/specs/diagnostics/security-rules.md`, `migration-xsc-to-hdi.md` (`HANA-SEC-010`..`012`, `HANA-MIG-011`, `HANA-MIG-020`)
+> - `docs/specs/diagnostics/performance-rules.md` §10 (`HANA-PERF-201`..`203`)
 > - `docs/specs/artifacts/xsjs-formatting.md` (formatting through VS Code's JavaScript formatter)
 > - `docs/specs/catalogs/xsjs-api.json` → `resources/xsjs.d.ts`
 > - `docs/specs/diagnostics/workspace-index.md` (the database objects of §9)
@@ -33,7 +34,7 @@ Modes (§6): `ts6` = the TypeScript 6 server plugin serves the file (§4); `ts7`
 | Find All References and Rename of database objects named in strings | ours, beside TypeScript (§9.6) | ours (§9.6) |
 | Syntax errors | TypeScript | ours (`HANA-SYN-030`..`034`) |
 | Type checks | TypeScript, opt-in (§3 R5) | — |
-| `HANA-SEC-*`, `HANA-MIG-*` | ours | ours |
+| `HANA-SEC-*`, `HANA-MIG-*`, `HANA-PERF-*` | ours | ours |
 | Formatting and `hanasql-format off` pragmas | ours (`xsjs-formatting.md`) | ours |
 
 ---

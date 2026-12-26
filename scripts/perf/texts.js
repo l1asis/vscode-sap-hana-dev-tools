@@ -75,6 +75,7 @@ const jsFunction = (i) => `function load_${i}(conn, region) {
   var out = [];
   while (rs.next()) { out.push({ id: rs.getInteger(1), amount: rs.getDecimal(2) }); }
   rs.close(); ps.close();
+  for (var i = 0; i < out.length; i++) { conn.prepareStatement("UPDATE orders_${i} SET seen = ? WHERE id = ?").executeUpdate(); }
   if (out.length === 0) { $.response.status = $.net.http.NOT_FOUND; }
   return out;
 }

@@ -10,6 +10,7 @@ import {
   type TextEditSpan,
 } from './types';
 import { sysBicNameToHdi } from './sys-bic';
+import { analyzeXsjsPerformance } from './xsjs-performance';
 
 interface JsSpan {
   readonly start: number;
@@ -403,7 +404,7 @@ function buildDbToHdbFix(
 }
 
 /**
- * Analyzes XSJS / XSJSLIB documents for syntax errors, security vulnerabilities, and XSC->XSA API issues.
+ * Analyzes XSJS / XSJSLIB documents for syntax errors, security vulnerabilities, slow database access, and XSC->XSA API issues.
  */
 export function analyzeXsjs(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const { text } = ctx;
@@ -422,6 +423,7 @@ export function analyzeXsjs(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   if (checkSyn && dialect === 'xsjs') diagnostics.push(...checkModuleSyntax(text, tokens));
   if (checkMig && dialect === 'xsjs') diagnostics.push(...checkConditionalCatches(text, tokens));
   if (checkMig) diagnostics.push(...checkBuiltinInstanceof(tokens));
+  if (opts.performance ?? true) diagnostics.push(...analyzeXsjsPerformance(text, tokens));
 
   const masked = buildMaskedJsCode(text);
 
