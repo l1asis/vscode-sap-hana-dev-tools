@@ -1,6 +1,7 @@
 /**
  * The README and the roadmap stay short (AGENTS.md §8): a limit for the words of each file, and one for the words of
- * each line. Details belong in the user guide, so a failure is fixed by moving text there and not by raising a limit.
+ * each line. Details belong in the user guide, so a failure is fixed by moving text there first. The limit of a file grows
+ * only for a new capability or plan that still does not fit.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +23,7 @@ const LIMITS: Record<string, Limits> = {
   'README.md': { total: 2500, line: 60, exempt: 'License & Legal Notice' },
   'ROADMAP.md': { total: 1000, line: 60 },
 };
-const ADVICE = 'Move details to the user guide (docs/guide/) or shorten the text, and keep the limit (AGENTS.md §8).';
+const ADVICE = 'Move details to the user guide (docs/guide/) or shorten the text. AGENTS.md §8 says when a limit may grow.';
 
 /** The parts between white space that have a letter or digit, so table borders, list marks and dashes are no words. */
 export const countWords = (text: string): number => text.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part)).length;
