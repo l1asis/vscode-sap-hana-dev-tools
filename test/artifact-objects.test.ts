@@ -328,6 +328,33 @@ test('a name that several objects have goes to each and shows each card', () => 
   assert.equal(hover.markdown.split('\n\n---\n\n').length, 2);
 });
 
+test('hover: the name of an object in its own file has the card of the index, once', () => {
+  const ws = new Workspace({
+    'db/T.hdbtable': 'COLUMN TABLE "a::T" (ID INTEGER, NAME NVARCHAR(10))',
+    'db/S.hdbsynonym': '{ "a::S": { "target": { "object": "a::T" } } }',
+    'db/m.hdbcds': 'namespace a; context m { type Unit : String(3); entity E { key id : Unit; name : String(10); qty : Integer; }; };',
+  });
+  const synonym = ws.hover('db/S.hdbsynonym: "a::|S"')!.markdown;
+  assert.equal(synonym.split('SYNONYM "a::S" FOR').length, 2, synonym);
+  assert.match(synonym, /TABLE "a::T" \(/);
+  // a user-defined type says its SQL type in the list, a primitive one only on the card of the column
+  const entity = ws.hover('db/m.hdbcds: entity |E')!.markdown;
+  assert.match(entity, /"id" Unit NOT NULL,  -- key, NVARCHAR\(3\)\n  "name" String\(10\),\n  "qty" Integer\n/);
+});
+
+test('hover: objects with the same definition in several files are one card with every path', () => {
+  const table = 'COLUMN TABLE "a::T" (ID INTEGER)';
+  const synonym = { 'db/S.hdbsynonym': '{ "a::S": { "target": { "object": "a::T" } } }' };
+  const cursor = 'db/S.hdbsynonym: "object": "a::|T"';
+  const copies = (n: number): Record<string, string> => Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i}/T.hdbtable`, table]));
+  assert.match(new Workspace({ ...synonym, ...copies(2) }).hover(cursor)!.markdown, /_Workspace table_ · `c0\/T\.hdbtable`, `c1\/T\.hdbtable`$/);
+  assert.match(new Workspace({ ...synonym, ...copies(5) }).hover(cursor)!.markdown, /, `c4\/T\.hdbtable`$/);
+  assert.match(new Workspace({ ...synonym, ...copies(7) }).hover(cursor)!.markdown, /, `c4\/T\.hdbtable` and 2 more$/);
+  // another definition keeps its own card
+  const mixed = new Workspace({ ...synonym, ...copies(2), 'x/T.hdbtable': 'COLUMN TABLE "a::T" (ID BIGINT)' }).hover(cursor)!.markdown;
+  assert.equal(mixed.split('\n\n---\n\n').length, 2);
+});
+
 test('damaged files, other languages and an empty index give nothing and do not throw', () => {
   const ws = new Workspace({
     ...TABLES,

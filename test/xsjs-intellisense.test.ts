@@ -406,6 +406,69 @@ test('xsjs hover: var / let / const keep their keyword, literal types and values
   assert.match(card('longText', 0), /^var longText: string = 'y{70,}…$/);
 });
 
+test('xsjs hover: every name of a declaration, results of calls and sums of strings', () => {
+  const code = [
+    'var c = $.db.getConnection(),',
+    "    first = 1, second = 'x',",
+    '    third;',
+    "let cmd = $.request.parameters.get('cmd'), rows = f(1, 2), last;",
+    'var user = $.session.getUsername();',
+    "var allowed = $.session.hasAppPrivilege('x');",
+    "var sql = 'SELECT ' + cmd + ' FROM t';",
+    "var long = 'SELECT ' +",
+    "  'a FROM ' + cmd;",
+    'var text = `a ${cmd}`;',
+    "var number = 'a' + first - 1;",
+    'var mixed = 1 + $.session.getUsername();',
+    "var choice = cmd ? 'a' + 1 : 2;",
+    'var before = first',
+    "  , after = 'q';",
+    "var list = [1, 2], re = /a,b/, obj = { a: 'x', b: 2 };",
+    'for (var i = 0, n = 5; i < n; i++) { f(i); }',
+  ].join('\n');
+  const card = (needle: string): string => bindingHover(code, needle, 0)!.split('\n')[1];
+  assert.equal(card('c ='), 'var c: $.db.Connection', 'a comma ends the value');
+  assert.equal(card('first ='), 'var first: number = 1');
+  assert.equal(card('second ='), "var second: string = 'x'");
+  assert.equal(card('third;'), 'var third: any');
+  assert.equal(card('cmd ='), 'let cmd: string');
+  assert.equal(card('rows ='), 'let rows: any', 'a comma in brackets separates no names');
+  assert.equal(card('last;'), 'let last: any');
+  assert.equal(card('user ='), 'var user: string');
+  assert.equal(card('allowed ='), 'var allowed: boolean');
+  assert.equal(card('sql ='), 'var sql: string');
+  assert.equal(card('long ='), 'var long: string');
+  assert.equal(card('text ='), 'var text: string');
+  assert.equal(card('after ='), "var after: string = 'q'");
+  assert.equal(card('list ='), 'var list: number[] = [1, 2]');
+  assert.equal(card('obj ='), "var obj: object = { a: 'x', b: 2 }");
+  assert.equal(card('i ='), 'var i: number = 0');
+  assert.equal(card('n ='), 'var n: number = 5');
+  // no guess: another operator, a call that is only a part of the value
+  for (const name of ['number =', 'mixed =', 'choice =', 'before =']) assert.match(card(name), /: any$/, name);
+  // a later use of a sum over two lines has no one-line form to show
+  assert.doesNotMatch(bindingHover(`${code}\nuse(long);`, 'long);')!, /Last assignment/);
+  // the methods of a connection that is not the last name of its declaration
+  assert.ok(getXsjsCompletions(`${code}\nc.`, code.length + 3).some((i) => i.label === 'prepareStatement'));
+});
+
+test('xsjs hover: no text only repeats a name or says that it is a namespace', () => {
+  const texts: string[] = [];
+  const collect = (value: unknown, key: string): void => {
+    if (!value || typeof value !== 'object') return;
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'description' && typeof v === 'string') texts.push(`${(value as { name?: string }).name ?? key}: ${v}`);
+      else collect(v, k);
+    }
+  };
+  collect(JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/specs/catalogs/xsjs-api.json'), 'utf8')), '');
+  assert.ok(texts.length > 1000);
+  assert.deepEqual(texts.filter((t) => /: (?:Namespace: |This (?:method|class|function) )/.test(t)), []);
+  const plain = (s: string): string => s.replace(/[^a-z]/gi, '').toLowerCase();
+  assert.deepEqual(texts.filter((t) => /^(\w+): (.+)$/.test(t) && plain(t.split(': ')[0]) === plain(t.slice(t.indexOf(': ')))), []);
+  assert.match(getXsjsHover('$.net.http.OK', 12)!.markdown, /\n\nValue: `200`$/);
+});
+
 test('xsjs hover: cataloged types at the declaration, last assignment above, const reassignment', () => {
   const code = [
     'var conn = $.hdb.getConnection();',

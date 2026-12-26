@@ -6,6 +6,7 @@ import { RESERVED } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { isTableAlias } from '../analyzer/query-shape';
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
+import { cdsSqlType } from '../analyzer/cds-types';
 import type { QueryCte, QuerySource, ResultColumn, ResultColumns, SystemViewReader } from '../analyzer/query-columns';
 import {
   fullNameOf,
@@ -300,12 +301,17 @@ const KIND_LABELS: Readonly<Record<IndexedObjectKind, string>> = {
   sequence: 'sequence',
 };
 
+/** The SQL type of a column whose declared type is another one: a CDS type. */
+const sqlTypeOf = (c: IndexedColumn): string => (c.sqlType && c.sqlType.toUpperCase() !== c.type.toUpperCase() ? c.sqlType : '');
+
 /** A column as a line of the list in a card. */
 export function columnLine(c: IndexedColumn, last: boolean): string {
-  const flags = [c.key ? 'key' : '', !c.key && c.notNull ? 'not null' : ''].filter(Boolean);
   const type = c.type ? ` ${c.type}` : '';
   const notNull = c.notNull ? ' NOT NULL' : '';
-  return `  ${quoteNamePart(c.name)}${type}${notNull}${last ? '' : ','}${flags.includes('key') ? '  -- key' : ''}`;
+  // the names of the primitive CDS types say enough in a list, that of a type of the application does not
+  const sqlType = cdsSqlType(c.type) === undefined ? sqlTypeOf(c) : '';
+  const notes = [c.key ? 'key' : '', sqlType].filter(Boolean).join(', ');
+  return `  ${quoteNamePart(c.name)}${type}${notNull}${last ? '' : ','}${notes ? `  -- ${notes}` : ''}`;
 }
 
 function columnBlock(index: SchemaIndex, o: IndexedObject): string {
@@ -379,8 +385,9 @@ export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: Sy
 /** The hover card of a column (§6.4). */
 export function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColumn): string {
   const flags = [c.key ? 'key' : '', c.notNull ? 'not null' : ''].filter(Boolean).join(', ');
+  const sqlType = sqlTypeOf(c);
   return [
-    `\`\`\`sql\n${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}\n\`\`\``,
+    `\`\`\`sql\n${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}${sqlType ? `  -- ${sqlType}` : ''}\n\`\`\``,
     `${flags ? `${flags} · ` : ''}_Column of ${referenceText(index, o)}_ · \`${o.path}\``,
   ].join('\n\n');
 }

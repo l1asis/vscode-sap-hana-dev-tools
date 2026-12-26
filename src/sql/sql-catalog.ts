@@ -1100,7 +1100,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "HDI",
       "CLOUD"
     ],
-    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`."
+    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`.",
+    "forms": [
+      {
+        "syntax": "GROUP BY <expression>[, <expression> ...]",
+        "description": "Forms one result row per distinct combination of the expressions.",
+        "when": [
+          "GROUP BY"
+        ]
+      },
+      {
+        "syntax": "ORDER BY <expression> [ASC | DESC][, ...]",
+        "description": "Sorts the rows.",
+        "when": [
+          "ORDER BY"
+        ]
+      },
+      {
+        "syntax": "PARTITION BY <expression>[, <expression> ...]",
+        "description": "Splits the rows of a window function into groups.",
+        "when": [
+          "OVER ( PARTITION BY",
+          "AS ( PARTITION BY"
+        ]
+      },
+      {
+        "syntax": "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }",
+        "description": "Splits the data of a table into partitions.",
+        "when": [
+          "PARTITION BY HASH/RANGE/ROUNDROBIN"
+        ]
+      },
+      {
+        "syntax": "INCREMENT BY <n>",
+        "description": "Step between two values of a sequence or an identity column.",
+        "when": [
+          "INCREMENT BY"
+        ]
+      }
+    ]
   },
   {
     "name": "CACHE",
@@ -3270,7 +3308,25 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "HDI",
       "CLOUD"
     ],
-    "description": "Branch taken when no condition before it was true."
+    "description": "Branch taken when no condition before it was true.",
+    "forms": [
+      {
+        "syntax": "ELSE <statements>",
+        "description": "Statements that run when no condition before it was true.",
+        "when": [
+          "^ ELSE"
+        ]
+      },
+      {
+        "syntax": "ELSE <value>",
+        "description": "Value of the `CASE` expression when no branch before it matched; NULL when there is no `ELSE`.",
+        "when": [
+          "THEN ... ELSE",
+          "!^ ELSE",
+          "!ELSE RETURN"
+        ]
+      }
+    ]
   },
   {
     "name": "ELSEIF",
@@ -12248,7 +12304,34 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "HDI",
       "CLOUD"
     ],
-    "description": "Introduces the result or the statements of a branch."
+    "description": "Introduces the result or the statements of a branch.",
+    "forms": [
+      {
+        "syntax": "IF <condition> THEN <statements>",
+        "description": "Introduces the statements that run when the condition is true.",
+        "when": [
+          "IF/ELSEIF ... THEN",
+          "!WHEN ... THEN"
+        ]
+      },
+      {
+        "syntax": "WHEN <condition> THEN <result>",
+        "description": "Introduces the result or the statements of a branch of `CASE`.",
+        "when": [
+          "WHEN ... THEN",
+          "!WHEN MATCHED ... THEN",
+          "!WHEN NOT MATCHED ... THEN"
+        ]
+      },
+      {
+        "syntax": "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }",
+        "description": "Introduces what `MERGE` does with the rows of the branch.",
+        "when": [
+          "WHEN MATCHED ... THEN",
+          "WHEN NOT MATCHED ... THEN"
+        ]
+      }
+    ]
   },
   {
     "name": "THREADS",
@@ -14481,7 +14564,45 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "HDI",
       "CLOUD"
     ],
-    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`."
+    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`.",
+    "forms": [
+      {
+        "syntax": "GROUP BY <expression>[, <expression> ...]",
+        "description": "Forms one result row per distinct combination of the expressions.",
+        "when": [
+          "GROUP BY"
+        ]
+      },
+      {
+        "syntax": "ORDER BY <expression> [ASC | DESC][, ...]",
+        "description": "Sorts the rows.",
+        "when": [
+          "ORDER BY"
+        ]
+      },
+      {
+        "syntax": "PARTITION BY <expression>[, <expression> ...]",
+        "description": "Splits the rows of a window function into groups.",
+        "when": [
+          "OVER ( PARTITION BY",
+          "AS ( PARTITION BY"
+        ]
+      },
+      {
+        "syntax": "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }",
+        "description": "Splits the data of a table into partitions.",
+        "when": [
+          "PARTITION BY HASH/RANGE/ROUNDROBIN"
+        ]
+      },
+      {
+        "syntax": "INCREMENT BY <n>",
+        "description": "Step between two values of a sequence or an identity column.",
+        "when": [
+          "INCREMENT BY"
+        ]
+      }
+    ]
   },
   "CACHE": {
     "name": "CACHE",
@@ -16651,7 +16772,25 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "HDI",
       "CLOUD"
     ],
-    "description": "Branch taken when no condition before it was true."
+    "description": "Branch taken when no condition before it was true.",
+    "forms": [
+      {
+        "syntax": "ELSE <statements>",
+        "description": "Statements that run when no condition before it was true.",
+        "when": [
+          "^ ELSE"
+        ]
+      },
+      {
+        "syntax": "ELSE <value>",
+        "description": "Value of the `CASE` expression when no branch before it matched; NULL when there is no `ELSE`.",
+        "when": [
+          "THEN ... ELSE",
+          "!^ ELSE",
+          "!ELSE RETURN"
+        ]
+      }
+    ]
   },
   "ELSEIF": {
     "name": "ELSEIF",
@@ -25629,7 +25768,34 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "HDI",
       "CLOUD"
     ],
-    "description": "Introduces the result or the statements of a branch."
+    "description": "Introduces the result or the statements of a branch.",
+    "forms": [
+      {
+        "syntax": "IF <condition> THEN <statements>",
+        "description": "Introduces the statements that run when the condition is true.",
+        "when": [
+          "IF/ELSEIF ... THEN",
+          "!WHEN ... THEN"
+        ]
+      },
+      {
+        "syntax": "WHEN <condition> THEN <result>",
+        "description": "Introduces the result or the statements of a branch of `CASE`.",
+        "when": [
+          "WHEN ... THEN",
+          "!WHEN MATCHED ... THEN",
+          "!WHEN NOT MATCHED ... THEN"
+        ]
+      },
+      {
+        "syntax": "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }",
+        "description": "Introduces what `MERGE` does with the rows of the branch.",
+        "when": [
+          "WHEN MATCHED ... THEN",
+          "WHEN NOT MATCHED ... THEN"
+        ]
+      }
+    ]
   },
   "THREADS": {
     "name": "THREADS",
@@ -27216,7 +27382,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the numeric argument."
+        "description": ""
       }
     ],
     "returnType": "type of <num>",
@@ -27268,7 +27434,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "datetime"
         ],
-        "description": "Specifies the date to increment."
+        "description": ""
       },
       {
         "name": "num_days",
@@ -27668,7 +27834,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "A `SUM` call; no other aggregate is supported."
       }
     ],
     "returnType": "type of <aggregate_expression>",
@@ -27808,21 +27974,21 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Table variable to read."
       },
       {
         "name": "column_name",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Column whose values become the elements."
       },
       {
         "name": "expression",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Sorts the elements."
       }
     ],
     "returnType": "ARRAY",
@@ -27901,7 +28067,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies a numeric argument."
+        "description": ""
       }
     ],
     "returnType": "DOUBLE",
@@ -27927,14 +28093,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the first numeric argument."
+        "description": ""
       },
       {
         "name": "number2",
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the second numeric argument."
+        "description": ""
       }
     ],
     "returnType": "DOUBLE",
@@ -27960,7 +28126,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the input expression."
+        "description": "Values to correlate with their earlier values."
       },
       {
         "name": "maxTimeLag",
@@ -27974,7 +28140,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "`SERIES` clause that orders the rows; the series must be equidistant."
       },
       {
         "name": "order_by_clause",
@@ -28114,14 +28280,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Input column for `VALUE`, an integer for the other settings."
       },
       {
         "name": "binning_parameter",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Exactly one of `BIN_COUNT`, `BIN_WIDTH`, `TILE_COUNT` and `STDDEV_COUNT`."
       },
       {
         "name": "window_specification",
@@ -28406,10 +28572,6 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": ""
-      },
-      {
-        "name": "num_to_set",
         "description": "How many bits to clear."
       }
     ],
@@ -28508,7 +28670,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Specifies the target data type."
+        "description": "Target data type."
       },
       {
         "name": "length",
@@ -28557,14 +28719,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Expression over the columns of the input table."
       },
       {
         "name": "data_type",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Type of the result."
       }
     ],
     "returnType": "<data_type>",
@@ -29189,7 +29351,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the first vector."
+        "description": ""
       },
       {
         "name": "vector2",
@@ -29198,7 +29360,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the second vector."
+        "description": ""
       }
     ],
     "returnType": "DOUBLE",
@@ -29259,7 +29421,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Rows where it is NULL are not counted."
       },
       {
         "name": "expression_list",
@@ -29270,7 +29432,6 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "BIGINT",
-    "returnDescription": "By input type: TINYINT -> BIGINT, SMALLINT -> BIGINT, INTEGER -> BIGINT, BIGINT -> BIGINT, DECIMAL(p,s) -> BIGINT, DECIMAL -> BIGINT, REAL -> BIGINT, DOUBLE -> BIGINT.",
     "description": "Row count; with an expression, the count of non-NULL values."
   },
   {
@@ -29375,7 +29536,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "`SERIES` clause that orders the rows; the series must be equidistant."
       },
       {
         "name": "order_by_clause",
@@ -29461,49 +29622,49 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Specifies the input data expression"
+        "description": "Values whose gaps are filled."
       },
       {
         "name": "BoundaryConditionArgument",
         "accepts": [
           "any"
         ],
-        "description": "Boundary condition of the spline."
+        "description": "Boundary condition of the spline: `SPLINE_TYPE_NATURAL` (default) or `SPLINE_TYPE_NOT_A_KNOT`."
       },
       {
         "name": "ExtrapolationModeArgument",
         "accepts": [
           "any"
         ],
-        "description": "Defines the applied extrapolation mode."
+        "description": "How leading and trailing NULLs are filled: `EXTRAPOLATION_NONE` (default), `EXTRAPOLATION_LINEAR` or `EXTRAPOLATION_CONSTANT`."
       },
       {
         "name": "Value1Argument",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Smallest result with `EXTRAPOLATION_LINEAR`; value for leading NULLs with `EXTRAPOLATION_CONSTANT`."
       },
       {
         "name": "Value2Argument",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Largest result with `EXTRAPOLATION_LINEAR`; value for trailing NULLs with `EXTRAPOLATION_CONSTANT`."
       },
       {
         "name": "series_table",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Table that defines the series."
       },
       {
         "name": "window_specification",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "OVER clause."
       },
       {
         "name": "window_order_by_clause",
@@ -30600,7 +30761,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": "Specifies a usergroup name."
+        "description": "User group whose password policy applies."
       }
     ],
     "returnType": "NVARCHAR(128)",
@@ -30903,7 +31064,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "Text to search for."
       },
       {
         "name": "score_columns",
@@ -31008,7 +31169,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Column of the grouping sets."
       }
     ],
     "returnType": "INTEGER",
@@ -31034,7 +31195,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Columns of the grouping sets, separated by commas."
       }
     ],
     "returnType": "INTEGER",
@@ -31093,7 +31254,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "binary"
         ],
-        "description": "Specifies a VARBINARY value."
+        "description": ""
       }
     ],
     "returnType": "VARBINARY",
@@ -31721,14 +31882,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result, unless it is NULL."
       },
       {
         "name": "expression2",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result when the first one is NULL."
       }
     ],
     "returnType": "type of <expression1> or <expression2>",
@@ -31836,7 +31997,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Column with a fulltext index."
       }
     ],
     "returnType": "VARCHAR",
@@ -32032,21 +32193,21 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "JSON document (string or JSON column)."
       },
       {
         "name": "json_path",
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "SQL/JSON path expression, as a string literal."
       },
       {
         "name": "n",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Length of the result."
       },
       {
         "name": "JSON_API_common_syntax",
@@ -32137,14 +32298,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Type of the result."
       },
       {
         "name": "val",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result in place of a missing value or an error."
       },
       {
         "name": "RETURNING",
@@ -32204,7 +32365,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the first vector."
+        "description": ""
       },
       {
         "name": "vector2",
@@ -32213,7 +32374,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the second vector."
+        "description": ""
       }
     ],
     "returnType": "DOUBLE",
@@ -32238,7 +32399,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the vector."
+        "description": ""
       }
     ],
     "returnType": "DOUBLE",
@@ -32263,7 +32424,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the vector."
+        "description": ""
       }
     ],
     "returnType": "type of <vector>",
@@ -32318,7 +32479,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result when the row is outside the partition; NULL when left out."
       },
       {
         "name": "window_specification",
@@ -32350,7 +32511,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Column with a fulltext index."
       }
     ],
     "returnType": "NVARCHAR",
@@ -32483,7 +32644,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result when the row is outside the partition; NULL when left out."
       },
       {
         "name": "window_specification",
@@ -32615,28 +32776,28 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Extrapolation mode for leading and trailing NULLs."
+        "description": "How leading and trailing NULLs are filled: `EXTRAPOLATION_NONE` (default), `EXTRAPOLATION_LINEAR` or `EXTRAPOLATION_CONSTANT`."
       },
       {
         "name": "Value1Argument",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Smallest result with `EXTRAPOLATION_LINEAR`; value for leading NULLs with `EXTRAPOLATION_CONSTANT`."
       },
       {
         "name": "Value2Argument",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Largest result with `EXTRAPOLATION_LINEAR`; value for trailing NULLs with `EXTRAPOLATION_CONSTANT`."
       },
       {
         "name": "window_partition_by_clause",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "PARTITION BY clause."
       },
       {
         "name": "window_order_by_clause",
@@ -32753,28 +32914,28 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "String to search in."
       },
       {
         "name": "needle",
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "String to search for."
       },
       {
         "name": "start_position",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Character to start at; a negative value searches backwards from the end."
       },
       {
         "name": "occurrences",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Which match to return; 1 when left out."
       }
     ],
     "returnType": "INTEGER",
@@ -32974,7 +33135,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "Set of characters to remove, not a string to search for; spaces when left out."
       }
     ],
     "returnType": "type of <string>",
@@ -33014,14 +33175,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result for the search value before it."
       },
       {
         "name": "default_result",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result when no search value matches; NULL when left out."
       }
     ],
     "returnType": "type of <result>",
@@ -33755,14 +33916,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Result, unless both are equal."
       },
       {
         "name": "expression2",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Value that gives NULL."
       }
     ],
     "returnType": "type of <expression1>, or INTEGER for TINYINT and SMALLINT",
@@ -34048,14 +34209,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Percentile as a number from 0 to 1."
       },
       {
         "name": "expression",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Values to rank."
       },
       {
         "name": "window_specification",
@@ -34088,14 +34249,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Percentile as a number from 0 to 1."
       },
       {
         "name": "expression",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Values to rank."
       },
       {
         "name": "window_specification",
@@ -34220,7 +34381,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "First month of the year; January when left out."
       }
     ],
     "returnType": "NVARCHAR",
@@ -34280,28 +34441,28 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Fraction of the rows when all three sizes are below 1, else a number of rows."
       },
       {
         "name": "validation_set_size",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "As the training set size."
       },
       {
         "name": "test_set_size",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "As the training set size."
       },
       {
         "name": "seed",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Above 0, together with an ORDER BY, gives the same partitions on each run."
       },
       {
         "name": "window_specification",
@@ -34878,7 +35039,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "Set of characters to remove, not a string to search for; spaces when left out."
       }
     ],
     "returnType": "type of <string>",
@@ -34905,7 +35066,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "Text to search for."
       },
       {
         "name": "score_columns",
@@ -35505,7 +35666,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the element number."
+        "description": "Position of the period, counted from 1."
       },
       {
         "name": "increment_by",
@@ -35520,7 +35681,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "numeric",
           "datetime"
         ],
-        "description": "Specifies the minimum value."
+        "description": "Start of the range of the series."
       },
       {
         "name": "max_value",
@@ -35528,7 +35689,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "numeric",
           "datetime"
         ],
-        "description": "Specifies the maximum value."
+        "description": "End of the range of the series."
       }
     ],
     "returnType": "type of <min_value>",
@@ -35554,28 +35715,28 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": "Filter settings as named arguments; VALUE (the input column) is required."
+        "description": "Setting: `VALUE` (the input column, required), `METHOD_NAME`, `ALPHA` or `BETA`."
       },
       {
         "name": "expression",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Value of the setting; for `METHOD_NAME`, `SINGLESMOOTH` or `DOUBLESMOOTH`."
       },
       {
         "name": "series_definition",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "`SERIES` clause that defines the series."
       },
       {
         "name": "series_reference",
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Table that defines the series."
       },
       {
         "name": "window_partition_by_clause",
@@ -36101,7 +36262,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Name of the variable, such as `'APPLICATIONUSER'`."
       }
     ],
     "returnType": "NVARCHAR",
@@ -40615,7 +40776,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Target encoding, such as `'UTF-16BE'`."
       }
     ],
     "returnType": "VARBINARY",
@@ -40715,7 +40876,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the substring length."
+        "description": "Number of characters; the rest of the string when left out."
       }
     ],
     "returnType": "type of <string>",
@@ -40821,28 +40982,28 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "String to search in."
       },
       {
         "name": "start_position",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Character to start at, counted from 1."
       },
       {
         "name": "regex_occurrence",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Which match to return; 1 when left out."
       },
       {
         "name": "regex_capture_group",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Capture group to return in place of the whole match."
       }
     ],
     "returnType": "NVARCHAR",
@@ -40884,7 +41045,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": "Specifies the substring length."
+        "description": "Number of characters; the rest of the string when left out."
       }
     ],
     "returnType": "type of <string>",
@@ -40924,28 +41085,28 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "String to search in."
       },
       {
         "name": "start_position",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Character to start at, counted from 1."
       },
       {
         "name": "regex_occurrence",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Which match to return; 1 when left out."
       },
       {
         "name": "regex_capture_group",
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Capture group to return in place of the whole match."
       }
     ],
     "returnType": "NVARCHAR",
@@ -40970,7 +41131,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the vector."
+        "description": ""
       },
       {
         "name": "start_position",
@@ -40984,11 +41145,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": ""
-      },
-      {
-        "name": "vector_dimension",
-        "description": "Specifies the subvector dimension."
+        "description": "Dimension of the result."
       }
     ],
     "returnType": "type of <vector>",
@@ -41570,7 +41727,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "REAL_VECTOR",
           "HALF_VECTOR"
         ],
-        "description": "Specifies the vector to convert."
+        "description": ""
       }
     ],
     "returnType": "REAL ARRAY",
@@ -41766,7 +41923,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Pattern of the input, such as `'YYYY-MM-DD'`."
       }
     ],
     "returnType": "DATE",
@@ -41890,7 +42047,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "numeric"
         ],
-        "description": ""
+        "description": "Length of the result; a constant, no variable."
       }
     ],
     "returnType": "FIXEDCHAR",
@@ -42174,7 +42331,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Pattern of the input, such as `'YYYY-MM-DD HH24:MI:SS'`."
       }
     ],
     "returnType": "SECONDDATE",
@@ -42259,7 +42416,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Pattern of the input, such as `'HH24:MI:SS'`."
       }
     ],
     "returnType": "TIME",
@@ -42292,7 +42449,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "any"
         ],
-        "description": ""
+        "description": "Pattern of the input, such as `'YYYY-MM-DD HH24:MI:SS'`."
       }
     ],
     "returnType": "TIMESTAMP",
@@ -42893,14 +43050,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "Schema of the embedding service's remote source."
       },
       {
         "name": "remote_source",
         "accepts": [
           "character"
         ],
-        "description": ""
+        "description": "Remote source for the embedding service."
       },
       {
         "name": "options",
@@ -42912,14 +43069,6 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "text_type",
         "description": "The type of the text."
-      },
-      {
-        "name": "remote_source_schema_name",
-        "description": "Schema of the embedding service's remote source."
-      },
-      {
-        "name": "remote_source_name",
-        "description": "Remote source for the embedding service."
       }
     ],
     "returnType": "REAL_VECTOR",
@@ -43161,7 +43310,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "DATE",
           "character"
         ],
-        "description": "Specifies the start date."
+        "description": ""
       },
       {
         "name": "end_date",
@@ -43169,7 +43318,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
           "DATE",
           "character"
         ],
-        "description": "Specifies the end date."
+        "description": ""
       },
       {
         "name": "source_schema",
@@ -43301,11 +43450,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "XML_namespace",
-        "description": "Specifies the XML namespace."
+        "description": "Address of a namespace and the alias that the XPaths use for it."
       },
       {
         "name": "default_namespace",
-        "description": "Specifies the default namespace."
+        "description": "Namespace of names without an alias."
       },
       {
         "name": "row_pattern",
@@ -43314,10 +43463,6 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "XML_argument",
         "description": "XML input: a string constant or a column."
-      },
-      {
-        "name": "str_const",
-        "description": ""
       },
       {
         "name": "str_const",
@@ -43333,7 +43478,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       },
       {
         "name": "column_name",
-        "description": "Specifies the column name."
+        "description": "Name of the result column."
       },
       {
         "name": "column_type",

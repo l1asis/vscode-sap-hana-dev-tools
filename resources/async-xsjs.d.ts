@@ -125,7 +125,7 @@ declare namespace $ {
       value: string;
     }
   }
-  /** Namespace for HANA database access */
+  /** Database connections and prepared statements; superseded by `$.hdb`. */
   export namespace db {
     export interface configurationObject {
       /** SQL connection configuration (.xssqlcc) to connect with. */
@@ -399,7 +399,6 @@ declare namespace $ {
        */
       getParameterMode(index: number): number;
       /**
-       * Parameter name.
        * @param columnIndex 1-based parameter index.
        */
       getParameterName(columnIndex: number): string;
@@ -707,7 +706,6 @@ declare namespace $ {
        */
       getColumnLabel(columnIndex: number): string;
       /**
-       * Column name.
        * @param columnIndex 1-based column index.
        */
       getColumnName(columnIndex: number): string;
@@ -762,10 +760,7 @@ declare namespace $ {
     /** Metadata of one result set column. */
     export class ColumnMetadata {
       constructor();
-      /**
-       * Catalog name.
-       * [XSA] Not supported in XS Advanced (@sap/xsjs).
-       */
+      /** [XSA] Not supported in XS Advanced (@sap/xsjs). */
       catalogName: string;
       /**
        * Display width.
@@ -789,7 +784,6 @@ declare namespace $ {
       tableName: string;
       /** Returns the column's type. */
       type: $.hdb.types;
-      /** Type name. */
       typeName: string;
     }
     /** HANA database connection. */
@@ -869,7 +863,7 @@ declare namespace $ {
       code: number;
     }
   }
-  /** Namespace: jobs */
+  /** Scheduled jobs, their schedules and their logs. */
   export namespace jobs {
     /**
      * A scheduled XS job defined in an .xsjob file.
@@ -926,13 +920,10 @@ declare namespace $ {
         started_at: Date;
         /** Run end time. */
         finished_at: Date;
-        /** Hostname. */
         host: string;
-        /** Port. */
         port: string;
         /** Action the run executed. */
         action: string;
-        /** Username. */
         user: string;
         /** Locale of the run. */
         locale: string;
@@ -953,15 +944,9 @@ declare namespace $ {
       xscron: string;
       /** Log entries of the schedule. */
       logs: $.jobs.JobLog;
-      /**
-       * Adds a schedule to the job.
-       * @param parameters parameter object
-       */
+      /** Adds a schedule to the job. */
       add(parameters: $.jobs.JobSchedules.AddParameters): Promise<number>;
-      /**
-       * Deletes a schedule from the job.
-       * @param parameters parameter object
-       */
+      /** Deletes a schedule from the job. */
       delete(parameters: $.jobs.JobSchedules.DeleteParameters): Promise<boolean>;
       /**
        * Deletes the job's schedules, optionally filtered.
@@ -995,7 +980,7 @@ declare namespace $ {
       }
     }
   }
-  /** Namespace: network */
+  /** Outbound HTTP requests, mail and SMTP connections. */
   export namespace net {
     export type http = number;
     /**
@@ -1008,9 +993,7 @@ declare namespace $ {
        * @param objectName Destination file name.
        */
       constructor(package_: string, objectName: string);
-      /** Host name. */
       readonly host: string;
-      /** Port number. */
       readonly port: number;
     }
     /**
@@ -1051,7 +1034,7 @@ declare namespace $ {
         alternativeContentType: string;
         /** Content-ID of an inline part. */
         contentId: string;
-        /** Content type. */
+        /** MIME type, such as `'application/json'`. */
         contentType: string;
         /** Content of an attachment or inline part. */
         data: string | ArrayBuffer;
@@ -1084,12 +1067,12 @@ declare namespace $ {
       /** True after close(). */
       isClosed(): boolean;
       /**
-       * Sends email(s)
+       * Sends a mail over the connection.
        * @param Mail Mail to send.
        */
       send(Mail: $.net.Mail): Promise<Record<string, any>>;
     }
-    /** Namespace: http */
+    /** HTTP client, destinations, methods and status codes. */
     export namespace http {
       /** HTTP Method OPTIONS */
       export const OPTIONS: number;
@@ -1189,7 +1172,7 @@ declare namespace $ {
         setTimeout(timeout: number): void;
         /**
          * Sets the default trust store for HTTPS requests sent to a URL.
-         * @param trustStore name
+         * @param trustStore Name of the trust store.
          */
         setTrustStore(trustStore: string): void;
       }
@@ -1202,9 +1185,8 @@ declare namespace $ {
         constructor();
         /** Request body, or undefined when there is none. Set only on $.request. */
         body: $.web.Body | undefined;
-        /** Content type. */
+        /** MIME type, such as `'application/json'`. */
         contentType: string;
-        /** Cookies. */
         cookies: $.web.TupelList;
         /** Child entities (multipart parts). */
         entities: $.web.EntityList;
@@ -1229,7 +1211,7 @@ declare namespace $ {
       }
     }
   }
-  /** Namespace: security */
+  /** Secure store, virus scan, certificate names and hashes. */
   export namespace security {
     /** Virus scan through an external engine over the NW-VSI 2.00 interface; needs a Virus Scan Adapter on the host (SAP Notes 2081108, 1883424, 1494278). */
     export class AntiVirus {
@@ -1252,35 +1234,17 @@ declare namespace $ {
        * @param secureStoreFile Path of the .xssecurestore file.
        */
       constructor(secureStoreFile: string);
-      /**
-       * Reads a value shared by all users of the application.
-       * @param parameters parameter object
-       */
+      /** Reads a value shared by all users of the application. */
       read(parameters: $.security.Store.ReadParameters): Promise<string>;
-      /**
-       * Reads a value private to the current user.
-       * @param parameters parameter object
-       */
+      /** Reads a value private to the current user. */
       readForUser(parameters: $.security.Store.ReadParameters): Promise<string>;
-      /**
-       * Deletes a shared value.
-       * @param parameters parameter object
-       */
+      /** Deletes a shared value. */
       remove(parameters: $.security.Store.DeletionParameters): Promise<void>;
-      /**
-       * Deletes a value private to the current user.
-       * @param parameters parameter object
-       */
+      /** Deletes a value private to the current user. */
       removeForUser(parameters: $.security.Store.DeletionParameters): Promise<void>;
-      /**
-       * Stores a value shared by all users of the application.
-       * @param parameters parameter object
-       */
+      /** Stores a value shared by all users of the application. */
       store(parameters: $.security.Store.WriteParameters): Promise<void>;
-      /**
-       * Stores a value only the current user can decrypt.
-       * @param parameters parameter object
-       */
+      /** Stores a value only the current user can decrypt. */
       storeForUser(parameters: $.security.Store.WriteParameters): Promise<void>;
     }
     export namespace Store {
@@ -1299,7 +1263,7 @@ declare namespace $ {
         value: string;
       }
     }
-    /** Namespace: crypto */
+    /** MD5, SHA-1 and SHA-256 hashes, also with a key (HMAC). */
     export namespace crypto {
       /**
        * MD5 hash, or HMAC-MD5 when a key is given.
@@ -1436,7 +1400,6 @@ declare namespace $ {
           token: string;
           /** Normalized text of the token. */
           normalizedToken: string;
-          /** Part of speech. */
           partOfSpeech: string;
           /** Offset of the token. */
           offset: number;
@@ -1529,7 +1492,6 @@ declare namespace $ {
         }
         /** One term returned by a text mining method. */
         export interface TermResult {
-          /** The term. */
           term: string;
           /** Term with case, whitespace and accents normalized. */
           termNormalized: string;
@@ -1555,27 +1517,15 @@ declare namespace $ {
       }
     }
   }
-  /** Namespace: trace */
+  /** Messages in the trace files, by severity. */
   export namespace trace {
-    /**
-     * Writes a debug entry to the application trace.
-     * @param message Trace message.
-     */
+    /** Writes a debug entry to the application trace. */
     export function debug(message: string): void;
-    /**
-     * Writes an error entry to the application trace.
-     * @param message Trace message.
-     */
+    /** Writes an error entry to the application trace. */
     export function error(message: string): void;
-    /**
-     * Writes a fatal entry to the application trace.
-     * @param message Trace message.
-     */
+    /** Writes a fatal entry to the application trace. */
     export function fatal(message: string): void;
-    /**
-     * Writes an info entry to the application trace.
-     * @param message Trace message.
-     */
+    /** Writes an info entry to the application trace. */
     export function info(message: string): void;
     /** True when debug entries reach the application trace. */
     export function isDebugEnabled(): boolean;
@@ -1587,13 +1537,10 @@ declare namespace $ {
     export function isInfoEnabled(): boolean;
     /** True when warning entries reach the application trace. */
     export function isWarningEnabled(): boolean;
-    /**
-     * Writes a warning entry to the application trace.
-     * @param message Trace message.
-     */
+    /** Writes a warning entry to the application trace. */
     export function warning(message: string): void;
   }
-  /** Namespace: util */
+  /** UUIDs, XML parsing, ZIP archives, compression and encodings. */
   export namespace util {
     /** Creates a unique guid */
     export function createUuid(): string;
@@ -1686,12 +1633,12 @@ declare namespace $ {
        */
       xmlDeclHandler: (...args: any[]) => any;
       /**
-       * This method parses the xmlString.
+       * Parses an XML string.
        * @param xml data that should be parsed
        */
       parse(xml: string): void;
       /**
-       * This method parses the xmlArrayBuffer.
+       * Parses the XML in an `ArrayBuffer`.
        * @param xml data that should be parsed
        * @param encoding UTF-8 (default), UTF-16 or US-ASCII.
        */
@@ -1702,7 +1649,7 @@ declare namespace $ {
        * @param encoding UTF-8 (default), UTF-16 or US-ASCII.
        */
       parse(xml: $.web.Body, encoding?: string): void;
-      /** This method resets the parser. */
+      /** Resets the parser. */
       reset(): void;
       /**
        * Continues a parser stopped with stop(true); do not call it from a callback.
@@ -1738,7 +1685,7 @@ declare namespace $ {
       /** Archive as an ArrayBuffer. */
       asArrayBuffer(): Promise<ArrayBuffer>;
     }
-    /** Namespace: codec */
+    /** Base64 and hexadecimal encoding. */
     export namespace codec {
       /**
        * Decodes Base64 data
@@ -1761,7 +1708,7 @@ declare namespace $ {
        */
       export function encodeHex(data: string | ArrayBuffer): string;
     }
-    /** Namespace: compression */
+    /** Gzip compression. */
     export namespace compression {
       /**
        * Decompresses gzip data.
@@ -1776,7 +1723,7 @@ declare namespace $ {
        */
       export function gzip(source: ArrayBuffer | string | $.web.Body): ArrayBuffer;
     }
-    /** Namespace: sql */
+    /** Check of parameters that go into the text of an SQL statement. */
     export namespace sql {
       /**
        * True when an unquoted SQL parameter holds nothing (such as comment markers) that could break out of it. For quoted values, double the quote characters instead.
@@ -1785,7 +1732,7 @@ declare namespace $ {
       export function isValidParam(parameter: string): boolean;
     }
   }
-  /** Namespace: web */
+  /** Types of `$.request` and `$.response` and of the parts of a multipart body. */
   export namespace web {
     /** Body of an HTTP entity. */
     export class Body {
@@ -1843,7 +1790,7 @@ declare namespace $ {
       constructor();
       /** Request body, or undefined when there is none. Set only on $.request. */
       body: $.web.Body | undefined;
-      /** Content type. */
+      /** MIME type, such as `'application/json'`. */
       contentType: string;
       /** Child entities (multipart parts). */
       entities: $.web.EntityList;
@@ -1863,7 +1810,7 @@ declare namespace $ {
       constructor();
       /** Response body, or undefined when there is none; not set on $.response. */
       body: $.web.Body | undefined;
-      /** Content type. */
+      /** MIME type, such as `'application/json'`. */
       contentType: string;
       /** Child entities (multipart parts). */
       entities: $.web.EntityList;
@@ -1876,14 +1823,13 @@ declare namespace $ {
        */
       setBody(body: any | ArrayBuffer | $.web.WebResponse | $.web.WebEntityResponse, index?: number): Promise<void>;
     }
-    /** $.web.WebRequest */
+    /** Request that the service answers. */
     export class WebRequest extends $.web.WebEntityRequest {
       constructor();
       /** Request body, or undefined when there is none. Set only on $.request. */
       body: $.web.Body | undefined;
-      /** Content type. */
+      /** MIME type, such as `'application/json'`. */
       contentType: string;
-      /** Cookies. */
       cookies: $.web.TupelList;
       /** Child entities (multipart parts). */
       entities: $.web.EntityList;
@@ -1909,16 +1855,15 @@ declare namespace $ {
        */
       setBody(body: any | ArrayBuffer, index?: number): Promise<void>;
     }
-    /** $.web.WebResponse */
+    /** Response of the service. */
     export class WebResponse extends $.web.WebEntityResponse {
       constructor();
       /** Response body, or undefined when there is none; not set on $.response. */
       body: $.web.Body | undefined;
       /** Cache-Control header. */
       cacheControl: string;
-      /** Content type. */
+      /** MIME type, such as `'application/json'`. */
       contentType: string;
-      /** Cookies. */
       cookies: $.web.TupelList;
       /** Child entities (multipart parts). */
       entities: $.web.EntityList;
@@ -2010,7 +1955,6 @@ declare namespace jasmine {
   export { _any as any };
   /** Tracks call history and arguments on a Jasmine Spy (accessed via spy.calls). */
   export class CallTracker {
-    /** CallTracker */
     constructor();
     /**
      * Returns context and arguments passed across all calls to this spy.
@@ -2037,7 +1981,6 @@ declare namespace jasmine {
   }
   /** Jasmine matcher chain returned by expect(actual). */
   export class Expectation {
-    /** Expectation */
     constructor();
     /** Inverts all matchers in the expectation chain. */
     readonly not: jasmine.Expectation;
@@ -2119,7 +2062,6 @@ declare namespace jasmine {
   }
   /** A Jasmine test specification returned by it() / xit(). */
   export class Spec {
-    /** Spec */
     constructor();
     /**
      * Adds one or more profile tags to the spec.
@@ -2131,7 +2073,6 @@ declare namespace jasmine {
   }
   /** Jasmine test double for stubs, spies, and mocks. */
   export class Spy {
-    /** Spy */
     constructor();
     /** Execution strategy controller (since 1.9.0) */
     and: jasmine.SpyStrategy;
@@ -2178,7 +2119,6 @@ declare namespace jasmine {
   }
   /** Controls invocation behavior of a Jasmine Spy via spy.and.* */
   export class SpyStrategy {
-    /** SpyStrategy */
     constructor();
     /**
      * Delegates spy invocations to an alternate implementation function.
@@ -2202,7 +2142,6 @@ declare namespace jasmine {
   }
   /** A Jasmine test suite returned by describe() / xdescribe(). */
   export class Suite {
-    /** Suite */
     constructor();
     /**
      * Adds one or more profile tags to every spec in the suite and its nested sub-suites.
@@ -2377,7 +2316,6 @@ declare namespace sap {
                * @param dateFormat Date format pattern
                */
               setFormat(dateFormat: string): void;
-              /** Returns the formatted date string for today. */
               toString(): string;
             }
           }
@@ -2442,7 +2380,6 @@ declare namespace sap {
             export function isTableDataSet(obj: any): boolean;
             /** In-memory tabular dataset container for XSUnit database assertions. */
             export class TableDataSet {
-              /** TableDataSet */
               constructor();
               /**
                * Removes a column by case-sensitive name.
@@ -2474,10 +2411,7 @@ declare namespace sap {
                * @param connection Database connection
                */
               constructor(connection: $.db.Connection | $.hdb.Connection);
-              /**
-               * Truncates the specified test table in the current user schema.
-               * @param testTableName Test table name
-               */
+              /** Truncates the specified test table in the current user schema. */
               clearTableInUserSchema(testTableName: string): void;
               /**
                * Creates a test table copy of an existing table in the user schema.
@@ -2686,7 +2620,6 @@ declare namespace sap {
             }
             /** Fluent SQL expression builder used inside XSDS Query $where, $addFields, and $order. */
             export class Expr {
-              /** Expr */
               constructor();
               /**
                * SQL logical AND
@@ -2783,13 +2716,12 @@ declare namespace sap {
               $times(expr: any): sap.hana.xs.libs.dbutils.xsds.Expr;
               /**
                * SQL NOT LIKE predicate
-               * @param pattern Pattern
+               * @param pattern LIKE pattern
                */
               $unlike(pattern: any): sap.hana.xs.libs.dbutils.xsds.Expr;
             }
             /** Immutable fluent SQL query builder for XSDS entities. */
             export class Query {
-              /** Query */
               constructor();
               /**
                * Returns a new Query adding calculated projection fields.
@@ -2836,7 +2768,6 @@ declare namespace sap {
             }
             /** Predefined column-to-field renaming functions for XSDS entity imports. */
             export class Rename {
-              /** Rename */
               constructor();
               /**
                * Converts a database column name to CamelCase.
@@ -2866,7 +2797,6 @@ declare namespace sap {
             }
             /** Static transaction and connection control API for XSDS operations. */
             export class Transaction {
-              /** Transaction */
               constructor();
               /** Explicitly commits the current XSDS database transaction. */
               static $commit(): void;
