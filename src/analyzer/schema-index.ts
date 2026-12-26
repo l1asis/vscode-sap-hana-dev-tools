@@ -90,6 +90,8 @@ export interface IndexedColumn {
   readonly hidden?: true;
   /** A column of a SQL table or CDS entity that the database fills: `GENERATED ...` or an expression (§2.1, §2.4). */
   readonly generated?: true;
+  /** What the file says about the column, on one line (§2.17); {@link SchemaIndex.commentOf} reads the other places too. */
+  readonly comment?: string;
   /** The name in the file; absent when the column comes from a string. */
   readonly nameStart?: number;
   readonly nameEnd?: number;
@@ -263,6 +265,10 @@ export interface IndexedObject {
   /** After the last `::`, normalized. */
   readonly name: string;
   readonly schema: string | null;
+  /** What the file says about a table, view or table type, on one line (§2.17). */
+  readonly comment?: string;
+  /** SQL and CDS views: the comments of columns, by name; the columns may come from a `*` (§2.17). */
+  readonly columnComments?: ReadonlyMap<string, string>;
   readonly columns?: readonly IndexedColumn[];
   /**
    * The query of a view. Only in what a file contributes: the index gives its views with the types and columns that the
@@ -360,6 +366,14 @@ export interface ExternalUniqueKey {
   readonly root: string;
 }
 
+/** What a `COMMENT ON` of a script says about a table or view that the script does not create, or about its column (§2.17). */
+export interface ExternalComment {
+  readonly object: ObjectReference;
+  readonly column?: string;
+  readonly text: string;
+  readonly root: string;
+}
+
 /** A data file of `.hdbtabledata` imports (§2.13): no object, the facts that the table data checks read. */
 export interface IndexedDataFile {
   readonly file: string;
@@ -405,6 +419,8 @@ export interface FileSchemaContent {
   readonly changed?: readonly string[];
   /** The names, with their namespace, of the tables to which a script adds a key that the index does not give them (§2.10). */
   readonly keyed?: readonly string[];
+  /** The comments that a script gives to the tables and views of other files (§2.17). */
+  readonly comments?: readonly ExternalComment[];
   /** A namespace the file declares for its own folder (§3.2 package of a file). */
   readonly declaredNamespace?: string;
   /** What the index keeps of a data file (§2.13). */
@@ -577,6 +593,8 @@ export class SchemaIndex {
     unique?: Map<IndexedObject, (readonly string[])[]>;
     /** The names of the tables to which a script adds a key that the index does not give them. */
     keyed?: ReadonlySet<string>;
+    /** The comments that the scripts give to objects of other files; that of the object itself has the key `''`. */
+    comments?: Map<IndexedObject, Map<string, string>>;
   } | null = null;
   private systemViews: SystemViewReader | undefined;
   private cdsTable: CdsTypeTable | null = null;
@@ -927,6 +945,32 @@ export class SchemaIndex {
     if (o.kind !== 'function' || o.columns || !o.returnTableType) return o;
     const type = this.resolve(o.returnTableType);
     return type?.complete ? type.object : o;
+  }
+
+  /**
+   * What the files say about the object `o` or its column `column` (§2.17): the file of the object, else a `COMMENT ON` in
+   * a script. A view column does not have the comment of the column it reads.
+   */
+  commentOf(o: IndexedObject, column?: IndexedColumn): string | undefined {
+    const own = column ? (column.comment ?? o.columnComments?.get(column.name)) : o.comment;
+    return own ?? this.externalComments().get(o)?.get(column?.name ?? '');
+  }
+
+  private externalComments(): Map<IndexedObject, Map<string, string>> {
+    const cache = this.build();
+    if (!cache.comments) {
+      cache.comments = new Map();
+      for (const { content } of this.entries()) {
+        for (const { object, column = '', text, root } of content.comments ?? []) {
+          const found = this.lookup(object).filter((o) => o.kind === 'table' || o.kind === 'view');
+          for (const o of nearest(found, { file: '', root })) {
+            const comments = cache.comments.get(o) ?? new Map<string, string>();
+            if (!comments.has(column)) cache.comments.set(o, comments.set(column, text));
+          }
+        }
+      }
+    }
+    return cache.comments;
   }
 
   /** Every object, in file order. */

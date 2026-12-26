@@ -71,6 +71,12 @@ const ownSteps = (definition: CdsDefinition, name: string, within = ''): ColumnO
 export const isCdsType = (d: CdsDefinition): d is IndexedCdsType => !('kind' in d);
 const isType = isCdsType;
 
+/** The comment of a column that stands for the element `n` inside `c`: that of `n`, else that of `c` (§2.17). */
+const innerComment = (c: IndexedColumn, n: IndexedColumn): Pick<IndexedColumn, 'comment'> => {
+  const comment = n.comment ?? c.comment;
+  return comment === undefined ? {} : { comment };
+};
+
 function without(c: IndexedColumn): IndexedColumn {
   const { typeRef: _, ...rest } = c;
   return rest;
@@ -285,7 +291,7 @@ export class CdsTypeTable {
           continue;
         }
         for (const n of key.columns) {
-          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull, nameStart: c.nameStart, nameEnd: c.nameEnd }, (of) => [...ownSteps(at, c.name, within), ...of]));
+          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull, ...innerComment(c, n), nameStart: c.nameStart, nameEnd: c.nameEnd }, (of) => [...ownSteps(at, c.name, within), ...of]));
         }
         continue;
       }
@@ -296,7 +302,7 @@ export class CdsTypeTable {
         if (!type.complete) complete = false;
         if (!type.ordered) ordered = false;
         for (const n of type.columns) {
-          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull || n.notNull, nameStart: c.nameStart, nameEnd: c.nameEnd }, (of) => [...ownSteps(at, c.name, within), ...of]));
+          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull || n.notNull, ...innerComment(c, n), nameStart: c.nameStart, nameEnd: c.nameEnd }, (of) => [...ownSteps(at, c.name, within), ...of]));
         }
       }
     }

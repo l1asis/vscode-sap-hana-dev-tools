@@ -5,7 +5,7 @@
 import { OUTPUT_GROUPS } from './calculationview-columns';
 import { columnObjectNameOf } from './calculationview-model';
 import { readModeledView } from './modeled-view-model';
-import { dimensionFields, inputParametersOf, keptType, sourceRelations, typeOf } from './schema-calculationview';
+import { describedBy, dimensionFields, inputParametersOf, keptType, sourceRelations, typeOf } from './schema-calculationview';
 import { baseNameOf, REPOSITORY_SCHEMA, type ColumnTypeSource, type IndexedColumn, type IndexedObject, type ObjectReference } from './schema-index';
 import type { XmlElementNode } from './xml-parser';
 
@@ -62,6 +62,7 @@ export function modeledView(text: string, base: Pick<IndexedObject, 'file' | 'ro
         ...(source ? { typeSources: [source] } : {}),
         key: false,
         notNull: false,
+        ...describedBy(node, name.value),
         nameStart: name.valueStart + 1,
         nameEnd: name.valueEnd - 1,
       });
@@ -78,6 +79,7 @@ export function modeledView(text: string, base: Pick<IndexedObject, 'file' | 'ro
     namespace: null,
     name: baseNameOf(base.path),
     schema: REPOSITORY_SCHEMA,
+    ...describedBy(root, baseNameOf(base.path)),
     ...(body ? { columns, columnsComplete: complete, columnsOrdered: false, columnsRevisable: true } : {}),
     ...dimensionFields(sharedDimensions),
     ...(inputParameters.length > 0 ? { inputParameters } : {}),

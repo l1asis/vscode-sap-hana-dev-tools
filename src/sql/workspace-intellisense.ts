@@ -38,6 +38,7 @@ import {
   visibleSources,
   type VisibleSource,
 } from './column-scope';
+import { plainText, shortComment } from './card-text';
 import { inputParameterAt, inputParameterBlock, inputParameterHover } from './input-parameters';
 import { conditionsBetween, joinAt, relatedObjects, type JoinCondition, type JoinPlace } from './join-conditions';
 
@@ -305,19 +306,20 @@ const KIND_LABELS: Readonly<Record<IndexedObjectKind, string>> = {
 const sqlTypeOf = (c: IndexedColumn): string => (c.sqlType && c.sqlType.toUpperCase() !== c.type.toUpperCase() ? c.sqlType : '');
 
 /** A column as a line of the list in a card. */
-export function columnLine(c: IndexedColumn, last: boolean): string {
+export function columnLine(c: IndexedColumn, last: boolean, comment?: string): string {
   const type = c.type ? ` ${c.type}` : '';
   const notNull = c.notNull ? ' NOT NULL' : '';
   // the names of the primitive CDS types say enough in a list, that of a type of the application does not
   const sqlType = cdsSqlType(c.type) === undefined ? sqlTypeOf(c) : '';
-  const notes = [c.key ? 'key' : '', sqlType].filter(Boolean).join(', ');
+  const facts = [c.key ? 'key' : '', sqlType].filter(Boolean).join(', ');
+  const notes = [facts, comment === undefined ? '' : shortComment(comment)].filter(Boolean).join(' · ');
   return `  ${quoteNamePart(c.name)}${type}${notNull}${last ? '' : ','}${notes ? `  -- ${notes}` : ''}`;
 }
 
 function columnBlock(index: SchemaIndex, o: IndexedObject): string {
   const cols = o.columns ?? [];
   const complete = index.hasAllColumns(o);
-  const lines = cols.map((c, i) => columnLine(c, i === cols.length - 1 && complete));
+  const lines = cols.map((c, i) => columnLine(c, i === cols.length - 1 && complete, index.commentOf(o, c)));
   if (!complete) lines.push('  -- more columns not listed');
   return lines.join('\n');
 }
@@ -370,7 +372,8 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
 /** The hover card of an object (§6.4). */
 export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: SystemViewReader): string {
   const parameters = inputParameterBlock(o);
-  const parts = [`\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, ...(parameters ? [parameters] : []), `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
+  const comment = index.commentOf(o);
+  const parts = [...(comment === undefined ? [] : [plainText(comment)]), `\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, ...(parameters ? [parameters] : []), `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
   if (o.kind === 'synonym') {
     const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
     if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object, systemView));
@@ -386,8 +389,10 @@ export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: Sy
 export function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColumn): string {
   const flags = [c.key ? 'key' : '', c.notNull ? 'not null' : ''].filter(Boolean).join(', ');
   const sqlType = sqlTypeOf(c);
+  const comment = index.commentOf(o, c);
   return [
     `\`\`\`sql\n${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}${sqlType ? `  -- ${sqlType}` : ''}\n\`\`\``,
+    ...(comment === undefined ? [] : [plainText(comment)]),
     `${flags ? `${flags} · ` : ''}_Column of ${referenceText(index, o)}_ · \`${o.path}\``,
   ].join('\n\n');
 }

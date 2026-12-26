@@ -10,6 +10,7 @@ import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
 import { indexFrom } from '../formatter/token-search';
 import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
+import { commentAt, commentField, withComment } from './schema-comments';
 import { normalizeNamePart, splitFullName, type IndexedColumn, type IndexedObject, type IndexedRelation } from './schema-index';
 import { closeOf, findTop, isName, readName, splitTop, typeEnd, up, type NameRead } from './schema-tokens';
 import { elementList, keyList } from './table-elements';
@@ -17,7 +18,8 @@ import { elementList, keyList } from './table-elements';
 /** What one statement does to a table. Offsets are those of the text the statement was read from; of a key, those of `PRIMARY KEY` or `UNIQUE`. */
 export type TableChange =
   | { readonly kind: 'add'; readonly columns: readonly IndexedColumn[]; readonly primaryKey?: readonly string[]; readonly relations: readonly IndexedRelation[] }
-  | { readonly kind: 'alter'; readonly columns: readonly IndexedColumn[] }
+  /** `comments`: the columns of which only the comment changes. */
+  | { readonly kind: 'alter'; readonly columns: readonly IndexedColumn[]; readonly comments: readonly Pick<IndexedColumn, 'name' | 'comment'>[] }
   | { readonly kind: 'drop'; readonly names: readonly string[] }
   | { readonly kind: 'key'; readonly primary: boolean; readonly columns: readonly string[]; readonly start: number; readonly end: number }
   | { readonly kind: 'dropPrimaryKey' }
@@ -70,12 +72,17 @@ function columnClause(code: readonly Token[], action: string, open: number, end:
   const items = splitTop(code, open + 1, close);
   const names = new Set<string>();
   const kept: [number, number][] = [];
+  const comments: Pick<IndexedColumn, 'name' | 'comment'>[] = [];
   for (const [a, b] of items) {
     const name = isName(code[a]) ? normalizeNamePart(code[a].text) : '';
     if (names.has(name)) return null;
     names.add(name);
     // `<column> ALTER <load unit>` keeps the column as it is
     if (action === 'ALTER' && b > a + 1 && up(code[a + 1]) === 'ALTER' && name !== '') continue;
+    if (action === 'ALTER' && b === a + 3 && up(code[a + 1]) === 'COMMENT' && code[a + 2].type === 'string' && name !== '') {
+      comments.push({ name, ...commentField(commentAt(code, a + 1, b, name)) });
+      continue;
+    }
     if (!isColumnItem(code, a, b)) return null;
     kept.push([a, b]);
   }
@@ -96,7 +103,7 @@ function columnClause(code: readonly Token[], action: string, open: number, end:
     columns.push(list.columns[0]);
     relations.push(...list.foreignKeys);
   }
-  return action === 'ADD' ? { kind: 'add', columns, ...(primaryKey ? { primaryKey } : {}), relations } : { kind: 'alter', columns };
+  return action === 'ADD' ? { kind: 'add', columns, ...(primaryKey ? { primaryKey } : {}), relations } : { kind: 'alter', columns, comments };
 }
 
 /**
@@ -247,12 +254,14 @@ export function applyTableChange(o: IndexedObject, change: TableChange): Indexed
       return { ...rest, ...keyed([...columns, ...change.columns], key), ...(relations.length > 0 ? { relations } : {}) };
     }
     case 'alter': {
-      if (!change.columns.every((c) => has(c.name))) return null;
+      if (![...change.columns, ...change.comments].every((c) => has(c.name))) return null;
       const next = columns.map((c) => {
+        const commented = change.comments.find((x) => x.name === c.name);
+        if (commented) return withComment(c, commented.comment);
         const altered = change.columns.find((a) => a.name === c.name);
         if (!altered) return c;
         const { hidden: _h, ...kept } = c;
-        return { ...kept, type: altered.type, notNull: altered.notNull, ...(altered.hidden ? { hidden: true as const } : {}), ...(altered.generated ? { generated: true as const } : {}) };
+        return { ...kept, type: altered.type, notNull: altered.notNull, ...(altered.hidden ? { hidden: true as const } : {}), ...(altered.generated ? { generated: true as const } : {}), ...commentField(altered.comment ?? c.comment) };
       });
       return { ...rest, ...keyed(next, primary.length > 0 ? primary : undefined) };
     }
