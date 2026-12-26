@@ -15,6 +15,19 @@
 /* The name of the extension needs more room than the default sidebar and the bar of a phone have. */
 :root {
   --vp-sidebar-width: 320px;
+  /* The sidebar stays at the left edge. The default theme centers the whole layout, which pads the sidebar in a wide window. */
+  --vp-layout-max-width: 100vw;
+}
+
+/* The article and its tables use the space that this frees: 800px of text, its padding and the outline of the page. */
+@media (min-width: 1440px) {
+  .VPDoc.has-sidebar > .container {
+    max-width: 1120px;
+  }
+
+  .VPDoc.has-sidebar.has-aside > .container .content-container {
+    max-width: 800px;
+  }
 }
 
 .VPNavBarTitle .title {
