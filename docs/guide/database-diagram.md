@@ -28,7 +28,7 @@ Foreign keys, managed and unmanaged associations of CDS and SQL, and the objects
 
 ### Cardinality
 
-The cardinality sits at both ends of a relation, as crow's foot marks or as text such as `0..1`. It shows only where the files declare it: a foreign key column that can be `NULL` references zero or one row, a `NOT NULL` one exactly one.
+The cardinality sits at both ends of a relation, as crow's foot marks or as text such as `0..1`. It shows only where the files declare it, or where CDS or SQL has a default: a foreign key column that can be `NULL` references zero or one row, a `NOT NULL` one exactly one.
 
 ## Move around
 
@@ -83,7 +83,7 @@ The toolbar changes these for one diagram, the settings for new ones:
 | `hanasql.diagram.cardinality` | `symbols`, `text` | Crow's foot marks, or text such as `0..1` |
 | `hanasql.diagram.lineEnds` | `box`, `column` | Lines meet the side of the box, or the rows of the columns that they join |
 
-With `column`, the lines that end at one column share a trunk. It branches into a line per relation, each with its own cardinality.
+With `column`, the lines that end at one column share a trunk. It branches into a line per relation, each with its own cardinality. The objects that a view reads, and objects outside the workspace, have no such columns, so their lines meet the box.
 
 ## Arrange a diagram
 

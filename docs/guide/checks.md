@@ -144,7 +144,7 @@ In SQLScript, `:lv_id` reads the variable. Inside a SQL statement, a bare `lv_id
 | Value | Reported |
 | :--- | :--- |
 | `sql` (default) | In SQL statements, after `FROM`, `JOIN`, `UPDATE` and `INTO`, and in the `IN` arguments of a call and `USING` |
-| `all` | Also in other code, such as conditions of `IF` and `WHILE` and the right side of assignments |
+| `all` | Also in other code: conditions of `IF` and `WHILE`, the right side of assignments, bounds of `FOR`, indexes and `RETURN` |
 | `off` | Nowhere |
 
 A QuickFix adds the `:`.
@@ -449,7 +449,7 @@ These hints point out mixed spellings:
 | :--- | :--- |
 | `off` (default) | Nothing is reported |
 | `inconsistent` | The form that most of the file uses |
-| `formatter` | Your `hanasql.format.*` settings. This also checks unquoted names against `hanasql.format.identifierCase` |
+| `formatter` | Your `hanasql.format.*` settings. One that is `preserve` counts as `inconsistent`. Only this value checks unquoted names, when `hanasql.format.identifierCase` is `upper` or `lower` |
 
 The checks cover SQL files, the SQL in classic views (`query`) and sequences (`reset_by`), and each section of a `.hdbmigrationtable`. Every hint has a fix for the spot and one for the whole file, so files stay tidy without format on save.
 
@@ -459,7 +459,7 @@ The checks cover SQL files, the SQL in classic views (`query`) and sequences (`r
 
 `HANA-STYLE-101` – `103` · off by default · `hanasql.analyze.namingConventions`
 
-These hints show SQLScript names without the prefix of your convention: parameters, local variables, constants, cursors and table types.
+These hints show SQLScript names without the prefix of your convention: parameters and return values (`HANA-STYLE-101`), local variables, constants and cursors (`HANA-STYLE-102`), and table types (`HANA-STYLE-103`).
 
 | Value | Convention |
 | :--- | :--- |

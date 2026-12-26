@@ -108,7 +108,7 @@ Completion, hover and parameter hints also know objects that SAP HANA brings alo
 
 The columns of these views are completed like those of your own tables, and hover shows their type and unit. The list follows your target platforms. It also works through a `.hdbsynonym` whose target is in `SYS`, `PUBLIC` or `_SYS_STATISTICS`, the way HDI containers reach these views.
 
-A project table with the same name comes first. To keep system views to names with a schema (`SYS.`, `PUBLIC.`), set `hanasql.sql.systemObjects` to `qualified`. The default is `all`.
+A project table with the same name comes first. A name without a schema could also be an object of the current schema that the workspace doesn't have, so its card says that such an object would come first. To keep system views to names with a schema (`SYS.`, `PUBLIC.`), set `hanasql.sql.systemObjects` to `qualified`. The default is `all`.
 
 ## Workspace objects
 

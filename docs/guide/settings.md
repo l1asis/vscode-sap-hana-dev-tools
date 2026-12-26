@@ -524,7 +524,7 @@ WHERE region = 'EU' AND (status = 'OPEN' OR status = 'NEW');
 
 **Type:** string · **Default:** `"before"` · **Values:** `"before"`, `"after"`
 
-Where a line breaks at `AND` and `OR`: `"before"` the word, or `"after"` it.
+Where a line breaks at `AND` and `OR`: `"before"` the word, or `"after"` it. It counts only while [`hanasql.format.breakLogicalOperators`](#hanasqlformatbreaklogicaloperators) is on.
 
 With `"before"` (default):
 
@@ -1075,6 +1075,8 @@ Reports SQLScript variables that are read [without a `:`](checks.md#variables-wi
 - `"off"`: nowhere.
 - `"sql"`: in SQL statements, where SAP HANA could take the name for a column or table.
 - `"all"`: also in other code, such as the condition of an `IF`.
+
+It needs [`hanasql.analyze.performance`](#hanasqlanalyzeperformance).
 
 ```text
 IF lv_region <> '' THEN                       -- reported with "all"
