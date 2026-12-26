@@ -23,6 +23,8 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 | **New artifacts** | Creates a table, view, procedure, role, OData service and more from a template, with the right file name and namespace. |
 | **Snippets** | Starter templates for procedures, functions, tables, CDS entities, roles, and XSJS queries. |
 
+The [user guide](docs/guide/README.md) explains each feature with its settings, limits and examples.
+
 ## Highlighting
 
 * **Classic and HDI in one place:** `.hdbtable`, `.hdbview`, and `.hdbsequence` can hold either classic key-value syntax (`table.columns = [...]`) or HDI SQL DDL. The extension detects which one you have.
@@ -42,7 +44,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 
 ## Formatting
 
-Press `Shift+Alt+F` to format the file, or select some lines and run **Format Selection**.
+Press `Shift+Alt+F` to format the file. In SQL and XSJS files, you can also select some lines and run **Format Selection**.
 
 | Files | Formatted as |
 | :--- | :--- |
@@ -207,7 +209,7 @@ Place the cursor in a classic artifact and open the QuickFix menu (`Ctrl+.`), or
 | `.hdbdd` | `.hdbcds` | → |
 | Renamed suffixes (`.calculationview`, ...) | HDI suffix (`.hdbcalculationview`, ...), when the content can stay as it is | → |
 
-Comments are kept: they move into a header block when a file becomes SQL, and come back when you convert it back.
+Comments are kept: they move into a header block when a file becomes SQL, and come back when you convert it back. Only the JSON of a role can't hold them, so the hint lists the ones to keep elsewhere.
 
 ## Creating New Artifacts
 
