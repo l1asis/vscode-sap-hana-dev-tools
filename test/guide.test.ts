@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
+import { headingAnchors, linesOutsideFences } from './helpers/markdown';
 
 const GUIDE = path.join(REPO_ROOT, 'docs', 'guide');
 const README = path.join(REPO_ROOT, 'README.md');
@@ -18,36 +19,6 @@ const guidePages = (): string[] => fs.readdirSync(GUIDE).filter((f) => f.endsWit
 const documents = (): string[] => [README, ...guidePages()];
 const read = (file: string): string => fs.readFileSync(file, 'utf8');
 const shown = (file: string): string => path.relative(REPO_ROOT, file).replace(/\\/g, '/');
-
-/** The lines outside fenced code blocks; the others are empty, so line numbers stay. */
-export const linesOutsideFences = (markdown: string): string[] => {
-  let fence: string | undefined;
-  return markdown.split(/\r?\n/).map((line) => {
-    const mark = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence !== undefined) {
-      if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = undefined;
-      return '';
-    }
-    if (!mark) return line;
-    fence = mark[1];
-    return '';
-  });
-};
-
-/** The anchors that GitHub gives the headings: letters, digits, `_` and `-` stay, a repeated one gets a number. */
-export const headingAnchors = (markdown: string): Set<string> => {
-  const anchors = new Set<string>();
-  for (const line of linesOutsideFences(markdown)) {
-    const heading = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-    if (!heading) continue;
-    const text = heading[1].replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
-    const slug = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, '').replace(/ /g, '-');
-    let anchor = slug;
-    for (let n = 1; anchors.has(anchor); n++) anchor = `${slug}-${n}`;
-    anchors.add(anchor);
-  }
-  return anchors;
-};
 
 /** The relative link targets of Markdown links, images, link definitions and HTML attributes, with their lines. */
 export const relativeLinks = (markdown: string): { target: string; line: number }[] => {
