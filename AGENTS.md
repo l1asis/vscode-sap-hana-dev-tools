@@ -14,6 +14,7 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 - `test/` — Headless unit and integration tests (`*.test.ts`, run via `npm test`).
 - `test/host/` — Extension host tests in a real VS Code instance (`npm run test:host`), on a copy of `test/fixtures/host-workspace/`.
 - `samples/` — Sample SAP HANA artifacts for manual and automated testing.
+- `docs/guide/` — User guide: what each feature does, its settings and limits, one page per feature. `test/guide.test.ts` checks its links and the settings, commands and rule IDs it names.
 - `docs/specs/` — Technical specifications, governed by `docs/specs/SPEC_RULES.md`.
 - `docs/specs/EXTERNAL_SOURCES.md` — Manifest of every source outside the SAP HANA guides that the specs cite (`SPEC_RULES.md` §1 rule 8).
 - `TRADEMARKS.md` — Every product and brand name the repository uses, with its owner.
@@ -25,7 +26,7 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 3. **Zero Runtime Dependencies for Parsers:** Keep lexers, formatters, and static analyzers dependency-free in pure TypeScript.
 4. **Facts, Not Text:** SAP documentation may be read, not republished. Take facts from it: names, syntax, keys, types and values. Never copy its sentences or examples into catalogs, specs, samples, fixtures, code comments, issues or PRs. Write your own text and examples (`docs/specs/SPEC_RULES.md` §1 rule 9).
 5. **Cite Guides, Not Files (provenance rule):** Comments, specs, catalogs and tests state the fact. When a source helps, name the SAP guide and its topic, section or page (`SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement" § Syntax`; `SPEC_RULES.md` §1 rule 4). Never write local paths, file or folder names of downloaded documents, words about how the facts were gathered, or references to issues, pull requests or commits: write what the referenced change established instead. `test/provenance.test.ts` enforces this on every tracked file.
-6. **Trademarks:** A PR that adds a product or brand name to shipped text (README, `package.json`, `CHANGELOG.md`, `snippets/`, `resources/`, catalog texts, messages in `src/`) adds it to `TRADEMARKS.md`. `test/trademarks.test.ts` enforces this. Use names only to say what the extension works with; never use SAP logos or trade dress.
+6. **Trademarks:** A PR that adds a product or brand name to shipped text (README, `docs/guide/`, `package.json`, `CHANGELOG.md`, `snippets/`, `resources/`, catalog texts, messages in `src/`) adds it to `TRADEMARKS.md`. `test/trademarks.test.ts` enforces this. Use names only to say what the extension works with; never use SAP logos or trade dress.
 
 ## 4. Coding & Build Conventions
 
