@@ -4,6 +4,7 @@ import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './str
 import { nameArgumentsActions } from './named-arguments';
 import { starExpansionActions, starExpansionOptions, type StarExpansionOptions } from './star-expansion';
 import { DIAGNOSTIC_SOURCE } from '../analyzer/vscode-provider';
+import { keywordCard, keywordUsesOf, registerKeywordUses } from './vscode-keyword-uses';
 import { registerStatementGenerator } from './vscode-statement-generator';
 import {
   ARTIFACT_INTELLISENSE_LANGUAGES,
@@ -203,14 +204,14 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
       const hover = isDesignTimeConfigOrKvMode(document.languageId, text)
         ? getArtifactHover(document.languageId, text, offset)
         : SQL_LANGUAGE_SET.has(document.languageId)
-          ? getSqlHover(text, offset, readSqlOptions(document))
+          ? getSqlHover(text, offset, { ...readSqlOptions(document), keywordUses: keywordUsesOf(document) })
           : null;
       if (!hover) return undefined;
       const range = new vscode.Range(
         document.positionAt(hover.start),
         document.positionAt(hover.end)
       );
-      return new vscode.Hover(new vscode.MarkdownString(hover.markdown), range);
+      return new vscode.Hover(keywordCard(hover.markdown, hover.usesLink === true), range);
     },
   };
 
@@ -261,6 +262,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     ...schemaIndex.disposables,
     ...objectReferences.disposables,
     registerFileMoves(objectReferences),
+    registerKeywordUses(),
   ];
 }
 

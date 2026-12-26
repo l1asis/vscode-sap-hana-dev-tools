@@ -47,7 +47,7 @@ import {
   type WorkspaceCompletion,
 } from './workspace-intellisense';
 import { typeFactsMarkdown } from './type-facts';
-import { keywordFormsAt, listedForms } from './keyword-forms';
+import { keywordForms, keywordFormsAt, listedForms } from './keyword-forms';
 import { isInOtherLanguageBody, sqlNameStarts } from './sql-tokens';
 import { blockLineAt } from './block-owner';
 import { callTypesAt } from './call-types';
@@ -97,6 +97,16 @@ export interface SqlIntelliSenseOptions {
   readonly systemObjects?: SystemObjectsMode;
   /** The language of the document, which says how its top level reads (§17.5). Default `hanasql`. */
   readonly languageId?: string;
+  /** How the card of a keyword leads to its other uses (§2.11). Without it, the card does not name them. */
+  readonly keywordUses?: KeywordUses;
+}
+
+/** The other uses of the keyword that starts at `start`. */
+export interface KeywordUses {
+  /** Whether the card lists all uses; it has a link to them otherwise. */
+  readonly shown: (start: number) => boolean;
+  /** The target of that link. */
+  readonly link: (start: number) => string;
 }
 
 export type SqlCompletionKind =
@@ -131,6 +141,8 @@ export interface SqlHoverResult {
   readonly markdown: string;
   readonly start: number;
   readonly end: number;
+  /** The Markdown has the link of {@link KeywordUses}. */
+  readonly usesLink?: true;
 }
 
 export interface SqlSignatureParamInfo {
@@ -572,13 +584,14 @@ function previousWordUpper(masked: string, pos: number): string {
 /**
  * The card of a keyword, type, constant or system variable (sql-intellisense.md §2.10). `fitting`: the forms that fit the
  * place of the word (§2.11), none when no known use fits; left out for all forms. `blockLine`: the block that the word
- * belongs to (§2.12).
+ * belongs to (§2.12). `uses`: the list of all uses, or the link to it.
  */
 function formatKeywordMarkdown(
   entry: SqlKeywordEntry,
   options?: SqlIntelliSenseOptions,
   fitting?: readonly SqlKeywordForm[] | null,
-  blockLine?: string | null
+  blockLine?: string | null,
+  uses?: string
 ): string {
   const platforms = entry.platforms.map((p) => `\`[${p}]\``).join(' ');
   const label =
@@ -610,11 +623,31 @@ function formatKeywordMarkdown(
   else if (entry.description) parts.push(entry.description);
   const facts = entry.kind === 'type' ? typeFactsMarkdown(entry.name, options?.targetPlatforms) : undefined;
   if (facts) parts.push(facts);
+  if (uses) parts.push(uses);
   const category = entry.hintCategory ? ` · ${entry.hintCategory}` : '';
   parts.push(`SAP HANA ${label} (${platforms})${category}.${entry.deprecated ? ' Deprecated.' : ''}`);
   const note = unavailableNote(entry.platforms, options?.targetPlatforms);
   if (note) parts.push(note);
   return parts.join('\n\n');
+}
+
+/**
+ * The card of the keyword `entry` at `[start, end)`. `fitting`: the forms that fit there. When the word has other uses, the
+ * card has a link to all of them or their list (§2.11), with those of GraphScript in a GraphScript body (`graph`). `word`:
+ * the start of the word, without the `::` before it.
+ */
+function keywordHover(
+  entry: SqlKeywordEntry,
+  [start, end]: readonly [number, number],
+  fitting: readonly SqlKeywordForm[] | null,
+  options: SqlIntelliSenseOptions,
+  { graph = false, blockLine, word = start }: { readonly graph?: boolean; readonly blockLine?: string | null; readonly word?: number } = {}
+): SqlHoverResult {
+  const all = graph ? keywordForms(entry) : listedForms(entry);
+  const others = fitting?.length && all.length > 1 && all.some((f) => !fitting.includes(f)) ? options.keywordUses : undefined;
+  const listed = others?.shown(word);
+  const uses = others && (listed ? `**All ${all.length} uses**\n\n${syntaxBlock(all.map((f) => f.syntax))}` : `[Show all ${all.length} uses](${others.link(word)})`);
+  return { markdown: formatKeywordMarkdown(entry, options, fitting, blockLine, uses), start, end, ...(others && !listed ? { usesLink: true } : {}) };
 }
 
 /**
@@ -1089,17 +1122,13 @@ export function getSqlHover(
     if (!beforeColons || !SQL_IDENT_RE.test(beforeColons)) {
       const sysvar = SQL_SYSTEM_VARIABLES.find((v) => v.name.toUpperCase() === identUpper);
       if (sysvar) {
-        return {
-          markdown: formatKeywordMarkdown(sysvar, options, keywordFormsAt(sysvar, text, start)),
-          start: start - 2,
-          end,
-        };
+        return keywordHover(sysvar, [start - 2, end], keywordFormsAt(sysvar, text, start), options, { word: start });
       }
       return null;
     }
     // `<cursor>::NOTFOUND`
     const attribute = SQL_CURSOR_ATTRIBUTES.find((v) => v.name === identUpper);
-    return attribute ? { markdown: formatKeywordMarkdown(attribute, options, keywordFormsAt(attribute, text, start)), start: start - 2, end } : null;
+    return attribute ? keywordHover(attribute, [start - 2, end], keywordFormsAt(attribute, text, start), options, { word: start }) : null;
   }
 
   // 2. Colon context: `<libAlias>:<member>` or `:<localVar>`; `<label>:BEGIN` is neither
@@ -1145,7 +1174,7 @@ export function getSqlHover(
     // `seq.NEXTVAL`, `:lt.INSERT((1))`: the keywords that follow a dot
     const member = SQL_KEYWORDS_MAP[identUpper];
     const uses = member && keywordFormsAt(member, text, start);
-    if (uses?.length) return { markdown: formatKeywordMarkdown(member, options, uses), start, end };
+    if (uses?.length) return keywordHover(member, [start, end], uses, options, { graph: isInGraphBody(masked, start) });
     const beforeDot = masked.slice(0, start - 1);
     if (!/(?:^|[^a-zA-Z0-9_$#])SYS\s*$/i.test(beforeDot)) {
       return null;
@@ -1214,11 +1243,7 @@ export function getSqlHover(
     const uses = keywordFormsAt(kw, text, start);
     // GraphScript has names and words of its own
     if (graphBody && uses?.length === 0) return null;
-    return {
-      markdown: formatKeywordMarkdown(kw, options, uses, blockLineAt(text, start, options.languageId)),
-      start,
-      end,
-    };
+    return keywordHover(kw, [start, end], uses, options, { graph: graphBody, blockLine: blockLineAt(text, start, options.languageId) });
   }
 
   return null;
