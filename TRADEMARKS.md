@@ -53,4 +53,4 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 
 ## Adding a name
 
-A pull request that adds a product or brand name to shipped text (README, `package.json`, `CHANGELOG.md`, `snippets/`, `resources/`, catalog texts, messages in `src/`) adds it here too. `test/trademarks.test.ts` fails when shipped text names an `SAP <Name>` that this file does not list.
+A pull request that adds a product or brand name to shipped text (README, `docs/guide/`, `package.json`, `CHANGELOG.md`, `snippets/`, `resources/`, catalog texts, messages in `src/`) adds it here too. `test/trademarks.test.ts` fails when shipped text names an `SAP <Name>` that this file does not list.
