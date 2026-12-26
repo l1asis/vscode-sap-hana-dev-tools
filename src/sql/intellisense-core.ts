@@ -121,7 +121,9 @@ export type SqlCompletionKind =
   | 'property'
   | 'view'
   | 'field'
-  | 'relation';
+  | 'relation'
+  /** A word of the file. */
+  | 'text';
 
 export interface SqlCompletionCandidate {
   readonly label: string;
@@ -516,6 +518,12 @@ function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseO
     lines.push(`**Returns** \`${returns.type}\`${returns.text ? `: ${returns.text}` : ''}`);
   }
   return lines.join('\n\n');
+}
+
+/** The card of the built-in function `name` of `SYS`, in upper case, as hover shows it on a call in SQL. */
+export function sqlFunctionCard(name: string, options?: SqlIntelliSenseOptions): string | undefined {
+  const fn = SQL_FUNCTIONS.find((f) => f.library === 'SYS' && f.name === name);
+  return fn && formatFunctionMarkdown(fn, options);
 }
 
 /** Card of a built-in SQLScript library (`USING SYS.SQLSCRIPT_STRING AS <alias>;`). */

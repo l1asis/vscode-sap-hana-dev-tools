@@ -1,10 +1,11 @@
 /**
- * The keywords of a Classic `.hdbrole` `[XSC]` for the hover cards. Grammar: docs/specs/artifacts/hdbrole-formatting.md
- * §1; cards: docs/specs/diagnostics/sql-intellisense.md §2.15. Pure TypeScript, no VS Code dependency.
+ * The keywords of a Classic `.hdbrole` `[XSC]` for the hover cards
+ * (docs/specs/diagnostics/sql-intellisense.md §2.15) and completion (§2.16). Grammar:
+ * docs/specs/artifacts/hdbrole-formatting.md §1. Pure TypeScript, no VS Code dependency.
  */
 import { roleTokenize, type RoleToken } from '../formatter/hdbrole';
 import { PRIVILEGE_ENUM_VALUES } from './json-artifact-keys';
-import { KeywordReader, type KeywordCard, type KeywordMark } from './keyword-reader';
+import { KeywordReader, type KeywordCard, type KeywordMark, type KeywordOptions } from './keyword-reader';
 
 export const ROLE_CARDS: Readonly<Record<string, KeywordCard>> = {
   role: {
@@ -98,42 +99,67 @@ const STATEMENTS: Readonly<Record<string, ReadonlyMap<string, KeywordCard> | und
   'application privilege': undefined,
 };
 
+/** The statements that name design-time files: `<package>:<file>.<suffix>` has a colon of its own. */
+const NAMES_FILES: ReadonlySet<string> = new Set(['sql object', 'schema']);
+
 class RoleReader extends KeywordReader<RoleToken> {
   read(): readonly KeywordMark[] {
-    if (this.take('role')) this.names();
-    while (this.take('extends role') || this.take('extends catalog role')) this.names();
+    const named = this.take('role', 'role', this.i === 0);
+    if (named) this.roleNames();
+    while (this.take('extends role', 'extends role', named) || this.take('extends catalog role', 'extends catalog role', named)) this.roleNames();
     if (this.skip('{')) while (!this.done && !this.is('}')) this.statement();
     return this.marks;
   }
 
+  complete(): KeywordOptions {
+    this.read();
+    return this.recordedOptions();
+  }
+
   /** The names of a header clause: up to `{`, or to the next clause, which starts where no name continues. */
-  private names(): void {
-    let inName = false;
+  private roleNames(): void {
+    /** A name, or its next part, has to come next. */
+    let open = true;
     while (!this.done && !this.is('{')) {
-      if (this.word() && !inName) inName = true;
-      else if (this.word() === 'extends') return;
-      else inName = this.word() !== '';
+      if (!open && (this.word() === 'extends' || this.atPlace)) return;
+      open = this.is('.') || this.is('::') || this.is(',');
       this.i++;
-      if (this.is('.') || this.is('::') || this.is(',')) {
-        this.i++;
-        inName = false;
-      }
     }
   }
 
   private statement(): void {
-    const starter = Object.keys(STATEMENTS).find((s) => this.ahead(s));
-    if (starter) this.take(starter);
+    if (this.insideItem(/^[{;]$/)) return;
+    // no other statement starts with the words of one
+    const starter = Object.keys(STATEMENTS).find((s) => this.take(s));
     const end = this.statementEnd();
-    let colon = -1;
-    // `<package>:<file>` has a colon, too: the privileges follow the last one
-    for (let k = this.i; k < end; k++) if (this.code[k].type === 'colon') colon = k;
+    const colon = this.privilegeColon(starter, end);
     const privileges = starter && STATEMENTS[starter];
     if (privileges && colon >= 0) {
       this.i = colon + 1;
       while (this.i < end) this.privilege(privileges);
     }
+    // a statement without `;` at the cursor goes on there
     this.i = this.code[end]?.type === 'semi' ? end + 1 : end;
+  }
+
+  /** The index of the colon before the privileges: the last one, as `<package>:<file>` has a colon, too. */
+  private privilegeColon(starter: string | undefined, end: number): number {
+    let colon = -1;
+    /** The name cannot be the one of a file (any more): it has quotes, a `::` or the colon of the file. */
+    let named = false;
+    for (let k = this.i; k < end; k++) {
+      const { type } = this.code[k];
+      if (type === 'comma') named = false;
+      else if (type === 'qident' || type === 'dcolon') named = true;
+      if (type !== 'colon') continue;
+      colon = k;
+      if (!this.unwritten(end - 1 - this.i)) continue;
+      // before the cursor the last colon can still be the one of a file
+      if (named || !NAMES_FILES.has(starter ?? '')) return k;
+      named = true;
+      colon = -1;
+    }
+    return colon;
   }
 
   /** The index of the `;` of the statement; without one, of the `}`. */
@@ -144,7 +170,9 @@ class RoleReader extends KeywordReader<RoleToken> {
   }
 
   private privilege(privileges: ReadonlyMap<string, KeywordCard>): void {
-    if (this.take('with grant option')) return;
+    const starts = this.before === ':' || this.before === ',';
+    if (this.take('WITH GRANT OPTION', 'with grant option', !starts)) return;
+    for (const card of privileges.values()) this.offer(card.syntax[0], card, starts, 'constant');
     // `REPO.READ` is one name of three tokens
     if (this.is('.', 1) && this.word(2)) {
       const card = privileges.get(`${this.word()}.${this.word(2)}`);
@@ -161,8 +189,8 @@ class RoleReader extends KeywordReader<RoleToken> {
 }
 
 /** The tokens without comments; a template placeholder in a name (`{{PACKAGE}}.roles::User`) is one name. */
-function codeTokens(text: string): readonly RoleToken[] {
-  const tokens = roleTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment' && t.type !== 'raw');
+function codeTokens(all: readonly RoleToken[], text: string): readonly RoleToken[] {
+  const tokens = all.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment' && t.type !== 'raw');
   const out: RoleToken[] = [];
   for (let k = 0; k < tokens.length; k++) {
     const end = tokens[k + 4];
@@ -175,5 +203,10 @@ function codeTokens(text: string): readonly RoleToken[] {
 }
 
 export function roleKeywords(text: string): readonly KeywordMark[] {
-  return new RoleReader(codeTokens(text)).read();
+  return new RoleReader(codeTokens(roleTokenize(text), text)).read();
+}
+
+/** What can stand after the tokens `before` of the role `text`, which end at the cursor. */
+export function roleKeywordOptions(before: readonly RoleToken[], text: string): KeywordOptions {
+  return new RoleReader(codeTokens(before, text), true).complete();
 }

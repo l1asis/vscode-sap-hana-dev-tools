@@ -49,6 +49,7 @@ import { ARTIFACT_OBJECT_LANGUAGES, artifactCompletions, artifactDefinitions, ar
 import { systemViewReader } from './object-intellisense';
 import { currentXsjsMode } from '../xsjs/mode';
 import { getKeywordCard, KEYWORD_CARD_LANGUAGES } from './keyword-cards';
+import { getKeywordCompletions } from './keyword-completion';
 import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost, openFile } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
@@ -76,7 +77,7 @@ export const ALL_INTELLISENSE_LANGUAGES: readonly string[] = [
   ...new Set([...SQL_LANGUAGE_SET, ...ARTIFACT_INTELLISENSE_LANGUAGES]),
 ];
 
-/** The languages of the hover provider: also those with cards for their keywords, but without completion of them. */
+/** The languages of the hover provider: also those with cards for their keywords, whose completion has a provider of its own. */
 const HOVER_LANGUAGES: readonly string[] = [
   ...new Set([...ALL_INTELLISENSE_LANGUAGES, ...KEYWORD_CARD_LANGUAGES]),
 ];
@@ -142,6 +143,8 @@ function toVsCodeCompletionKind(kind: SqlCompletionKind): vscode.CompletionItemK
       return vscode.CompletionItemKind.Field;
     case 'relation':
       return vscode.CompletionItemKind.Reference;
+    case 'text':
+      return vscode.CompletionItemKind.Text;
   }
 }
 
@@ -211,7 +214,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
         ? getArtifactHover(document.languageId, text, offset)
         : SQL_LANGUAGE_SET.has(document.languageId)
           ? getSqlHover(text, offset, { ...readSqlOptions(document), keywordUses: keywordUsesOf(document) })
-          : getKeywordCard(document.languageId, text, offset);
+          : getKeywordCard(document.languageId, text, offset, readSqlOptions(document));
       if (!hover) return undefined;
       const range = new vscode.Range(
         document.positionAt(hover.start),
@@ -264,12 +267,29 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     ...registerWorkspaceIndexProviders(signatureSelector),
     registerParameterHints(signatureSelector, schemaIndex, SQL_SCRIPT_LANGUAGE_SET),
     ...registerTableDataProviders(),
+    registerKeywordCompletion(),
     ...registerArtifactObjectProviders(),
     ...schemaIndex.disposables,
     ...objectReferences.disposables,
     registerFileMoves(objectReferences),
     registerKeywordUses(),
   ];
+}
+
+/** Completion of the keywords of CDS, OData services and Classic roles (sql-intellisense.md §2.16). */
+function registerKeywordCompletion(): vscode.Disposable {
+  const provider: vscode.CompletionItemProvider = {
+    provideCompletionItems(document, position, token) {
+      if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
+      const words = vscode.workspace.getConfiguration('editor', document).get<string | boolean>('wordBasedSuggestions');
+      const items = getKeywordCompletions(document.languageId, document.getText(), document.offsetAt(position)).filter(
+        (c) => c.kind !== 'text' || (words !== false && words !== 'off')
+      );
+      return items.length > 0 ? items.map((c) => toCompletionItem(document, c)) : undefined;
+    },
+  };
+  const selector = KEYWORD_CARD_LANGUAGES.map((language) => ({ language }));
+  return vscode.languages.registerCompletionItemProvider(selector, provider, '@', '#', '$', ':', '.');
 }
 
 /** Changes the references to files that are renamed or moved in the Explorer; VS Code asks first (§8.10). */

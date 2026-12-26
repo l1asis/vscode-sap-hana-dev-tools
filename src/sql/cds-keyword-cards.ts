@@ -366,8 +366,8 @@ export const CDS_CARDS: Readonly<Record<string, KeywordCard>> = {
   new: { syntax: ['new ST_POINT(<x>, <y>)'], text: 'Creates a spatial value.' },
   $projection: { syntax: ['$projection.<element>'], text: 'An element of the list of this view, by its name in the view. For the `on` conditions of `mixin`.' },
   $parameters: { syntax: ['$parameters.<parameter>'], text: 'A parameter of this view, the same as `:<parameter>`.' },
-  $user: { syntax: ['$user'], text: 'Name of the user who runs the query.' },
-  $env: { syntax: ['$env.user.<attribute>'], text: 'Attribute of the user from the security token of XS Advanced. It can have several values.' },
+  $user: { syntax: ['$user'], text: 'Name of the user who runs the query.', only: 'hdbcds' },
+  $env: { syntax: ['$env.user.<attribute>'], text: 'Attribute of the user from the security token of XS Advanced. It can have several values.', only: 'hdbcds' },
   // ---- access policies ----------------------------------------------------------------------------------------------
   accesspolicy: {
     syntax: ['AccessPolicy <name> { <aspects and roles> };'],
