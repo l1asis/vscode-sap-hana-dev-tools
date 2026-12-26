@@ -14,7 +14,7 @@ import { sampleLanguageId, walkSamples } from './helpers/samples';
 const ROOT = 'mem://ws';
 const TABLE =
   'CREATE TABLE orders (id INTEGER, name NVARCHAR(40), order_date DATE, placed TIMESTAMP, amount DECIMAL(15, 2), doc NCLOB, geo ST_POINT(4326));\n';
-const BLOCK = /^```sql\n([\s\S]*?)\n```\n\n(?=```sql\n)/;
+const BLOCK = /^```hanasql\n([\s\S]*?)\n```\n\n(?=```hanasql(?:-syntax)?\n)/;
 
 /** The block with the types on the card at `|` of `code`, or `-` for a card without it. */
 function call(code: string, options?: SqlIntelliSenseOptions): string {

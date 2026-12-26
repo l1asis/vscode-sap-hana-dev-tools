@@ -1514,3 +1514,12 @@ test('hanasql: FROM before an operand and the other non-object positions', () =>
   assert.ok(!scopesOf(g, 'Edges').includes(RELATION));
   assert.ok(!scopesOf(g, 'Edges').includes(ROUTINE));
 });
+
+test('hanasql: ALTER SYSTEM START | STOP DATABASE is one phrase, and TO of GRANT CREATE SCHEMA TO is no name', () => {
+  for (const verb of ['START', 'STOP']) check(tokenize('source.hanasql', `ALTER SYSTEM ${verb} DATABASE d1;`), `ALTER SYSTEM ${verb} DATABASE`, 'keyword.other.statement.hanasql');
+  const grant = tokenize('source.hanasql', 'GRANT CREATE SCHEMA TO u1;');
+  check(grant, 'TO', 'keyword.other.preposition.hanasql');
+  assert.ok(!has(grant, 'TO', 'entity.name.type.hanasql'));
+  check(tokenize('source.hanasql', 'CREATE SCHEMA to_archive;'), 'to_archive', 'entity.name.type.hanasql');
+  check(tokenize('source.hanasql', 'CREATE TABLE to (a INT);'), 'to', 'entity.name.type.hanasql');
+});

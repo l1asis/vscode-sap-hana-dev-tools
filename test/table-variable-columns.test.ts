@@ -179,7 +179,7 @@ test('hover and definition: the column of the object behind a variable, else its
   assert.match(hover(`${lt} et = SELECT na|me FROM :lt;`), /NAME NVARCHAR\(10\)[\s\S]*Column of CUSTOMERS/);
   assert.equal(definition(`${lt} et = SELECT l.na|me FROM :lt AS l;`), 'customers.hdbtable: name');
   assert.equal(definition(`${lt} et = SELECT tot|al FROM :lt;`), 'here: total');
-  assert.equal(hover(`${lt} et = SELECT tot|al FROM :lt;`), '```sql\nTOTAL\n```\n\n_Column of `:lt`_');
+  assert.equal(hover(`${lt} et = SELECT tot|al FROM :lt;`), '```hanasql\nTOTAL\n```\n\n_Column of `:lt`_');
   assert.match(hover('DECLARE v INT; v = :it_own.|n[1];'), /N INT[\s\S]*Column of `:it_own`/);
   assert.equal(definition('DECLARE v INT; v = :it_own.|n[1];'), 'here: n');
   assert.equal(definition('it_own.|s[1] = 1;'), 'here: s');

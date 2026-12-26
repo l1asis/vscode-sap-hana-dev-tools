@@ -384,6 +384,7 @@ test('menus: the palette, the Explorer entry of a folder and of an artifact, and
   assert.ok(pattern, file.when);
   const matches = new RegExp(pattern[1]);
   // `ignore` is a language of VS Code that .hdiignore joins
-  for (const { id } of languages) assert.equal(matches.test(id), id !== 'ignore', id);
+  // `ignore` is a language of VS Code, and `hanasql-syntax` has no files
+  for (const { id, extensions } of languages) assert.equal(matches.test(id), extensions !== undefined, id);
   for (const id of ['sql', 'xml', 'xsl', 'xslt', 'json', 'jsonc', 'javascript', 'typescript', 'markdown', 'csv', 'plaintext']) assert.ok(!matches.test(id), id);
 });

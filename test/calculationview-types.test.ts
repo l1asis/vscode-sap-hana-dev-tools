@@ -365,7 +365,7 @@ test('star join: completion, hover, definition, the outline and a SQL view over 
   const index = indexOf({ ...DIMENSIONS, 'db/CV.hdbcalculationview': view, 'db/V.hdbview': 'VIEW "app::V" AS SELECT * FROM "app::CV"' });
   const at = (text: string): [string, number] => [text.replace('|', ''), text.indexOf('|')];
   assert.deepEqual(getWorkspaceCompletions(...at('SELECT v.| FROM "app::CV" AS v'), index, false)!.map((c) => c.label), ['NET', 'ID', 'CITY', 'DEPOT_NAME']);
-  assert.match(getWorkspaceHover(...at('SELECT v.DEPOT|_NAME FROM "app::CV" AS v'), index)!.markdown, /^```sql\nDEPOT_NAME NVARCHAR\(60\)\n```/);
+  assert.match(getWorkspaceHover(...at('SELECT v.DEPOT|_NAME FROM "app::CV" AS v'), index)!.markdown, /^```hanasql\nDEPOT_NAME NVARCHAR\(60\)\n```/);
   // the name is not in the file: its definition is the view
   const [definition] = findWorkspaceDefinitions(...at('SELECT v.CI|TY FROM "app::CV" AS v'), index);
   assert.deepEqual([definition.file, view.slice(definition.start, definition.end)], [`${ROOT}/db/CV.hdbcalculationview`, 'app::CV']);
@@ -386,8 +386,8 @@ test('completion, hover, the outline and a SQL view over the view show the types
     ['NET', 'DECIMAL(15, 2) · "app::CV"'],
   ]);
   const hover = (text: string): string => getWorkspaceHover(...at(text), index)!.markdown;
-  assert.match(hover('SELECT NAME FROM "app::C|V"'), /^```sql\nVIEW "app::CV" \(\n {2}NAME NVARCHAR\(40\),\n {2}NET DECIMAL\(15, 2\)\n\)\n```/);
-  assert.match(hover('SELECT v.NE|T FROM "app::CV" AS v'), /^```sql\nNET DECIMAL\(15, 2\)\n```/);
+  assert.match(hover('SELECT NAME FROM "app::C|V"'), /^```hanasql\nVIEW "app::CV" \(\n {2}NAME NVARCHAR\(40\),\n {2}NET DECIMAL\(15, 2\)\n\)\n```/);
+  assert.match(hover('SELECT v.NE|T FROM "app::CV" AS v'), /^```hanasql\nNET DECIMAL\(15, 2\)\n```/);
   assert.deepEqual(show(index, 'app::V'), ['N NVARCHAR(40)']);
   const file = `${ROOT}/db/CV.hdbcalculationview`;
   const outline = (o: SchemaIndex, content?: FileSchemaContent): unknown => workspaceDocumentSymbols(o.objectsOf(file, content))[0].children.map((c) => [c.name, c.detail]);

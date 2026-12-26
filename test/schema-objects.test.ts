@@ -237,13 +237,13 @@ test('completion: bare SYS names after FROM, JOIN and a FROM list comma, from tw
 
 test('hover: SYS views with SYS., "SYS"., PUBLIC. and bare names', () => {
   const card = hover('SELECT * FROM SYS.M_TAB|LES;')!;
-  assert.match(card, /^```sql\nSYS\.M_TABLES \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
+  assert.match(card, /^```hanasql\nSYS\.M_TABLES \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
   assert.match(card, /_Monitoring view_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
   assert.doesNotMatch(card, /Public synonym/);
   assert.match(hover('SELECT * FROM "SYS"."TABLE_COL|UMNS";')!, /_System view_/);
   assert.match(hover('SELECT * FROM PUBLIC.M_TAB|LES;')!, /Public synonym of `SYS\.M_TABLES`\.$/);
   const bare = hover('SELECT * FROM m_tab|les t;')!;
-  assert.match(bare, /^```sql\nSYS\.M_TABLES \(/);
+  assert.match(bare, /^```hanasql\nSYS\.M_TABLES \(/);
   assert.match(bare, /Public synonym of `SYS\.M_TABLES`; an object of this name in the current schema comes first\.$/);
   assert.match(hover('SELECT * FROM a JOIN "M_TAB|LES" b ON 1 = 1;')!, /SYS\.M_TABLES/);
   assert.match(hover('SELECT * FROM a, M_TAB|LES;')!, /SYS\.M_TABLES/);
@@ -252,12 +252,12 @@ test('hover: SYS views with SYS., "SYS"., PUBLIC. and bare names', () => {
 
 test('hover: the DUMMY card, deprecated views and the Cloud column types', () => {
   const dummy = hover('SELECT 1 AS one FROM DU|MMY;')!;
-  assert.match(dummy, /^```sql\nSYS\.DUMMY \(\n {2}DUMMY\n\)\n```/);
+  assert.match(dummy, /^```hanasql\nSYS\.DUMMY \(\n {2}DUMMY\n\)\n```/);
   assert.match(dummy, /_System table_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
   assert.match(dummy, /One row whose column `DUMMY` holds `'X'`/);
   assert.match(dummy, /`SYS\.DUMMY` and `PUBLIC\.DUMMY` need a synonym/);
   assert.match(dummy, /Public synonym of `SYS\.DUMMY`; an object of this name/);
-  assert.match(hover('SELECT * FROM SYS.COLU|MNS;')!, /^```sql\nSYS\.COLUMNS\n```[\s\S]*\*\*Deprecated\.\*\* The guide lists no columns\./);
+  assert.match(hover('SELECT * FROM SYS.COLU|MNS;')!, /^```hanasql\nSYS\.COLUMNS\n```[\s\S]*\*\*Deprecated\.\*\* The guide lists no columns\./);
   assert.match(hover('SELECT * FROM SYS.M_VOLUME_IO_STATIS|TICS;')!, /\*\*Deprecated\.\*\*$/m);
   assert.match(hover('SELECT * FROM M_KERNEL_PROF|ILER;')!, /\n {2}STATUS\n\)/, 'a column without a type');
   // VARCHAR is NVARCHAR in SAP HANA Cloud: a view without a Cloud list shows it so for `cloud` alone.
@@ -299,7 +299,7 @@ test('hover: SYS.<name>( is a call, not a view', () => {
 
 test('hover: view card with columns, units and edition differences', () => {
   const card = hover('SELECT * FROM _SYS_STATISTICS.HOST_CS_UNLO|ADS;')!;
-  assert.match(card, /^```sql\n_SYS_STATISTICS\.HOST_CS_UNLOADS \(\n {2}SNAPSHOT_ID TIMESTAMP,/);
+  assert.match(card, /^```hanasql\n_SYS_STATISTICS\.HOST_CS_UNLOADS \(\n {2}SNAPSHOT_ID TIMESTAMP,/);
   assert.match(card, /_Embedded statistics service view_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
   assert.match(card, /\*\*SAP HANA Cloud:\*\* adds `SITE_ID`\./);
   const cloud = hover('SELECT * FROM _SYS_STATISTICS.HOST_CS_UNLO|ADS;', 'cloud')!;

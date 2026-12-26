@@ -191,7 +191,7 @@ test('catalog: result types by input type name data types and have every numeric
 
 test('hover: niladic system values render without parentheses', () => {
   const md = hoverAt('SELECT CURRENT_DATE FROM DUMMY', 'CURRENT_DATE')!;
-  assert.match(md, /```sql\nCURRENT_DATE -> DATE\n```/);
+  assert.match(md, /```hanasql-syntax\nCURRENT_DATE -> DATE\n```/);
   assert.ok(!/CURRENT_DATE\(/.test(md));
   assert.match(hoverAt('SELECT CURRENT_TIMESTAMP FROM DUMMY', 'CURRENT_TIMESTAMP')!, /CURRENT_TIMESTAMP\[\(<precision>\)\] -> TIMESTAMP/);
 });

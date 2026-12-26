@@ -270,7 +270,7 @@ test('hover and definition: columns of WITH queries and derived tables', () => {
   const q = 'WITH q AS (SELECT id AS k, COUNT(*) AS n FROM customers GROUP BY id) SELECT';
   assert.match(hover(`${q} |k, n FROM q`), /ID INTEGER[\s\S]*Column of CUSTOMERS/);
   assert.equal(definition(`${q} q.|k FROM q`), 'c.hdbtable: id');
-  assert.equal(hover(`${q} k, |n FROM q`), '```sql\nN\n```\n\n_Column of `q`_');
+  assert.equal(hover(`${q} k, |n FROM q`), '```hanasql\nN\n```\n\n_Column of `q`_');
   assert.equal(definition(`${q} k, |n FROM q`), 'here: n');
   assert.equal(hover(`${q} q.|x FROM q`), '');
 });

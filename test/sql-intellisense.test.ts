@@ -191,7 +191,7 @@ test('SQL IntelliSense: routine language card after LANGUAGE (sql-intellisense.m
   ].join('\n');
   const rlang = getSqlHover(rProc, rProc.indexOf('rlang') + 2);
   assert.ok(rlang, 'hover for RLANG');
-  assert.match(rlang.markdown, /^```sql\nLANGUAGE RLANG\n```/);
+  assert.match(rlang.markdown, /^```hanasql\nLANGUAGE RLANG\n```/);
   assert.match(rlang.markdown, /SAP HANA routine language \(`\[XSC\]` `\[XSA\]` `\[HDI\]`\)\./);
   assert.match(rlang.markdown, /SAP HANA Cloud has no R integration/);
   assert.equal(rlang.start, rProc.indexOf('rlang'));
@@ -458,25 +458,25 @@ const hoverProc = [
 ].join('\n');
 
 test('variable hover: CONSTANT, DEFAULT and := values, on references and declarations', () => {
-  const tax = '```sql\n(DECLARE) :lv_tax CONSTANT DECIMAL(5, 2) := 0.19\n```';
+  const tax = '```hanasql\n(DECLARE) :lv_tax CONSTANT DECIMAL(5, 2) := 0.19\n```';
   assert.equal(hoverMd(hoverProc, ':lv_tax *', 2), tax);
   assert.equal(hoverMd(hoverProc, 'lv_tax CONSTANT'), tax, 'the declaring name has the same card');
-  const rate = '```sql\n(IN) :iv_rate DECIMAL(5, 2) DEFAULT 0.19\n```';
+  const rate = '```hanasql\n(IN) :iv_rate DECIMAL(5, 2) DEFAULT 0.19\n```';
   assert.equal(hoverMd(hoverProc, ':iv_rate +', 2), rate);
   assert.equal(hoverMd(hoverProc, 'iv_rate DECIMAL'), rate);
-  assert.match(hoverMd(hoverProc, 'ot_res TABLE')!, /^```sql\n\(OUT\) :ot_res TABLE \(v INT\)\n```$/);
+  assert.match(hoverMd(hoverProc, 'ot_res TABLE')!, /^```hanasql\n\(OUT\) :ot_res TABLE \(v INT\)\n```$/);
   assert.match(hoverMd(hoverProc, '"Lv Note"')!, /\(DECLARE\) :"Lv Note" NVARCHAR\(20\) DEFAULT 'none'/);
 });
 
 test('variable hover: cursors, cursor parameters, conditions, loop and table variables', () => {
-  assert.match(hoverMd(hoverProc, 'c_big')!, /^```sql\n\(CURSOR\) c_big \(cp_min INT\) FOR SELECT id FROM orders WHERE id > :cp_min\n```$/);
+  assert.match(hoverMd(hoverProc, 'c_big')!, /^```hanasql\n\(CURSOR\) c_big \(cp_min INT\) FOR SELECT id FROM orders WHERE id > :cp_min\n```$/);
   assert.match(hoverMd(hoverProc, ':cp_min', 2)!, /\(CURSOR PARAMETER\) :cp_min INT/);
   assert.match(hoverMd(hoverProc, 'e_dup')!, /\(CONDITION\) e_dup FOR SQL_ERROR_CODE 301/);
   assert.match(hoverMd(hoverProc, ':i AS', 2)!, /\(FOR\) :i IN 1 \.\. :lv_n/);
   assert.match(hoverMd(hoverProc, 'lt_res =')!, /\(TABLE VARIABLE\) :lt_res = SELECT id FROM orders/);
   assert.match(hoverMd(hoverProc, ':lt_res;', 2)!, /\(TABLE VARIABLE\) :lt_res = SELECT id FROM orders/);
   const out = hoverMd(hoverProc, 'lt_out')!;
-  assert.match(out, /^```sql\n\(TABLE VARIABLE\) :lt_out\n```\n\nBound by `CALL demo\.p_load\(:iv_rate, lt_out\)` at line 10\.$/);
+  assert.match(out, /^```hanasql\n\(TABLE VARIABLE\) :lt_out\n```\n\nBound by `CALL demo\.p_load\(:iv_rate, lt_out\)` at line 10\.$/);
   const fn = 'CREATE FUNCTION demo.f_x (IN iv INT) RETURNS rv_out INT AS BEGIN\n  rv_out = :iv;\nEND;';
   assert.match(hoverMd(fn, ':iv;', 2)!, /\(IN\) :iv INT/);
   assert.match(hoverMd(fn, 'rv_out =')!, /\(RETURNS\) :rv_out INT/);
@@ -486,11 +486,11 @@ test('variable hover: cursors, cursor parameters, conditions, loop and table var
 
 test('variable hover: last write above, but not from the statement being read', () => {
   // A colonless assignment target: no earlier write than the declaration.
-  assert.equal(hoverMd(hoverProc, 'lv_n = 42'), '```sql\n(DECLARE) :lv_n INT\n```');
+  assert.equal(hoverMd(hoverProc, 'lv_n = 42'), '```hanasql\n(DECLARE) :lv_n INT\n```');
   // A read in the WHERE of `SELECT ... INTO lv_n` still sees `lv_n = 42`, plus the ambiguity note.
   assert.equal(
     hoverMd(hoverProc, 'id = lv_n', 5),
-    '```sql\n(DECLARE) :lv_n INT\n```\n\n' +
+    '```hanasql\n(DECLARE) :lv_n INT\n```\n\n' +
       'In a SQL statement a column named `lv_n` takes precedence. Write `:lv_n` to read the variable.\n\n' +
       'Last assignment above, line 8: `lv_n = 42`'
   );
@@ -524,7 +524,7 @@ test('variable hover: scopes, cut values, and what gets no variable card', () =>
     'SELECT :lv FROM DUMMY;',
   ].join('\n');
   assert.match(hoverMd(nested, ':lv FROM', 2, 0)!, /NVARCHAR\(10\) = 'inner'/);
-  assert.match(hoverMd(nested, ':lv FROM', 2, 1)!, /^```sql\n\(DECLARE\) :lv INT\n```$/);
+  assert.match(hoverMd(nested, ':lv FROM', 2, 1)!, /^```hanasql\n\(DECLARE\) :lv INT\n```$/);
   const long = hoverMd(nested, 'lv_long')!;
   assert.match(long, /= 'x{60,}…\n/);
   assert.ok(long.split('\n')[1].length <= 140, 'the value is cut');
@@ -538,7 +538,7 @@ test('variable hover: scopes, cut values, and what gets no variable card', () =>
 test('variable hover: :name falls back to the text before the cursor outside a readable body', () => {
   // No `BEGIN ... END` body the resolver can read: the old `extractSqlLocalVariables` card still answers.
   const bodiless = 'CREATE PROCEDURE p (IN iv_id INT) AS\n  SELECT * FROM t WHERE id = :iv_id;';
-  assert.match(hoverMd(bodiless, ':iv_id', 2)!, /^```sql\n\(IN\) :iv_id INT\n```$/);
+  assert.match(hoverMd(bodiless, ':iv_id', 2)!, /^```hanasql\n\(IN\) :iv_id INT\n```$/);
   // An unterminated body is still read by the resolver.
   const partial = 'CREATE PROCEDURE p (IN iv_id INT) AS\nBEGIN\n  SELECT * FROM t WHERE id = :iv_id';
   assert.match(hoverMd(partial, ':iv_id', 2)!, /\(IN\) :iv_id INT/);
@@ -645,7 +645,7 @@ test('SQL IntelliSense: hints have hover and completion inside a hint list only'
   assert.ok(getSqlHover(sql, at(sql, 'RESULT_CACHE')), 'hover on the hint RESULT_CACHE');
   // the system view and a hint argument are names: the view gets its own card (§7.4), not the hint's
   const view = getSqlHover(sql, at(sql, 'result_cache'))?.markdown ?? '';
-  assert.match(view, /^```sql\nSYS\.RESULT_CACHE \(/);
+  assert.match(view, /^```hanasql\nSYS\.RESULT_CACHE \(/);
   assert.doesNotMatch(view, /SAP HANA hint/);
   assert.equal(getSqlHover('SELECT hash_join FROM t;', 8), null);
   // a pragma that is also a hint keeps its hover everywhere

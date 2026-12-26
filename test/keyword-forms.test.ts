@@ -199,7 +199,7 @@ test('forms: common words have a place for each of their first forms, which show
       const form = forms[i];
       assert.deepEqual(fitting(word, code), [form.syntax], code);
       if (NO_KEYWORD_CARD.has(form.syntax)) return;
-      assert.ok(card(code).startsWith(`\`\`\`sql\n${form.syntax}\n\`\`\`\n\n${form.description}\n\n`), `${code}\n${card(code)}`);
+      assert.ok(card(code).startsWith(`\`\`\`hanasql-syntax\n${form.syntax}\n\`\`\`\n\n${form.description}\n\n`), `${code}\n${card(code)}`);
     });
   }
 });
@@ -301,7 +301,7 @@ test('hover: the card shows the use at the place, not another statement with the
     [graph('TRAVERSE BFS :g FROM :v ON VISIT EDGE (EDGE x) { END TRAVERSE |ALL; };'), 'END TRAVERSE ALL'],
     [script('FOR i IN 1..|CASE WHEN a = 1 THEN 2 ELSE 3 END DO x = 1; END FOR;'), 'CASE WHEN <condition> THEN <value> [ELSE <value>] END'],
   ]) {
-    assert.ok(card(code).startsWith(`\`\`\`sql\n${syntax}\n\`\`\`\n`), `${code}\n${card(code)}`);
+    assert.ok(card(code).startsWith(`\`\`\`hanasql-syntax\n${syntax}\n\`\`\`\n`), `${code}\n${card(code)}`);
   }
 });
 
@@ -319,7 +319,7 @@ test('hover: a place without a known use says so, before the uses of the word', 
     assert.deepEqual(fitting(word, code), [], code);
     const lines = allForms(word);
     assert.ok(lines.length > 0, word);
-    const expected = `\`\`\`sql\n${word}\n\`\`\`\n\nNo known use of this word fits here. Its uses:\n\n\`\`\`sql\n${lines.join('\n')}\n\`\`\`\n\nSAP HANA `;
+    const expected = `\`\`\`hanasql-syntax\n${word}\n\`\`\`\n\nNo known use of this word fits here. Its uses:\n\n\`\`\`hanasql-syntax\n${lines.join('\n')}\n\`\`\`\n\nSAP HANA `;
     assert.ok(card(code).startsWith(expected), `${code}\n${card(code)}`);
   }
 });
@@ -349,7 +349,7 @@ test('hover: a word used as a name has no card of a keyword, type or function', 
   assert.match(card('CREATE TABLE t (date |DATE)'), /data type/);
   assert.match(card('SELECT a FROM t WHERE type = 1 AND |LENGTH(type) > 2'), /_String function_/);
   // the dots of a range qualify nothing
-  assert.match(card(script('DECLARE a INT ARRAY; FOR i IN 1..|CARDINALITY(:a) DO x = 1; END FOR;')), /^```sql\nCARDINALITY\(/);
+  assert.match(card(script('DECLARE a INT ARRAY; FOR i IN 1..|CARDINALITY(:a) DO x = 1; END FOR;')), /^```hanasql\nCARDINALITY\(/);
   // a function without a call and without a use as a keyword
   assert.equal(card('SELECT a FROM t WHERE x = 1 |CARDINALITY'), '');
   assert.match(card('CREATE HNSW VECTOR INDEX i ON t (v) SIMILARITY FUNCTION |COSINE_SIMILARITY'), /COSINE_SIMILARITY\(/);
@@ -392,6 +392,6 @@ test('forms: the start of a query is found after every word that introduces one'
 test('completion: the documentation keeps all forms', () => {
   for (const [code, word] of [['SELECT * FROM a JOIN b O', 'ON'], ['CREATE VIEW v AS SELECT a FROM t WIT', 'WITH'], ['SELECT a FROM t FOR UPDAT', 'UPDATE']]) {
     const item = getSqlCompletions(code, code.length).find((c) => c.label === word);
-    assert.ok(item?.documentation.startsWith(`\`\`\`sql\n${allForms(word).join('\n')}\n\`\`\`\n\n${SQL_KEYWORDS_MAP[word].description}`), word);
+    assert.ok(item?.documentation.startsWith(`\`\`\`hanasql-syntax\n${allForms(word).join('\n')}\n\`\`\`\n\n${SQL_KEYWORDS_MAP[word].description}`), word);
   }
 });

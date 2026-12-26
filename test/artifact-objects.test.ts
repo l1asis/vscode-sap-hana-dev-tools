@@ -129,7 +129,7 @@ test('CDS: using, association targets, view sources and the paths of contexts', 
   const hover = ws.hover('db/use.hdbcds: association to Or|der');
   assert.ok(hover);
   assert.equal(hover.covers, 'Order');
-  assert.match(hover.markdown, /^```sql\nTABLE "app::db\.Order" \(\n {2}"id" Integer NOT NULL,  -- key\n {2}"customer\.id" Integer\n\)/);
+  assert.match(hover.markdown, /^```hanasql\nTABLE "app::db\.Order" \(\n {2}"id" Integer NOT NULL,  -- key\n {2}"customer\.id" Integer\n\)/);
   assert.match(hover.markdown, /_Workspace table_ · `db\/model\.hdbcds`/);
   assert.equal(ws.hover('db/use.hdbcds: to Now|here'), null);
 });
@@ -148,7 +148,7 @@ test('CDS: the columns that column rename reads go to the element and show its c
   assert.deepEqual(ws.definitions('db/model.hdbcds: Customer.na|me;'), ['db/model.hdbcds:3 name']);
   const hover = ws.hover('db/model.hdbcds: Customer { i|d }');
   assert.ok(hover);
-  assert.match(hover.markdown, /^```sql\n"id" Integer\n```\n\nkey, not null · _Column of "app::db\.Customer"_/);
+  assert.match(hover.markdown, /^```hanasql\n"id" Integer\n```\n\nkey, not null · _Column of "app::db\.Customer"_/);
 });
 
 test('calculation views: resourceUri and columnObjectName with its schema', () => {
@@ -166,7 +166,7 @@ test('calculation views: resourceUri and columnObjectName with its schema', () =
   assert.deepEqual(ws.definitions('db/CV.hdbcalculationview: schemaName="X" columnObjectName="ORD|ERS"'), []);
   assert.deepEqual(ws.definitions('db/CV.hdbcalculationview: a::UNK|NOWN'), []);
   assert.deepEqual(ws.definitions('db/CV.hdbcalculationview: <DataSource id="|T">'), []);
-  assert.match(ws.hover('db/CV.hdbcalculationview: <resourceUri>a::|T')!.markdown, /^```sql\nTABLE "a::T" \(/);
+  assert.match(ws.hover('db/CV.hdbcalculationview: <resourceUri>a::|T')!.markdown, /^```hanasql\nTABLE "a::T" \(/);
 });
 
 test('calculation views of the repository [XSC]: the path of a view of _SYS_BIC', () => {
@@ -232,7 +232,7 @@ test('synonyms and configurations: targets, keys, a synonym and its target', () 
   const hover = ws.hover('cfg/S.hdbsynonymconfig: "a::|S"');
   assert.ok(hover);
   assert.equal(hover.covers, 'S');
-  assert.match(hover.markdown, /^```sql\nSYNONYM "a::S" FOR "a::V"\n```[^]*VIEW "a::V"/);
+  assert.match(hover.markdown, /^```hanasql\nSYNONYM "a::S" FOR "a::V"\n```[^]*VIEW "a::V"/);
 });
 
 test('roles and grants: object privileges with and without a schema, and a Classic role [XSC]', () => {
@@ -283,7 +283,7 @@ test('OData services: entity sets, link tables, procedures, schemas and files of
   // columns: the keys of an entity set and the ends of a link table
   assert.deepEqual(ws.definitions('db/svc.xsodata: keys ("I|D")'), ['db/T.hdbtable:1 ID']);
   assert.deepEqual(ws.definitions('db/svc.xsodata: dependent ("STA|TUS")'), ['db/T.hdbtable:1 STATUS']);
-  assert.match(ws.hover('db/svc.xsodata: dependent ("STA|TUS")')!.markdown, /^```sql\nSTATUS NVARCHAR\(10\)\n```\n\n_Column of "a::T"_/);
+  assert.match(ws.hover('db/svc.xsodata: dependent ("STA|TUS")')!.markdown, /^```hanasql\nSTATUS NVARCHAR\(10\)\n```\n\n_Column of "a::T"_/);
 
   const repository = new Workspace({
     'demo/sales/ORDERS.hdbtable': 'table.schemaName = "S";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];',
@@ -391,7 +391,7 @@ test('completion: the target of a synonym offers the objects that a synonym may 
   const t = items.find((i) => i.label === 'a::T')!;
   assert.equal(t.kind, 'view');
   assert.equal(t.detail, 'table · 2 columns · db/T.hdbtable');
-  assert.match(t.documentation, /^```sql\nTABLE "a::T"/);
+  assert.match(t.documentation, /^```hanasql\nTABLE "a::T"/);
   assert.equal(items.find((i) => i.label === 'a::P')!.kind, 'function');
   // a typed prefix and the cursor inside a name: the whole name is replaced
   assert.equal(complete({ ...files, 'db/S.hdbsynonym': '{ "a::S": { "target": { "object": "a::|" } } }' }, 'db/S.hdbsynonym').apply('a::V'), '{ "a::S": { "target": { "object": "a::V" } } }');

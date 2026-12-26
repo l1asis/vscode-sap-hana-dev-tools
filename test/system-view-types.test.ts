@@ -90,7 +90,7 @@ test('views: completion and hover show the types in full', () => {
   const items = getSqlCompletions(text, 9, { schemaIndex: INDEX }).map((c) => `${c.label} · ${c.detail}`);
   assert.deepEqual(items, ['SCHEMA_NAME · NVARCHAR(256) · V_NAMED', 'TITLE · NVARCHAR(256) · V_NAMED', 'RECORD_COUNT · BIGINT · V_NAMED', 'TWO · V_NAMED']);
   const card = getSqlHover('SELECT * FROM v_all', 16, { schemaIndex: INDEX })!.markdown;
-  assert.match(card, /^```sql\nVIEW V_ALL \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
+  assert.match(card, /^```hanasql\nVIEW V_ALL \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
   assert.doesNotMatch(card, /more columns/);
   assert.match(getSqlHover('SELECT title FROM v_named', 8, { schemaIndex: INDEX })!.markdown, /TITLE NVARCHAR\(256\)\n```\n\n_Column of V_NAMED_/);
   const ahead = extractSchemaContent({ text: 'VIEW v_all AS SELECT table_name FROM mon', languageId: 'hdbview', file: 'all.hdbview', root: '', path: 'all.hdbview' });

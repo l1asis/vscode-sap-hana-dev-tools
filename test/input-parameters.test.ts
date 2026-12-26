@@ -273,13 +273,13 @@ test('hover and definition of a parameter, in either form', () => {
   ]) {
     assert.equal(
       hover(code),
-      '```sql\nPLACEHOLDER."$$IP_DAY$$" DATE  -- default current_date (SQL expression)\n```\n\n_Input parameter of "app::CV_SALES"_ · `db/CV_SALES.hdbcalculationview`',
+      '```hanasql\nPLACEHOLDER."$$IP_DAY$$" DATE  -- default current_date (SQL expression)\n```\n\n_Input parameter of "app::CV_SALES"_ · `db/CV_SALES.hdbcalculationview`',
       code
     );
     assert.deepEqual(definition(code), ['db/CV_SALES.hdbcalculationview: IP_DAY'], code);
   }
   const old = 'SELECT * FROM _SYS_BIC."acme/CV_OLD" (PLACEHOLDER."$$IP|_ONE$$" => 1)';
-  assert.match(hover(old)!, /^```sql\nPLACEHOLDER\."\$\$IP_ONE\$\$"\n```\n\n_Input parameter of _SYS_BIC\."repo\.acme\/CV_OLD"_/);
+  assert.match(hover(old)!, /^```hanasql\nPLACEHOLDER\."\$\$IP_ONE\$\$"\n```\n\n_Input parameter of _SYS_BIC\."repo\.acme\/CV_OLD"_/);
   assert.deepEqual(definition(old), ['repo/acme/CV_OLD.calculationview: IP_ONE']);
 });
 
@@ -303,12 +303,12 @@ test('hover: the card of the view lists its parameters', () => {
   assert.equal(
     hover('SELECT * FROM "app::CV|_SALES" (PLACEHOLDER."$$IP_YEAR$$" => 1)'),
     [
-      '```sql\nVIEW "app::CV_SALES" (\n  REGION\n)\n```',
-      '```sql\nPLACEHOLDER."$$IP_YEAR$$" NVARCHAR(4)  -- mandatory\nPLACEHOLDER."$$IP_DAY$$" DATE  -- default current_date (SQL expression)\nPLACEHOLDER."$$regions$$" NVARCHAR(10)  -- default EU, multiple values\n```',
+      '```hanasql\nVIEW "app::CV_SALES" (\n  REGION\n)\n```',
+      '```hanasql\nPLACEHOLDER."$$IP_YEAR$$" NVARCHAR(4)  -- mandatory\nPLACEHOLDER."$$IP_DAY$$" DATE  -- default current_date (SQL expression)\nPLACEHOLDER."$$regions$$" NVARCHAR(10)  -- default EU, multiple values\n```',
       '_Workspace view_ · `db/CV_SALES.hdbcalculationview`',
     ].join('\n\n')
   );
-  assert.equal(hover('SELECT * FROM "app::CV|_PLAIN"'), '```sql\nVIEW "app::CV_PLAIN" (\n  REGION\n)\n```\n\n_Workspace view_ · `db/CV_PLAIN.hdbcalculationview`');
+  assert.equal(hover('SELECT * FROM "app::CV|_PLAIN"'), '```hanasql\nVIEW "app::CV_PLAIN" (\n  REGION\n)\n```\n\n_Workspace view_ · `db/CV_PLAIN.hdbcalculationview`');
 });
 
 test('hover: a derived parameter and an expression without a language', () => {
