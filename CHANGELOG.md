@@ -2,6 +2,32 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.46.0] - 2026-12-26
+
+Completion and hover cards now cover the keywords of CDS models, OData services and XS Classic roles, and the keys of many more JSON files. The extension also has a user guide, published as a website, and its settings are grouped by topic.
+
+### Added
+
+- **Keywords on Hover in CDS, OData Services and Classic Roles:** a card with the syntax and meaning of keywords in `.hdbcds`, `.hdbdd`, `.xsodata` and classic `.hdbrole` files. A name that looks like a keyword, such as the second word of `key key : Integer;`, does not get the card.
+  - **CDS types:** the card shows the SQL type of the column, such as `NVARCHAR(100)` for `String(100)`, and its limits.
+  - **CDS annotations:** cards for the annotation, the keys of its value and symbols such as `#ROW`.
+  - **SQL functions in CDS:** a call such as `upper(name)` has the same card as in SQL.
+  - **Privileges:** cards for the object and package privileges of a role.
+- **Keyword Completion in the Same Files:** completion offers the keywords that can stand at the cursor, each with its card, and none where a new name is expected.
+  - **CDS:** after the `:` of an element, the primitive types, the types of the file and those that `using` brings in. After `@`, the annotations, and after their `:`, the fixed values.
+  - **Classic roles:** after the `:`, the privileges that fit the statement, such as `REPO.READ` for a package.
+- **Keys of More JSON Files:** completion and hover of the keys and fixed values in `.xsjob`, `.xsprivileges`, `.xssqlcc`, the OAuth files of XS Classic, `.hdbsynonym`, `.hdblogicalschema`, `.hdbroleconfig`, `.hdbtabledata`, `.hdinamespace` and the `*config` files of HDI, among others.
+- **User Guide:** a [website](https://l1asis.github.io/vscode-sap-hana-dev-tools/) with a page for each feature, short recordings, and an explanation of every check family and setting. The README is now a short overview that links to it.
+
+### Changed
+
+- **Settings by Topic:** the Settings editor shows the settings in seven groups, such as *Formatter*, *Checks* and *Database Diagram*, instead of one long list. The descriptions are shorter, and many link to the guide. Names, defaults and values are the same.
+- **Language List:** *Change Language Mode* has a new entry, "SAP HANA Artifact Syntax Notation". It colors the syntax on the new hover cards.
+
+### Fixed
+
+- **Keys of Other Objects in Completion:** in `.xsaccess`, `.hdbgrants` and JSON `.hdbrole` files, some lists offered keys that belong to a different object, such as `pattern_mode` in `schema_privileges`. Now a key is offered only where it is allowed.
+
 ## [0.45.1] - 2026-12-26
 
 Hover cards for keywords show the syntax that fits the place of the word, no longer that of another statement, and the syntax on all cards is fully colored. A link on the card leads to all other uses of the word.
