@@ -1,15 +1,29 @@
 import { isKeyValueArtifact } from '../formatter/detect';
 import { isClassicHdbrole } from '../formatter/hdbrole';
 import type { SqlCompletionCandidate, SqlHoverResult } from './intellisense-core';
+import { SQL_KEYWORDS_MAP } from './sql-catalog';
+import { typeFactsMarkdown } from './type-facts';
+
+interface ArtifactEnumValue {
+  readonly value: string;
+  readonly description: string;
+  readonly deprecated?: string;
+  /** Other spellings that the specs list: shown on hover, not offered in completion. */
+  readonly aliases?: readonly string[];
+}
 
 interface ArtifactFieldSpec {
   readonly name: string;
   readonly detail: string;
   readonly description: string;
   readonly defaultSnippet?: string;
-  readonly enumValues?: readonly { readonly value: string; readonly description: string; readonly deprecated?: string }[];
+  readonly enumValues?: readonly ArtifactEnumValue[];
   readonly deprecated?: string;
+  /** As for a value. */
+  readonly aliases?: readonly string[];
 }
+
+const isField = (name: string) => (f: ArtifactFieldSpec): boolean => f.name === name || !!f.aliases?.includes(name);
 
 /** Design-time artifact languages with JSON / KV key completion and hover (`artifact-registry.md` IntelliSense column). */
 export const ARTIFACT_INTELLISENSE_LANGUAGES: readonly string[] = [
@@ -162,8 +176,8 @@ const XSACCESS_HEADERS_FIELDS: readonly ArtifactFieldSpec[] = [
 ];
 
 const HDICONFIG_ROOT_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'plugin_version', detail: 'string', description: 'Default HDI container plug-in API version (e.g. `"2.0.40.0"`).', defaultSnippet: '"2.0.40.0"' },
-  { name: 'minimum_feature_version', detail: 'string', description: 'Minimum HDI server feature version (e.g. `"1000"`).', defaultSnippet: '"1000"' },
+  { name: 'plugin_version', detail: 'string', description: 'Minimum version of the build plug-ins, such as `"2.0.40.0"`. An entry of `file_suffixes` can set its own.', defaultSnippet: '"2.0.40.0"' },
+  { name: 'minimum_feature_version', detail: 'string', description: 'Minimum HDI feature version that the build plug-ins need, such as `"1000"`.', defaultSnippet: '"1000"' },
   { name: 'file_suffixes', detail: 'object', description: 'Map of artifact file suffixes (`hdbtable`, `hdbprocedure`, ...) to HDI plug-in bindings.', defaultSnippet: '{\n  "$1": { "plugin_name": "com.sap.hana.di.$2" }\n}' },
 ];
 
@@ -175,6 +189,7 @@ const HDICONFIG_SUFFIX_FIELDS: readonly ArtifactFieldSpec[] = [
     defaultSnippet: '"com.sap.hana.di.$1"',
     enumValues: HDI_PLUGIN_VALUES,
   },
+  { name: 'plugin_version', detail: 'string', description: 'Minimum version of this plug-in; wins over the `plugin_version` of the file.', defaultSnippet: '"2.0.40.0"' },
 ];
 
 const GRANTOR_OWNER_FIELDS: readonly ArtifactFieldSpec[] = [
@@ -229,7 +244,7 @@ const GRANTS_NAMES_FIELD: ArtifactFieldSpec = {
 const GRANTS_GLOBAL_ROLE_FIELDS: readonly ArtifactFieldSpec[] = [...GRANTS_PRIVILEGE_ITEM_FIELDS, GRANTS_NAMES_FIELD];
 
 const HDBROLE_JSON_ROOT_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'role', detail: 'object', description: 'Root: an object with the single key `role`.' },
+  { name: 'role', detail: 'object', description: 'The role: its name, its privileges and the roles it includes.' },
 ];
 
 const HDBROLE_JSON_BODY_FIELDS: readonly ArtifactFieldSpec[] = [
@@ -272,70 +287,98 @@ const ROLE_PRIVILEGE_ITEM_FIELDS: readonly ArtifactFieldSpec[] = [
 ];
 
 // Classic KV schemas
+
+/** What a SQL type is, with its limits in SAP HANA XS Classic: the facts of its SQL card (sql-intellisense.md §2.10). */
+function typeDescription(name: string): string | undefined {
+  const entry = SQL_KEYWORDS_MAP[name];
+  if (entry?.kind !== 'type' || !entry.platforms.includes('XSC')) return undefined;
+  return [entry.description, typeFactsMarkdown(name, ['xsc'])].filter(Boolean).join('\n\n');
+}
+
+const KV_INDEX_TYPE: ArtifactFieldSpec = {
+  name: 'indexType',
+  detail: 'B_TREE | CPB_TREE',
+  description: 'Kind of the index.',
+  defaultSnippet: 'B_TREE;',
+  enumValues: [
+    { value: 'B_TREE', description: 'Standard B-tree index.' },
+    { value: 'CPB_TREE', description: 'Compressed prefix B-tree index for string columns.', aliases: ['CPBTREE'] },
+  ],
+};
+const KV_PRIMARY_KEY_COLUMNS: ArtifactFieldSpec = { name: 'pkcolumns', detail: 'string[]', description: 'Columns of the primary key.', defaultSnippet: '["$1"];' };
+
 const KV_HDBTABLE_TOP: readonly ArtifactFieldSpec[] = [
-  { name: 'table.schemaName', detail: 'string', description: 'Target SAP HANA database schema owning the table ([XSC]).', defaultSnippet: '"$1";' },
+  { name: 'table.schemaName', detail: 'string', description: 'Required. Schema of the table.', defaultSnippet: '"$1";', aliases: ['table.SchemaName'] },
   {
     name: 'table.tableType',
     detail: 'COLUMNSTORE | ROWSTORE',
-    description: 'Physical storage layout of the table (`COLUMNSTORE` or `ROWSTORE`).',
+    description: 'How the table is stored. Default `COLUMNSTORE`.',
     defaultSnippet: 'COLUMNSTORE;',
     enumValues: [
-      { value: 'COLUMNSTORE', description: 'In-memory column-oriented storage (default for analytical & transactional HANA tables).' },
-      { value: 'ROWSTORE', description: 'In-memory row-oriented storage.' },
+      { value: 'COLUMNSTORE', description: 'Stores the table by column (default).' },
+      { value: 'ROWSTORE', description: 'Stores the table by row.' },
     ],
   },
-  { name: 'table.temporary', detail: 'boolean', description: 'Defines whether the table is temporary.', defaultSnippet: 'false;' },
-  { name: 'table.loggingType', detail: 'LOGGING | NOLOGGING', description: 'Redo logging mode for the table (`LOGGING` or `NOLOGGING`).', defaultSnippet: 'LOGGING;' },
-  { name: 'table.columns', detail: 'object[]', description: 'Array of column definitions (`{ name = ...; sqlType = ...; }`).', defaultSnippet: '[\n  { name = "$1"; sqlType = NVARCHAR; length = 64; nullable = false; }\n];' },
-  { name: 'table.indexes', detail: 'object[]', description: 'Array of secondary index definitions.', defaultSnippet: '[\n  { name = "$1"; unique = false; indexColumns = ["$2"]; }\n];' },
-  { name: 'table.primaryKey.pkcolumns', detail: 'string[]', description: 'List of primary key column names.', defaultSnippet: '["$1"];' },
+  { name: 'table.temporary', detail: 'boolean', description: 'Session-local temporary table. Default `false`.', defaultSnippet: 'false;' },
+  { name: 'table.public', detail: 'boolean', description: 'Public visibility. Default `true`.', defaultSnippet: 'false;' },
+  {
+    name: 'table.loggingType',
+    detail: 'LOGGING | NOLOGGING',
+    description: 'Whether changes of the table are logged. Default `LOGGING`.',
+    defaultSnippet: 'LOGGING;',
+    enumValues: [
+      { value: 'LOGGING', description: 'Logs the changes of the table (default).' },
+      { value: 'NOLOGGING', description: 'Does not log the changes of the table.' },
+    ],
+    aliases: ['table.tableLoggingType'],
+  },
+  { name: 'table.description', detail: 'string', description: 'Description of the table.', defaultSnippet: '"$1";' },
+  { name: 'table.columns', detail: 'object[]', description: 'Required. Columns of the table, each `{ name = ...; sqlType = ...; }`.', defaultSnippet: '[\n  { name = "$1"; sqlType = NVARCHAR; length = 64; nullable = false; }\n];' },
+  { name: 'table.indexes', detail: 'object[]', description: 'Secondary indexes of the table, each `{ name = ...; indexColumns = [...]; }`.', defaultSnippet: '[\n  { name = "$1"; unique = false; indexColumns = ["$2"]; }\n];' },
+  { ...KV_PRIMARY_KEY_COLUMNS, name: 'table.primaryKey.pkcolumns' },
+  { ...KV_INDEX_TYPE, name: 'table.primaryKey.indexType', description: 'Kind of the index of the primary key.' },
 ];
 
+/** `table.primaryKey = { ... };` */
+const KV_PRIMARY_KEY_FIELDS: readonly ArtifactFieldSpec[] = [KV_PRIMARY_KEY_COLUMNS, KV_INDEX_TYPE];
+
 const KV_COLUMN_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'name', detail: 'string', description: 'Column identifier.', defaultSnippet: '"$1";' },
+  { name: 'name', detail: 'string', description: 'Name of the column.', defaultSnippet: '"$1";' },
   {
     name: 'sqlType',
     detail: 'SQL data type',
-    description: 'HANA column data type (`NVARCHAR`, `INTEGER`, `DECIMAL`, `TIMESTAMP`, etc.).',
+    description: 'Data type of the column, without its length, precision or scale, which have fields of their own.',
     defaultSnippet: 'NVARCHAR;',
     enumValues: [
       'INTEGER', 'BIGINT', 'SMALLINT', 'TINYINT', 'DECIMAL', 'DOUBLE', 'REAL',
       'BOOLEAN', 'VARCHAR', 'NVARCHAR', 'ALPHANUM', 'SHORTTEXT', 'CLOB', 'NCLOB',
       'BLOB', 'DATE', 'TIME', 'TIMESTAMP', 'SECONDDATE', 'VARBINARY',
-    ].map((t) => ({ value: t, description: `SAP HANA column SQL type ${t}.` })),
+    ].map((value) => ({ value, description: typeDescription(value)! })),
   },
-  { name: 'length', detail: 'number', description: 'Maximum length for character/binary types (`VARCHAR`, `NVARCHAR`, `VARBINARY`).', defaultSnippet: '64;' },
-  { name: 'precision', detail: 'number', description: 'Total number of significant digits for `DECIMAL`.', defaultSnippet: '15;' },
-  { name: 'scale', detail: 'number', description: 'Scale digits after decimal point for `DECIMAL`.', defaultSnippet: '2;' },
-  { name: 'nullable', detail: 'boolean', description: 'Whether NULL values are permitted in this column.', defaultSnippet: 'true;' },
-  { name: 'defaultValue', detail: 'literal', description: 'Default literal value assigned when omitted in INSERT.', defaultSnippet: '"$1";' },
-  { name: 'comment', detail: 'string', description: 'Column description metadata comment.', defaultSnippet: '"$1";' },
+  { name: 'length', detail: 'number', description: 'Maximum length of a character or binary type (`VARCHAR`, `NVARCHAR`, `VARBINARY`).', defaultSnippet: '64;' },
+  { name: 'precision', detail: 'number', description: 'Number of digits of a `DECIMAL`.', defaultSnippet: '15;' },
+  { name: 'scale', detail: 'number', description: 'Number of digits of a `DECIMAL` after the decimal point.', defaultSnippet: '2;' },
+  { name: 'nullable', detail: 'boolean', description: 'Whether the column may be NULL.', defaultSnippet: 'true;' },
+  { name: 'unique', detail: 'boolean', description: 'Whether every row needs a value of its own.', defaultSnippet: 'true;' },
+  { name: 'defaultValue', detail: 'string', description: 'Value of the column when an `INSERT` gives none.', defaultSnippet: '"$1";' },
+  { name: 'comment', detail: 'string', description: 'Description of the column.', defaultSnippet: '"$1";' },
 ];
 
 const KV_INDEX_FIELDS: readonly ArtifactFieldSpec[] = [
-  { name: 'name', detail: 'string', description: 'Index identifier.', defaultSnippet: '"$1";' },
-  { name: 'unique', detail: 'boolean', description: 'Creates a UNIQUE secondary index when `true`.', defaultSnippet: 'false;' },
-  {
-    name: 'indexType',
-    detail: 'B_TREE | CPB_TREE',
-    description: 'Index algorithm (`B_TREE` or `CPB_TREE`).',
-    defaultSnippet: 'B_TREE;',
-    enumValues: [
-      { value: 'B_TREE', description: 'Standard B-tree index.' },
-      { value: 'CPB_TREE', description: 'Compressed prefix B-tree index for string columns.' },
-    ],
-  },
+  { name: 'name', detail: 'string', description: 'Name of the index.', defaultSnippet: '"$1";' },
+  { name: 'unique', detail: 'boolean', description: 'Allows each combination of the indexed values only once.', defaultSnippet: 'false;' },
+  KV_INDEX_TYPE,
   {
     name: 'order',
     detail: 'ASC | DESC',
-    description: 'Sort order for index keys.',
+    description: 'Sort order of the index.',
     defaultSnippet: 'ASC;',
     enumValues: [
-      { value: 'ASC', description: 'Ascending sort order.' },
-      { value: 'DESC', description: 'Descending sort order.' },
+      { value: 'ASC', description: 'Ascending.' },
+      { value: 'DESC', description: 'Descending.', aliases: ['DSC'] },
     ],
   },
-  { name: 'indexColumns', detail: 'string[]', description: 'Ordered list of indexed column names.', defaultSnippet: '["$1"];' },
+  { name: 'indexColumns', detail: 'string[]', description: 'Indexed columns, in the order of the index.', defaultSnippet: '["$1"];' },
 ];
 
 const KV_HDBVIEW_FIELDS: readonly ArtifactFieldSpec[] = [
@@ -344,7 +387,7 @@ const KV_HDBVIEW_FIELDS: readonly ArtifactFieldSpec[] = [
   { name: 'depends_on', detail: 'string[]', description: 'Repository object dependencies (`"pkg::Object"`).' },
   { name: 'depends_on_table', detail: 'string[]', description: 'Referenced repository `.hdbtable` artifacts.' },
   { name: 'depends_on_view', detail: 'string[]', description: 'Referenced repository `.hdbview` artifacts.' },
-  { name: 'public', detail: 'boolean', description: 'Deprecated repository visibility setting (`true`/`false`).', defaultSnippet: 'false;' },
+  { name: 'public', detail: 'boolean', description: 'Public visibility. Default `true`.', defaultSnippet: 'false;' },
 ];
 
 const KV_HDBSEQUENCE_FIELDS: readonly ArtifactFieldSpec[] = [
@@ -360,7 +403,7 @@ const KV_HDBSEQUENCE_FIELDS: readonly ArtifactFieldSpec[] = [
   { name: 'depends_on', detail: 'string[]', description: 'Repository dependencies referenced by `reset_by`.' },
   { name: 'depends_on_table', detail: 'string[]', description: 'Referenced repository `.hdbtable` dependencies.' },
   { name: 'depends_on_view', detail: 'string[]', description: 'Referenced repository `.hdbview` dependencies.' },
-  { name: 'public', detail: 'boolean', description: 'Exposes sequence visibility to external roles.' },
+  { name: 'public', detail: 'boolean', description: 'Public visibility. Default `false`.' },
 ];
 
 const KV_HDBSCHEMA_FIELDS: readonly ArtifactFieldSpec[] = [
@@ -369,8 +412,9 @@ const KV_HDBSCHEMA_FIELDS: readonly ArtifactFieldSpec[] = [
 
 const KV_HDBTI_FIELDS: readonly ArtifactFieldSpec[] = [
   { name: 'import', detail: 'object[]', description: 'Array of CSV-to-table import configuration entries.', defaultSnippet: '[\n  {\n    table = "$1";\n    file = "$2";\n    header = true;\n    delimField = ",";\n  }\n];' },
-  { name: 'table', detail: 'string', description: 'Target `.hdbtable` repository object (`"pkg::Table"`).', defaultSnippet: '"$1";' },
-  { name: 'schema', detail: 'string', description: 'Catalog schema owning the target table.', defaultSnippet: '"$1";' },
+  { name: 'table', detail: 'string', description: 'Target table of the catalog; needs `schema`.', defaultSnippet: '"$1";' },
+  { name: 'schema', detail: 'string', description: 'Schema of the target `table`.', defaultSnippet: '"$1";' },
+  { name: 'hdbtable', detail: 'string', description: 'Target table of a `.hdbtable` file (`"pkg::Table"`).', defaultSnippet: '"$1";' },
   { name: 'cdstable', detail: 'string', description: 'Target CDS `.hdbdd` entity (`"pkg::Context.Entity"`).', defaultSnippet: '"$1";' },
   { name: 'file', detail: 'string', description: 'Source `.csv` repository artifact (`"pkg:data.csv"`).', defaultSnippet: '"$1";' },
   { name: 'header', detail: 'boolean', description: 'Indicates whether the CSV first line is a column header.', defaultSnippet: 'true;' },
@@ -545,8 +589,11 @@ function getJsonCursorContext(text: string, offset: number): JsonCursorContext {
   const top = stack[stack.length - 1];
   const prev = stack.length >= 2 ? stack[stack.length - 2] : undefined;
 
+  // the object of the property, and then the key that holds this object: `privileges: [ | ]` is in `object_privileges`
+  let holder = stack.length - 1;
+  while (holder >= 0 && stack[holder].type === 'array') holder--;
   let parentContainerKey: string | null = null;
-  for (let idx = stack.length - 2; idx >= 0; idx--) {
+  for (let idx = holder - 1; idx >= 0; idx--) {
     if (stack[idx].type === 'object') {
       parentContainerKey = stack[idx].activeKey;
       break;
@@ -596,7 +643,7 @@ function toJsonFieldCompletions(
 }
 
 function toEnumValueCompletions(
-  values: readonly { readonly value: string; readonly description: string; readonly deprecated?: string }[],
+  values: readonly ArtifactEnumValue[],
   typedPrefix: string,
   quoteStart: number,
   inString: boolean,
@@ -728,42 +775,44 @@ function getJsonArtifactHover(languageId: string, text: string, offset: number):
   const span = extractStringAtOffset(text, offset);
   if (!span) return null;
 
-  const allFields = allJsonFieldsForLanguage(languageId);
-  const field = allFields.find((f) => f.name === span.value);
-  if (field) {
-    const dep = field.deprecated ? `\n\n**@deprecated** ${field.deprecated}` : '';
-    return {
-      markdown: `\`\`\`json\n"${field.name}": ${field.detail}\n\`\`\`${dep}\n\n${field.description}`,
-      start: span.start,
-      end: span.end,
-    };
+  const at = getJsonCursorContext(text, span.start + 1);
+  const fields = resolveJsonFieldsForContext(languageId, at);
+  if (!at.isValuePosition) {
+    const field = fields.find(isField(span.value));
+    return field ? { markdown: hoverCard('json', `"${span.value}": ${field.detail}`, field), start: span.start, end: span.end } : null;
   }
-
-  for (const f of allFields) {
-    const enumItem = f.enumValues?.find((v) => v.value === span.value);
-    if (enumItem) {
-      const dep = enumItem.deprecated ? `\n\n**@deprecated** ${enumItem.deprecated}` : '';
-      return {
-        markdown: `\`\`\`json\n"${enumItem.value}"\n\`\`\`${dep}\n\n${enumItem.description}`,
-        start: span.start,
-        end: span.end,
-      };
-    }
-  }
-
-  return null;
+  const value = fields.find((f) => f.name === at.currentPropertyKey)?.enumValues?.find((v) => v.value === span.value);
+  return value ? { markdown: hoverCard('json', `"${value.value}"`, value), start: span.start, end: span.end } : null;
 }
 
-const KV_SQL_ASSIGN_ENUMS: ReadonlyMap<string, readonly { readonly value: string; readonly description: string }[]> = new Map([
-  ['tableType', KV_HDBTABLE_TOP.find((f) => f.name === 'table.tableType')!.enumValues!],
-  ['table.tableType', KV_HDBTABLE_TOP.find((f) => f.name === 'table.tableType')!.enumValues!],
-  ['sqlType', KV_COLUMN_FIELDS.find((f) => f.name === 'sqlType')!.enumValues!],
-  ['indexType', KV_INDEX_FIELDS.find((f) => f.name === 'indexType')!.enumValues!],
-  ['order', KV_INDEX_FIELDS.find((f) => f.name === 'order')!.enumValues!],
-  ['authType', KV_XSHTTPDEST_FIELDS.find((f) => f.name === 'authType')!.enumValues!],
-  ['sslAuth', KV_XSHTTPDEST_FIELDS.find((f) => f.name === 'sslAuth')!.enumValues!],
-  ['proxyType', KV_XSHTTPDEST_FIELDS.find((f) => f.name === 'proxyType')!.enumValues!],
-]);
+function hoverCard(language: string, code: string, { description, deprecated }: { readonly description: string; readonly deprecated?: string }): string {
+  return [`\`\`\`${language}\n${code}\n\`\`\``, deprecated ? `**@deprecated** ${deprecated}` : '', description].filter(Boolean).join('\n\n');
+}
+
+/** The key whose list or struct holds the position (`table.columns`), and the key whose value it is in; `null` for none. */
+interface KvPlace {
+  readonly container: string | null;
+  readonly key: string | null;
+}
+
+function kvPlaceAt(text: string, offset: number): KvPlace {
+  const open: (string | null)[] = [];
+  let key: string | null = null;
+  let word = '';
+  // a string, a comment, a word or a sign
+  for (const m of text.slice(0, offset).matchAll(/"(?:\\[\s\S]|[^"\\])*"?|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[a-zA-Z_][a-zA-Z0-9_.]*|[=;{}[\]]/g)) {
+    const t = m[0];
+    if (t === '=') key = word;
+    else if (t === ';') key = null;
+    else if (t === '[' || t === '{') {
+      open.push(key);
+      key = null;
+    } else if (t === ']' || t === '}') key = open.pop() ?? null;
+    else if (/^[a-zA-Z_]/.test(t)) word = t;
+  }
+  const container = [...open].reverse().find((k) => k !== null) ?? null;
+  return { container, key: key ?? open[open.length - 1] ?? null };
+}
 
 function scanKvCommentAndString(text: string, offset: number): boolean {
   let i = 0;
@@ -813,16 +862,12 @@ function scanKvCommentAndString(text: string, offset: number): boolean {
   return false;
 }
 
-function resolveKvFieldsForContext(languageId: string, textBefore: string): readonly ArtifactFieldSpec[] {
+function resolveKvFieldsForContext(languageId: string, container: string | null): readonly ArtifactFieldSpec[] {
   if (languageId === 'hdbtable' || languageId === 'hdbstructure') {
-    const openBraces = (textBefore.match(/\{/g) || []).length - (textBefore.match(/\}/g) || []).length;
-    if (openBraces > 0) {
-      const lastCols = textBefore.lastIndexOf('columns');
-      const lastIdx = textBefore.lastIndexOf('indexes');
-      if (lastIdx > lastCols) return KV_INDEX_FIELDS;
-      return KV_COLUMN_FIELDS;
-    }
-    return KV_HDBTABLE_TOP;
+    if (container === null) return KV_HDBTABLE_TOP;
+    if (/(?:^|\.)columns$/.test(container)) return KV_COLUMN_FIELDS;
+    if (/(?:^|\.)indexes$/.test(container)) return KV_INDEX_FIELDS;
+    return /(?:^|\.)primaryKey$/.test(container) ? KV_PRIMARY_KEY_FIELDS : [];
   }
   if (languageId === 'hdbview') return KV_HDBVIEW_FIELDS;
   if (languageId === 'hdbsequence') return KV_HDBSEQUENCE_FIELDS;
@@ -830,13 +875,6 @@ function resolveKvFieldsForContext(languageId: string, textBefore: string): read
   if (languageId === 'hdbti') return KV_HDBTI_FIELDS;
   if (languageId === 'xshttpdest') return KV_XSHTTPDEST_FIELDS;
   return [];
-}
-
-function allKvFieldsForLanguage(languageId: string): readonly ArtifactFieldSpec[] {
-  if (languageId === 'hdbtable' || languageId === 'hdbstructure') {
-    return [...KV_HDBTABLE_TOP, ...KV_COLUMN_FIELDS, ...KV_INDEX_FIELDS];
-  }
-  return resolveKvFieldsForContext(languageId, '');
 }
 
 function getKvArtifactCompletions(
@@ -851,7 +889,7 @@ function getKvArtifactCompletions(
   if (assignMatch) {
     const key = assignMatch[1];
     const valuePrefix = assignMatch[2] ?? '';
-    const enums = KV_SQL_ASSIGN_ENUMS.get(key);
+    const enums = resolveKvFieldsForContext(languageId, kvPlaceAt(text, offset).container).find(isField(key))?.enumValues;
     if (enums) {
       return toEnumValueCompletions(enums, valuePrefix, offset - valuePrefix.length, false, offset, false);
     }
@@ -862,7 +900,7 @@ function getKvArtifactCompletions(
   const prefix = keyPrefixMatch ? keyPrefixMatch[1] : '';
   const replaceStart = offset - prefix.length;
   const lower = prefix.toLowerCase();
-  const fields = resolveKvFieldsForContext(languageId, before);
+  const fields = resolveKvFieldsForContext(languageId, kvPlaceAt(text, offset).container);
 
   return fields
     .filter((f) => !lower || f.name.toLowerCase().startsWith(lower))
@@ -889,27 +927,16 @@ function getKvArtifactHover(languageId: string, text: string, offset: number): S
   if (start === end) return null;
 
   const ident = text.slice(start, end);
-  const allFields = allKvFieldsForLanguage(languageId);
-  const matched = allFields.find((f) => f.name === ident);
-  if (matched) {
-    return {
-      markdown: `\`\`\`ini\n${matched.name}: ${matched.detail}\n\`\`\`\n\n${matched.description}`,
-      start,
-      end,
-    };
+  const { container, key } = kvPlaceAt(text, start);
+  const fields = resolveKvFieldsForContext(languageId, container);
+  if (key === null || /^\s*=/.test(text.slice(end))) {
+    const field = fields.find(isField(ident));
+    return field ? { markdown: hoverCard('ini', `${ident}: ${field.detail}`, field), start, end } : null;
   }
-
-  for (const enums of KV_SQL_ASSIGN_ENUMS.values()) {
-    const val = enums.find((v) => v.value === ident);
-    if (val) {
-      return {
-        markdown: `\`\`\`ini\n${val.value}\n\`\`\`\n\n${val.description}`,
-        start,
-        end,
-      };
-    }
-  }
-  return null;
+  const property = fields.find(isField(key));
+  const value = property?.enumValues?.find((v) => v.value === ident || v.aliases?.includes(ident));
+  const description = value?.description ?? (property?.name === 'sqlType' ? typeDescription(ident) : undefined);
+  return description !== undefined ? { markdown: hoverCard('ini', ident, { ...value, description }), start, end } : null;
 }
 
 const JSON_CONFIG_LANGUAGES = new Set(['xsaccess', 'hdiconfig', 'hdbgrants', 'hdbrevokes']);

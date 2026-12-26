@@ -55,21 +55,42 @@ function targetAt(file: SiteFile, offset: number, references: ObjectReferences):
   return target && !('error' in target) && (target.type === 'object' || target.type === 'column' || target.type === 'nodeColumn') ? target : null;
 }
 
+/** The most paths on the card of an object with copies. */
+const SHOWN_COPIES = 5;
+
+/** The object of the index for `o`, which may be read from the text of its file: with the types and columns that other files give. */
+const builtOf = (index: SchemaIndex, o: IndexedObject): IndexedObject => index.objectsOf(o.file).find((x) => keyOf(x) === keyOf(o)) ?? o;
+
 /** The objects without a second one of the same file and name. */
 const distinct = (objects: readonly IndexedObject[]): IndexedObject[] => [...new Map(objects.map((o) => [keyOf(o), o])).values()];
 
 /** The column `name` of `o`: where it is defined, and its card (§6.4, §6.6); a column that `o` shows of another object is that one's. */
-function columnOf(index: SchemaIndex, o: IndexedObject, name: string): { location: WorkspaceLocation; card: string } | undefined {
-  const built = index.objectsOf(o.file).find((x) => keyOf(x) === keyOf(o)) ?? o;
+function columnOf(index: SchemaIndex, o: IndexedObject, name: string): { location: WorkspaceLocation; card: string; path: string } | undefined {
+  const built = builtOf(index, o);
   const c = index.resultOf(built)?.columns.find((r) => r.name === name);
   if (c?.origin) {
     const { object, column } = c.origin;
     const at = column.nameStart !== undefined && column.nameEnd !== undefined ? { file: object.file, start: column.nameStart, end: column.nameEnd } : nameLocation(object);
-    return { location: at, card: columnCard(index, object, column) };
+    return { location: at, card: columnCard(index, object, column), path: object.path };
   }
   if (!c) return undefined;
   const card = [`\`\`\`sql\n${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}\n\`\`\``, `_Column of ${referenceText(index, built)}_ · \`${built.path}\``].join('\n\n');
-  return { location: c.start !== undefined && c.end !== undefined ? { file: built.file, start: c.start, end: c.end } : nameLocation(built), card };
+  return { location: c.start !== undefined && c.end !== undefined ? { file: built.file, start: c.start, end: c.end } : nameLocation(built), card, path: built.path };
+}
+
+/** One card for equal definitions in several files, such as a copied project: the card of the first, with every path. */
+function mergeCopies(cards: readonly { readonly card: string; readonly path: string }[]): string[] {
+  const groups = new Map<string, { card: string; paths: string[] }>();
+  for (const { card, path } of cards) {
+    const own = ` · \`${path}\``;
+    const key = card.replace(own, () => '');
+    const group = groups.get(key);
+    if (!group) groups.set(key, { card, paths: [path] });
+    else if (!group.paths.includes(path)) group.paths.push(path);
+  }
+  return [...groups.values()].map(({ card, paths: [first, ...others] }) =>
+    card.replace(` · \`${first}\``, (own) => own + others.slice(0, SHOWN_COPIES - 1).map((p) => `, \`${p}\``).join('') + (others.length >= SHOWN_COPIES ? ` and ${others.length + 1 - SHOWN_COPIES} more` : ''))
+  );
 }
 
 /** Go to Definition at `offset` of `file` (§6.12): the objects of the name, or its column in each of them. */
@@ -91,7 +112,11 @@ export function artifactHover(file: SiteFile, offset: number, index: SchemaIndex
   const target = targetAt(file, offset, new ObjectReferences(index));
   if (!target || target.type === 'nodeColumn') return null;
   const objects = distinct(target.objects);
-  const cards = target.type === 'object' ? objects.map((o) => objectCard(index, o, systemView)) : objects.flatMap((o) => columnOf(index, o, target.column)?.card ?? []);
+  const cards = mergeCopies(
+    target.type === 'object'
+      ? objects.map((o) => ({ card: objectCard(index, builtOf(index, o), systemView), path: o.path }))
+      : objects.flatMap((o) => columnOf(index, o, target.column) ?? [])
+  );
   return cards.length > 0 ? { markdown: cards.join('\n\n---\n\n'), ...target.range } : null;
 }
 

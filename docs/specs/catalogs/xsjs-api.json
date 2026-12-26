@@ -1755,7 +1755,7 @@
         },
         {
           "name": "getParameterName",
-          "description": "Parameter name.",
+          "description": "",
           "params": [
             {
               "name": "columnIndex",
@@ -3546,7 +3546,7 @@
         },
         {
           "name": "getColumnName",
-          "description": "Column name.",
+          "description": "",
           "params": [
             {
               "name": "columnIndex",
@@ -3736,7 +3736,7 @@
     "$.db": {
       "fullName": "$.db",
       "kind": "namespace",
-      "description": "Namespace for HANA database access",
+      "description": "Database connections and prepared statements; superseded by `$.hdb`.",
       "classes": [
         "CallableStatement",
         "Connection",
@@ -4070,7 +4070,7 @@
           "types": [
             "string"
           ],
-          "description": "Catalog name.",
+          "description": "",
           "xsa": {
             "support": "none"
           }
@@ -4143,7 +4143,7 @@
           "types": [
             "string"
           ],
-          "description": "Type name."
+          "description": ""
         }
       ]
     },
@@ -5231,14 +5231,14 @@
               "types": [
                 "string"
               ],
-              "description": "Hostname."
+              "description": ""
             },
             {
               "name": "port",
               "types": [
                 "string"
               ],
-              "description": "Port."
+              "description": ""
             },
             {
               "name": "action",
@@ -5252,7 +5252,7 @@
               "types": [
                 "string"
               ],
-              "description": "Username."
+              "description": ""
             },
             {
               "name": "locale",
@@ -5330,7 +5330,7 @@
               "types": [
                 "$.jobs.JobSchedules.AddParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -5355,7 +5355,7 @@
               "types": [
                 "$.jobs.JobSchedules.DeleteParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -5555,7 +5555,7 @@
     "$.jobs": {
       "fullName": "$.jobs",
       "kind": "namespace",
-      "description": "Namespace: jobs",
+      "description": "Scheduled jobs, their schedules and their logs.",
       "classes": [
         "Job",
         "JobLog",
@@ -5599,7 +5599,7 @@
           "types": [
             "string"
           ],
-          "description": "Host name."
+          "description": ""
         },
         {
           "name": "port",
@@ -5607,7 +5607,7 @@
           "types": [
             "number"
           ],
-          "description": "Port number."
+          "description": ""
         }
       ],
       "xsa": {
@@ -5660,7 +5660,7 @@
           "types": [
             "string"
           ],
-          "description": "Content type."
+          "description": "MIME type, such as `'application/json'`."
         },
         {
           "name": "data",
@@ -5861,7 +5861,7 @@
         },
         {
           "name": "send",
-          "description": "Sends email(s)",
+          "description": "Sends a mail over the connection.",
           "params": [
             {
               "name": "Mail",
@@ -5893,7 +5893,7 @@
     "$.net": {
       "fullName": "$.net",
       "kind": "namespace",
-      "description": "Namespace: network",
+      "description": "Outbound HTTP requests, mail and SMTP connections.",
       "namespaces": [
         "http"
       ],
@@ -6442,7 +6442,7 @@
               "types": [
                 "string"
               ],
-              "description": "name"
+              "description": "Name of the trust store."
             }
           ],
           "returns": {
@@ -6492,7 +6492,7 @@
           "types": [
             "string"
           ],
-          "description": "Content type.",
+          "description": "MIME type, such as `'application/json'`.",
           "inheritedFrom": "$.web.WebEntityRequest#contentType"
         },
         {
@@ -6500,7 +6500,7 @@
           "types": [
             "$.web.TupelList"
           ],
-          "description": "Cookies.",
+          "description": "",
           "inheritedFrom": "$.web.WebRequest#cookies"
         },
         {
@@ -6602,7 +6602,7 @@
     "$.net.http": {
       "fullName": "$.net.http",
       "kind": "namespace",
-      "description": "Namespace: http",
+      "description": "HTTP client, destinations, methods and status codes.",
       "classes": [
         "Client",
         "Destination",
@@ -6742,7 +6742,7 @@
               "types": [
                 "$.security.Store.ReadParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -6767,7 +6767,7 @@
               "types": [
                 "$.security.Store.ReadParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -6792,7 +6792,7 @@
               "types": [
                 "$.security.Store.DeletionParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -6817,7 +6817,7 @@
               "types": [
                 "$.security.Store.DeletionParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -6842,7 +6842,7 @@
               "types": [
                 "$.security.Store.WriteParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -6867,7 +6867,7 @@
               "types": [
                 "$.security.Store.WriteParameters"
               ],
-              "description": "parameter object"
+              "description": ""
             }
           ],
           "returns": {
@@ -6942,7 +6942,7 @@
     "$.security.crypto": {
       "fullName": "$.security.crypto",
       "kind": "namespace",
-      "description": "Namespace: crypto",
+      "description": "MD5, SHA-1 and SHA-256 hashes, also with a key (HMAC).",
       "methods": [
         {
           "name": "md5",
@@ -7048,7 +7048,7 @@
     "$.security": {
       "fullName": "$.security",
       "kind": "namespace",
-      "description": "Namespace: security",
+      "description": "Secure store, virus scan, certificate names and hashes.",
       "namespaces": [
         "crypto",
         "x509"
@@ -7516,7 +7516,7 @@
               "types": [
                 "string"
               ],
-              "description": "Part of speech."
+              "description": ""
             },
             {
               "name": "offset",
@@ -8472,7 +8472,7 @@
               "types": [
                 "string"
               ],
-              "description": "The term."
+              "description": ""
             },
             {
               "name": "termNormalized",
@@ -8559,7 +8559,7 @@
     "$.trace": {
       "fullName": "$.trace",
       "kind": "namespace",
-      "description": "Namespace: trace",
+      "description": "Messages in the trace files, by severity.",
       "methods": [
         {
           "name": "debug",
@@ -8571,7 +8571,7 @@
               "types": [
                 "string"
               ],
-              "description": "Trace message."
+              "description": ""
             }
           ],
           "returns": {
@@ -8596,7 +8596,7 @@
               "types": [
                 "string"
               ],
-              "description": "Trace message."
+              "description": ""
             }
           ],
           "returns": {
@@ -8621,7 +8621,7 @@
               "types": [
                 "string"
               ],
-              "description": "Trace message."
+              "description": ""
             }
           ],
           "returns": {
@@ -8646,7 +8646,7 @@
               "types": [
                 "string"
               ],
-              "description": "Trace message."
+              "description": ""
             }
           ],
           "returns": {
@@ -8726,7 +8726,7 @@
               "types": [
                 "string"
               ],
-              "description": "Trace message."
+              "description": ""
             }
           ],
           "returns": {
@@ -8929,7 +8929,7 @@
       "methods": [
         {
           "name": "parse",
-          "description": "This method parses the xmlString.",
+          "description": "Parses an XML string.",
           "params": [
             {
               "name": "xml",
@@ -8953,7 +8953,7 @@
         },
         {
           "name": "parse",
-          "description": "This method parses the xmlArrayBuffer.",
+          "description": "Parses the XML in an `ArrayBuffer`.",
           "params": [
             {
               "name": "xml",
@@ -9017,7 +9017,7 @@
         },
         {
           "name": "reset",
-          "description": "This method resets the parser.",
+          "description": "Resets the parser.",
           "params": [],
           "returns": {
             "types": [
@@ -9165,7 +9165,7 @@
     "$.util.codec": {
       "fullName": "$.util.codec",
       "kind": "namespace",
-      "description": "Namespace: codec",
+      "description": "Base64 and hexadecimal encoding.",
       "methods": [
         {
           "name": "decodeBase64",
@@ -9270,7 +9270,7 @@
     "$.util.compression": {
       "fullName": "$.util.compression",
       "kind": "namespace",
-      "description": "Namespace: compression",
+      "description": "Gzip compression.",
       "methods": [
         {
           "name": "gunzip",
@@ -9337,7 +9337,7 @@
     "$.util": {
       "fullName": "$.util",
       "kind": "namespace",
-      "description": "Namespace: util",
+      "description": "UUIDs, XML parsing, ZIP archives, compression and encodings.",
       "namespaces": [
         "codec",
         "compression",
@@ -9395,7 +9395,7 @@
     "$.util.sql": {
       "fullName": "$.util.sql",
       "kind": "namespace",
-      "description": "Namespace: sql",
+      "description": "Check of parameters that go into the text of an SQL statement.",
       "methods": [
         {
           "name": "isValidParam",
@@ -9699,7 +9699,7 @@
           "types": [
             "string"
           ],
-          "description": "Content type."
+          "description": "MIME type, such as `'application/json'`."
         },
         {
           "name": "entities",
@@ -9784,7 +9784,7 @@
           "types": [
             "string"
           ],
-          "description": "Content type."
+          "description": "MIME type, such as `'application/json'`."
         },
         {
           "name": "entities",
@@ -9843,7 +9843,7 @@
     "$.web.WebRequest": {
       "fullName": "$.web.WebRequest",
       "kind": "class",
-      "description": "$.web.WebRequest",
+      "description": "Request that the service answers.",
       "extends": [
         "$.web.WebEntityRequest"
       ],
@@ -9868,7 +9868,7 @@
           "types": [
             "string"
           ],
-          "description": "Content type.",
+          "description": "MIME type, such as `'application/json'`.",
           "inheritedFrom": "$.web.WebEntityRequest#contentType"
         },
         {
@@ -9876,7 +9876,7 @@
           "types": [
             "$.web.TupelList"
           ],
-          "description": "Cookies."
+          "description": ""
         },
         {
           "name": "entities",
@@ -9976,7 +9976,7 @@
     "$.web.WebResponse": {
       "fullName": "$.web.WebResponse",
       "kind": "class",
-      "description": "$.web.WebResponse",
+      "description": "Response of the service.",
       "extends": [
         "$.web.WebEntityResponse"
       ],
@@ -10008,7 +10008,7 @@
           "types": [
             "string"
           ],
-          "description": "Content type.",
+          "description": "MIME type, such as `'application/json'`.",
           "inheritedFrom": "$.web.WebEntityResponse#contentType"
         },
         {
@@ -10016,7 +10016,7 @@
           "types": [
             "$.web.TupelList"
           ],
-          "description": "Cookies."
+          "description": ""
         },
         {
           "name": "entities",
@@ -10146,7 +10146,7 @@
     "$.web": {
       "fullName": "$.web",
       "kind": "namespace",
-      "description": "Namespace: web",
+      "description": "Types of `$.request` and `$.response` and of the parts of a multipart body.",
       "classes": [
         "Body",
         "EntityList",
@@ -10404,7 +10404,7 @@
       "description": "Tracks call history and arguments on a Jasmine Spy (accessed via spy.calls).",
       "constructors": [
         {
-          "description": "CallTracker",
+          "description": "",
           "params": []
         }
       ],
@@ -10514,7 +10514,7 @@
       "description": "Jasmine matcher chain returned by expect(actual).",
       "constructors": [
         {
-          "description": "Expectation",
+          "description": "",
           "params": []
         }
       ],
@@ -10862,7 +10862,7 @@
       "description": "A Jasmine test specification returned by it() / xit().",
       "constructors": [
         {
-          "description": "Spec",
+          "description": "",
           "params": []
         }
       ],
@@ -10904,7 +10904,7 @@
       "description": "Jasmine test double for stubs, spies, and mocks.",
       "constructors": [
         {
-          "description": "Spy",
+          "description": "",
           "params": []
         }
       ],
@@ -11028,7 +11028,7 @@
       "description": "Controls invocation behavior of a Jasmine Spy via spy.and.*",
       "constructors": [
         {
-          "description": "SpyStrategy",
+          "description": "",
           "params": []
         }
       ],
@@ -11115,7 +11115,7 @@
       "description": "A Jasmine test suite returned by describe() / xdescribe().",
       "constructors": [
         {
-          "description": "Suite",
+          "description": "",
           "params": []
         }
       ],
@@ -11769,7 +11769,7 @@
       "description": "Fluent SQL expression builder used inside XSDS Query $where, $addFields, and $order.",
       "constructors": [
         {
-          "description": "Expr",
+          "description": "",
           "params": []
         }
       ],
@@ -12146,7 +12146,7 @@
               "types": [
                 "any"
               ],
-              "description": "Pattern"
+              "description": "LIKE pattern"
             }
           ],
           "returns": {
@@ -12163,7 +12163,7 @@
       "description": "Immutable fluent SQL query builder for XSDS entities.",
       "constructors": [
         {
-          "description": "Query",
+          "description": "",
           "params": []
         }
       ],
@@ -12349,7 +12349,7 @@
       "description": "Predefined column-to-field renaming functions for XSDS entity imports.",
       "constructors": [
         {
-          "description": "Rename",
+          "description": "",
           "params": []
         }
       ],
@@ -12462,7 +12462,7 @@
       "description": "Static transaction and connection control API for XSDS operations.",
       "constructors": [
         {
-          "description": "Transaction",
+          "description": "",
           "params": []
         }
       ],
@@ -13333,7 +13333,7 @@
       "description": "In-memory tabular dataset container for XSUnit database assertions.",
       "constructors": [
         {
-          "description": "TableDataSet",
+          "description": "",
           "params": []
         }
       ],
@@ -13451,7 +13451,7 @@
               "types": [
                 "string"
               ],
-              "description": "Test table name"
+              "description": ""
             }
           ],
           "returns": {
@@ -13813,7 +13813,6 @@
         },
         {
           "name": "toString",
-          "description": "Returns the formatted date string for today.",
           "params": [],
           "returns": {
             "types": [

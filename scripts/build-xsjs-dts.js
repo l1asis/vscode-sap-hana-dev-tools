@@ -608,7 +608,7 @@ function buildTsCatalogModule(catalog) {
       return m.constants.map((c) => ({
         name: c.name,
         type: sanitizeType(c.jsType || typeof c.value),
-        description: `Constant value: ${c.value}`,
+        description: `Value: \`${c.value}\``,
         static: true,
         readonly: true,
       }));
@@ -617,7 +617,7 @@ function buildTsCatalogModule(catalog) {
       return m.properties.map((p) => ({
         name: p.name,
         type: Array.isArray(p.types) ? p.types.map(sanitizeType).join(' | ') : 'number',
-        description: p.default !== undefined ? `Default value: ${p.default}` : '',
+        description: p.default !== undefined ? `Value: \`${p.default}\`` : '',
         static: true,
         readonly: true,
       }));

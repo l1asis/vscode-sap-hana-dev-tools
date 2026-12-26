@@ -460,14 +460,27 @@ function functionHeadline(fn: SqlFunctionEntry): string {
   return `_${label}_${receiver} · ${platformBadges(fn.platforms)}`;
 }
 
-/** What stands after the return type on the card: the result types by input type, then the description. */
-function returnDetails(fn: SqlFunctionEntry): string {
-  const types = Object.entries(fn.returnTypes ?? {}).map(([input, result]) => `${input} -> ${result}`);
-  return [types.length ? `By input type: ${types.join(', ')}.` : '', fn.returnDescription ?? ''].filter(Boolean).join(' ');
+/** The return type on the card, that of every input type when they agree, and what stands after it: the types by input type, then the description. */
+export function returnDetails(fn: Pick<SqlFunctionEntry, 'returnType' | 'returnTypes' | 'returnDescription'>): { readonly type: string; readonly text: string } {
+  const byInput = Object.entries(fn.returnTypes ?? {});
+  const [first, ...others] = new Set(byInput.map(([, result]) => result));
+  const single = first !== undefined && others.length === 0;
+  const list = others.length > 0 ? `By input type: ${byInput.map(([input, result]) => `${input} -> ${result}`).join(', ')}.` : '';
+  return { type: single ? first : fn.returnType, text: [list, fn.returnDescription ?? ''].filter(Boolean).join(' ') };
 }
 
+/** What an argument may be: the `type` of the catalog, else its `accepts` in words (`character, binary or lob`). */
+function paramType(p: SqlFunctionParamDoc): string {
+  if (p.type) return p.type;
+  const accepts = (p.accepts ?? []).filter((a) => a !== 'any');
+  return accepts.length > 1 ? `${accepts.slice(0, -1).join(', ')} or ${accepts[accepts.length - 1]}` : (accepts[0] ?? '');
+}
+
+const paramMeta = (p: SqlFunctionParamDoc): string => [paramType(p), p.optional ? 'optional' : ''].filter(Boolean).join(', ');
+
 function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseOptions): string {
-  const sigLines = fn.signatures.map((s) => `${s} -> ${fn.returnType}`).join('\n');
+  const returns = returnDetails(fn);
+  const sigLines = fn.signatures.map((s) => `${s} -> ${returns.type}`).join('\n');
   const lines = [`\`\`\`sql\n${sigLines}\n\`\`\``, functionHeadline(fn)];
   const note = unavailableNote(fn.platforms, options?.targetPlatforms);
   if (note) lines.push(note);
@@ -477,17 +490,16 @@ function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseO
   if (fn.description) {
     lines.push(fn.description);
   }
-  if (fn.params && fn.params.length > 0) {
-    const items = fn.params.map((p) => {
-      const label = p.keyword ? `\`${p.name}\`` : `\`<${p.name}>\``;
-      const meta = [p.type, p.optional ? 'optional' : ''].filter(Boolean).join(', ');
-      return `- ${label}${meta ? ` _(${meta})_` : ''}${p.description ? `: ${p.description}` : ''}`;
-    });
-    lines.push(`**Parameters**\n\n${items.join('\n')}`);
-  }
+  // a parameter without a type and a text is only its name, which the signature has
+  const items = (fn.params ?? []).flatMap((p) => {
+    const meta = paramMeta(p);
+    if (!meta && !p.description) return [];
+    const label = p.keyword ? `\`${p.name}\`` : `\`<${p.name}>\``;
+    return [`- ${label}${meta ? ` _(${meta})_` : ''}${p.description ? `: ${p.description}` : ''}`];
+  });
+  if (items.length > 0) lines.push(`**Parameters**\n\n${items.join('\n')}`);
   if (fn.kind !== 'procedure' || fn.returnType !== 'VOID') {
-    const details = returnDetails(fn);
-    lines.push(`**Returns** \`${fn.returnType}\`${details ? `: ${details}` : ''}`);
+    lines.push(`**Returns** \`${returns.type}\`${returns.text ? `: ${returns.text}` : ''}`);
   }
   return lines.join('\n\n');
 }
@@ -1212,7 +1224,7 @@ function parseSignatureParams(signature: string): readonly SqlSignatureParamInfo
 }
 
 const paramDoc = (p: SqlFunctionParamDoc): string => {
-  const meta = [p.type, p.optional ? 'optional' : ''].filter(Boolean).join(', ');
+  const meta = paramMeta(p);
   return `${meta ? `(${meta}) ` : ''}${p.description}`.trim();
 };
 

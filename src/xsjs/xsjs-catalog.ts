@@ -70,7 +70,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "db",
         "fullName": "$.db",
         "kind": "namespace",
-        "description": "Namespace for HANA database access"
+        "description": "Database connections and prepared statements; superseded by `$.hdb`."
       },
       {
         "name": "hdb",
@@ -82,19 +82,19 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "jobs",
         "fullName": "$.jobs",
         "kind": "namespace",
-        "description": "Namespace: jobs"
+        "description": "Scheduled jobs, their schedules and their logs."
       },
       {
         "name": "net",
         "fullName": "$.net",
         "kind": "namespace",
-        "description": "Namespace: network"
+        "description": "Outbound HTTP requests, mail and SMTP connections."
       },
       {
         "name": "security",
         "fullName": "$.security",
         "kind": "namespace",
-        "description": "Namespace: security"
+        "description": "Secure store, virus scan, certificate names and hashes."
       },
       {
         "name": "Session",
@@ -112,19 +112,19 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "trace",
         "fullName": "$.trace",
         "kind": "namespace",
-        "description": "Namespace: trace"
+        "description": "Messages in the trace files, by severity."
       },
       {
         "name": "util",
         "fullName": "$.util",
         "kind": "namespace",
-        "description": "Namespace: util"
+        "description": "UUIDs, XML parsing, ZIP archives, compression and encodings."
       },
       {
         "name": "web",
         "fullName": "$.web",
         "kind": "namespace",
-        "description": "Namespace: web"
+        "description": "Types of `$.request` and `$.response` and of the parts of a multipart body."
       }
     ],
     "members": [
@@ -362,21 +362,21 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "READ_COMMITTED",
         "type": "number",
-        "description": "Default value: 2",
+        "description": "Value: `2`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REPEATABLE_READ",
         "type": "number",
-        "description": "Default value: 4",
+        "description": "Value: `4`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SERIALIZABLE",
         "type": "number",
-        "description": "Default value: 8",
+        "description": "Value: `8`",
         "static": true,
         "readonly": true
       }
@@ -393,182 +393,182 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "TINYINT",
         "type": "number",
-        "description": "Default value: 1",
+        "description": "Value: `1`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SMALLINT",
         "type": "number",
-        "description": "Default value: 2",
+        "description": "Value: `2`",
         "static": true,
         "readonly": true
       },
       {
         "name": "INT",
         "type": "number",
-        "description": "Default value: 3",
+        "description": "Value: `3`",
         "static": true,
         "readonly": true
       },
       {
         "name": "INTEGER",
         "type": "number",
-        "description": "Default value: 3",
+        "description": "Value: `3`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BIGINT",
         "type": "number",
-        "description": "Default value: 4",
+        "description": "Value: `4`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DECIMAL",
         "type": "number",
-        "description": "Default value: 5",
+        "description": "Value: `5`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REAL",
         "type": "number",
-        "description": "Default value: 6",
+        "description": "Value: `6`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DOUBLE",
         "type": "number",
-        "description": "Default value: 7",
+        "description": "Value: `7`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CHAR",
         "type": "number",
-        "description": "Default value: 8",
+        "description": "Value: `8`",
         "static": true,
         "readonly": true
       },
       {
         "name": "VARCHAR",
         "type": "number",
-        "description": "Default value: 9",
+        "description": "Value: `9`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NCHAR",
         "type": "number",
-        "description": "Default value: 10",
+        "description": "Value: `10`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NVARCHAR",
         "type": "number",
-        "description": "Default value: 11",
+        "description": "Value: `11`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BINARY",
         "type": "number",
-        "description": "Default value: 12",
+        "description": "Value: `12`",
         "static": true,
         "readonly": true
       },
       {
         "name": "VARBINARY",
         "type": "number",
-        "description": "Default value: 13",
+        "description": "Value: `13`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DATE",
         "type": "number",
-        "description": "Default value: 14",
+        "description": "Value: `14`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TIME",
         "type": "number",
-        "description": "Default value: 15",
+        "description": "Value: `15`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TIMESTAMP",
         "type": "number",
-        "description": "Default value: 16",
+        "description": "Value: `16`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CLOB",
         "type": "number",
-        "description": "Default value: 25",
+        "description": "Value: `25`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NCLOB",
         "type": "number",
-        "description": "Default value: 26",
+        "description": "Value: `26`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BLOB",
         "type": "number",
-        "description": "Default value: 27",
+        "description": "Value: `27`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TABLE",
         "type": "number",
-        "description": "Default value: 45",
+        "description": "Value: `45`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SMALLDECIMAL",
         "type": "number",
-        "description": "Default value: 47",
+        "description": "Value: `47`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TEXT",
         "type": "number",
-        "description": "Default value: 51",
+        "description": "Value: `51`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SHORTTEXT",
         "type": "number",
-        "description": "Default value: 52",
+        "description": "Value: `52`",
         "static": true,
         "readonly": true
       },
       {
         "name": "ALPHANUM",
         "type": "number",
-        "description": "Default value: 55",
+        "description": "Value: `55`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SECONDDATE",
         "type": "number",
-        "description": "Default value: 62",
+        "description": "Value: `62`",
         "static": true,
         "readonly": true
       }
@@ -579,7 +579,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.db": {
     "fullName": "$.db",
     "kind": "namespace",
-    "description": "Namespace for HANA database access",
+    "description": "Database connections and prepared statements; superseded by `$.hdb`.",
     "children": [
       {
         "name": "CallableStatement",
@@ -1394,7 +1394,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           }
         ],
         "returnType": "string",
-        "description": "Parameter name."
+        "description": ""
       },
       {
         "name": "getParameterType",
@@ -2259,7 +2259,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           }
         ],
         "returnType": "string",
-        "description": "Column name."
+        "description": ""
       },
       {
         "name": "getColumnType",
@@ -2373,21 +2373,21 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "READ_COMMITTED",
         "type": "number",
-        "description": "Default value: 2",
+        "description": "Value: `2`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REPEATABLE_READ",
         "type": "number",
-        "description": "Default value: 4",
+        "description": "Value: `4`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SERIALIZABLE",
         "type": "number",
-        "description": "Default value: 8",
+        "description": "Value: `8`",
         "static": true,
         "readonly": true
       }
@@ -2404,182 +2404,182 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "TINYINT",
         "type": "number",
-        "description": "Constant value: 1",
+        "description": "Value: `1`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SMALLINT",
         "type": "number",
-        "description": "Constant value: 2",
+        "description": "Value: `2`",
         "static": true,
         "readonly": true
       },
       {
         "name": "INTEGER",
         "type": "number",
-        "description": "Constant value: 3",
+        "description": "Value: `3`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BIGINT",
         "type": "ctypes.Int64",
-        "description": "Constant value: 4",
+        "description": "Value: `4`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DECIMAL",
         "type": "string",
-        "description": "Constant value: 5",
+        "description": "Value: `5`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REAL",
         "type": "number",
-        "description": "Constant value: 6",
+        "description": "Value: `6`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DOUBLE",
         "type": "number",
-        "description": "Constant value: 7",
+        "description": "Value: `7`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CHAR",
         "type": "string",
-        "description": "Constant value: 8",
+        "description": "Value: `8`",
         "static": true,
         "readonly": true
       },
       {
         "name": "VARCHAR",
         "type": "string",
-        "description": "Constant value: 9",
+        "description": "Value: `9`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NCHAR",
         "type": "string",
-        "description": "Constant value: 10",
+        "description": "Value: `10`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NVARCHAR",
         "type": "string",
-        "description": "Constant value: 11",
+        "description": "Value: `11`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BINARY",
         "type": "ArrayBuffer",
-        "description": "Constant value: 12",
+        "description": "Value: `12`",
         "static": true,
         "readonly": true
       },
       {
         "name": "VARBINARY",
         "type": "ArrayBuffer",
-        "description": "Constant value: 13",
+        "description": "Value: `13`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DATE",
         "type": "Date",
-        "description": "Constant value: 14",
+        "description": "Value: `14`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TIME",
         "type": "Date",
-        "description": "Constant value: 15",
+        "description": "Value: `15`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TIMESTAMP",
         "type": "Date",
-        "description": "Constant value: 16",
+        "description": "Value: `16`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CLOB",
         "type": "string",
-        "description": "Constant value: 25",
+        "description": "Value: `25`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NCLOB",
         "type": "string",
-        "description": "Constant value: 26",
+        "description": "Value: `26`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BLOB",
         "type": "ArrayBuffer",
-        "description": "Constant value: 27",
+        "description": "Value: `27`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SMALLDECIMAL",
         "type": "string",
-        "description": "Constant value: 47",
+        "description": "Value: `47`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TEXT",
         "type": "ArrayBuffer",
-        "description": "Constant value: 51",
+        "description": "Value: `51`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SHORTTEXT",
         "type": "string",
-        "description": "Constant value: 52",
+        "description": "Value: `52`",
         "static": true,
         "readonly": true
       },
       {
         "name": "ALPHANUM",
         "type": "string",
-        "description": "Constant value: 55",
+        "description": "Value: `55`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SECONDDATE",
         "type": "Date",
-        "description": "Constant value: 62",
+        "description": "Value: `62`",
         "static": true,
         "readonly": true
       },
       {
         "name": "ST_GEOMETRY",
         "type": "ArrayBuffer",
-        "description": "Constant value: 74",
+        "description": "Value: `74`",
         "static": true,
         "readonly": true
       },
       {
         "name": "ST_POINT",
         "type": "ArrayBuffer",
-        "description": "Constant value: 75",
+        "description": "Value: `75`",
         "static": true,
         "readonly": true
       }
@@ -2678,7 +2678,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "catalogName",
         "type": "string",
-        "description": "Catalog name.",
+        "description": "",
         "xsa": {
           "support": "none"
         }
@@ -2733,7 +2733,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "typeName",
         "type": "string",
-        "description": "Type name."
+        "description": ""
       }
     ],
     "methods": [],
@@ -2987,7 +2987,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.jobs": {
     "fullName": "$.jobs",
     "kind": "namespace",
-    "description": "Namespace: jobs",
+    "description": "Scheduled jobs, their schedules and their logs.",
     "children": [
       {
         "name": "Job",
@@ -3164,7 +3164,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.jobs.JobSchedules.AddParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "number",
@@ -3176,7 +3176,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.jobs.JobSchedules.DeleteParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "boolean",
@@ -3208,7 +3208,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.net": {
     "fullName": "$.net",
     "kind": "namespace",
-    "description": "Namespace: network",
+    "description": "Outbound HTTP requests, mail and SMTP connections.",
     "children": [
       {
         "name": "Destination",
@@ -3224,7 +3224,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "http",
         "fullName": "$.net.http",
         "kind": "namespace",
-        "description": "Namespace: http"
+        "description": "HTTP client, destinations, methods and status codes."
       },
       {
         "name": "Mail",
@@ -3264,13 +3264,13 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "host",
         "type": "string",
-        "description": "Host name.",
+        "description": "",
         "readonly": true
       },
       {
         "name": "port",
         "type": "number",
-        "description": "Port number.",
+        "description": "",
         "readonly": true
       }
     ],
@@ -3396,7 +3396,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "contentType",
         "type": "string",
-        "description": "Content type."
+        "description": "MIME type, such as `'application/json'`."
       },
       {
         "name": "data",
@@ -3500,7 +3500,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           }
         ],
         "returnType": "Record<string, any>",
-        "description": "Sends email(s)"
+        "description": "Sends a mail over the connection."
       }
     ],
     "constructors": [
@@ -3515,7 +3515,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.net.http": {
     "fullName": "$.net.http",
     "kind": "namespace",
-    "description": "Namespace: http",
+    "description": "HTTP client, destinations, methods and status codes.",
     "children": [
       {
         "name": "Client",
@@ -3540,343 +3540,343 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "OPTIONS",
         "type": "number",
-        "description": "Default value: 0",
+        "description": "Value: `0`",
         "static": true,
         "readonly": true
       },
       {
         "name": "GET",
         "type": "number",
-        "description": "Default value: 1",
+        "description": "Value: `1`",
         "static": true,
         "readonly": true
       },
       {
         "name": "HEAD",
         "type": "number",
-        "description": "Default value: 2",
+        "description": "Value: `2`",
         "static": true,
         "readonly": true
       },
       {
         "name": "POST",
         "type": "number",
-        "description": "Default value: 3",
+        "description": "Value: `3`",
         "static": true,
         "readonly": true
       },
       {
         "name": "PUT",
         "type": "number",
-        "description": "Default value: 4",
+        "description": "Value: `4`",
         "static": true,
         "readonly": true
       },
       {
         "name": "DEL",
         "type": "number",
-        "description": "Default value: 5",
+        "description": "Value: `5`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TRACE",
         "type": "number",
-        "description": "Default value: 6",
+        "description": "Value: `6`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CONNECT",
         "type": "number",
-        "description": "Default value: 7",
+        "description": "Value: `7`",
         "static": true,
         "readonly": true
       },
       {
         "name": "PATCH",
         "type": "number",
-        "description": "Default value: 8",
+        "description": "Value: `8`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CONTINUE",
         "type": "number",
-        "description": "Default value: 100",
+        "description": "Value: `100`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SWITCH_PROTOCOL",
         "type": "number",
-        "description": "Default value: 101",
+        "description": "Value: `101`",
         "static": true,
         "readonly": true
       },
       {
         "name": "OK",
         "type": "number",
-        "description": "Default value: 200",
+        "description": "Value: `200`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CREATED",
         "type": "number",
-        "description": "Default value: 201",
+        "description": "Value: `201`",
         "static": true,
         "readonly": true
       },
       {
         "name": "ACCEPTED",
         "type": "number",
-        "description": "Default value: 202",
+        "description": "Value: `202`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NON_AUTHORITATIVE",
         "type": "number",
-        "description": "Default value: 203",
+        "description": "Value: `203`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NO_CONTENT",
         "type": "number",
-        "description": "Default value: 204",
+        "description": "Value: `204`",
         "static": true,
         "readonly": true
       },
       {
         "name": "RESET_CONTENT",
         "type": "number",
-        "description": "Default value: 205",
+        "description": "Value: `205`",
         "static": true,
         "readonly": true
       },
       {
         "name": "PARTIAL_CONTENT",
         "type": "number",
-        "description": "Default value: 206",
+        "description": "Value: `206`",
         "static": true,
         "readonly": true
       },
       {
         "name": "MULTIPLE_CHOICES",
         "type": "number",
-        "description": "Default value: 300",
+        "description": "Value: `300`",
         "static": true,
         "readonly": true
       },
       {
         "name": "MOVED_PERMANENTLY",
         "type": "number",
-        "description": "Default value: 301",
+        "description": "Value: `301`",
         "static": true,
         "readonly": true
       },
       {
         "name": "FOUND",
         "type": "number",
-        "description": "Default value: 302",
+        "description": "Value: `302`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SEE_OTHER",
         "type": "number",
-        "description": "Default value: 303",
+        "description": "Value: `303`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NOT_MODIFIED",
         "type": "number",
-        "description": "Default value: 304",
+        "description": "Value: `304`",
         "static": true,
         "readonly": true
       },
       {
         "name": "USE_PROXY",
         "type": "number",
-        "description": "Default value: 305",
+        "description": "Value: `305`",
         "static": true,
         "readonly": true
       },
       {
         "name": "TEMPORARY_REDIRECT",
         "type": "number",
-        "description": "Default value: 307",
+        "description": "Value: `307`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BAD_REQUEST",
         "type": "number",
-        "description": "Default value: 400",
+        "description": "Value: `400`",
         "static": true,
         "readonly": true
       },
       {
         "name": "UNAUTHORIZED",
         "type": "number",
-        "description": "Default value: 401",
+        "description": "Value: `401`",
         "static": true,
         "readonly": true
       },
       {
         "name": "PAYMENT_REQUIRED",
         "type": "number",
-        "description": "Default value: 402",
+        "description": "Value: `402`",
         "static": true,
         "readonly": true
       },
       {
         "name": "FORBIDDEN",
         "type": "number",
-        "description": "Default value: 403",
+        "description": "Value: `403`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NOT_FOUND",
         "type": "number",
-        "description": "Default value: 404",
+        "description": "Value: `404`",
         "static": true,
         "readonly": true
       },
       {
         "name": "METHOD_NOT_ALLOWED",
         "type": "number",
-        "description": "Default value: 405",
+        "description": "Value: `405`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NOT_ACCEPTABLE",
         "type": "number",
-        "description": "Default value: 406",
+        "description": "Value: `406`",
         "static": true,
         "readonly": true
       },
       {
         "name": "PROXY_AUTH_REQUIRED",
         "type": "number",
-        "description": "Default value: 407",
+        "description": "Value: `407`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REQUEST_TIMEOUT",
         "type": "number",
-        "description": "Default value: 408",
+        "description": "Value: `408`",
         "static": true,
         "readonly": true
       },
       {
         "name": "CONFLICT",
         "type": "number",
-        "description": "Default value: 409",
+        "description": "Value: `409`",
         "static": true,
         "readonly": true
       },
       {
         "name": "GONE",
         "type": "number",
-        "description": "Default value: 410",
+        "description": "Value: `410`",
         "static": true,
         "readonly": true
       },
       {
         "name": "LENGTH_REQUIRED",
         "type": "number",
-        "description": "Default value: 411",
+        "description": "Value: `411`",
         "static": true,
         "readonly": true
       },
       {
         "name": "PRECONDITION_FAILED",
         "type": "number",
-        "description": "Default value: 412",
+        "description": "Value: `412`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REQUEST_ENTITY_TOO_LARGE",
         "type": "number",
-        "description": "Default value: 413",
+        "description": "Value: `413`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REQUEST_URI_TOO_LONG",
         "type": "number",
-        "description": "Default value: 414",
+        "description": "Value: `414`",
         "static": true,
         "readonly": true
       },
       {
         "name": "UNSUPPORTED_MEDIA_TYPE",
         "type": "number",
-        "description": "Default value: 415",
+        "description": "Value: `415`",
         "static": true,
         "readonly": true
       },
       {
         "name": "REQUESTED_RANGE_NOT_SATISFIABLE",
         "type": "number",
-        "description": "Default value: 416",
+        "description": "Value: `416`",
         "static": true,
         "readonly": true
       },
       {
         "name": "EXPECTATION_FAILED",
         "type": "number",
-        "description": "Default value: 417",
+        "description": "Value: `417`",
         "static": true,
         "readonly": true
       },
       {
         "name": "INTERNAL_SERVER_ERROR",
         "type": "number",
-        "description": "Default value: 500",
+        "description": "Value: `500`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NOT_YET_IMPLEMENTED",
         "type": "number",
-        "description": "Default value: 501",
+        "description": "Value: `501`",
         "static": true,
         "readonly": true
       },
       {
         "name": "BAD_GATEWAY",
         "type": "number",
-        "description": "Default value: 502",
+        "description": "Value: `502`",
         "static": true,
         "readonly": true
       },
       {
         "name": "SERVICE_UNAVAILABLE",
         "type": "number",
-        "description": "Default value: 503",
+        "description": "Value: `503`",
         "static": true,
         "readonly": true
       },
       {
         "name": "GATEWAY_TIMEOUT",
         "type": "number",
-        "description": "Default value: 504",
+        "description": "Value: `504`",
         "static": true,
         "readonly": true
       },
       {
         "name": "HTTP_VERSION_NOT_SUPPORTED",
         "type": "number",
-        "description": "Default value: 505",
+        "description": "Value: `505`",
         "static": true,
         "readonly": true
       }
@@ -4003,7 +4003,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "trustStore",
             "type": "string",
-            "description": "name"
+            "description": "Name of the trust store."
           }
         ],
         "returnType": "void",
@@ -4052,12 +4052,12 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "contentType",
         "type": "string",
-        "description": "Content type."
+        "description": "MIME type, such as `'application/json'`."
       },
       {
         "name": "cookies",
         "type": "$.web.TupelList",
-        "description": "Cookies."
+        "description": ""
       },
       {
         "name": "entities",
@@ -4129,7 +4129,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.security": {
     "fullName": "$.security",
     "kind": "namespace",
-    "description": "Namespace: security",
+    "description": "Secure store, virus scan, certificate names and hashes.",
     "children": [
       {
         "name": "AntiVirus",
@@ -4141,7 +4141,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "crypto",
         "fullName": "$.security.crypto",
         "kind": "namespace",
-        "description": "Namespace: crypto"
+        "description": "MD5, SHA-1 and SHA-256 hashes, also with a key (HMAC)."
       },
       {
         "name": "Store",
@@ -4221,7 +4221,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.security.Store.ReadParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "string",
@@ -4233,7 +4233,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.security.Store.ReadParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "string",
@@ -4245,7 +4245,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.security.Store.DeletionParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4257,7 +4257,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.security.Store.DeletionParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4269,7 +4269,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.security.Store.WriteParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4281,7 +4281,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "parameters",
             "type": "$.security.Store.WriteParameters",
-            "description": "parameter object"
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4306,7 +4306,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.security.crypto": {
     "fullName": "$.security.crypto",
     "kind": "namespace",
-    "description": "Namespace: crypto",
+    "description": "MD5, SHA-1 and SHA-256 hashes, also with a key (HMAC).",
     "children": [],
     "members": [],
     "methods": [
@@ -4608,7 +4608,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.trace": {
     "fullName": "$.trace",
     "kind": "namespace",
-    "description": "Namespace: trace",
+    "description": "Messages in the trace files, by severity.",
     "children": [],
     "members": [],
     "methods": [
@@ -4618,7 +4618,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "message",
             "type": "string",
-            "description": "Trace message."
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4631,7 +4631,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "message",
             "type": "string",
-            "description": "Trace message."
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4644,7 +4644,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "message",
             "type": "string",
-            "description": "Trace message."
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4657,7 +4657,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "message",
             "type": "string",
-            "description": "Trace message."
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4705,7 +4705,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "message",
             "type": "string",
-            "description": "Trace message."
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -4718,19 +4718,19 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.util": {
     "fullName": "$.util",
     "kind": "namespace",
-    "description": "Namespace: util",
+    "description": "UUIDs, XML parsing, ZIP archives, compression and encodings.",
     "children": [
       {
         "name": "codec",
         "fullName": "$.util.codec",
         "kind": "namespace",
-        "description": "Namespace: codec"
+        "description": "Base64 and hexadecimal encoding."
       },
       {
         "name": "compression",
         "fullName": "$.util.compression",
         "kind": "namespace",
-        "description": "Namespace: compression"
+        "description": "Gzip compression."
       },
       {
         "name": "SAXParser",
@@ -4746,7 +4746,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "sql",
         "fullName": "$.util.sql",
         "kind": "namespace",
-        "description": "Namespace: sql"
+        "description": "Check of parameters that go into the text of an SQL statement."
       },
       {
         "name": "Zip",
@@ -4940,7 +4940,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           }
         ],
         "returnType": "void",
-        "description": "This method parses the xmlString."
+        "description": "Parses an XML string."
       },
       {
         "name": "parse",
@@ -4958,7 +4958,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           }
         ],
         "returnType": "void",
-        "description": "This method parses the xmlArrayBuffer."
+        "description": "Parses the XML in an `ArrayBuffer`."
       },
       {
         "name": "parse",
@@ -4982,7 +4982,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "reset",
         "params": [],
         "returnType": "void",
-        "description": "This method resets the parser."
+        "description": "Resets the parser."
       },
       {
         "name": "resume",
@@ -5081,7 +5081,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.util.codec": {
     "fullName": "$.util.codec",
     "kind": "namespace",
-    "description": "Namespace: codec",
+    "description": "Base64 and hexadecimal encoding.",
     "children": [],
     "members": [],
     "methods": [
@@ -5139,7 +5139,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.util.compression": {
     "fullName": "$.util.compression",
     "kind": "namespace",
-    "description": "Namespace: compression",
+    "description": "Gzip compression.",
     "children": [],
     "members": [],
     "methods": [
@@ -5185,7 +5185,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.util.sql": {
     "fullName": "$.util.sql",
     "kind": "namespace",
-    "description": "Namespace: sql",
+    "description": "Check of parameters that go into the text of an SQL statement.",
     "children": [],
     "members": [],
     "methods": [
@@ -5208,7 +5208,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.web": {
     "fullName": "$.web",
     "kind": "namespace",
-    "description": "Namespace: web",
+    "description": "Types of `$.request` and `$.response` and of the parts of a multipart body.",
     "children": [
       {
         "name": "Body",
@@ -5244,13 +5244,13 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "WebRequest",
         "fullName": "$.web.WebRequest",
         "kind": "class",
-        "description": "$.web.WebRequest"
+        "description": "Request that the service answers."
       },
       {
         "name": "WebResponse",
         "fullName": "$.web.WebResponse",
         "kind": "class",
-        "description": "$.web.WebResponse"
+        "description": "Response of the service."
       }
     ],
     "members": [],
@@ -5422,7 +5422,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "contentType",
         "type": "string",
-        "description": "Content type."
+        "description": "MIME type, such as `'application/json'`."
       },
       {
         "name": "entities",
@@ -5483,7 +5483,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "contentType",
         "type": "string",
-        "description": "Content type."
+        "description": "MIME type, such as `'application/json'`."
       },
       {
         "name": "entities",
@@ -5528,7 +5528,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.web.WebRequest": {
     "fullName": "$.web.WebRequest",
     "kind": "class",
-    "description": "$.web.WebRequest",
+    "description": "Request that the service answers.",
     "extends": [
       "$.web.WebEntityRequest"
     ],
@@ -5542,12 +5542,12 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "contentType",
         "type": "string",
-        "description": "Content type."
+        "description": "MIME type, such as `'application/json'`."
       },
       {
         "name": "cookies",
         "type": "$.web.TupelList",
-        "description": "Cookies."
+        "description": ""
       },
       {
         "name": "entities",
@@ -5622,7 +5622,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
   "$.web.WebResponse": {
     "fullName": "$.web.WebResponse",
     "kind": "class",
-    "description": "$.web.WebResponse",
+    "description": "Response of the service.",
     "extends": [
       "$.web.WebEntityResponse"
     ],
@@ -5641,12 +5641,12 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "contentType",
         "type": "string",
-        "description": "Content type."
+        "description": "MIME type, such as `'application/json'`."
       },
       {
         "name": "cookies",
         "type": "$.web.TupelList",
-        "description": "Cookies."
+        "description": ""
       },
       {
         "name": "entities",
@@ -5976,7 +5976,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "CallTracker",
         "params": [],
         "returnType": "jasmine.CallTracker",
-        "description": "CallTracker"
+        "description": ""
       }
     ]
   },
@@ -6205,7 +6205,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Expectation",
         "params": [],
         "returnType": "jasmine.Expectation",
-        "description": "Expectation"
+        "description": ""
       }
     ]
   },
@@ -6240,7 +6240,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Spec",
         "params": [],
         "returnType": "jasmine.Spec",
-        "description": "Spec"
+        "description": ""
       }
     ]
   },
@@ -6333,7 +6333,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Spy",
         "params": [],
         "returnType": "jasmine.Spy",
-        "description": "Spy"
+        "description": ""
       }
     ]
   },
@@ -6398,7 +6398,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "SpyStrategy",
         "params": [],
         "returnType": "jasmine.SpyStrategy",
-        "description": "SpyStrategy"
+        "description": ""
       }
     ]
   },
@@ -6433,7 +6433,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Suite",
         "params": [],
         "returnType": "jasmine.Suite",
-        "description": "Suite"
+        "description": ""
       }
     ]
   },
@@ -6528,14 +6528,14 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
       {
         "name": "FULL",
         "type": "string",
-        "description": "Default value: full",
+        "description": "Value: `full`",
         "static": true,
         "readonly": true
       },
       {
         "name": "NONE",
         "type": "string",
-        "description": "Default value: none",
+        "description": "Value: `none`",
         "static": true,
         "readonly": true
       }
@@ -7040,7 +7040,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "toString",
         "params": [],
         "returnType": "string",
-        "description": "Returns the formatted date string for today."
+        "description": ""
       }
     ],
     "constructors": [
@@ -7289,7 +7289,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "TableDataSet",
         "params": [],
         "returnType": "sap.hana.testtools.unit.util.tableDataSet.TableDataSet",
-        "description": "TableDataSet"
+        "description": ""
       }
     ]
   },
@@ -7322,7 +7322,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "testTableName",
             "type": "string",
-            "description": "Test table name"
+            "description": ""
           }
         ],
         "returnType": "void",
@@ -8276,7 +8276,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
           {
             "name": "pattern",
             "type": "any",
-            "description": "Pattern"
+            "description": "LIKE pattern"
           }
         ],
         "returnType": "sap.hana.xs.libs.dbutils.xsds.Expr",
@@ -8288,7 +8288,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Expr",
         "params": [],
         "returnType": "sap.hana.xs.libs.dbutils.xsds.Expr",
-        "description": "Expr"
+        "description": ""
       }
     ]
   },
@@ -8414,7 +8414,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Query",
         "params": [],
         "returnType": "sap.hana.xs.libs.dbutils.xsds.Query",
-        "description": "Query"
+        "description": ""
       }
     ]
   },
@@ -8501,7 +8501,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Rename",
         "params": [],
         "returnType": "sap.hana.xs.libs.dbutils.xsds.Rename",
-        "description": "Rename"
+        "description": ""
       }
     ]
   },
@@ -8591,7 +8591,7 @@ export const XSJS_CATALOG: Readonly<Record<string, XsjsSymbolEntry>> = {
         "name": "Transaction",
         "params": [],
         "returnType": "sap.hana.xs.libs.dbutils.xsds.Transaction",
-        "description": "Transaction"
+        "description": ""
       }
     ]
   }

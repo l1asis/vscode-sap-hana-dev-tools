@@ -219,6 +219,8 @@ interface ParsedSegment {
 interface ParsedChain {
   readonly isNew: boolean;
   readonly segments: readonly ParsedSegment[];
+  /** Offset of the first name. */
+  readonly start: number;
 }
 
 /**
@@ -230,6 +232,7 @@ function extractExpressionChainEndingAt(masked: string, endOffset: number): Pars
   while (i > 0 && /\s/.test(masked[i - 1])) i--;
 
   const rawSegments: ParsedSegment[] = [];
+  let start = i;
 
   while (i > 0) {
     let isCall = false;
@@ -258,6 +261,7 @@ function extractExpressionChainEndingAt(masked: string, endOffset: number): Pars
     while (i > 0 && IDENT_CHAR_RE.test(masked[i - 1])) i--;
     if (i === identEnd) return null;
     const name = masked.slice(i, identEnd);
+    start = i;
     rawSegments.unshift({
       name,
       isCall,
@@ -281,7 +285,7 @@ function extractExpressionChainEndingAt(masked: string, endOffset: number): Pars
   const before = masked.slice(Math.max(0, k - 4), k);
   const isNew = /(?:^|[^a-zA-Z0-9_$])new$/.test(before);
 
-  return { isNew, segments: rawSegments };
+  return { isNew, segments: rawSegments, start };
 }
 
 function getEntryAndAncestors(typeName: string): readonly XsjsSymbolEntry[] {
@@ -395,10 +399,12 @@ function resolveDollarImport(seg: ParsedSegment, rawText: string): ResolvedType 
   return null;
 }
 
+/** The cataloged type of a chain; with `plain`, the type of its last call or property is reported there when it is not cataloged (`string`). */
 function resolveChain(
-  chain: ParsedChain,
+  chain: Pick<ParsedChain, 'isNew' | 'segments'>,
   locals: ReadonlyMap<string, ResolvedType>,
-  rawText = ''
+  rawText = '',
+  plain?: (type: string) => void
 ): ResolvedType | null {
   if (chain.segments.length === 0) return null;
   const first = chain.segments[0];
@@ -422,7 +428,10 @@ function resolveChain(
       const globalFn = XSJS_GLOBALS.find((g) => g.name === first.name);
       if (!globalFn) return null;
       current = resolveCatalogReturnType(globalFn.returnType);
-      if (!current) return null;
+      if (!current) {
+        if (chain.segments.length === 1) plain?.(globalFn.returnType);
+        return null;
+      }
     } else {
       return null;
     }
@@ -460,7 +469,11 @@ function resolveChain(
       const matchedMethod = methods.find((m) => m.name === seg.name);
       if (!matchedMethod) return null;
       const ret = resolveCatalogReturnType(matchedMethod.returnType);
-      if (!ret) return null;
+      if (!ret) {
+        const sameType = methods.every((m) => m.name !== seg.name || m.returnType === matchedMethod.returnType);
+        if (idx === chain.segments.length - 1 && sameType) plain?.(matchedMethod.returnType);
+        return null;
+      }
       current = ret;
       continue;
     }
@@ -468,7 +481,10 @@ function resolveChain(
     const matchedMember = members.find((m) => m.name === seg.name);
     if (matchedMember) {
       const resolvedMember = resolveCatalogReturnType(matchedMember.type);
-      if (!resolvedMember) return null;
+      if (!resolvedMember) {
+        if (idx === chain.segments.length - 1) plain?.(matchedMember.type);
+        return null;
+      }
       current = resolvedMember;
       continue;
     }
@@ -537,6 +553,7 @@ function literalOf(raw: string): { readonly type: string; readonly value: string
   if (/^'(?:[^'\\\n]|\\.)*'$/.test(v) || /^"(?:[^"\\\n]|\\.)*"$/.test(v) || (/^`[^`]*`$/.test(v) && !v.includes('${'))) {
     return { type: 'string', value: shownValue(v) };
   }
+  if (/^`[^`]*`$/.test(v)) return { type: 'string', value: null };
   if (v === 'true' || v === 'false') return { type: 'boolean', value: v };
   if (v === 'null' || v === 'undefined') return { type: v, value: v };
   const composite = (open: string, close: string): boolean => v.startsWith(open) && v.endsWith(close) && v.length <= MAX_SHOWN_COMPOSITE;
@@ -557,44 +574,121 @@ function literalOf(raw: string): { readonly type: string; readonly value: string
   return { type: 'any', value: null };
 }
 
+/** The offsets of `sign` in `code[start, end)` outside every bracket; `null` when a bracket is not closed there. */
+function topLevel(code: string, sign: string, start: number, end: number): number[] | null {
+  const found: number[] = [];
+  let depth = 0;
+  for (let i = start; i < end; i++) {
+    const c = code[i];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (--depth < 0) return null;
+    } else if (depth === 0 && c === sign) found.push(i);
+  }
+  return depth === 0 ? found : null;
+}
+
+const lineEndOf = (code: string, from: number): number => {
+  const at = code.slice(from).search(/[;\n]/);
+  return at < 0 ? code.length : from + at;
+};
+
+/** `true` for a sum with a string in it, also over several lines: `'a' + b`. Any other operator outside brackets decides nothing. */
+function isStringSum(masked: string, start: number, lineEnd: number): boolean {
+  let end = lineEnd;
+  for (let line = start; masked[end] === '\n'; ) {
+    const next = masked.slice(end).search(/\S/);
+    if (next < 0 || (masked[end + next] !== '+' && !masked.slice(line, end).trimEnd().endsWith('+'))) break;
+    line = end + next;
+    end = lineEndOf(masked, line);
+  }
+  const [comma] = topLevel(masked, ',', start, end) ?? [];
+  end = comma ?? end;
+  const signs = topLevel(masked, '+', start, end);
+  if (!signs?.length) return false;
+  const parts = [start - 1, ...signs].map((at, i) => masked.slice(at + 1, signs[i] ?? end).trim());
+  if (parts.some((p) => p === '')) return false; // `x++`, or a sum without its end
+  let flat = '';
+  let depth = 0;
+  for (const c of masked.slice(start, end)) {
+    if (/[([{]/.test(c)) depth++;
+    if (depth === 0) flat += c;
+    if (/[)\]}]/.test(c)) depth--;
+  }
+  return !/[-*/%<>=!&|^?:~]|\b(?:in|instanceof)\b/.test(flat) && parts.some((p) => /^(['"`])[^'"`]*\1$/.test(p));
+}
+
+/** One `<name> [= <value>]` of a statement; offsets in the text. */
+interface Declarator {
+  readonly keyword: XsjsBindingKeyword;
+  readonly nameStart: number;
+  /** Start of the value, or `null` without one. */
+  readonly valueStart: number | null;
+  readonly end: number;
+}
+
 /**
- * Every binding statement of the file in text order (§2.7): `var | let | const <name> [= <value>]` and
- * `<name> = <value>`. Cataloged types resolve against the bindings before each statement.
+ * The declarators from `nameStart` on: those separated by commas on the line, and on the next ones when a comma ends or
+ * starts a line. Text that is none, such as the rest of a regular expression with a comma, belongs to the value before it.
+ */
+function declaratorsAt(masked: string, keyword: XsjsBindingKeyword, nameStart: number): Declarator[] {
+  const out: Declarator[] = [];
+  for (let from = nameStart; ; ) {
+    const lineEnd = lineEndOf(masked, from);
+    const commas = topLevel(masked, ',', from, lineEnd) ?? [];
+    for (let i = 0; i <= commas.length; i++) {
+      const start = i === 0 ? from : commas[i - 1] + 1;
+      const m = /^(\s*)[a-zA-Z_$][a-zA-Z0-9_$]*\s*(?:=(?![=>])|$)/.exec(masked.slice(start, commas[i] ?? lineEnd));
+      if (!m) {
+        // the empty rest after a comma at the end of the line
+        if (masked.slice(start, lineEnd).trim() === '') break;
+        if (i === 0) return out;
+        out[out.length - 1] = { ...out[out.length - 1], end: commas[i] ?? lineEnd };
+        continue;
+      }
+      out.push({ keyword, nameStart: start + m[1].length, valueStart: m[0].endsWith('=') ? start + m[0].length : null, end: commas[i] ?? lineEnd });
+    }
+    if (masked[lineEnd] !== '\n' || topLevel(masked, ',', from, lineEnd) === null) return out;
+    const endsWithComma = commas.length > 0 && masked.slice(commas[commas.length - 1] + 1, lineEnd).trim() === '';
+    const next = /^\s*(,?)\s*(?=[a-zA-Z_$])/.exec(masked.slice(lineEnd));
+    if (!next || endsWithComma === (next[1] === ',')) return out;
+    from = lineEnd + next[0].length;
+  }
+}
+
+/**
+ * Every binding statement of the file in text order (§2.7): `var | let | const <name> [= <value>][, ...]` and
+ * `<name> = <value>`. Cataloged types resolve against the bindings before each of them.
  */
 function scanXsjsBindings(masked: string, rawText: string): XsjsBindingEvent[] {
   const events: XsjsBindingEvent[] = [];
   const locals = new Map<string, ResolvedType>();
   const constants = new Set<string>();
-  const re = /(^|[;{}\n(])[ \t]*(?:(var|let|const)\s+)?([a-zA-Z_$][a-zA-Z0-9_$]*)[ \t]*(?:=(?![=>])[ \t]*([^;\n]*)|(?=[;\n]|$))/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(masked)) !== null) {
-    if (m[0].length === 0) {
-      re.lastIndex++;
-      continue;
-    }
-    const [, prefix, kw, name, rhs] = m;
-    const keyword = (kw ?? null) as XsjsBindingKeyword;
-    if (rhs === undefined && !keyword) continue; // a bare expression statement
-    if (prefix === '(' && !keyword) continue; // `if (x = 1)`, `f(x = 1)`: not a binding statement
-    const statementEnd = m.index + m[0].length;
-    const nameStart = m.index + m[0].indexOf(name, prefix.length + (kw ? kw.length : 0));
-    if (!keyword && constants.has(name)) continue; // reassigning a const
+  const add = ({ keyword, nameStart, valueStart, end }: Declarator): void => {
+    const name = /^[a-zA-Z0-9_$]+/.exec(masked.slice(nameStart))![0];
+    if (!keyword && constants.has(name)) return; // reassigning a const
     if (keyword === 'const') constants.add(name);
     else if (keyword) constants.delete(name);
 
     let resolved: ResolvedType | null = null;
     let literal: { type: string; value: string | null } | null = null;
     let assignment: string | null = null;
-    if (rhs !== undefined && rhs.trim()) {
-      const rhsEnd = statementEnd - (rhs.length - rhs.trimEnd().length);
-      const rawRhs = rawText.slice(rhsEnd - rhs.trim().length, rhsEnd);
+    const value = valueStart === null ? '' : masked.slice(valueStart, end);
+    if (valueStart !== null && value.trim()) {
+      const rhsEnd = valueStart + value.trimEnd().length;
+      const rhsStart = rhsEnd - value.trim().length;
+      const rawRhs = rawText.slice(rhsStart, rhsEnd);
       const chain = extractExpressionChainEndingAt(masked, rhsEnd);
-      resolved = chain ? resolveChain(chain, locals, rawText) : null;
-      if (!resolved) literal = literalOf(rawRhs);
-      // A value that continues on the next line (`x = {`) has no one-line form to show.
+      let plain = null as string | null;
+      resolved = chain ? resolveChain(chain, locals, rawText, (type) => (plain = chain.start === rhsStart && !/\b(?:any|void)\b/.test(type) ? type : null)) : null;
+      if (!resolved) {
+        literal = plain !== null ? { type: plain, value: null } : literalOf(rawRhs);
+        if (literal.type === 'any' && isStringSum(masked, rhsStart, end)) literal = { type: 'string', value: null };
+      }
+      // A value that continues on the next line (`x = {`, `x = 'a' +`) has no one-line form to show.
       const opens = (rawRhs.match(/[([{]/g) ?? []).length;
       const closes = (rawRhs.match(/[)\]}]/g) ?? []).length;
-      if (opens === closes) assignment = shownValue(`${name} = ${rawRhs.replace(/\s+/g, ' ')}`);
+      if (opens === closes && !/[^+]\+$/.test(rawRhs)) assignment = shownValue(`${name} = ${rawRhs.replace(/\s+/g, ' ')}`);
     }
     if (resolved) locals.set(name, resolved);
     else if (keyword) locals.delete(name);
@@ -602,12 +696,36 @@ function scanXsjsBindings(masked: string, rawText: string): XsjsBindingEvent[] {
       name,
       keyword,
       nameStart,
-      statementEnd,
+      statementEnd: end,
       resolved,
       literalType: literal?.type ?? null,
       value: literal?.value ?? null,
       assignment,
     });
+  };
+
+  const re = /(^|[;{}\n(])[ \t]*(?:(var|let|const)\s+)?([a-zA-Z_$][a-zA-Z0-9_$]*)[ \t]*(?:=(?![=>])|(?=[;\n,]|$))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(masked)) !== null) {
+    if (m[0].length === 0) {
+      re.lastIndex++;
+      continue;
+    }
+    const [, prefix, kw, name] = m;
+    const nameStart = m.index + m[0].indexOf(name, prefix.length + (kw ? m[0].indexOf(kw) - prefix.length + kw.length : 0));
+    const matchEnd = m.index + m[0].length;
+    if (kw) {
+      const declarators = declaratorsAt(masked, kw as XsjsBindingKeyword, nameStart);
+      declarators.forEach(add);
+      re.lastIndex = Math.max(matchEnd, declarators[declarators.length - 1]?.end ?? 0);
+      continue;
+    }
+    if (!m[0].endsWith('=')) continue; // a bare expression statement
+    const end = lineEndOf(masked, matchEnd);
+    re.lastIndex = end;
+    if (prefix === '(') continue; // `if (x = 1)`, `f(x = 1)`: not a binding statement
+    // a value ends at a comma: `b = 2,` goes on with another expression
+    add({ keyword: null, nameStart, valueStart: matchEnd, end: topLevel(masked, ',', matchEnd, end)?.[0] ?? end });
   }
   return events;
 }
@@ -1179,7 +1297,7 @@ export function getXsjsSignatureHelp(text: string, offset: number): XsjsSignatur
 
   // Method / function invocation: `receiver.method(...)`
   const methodSeg = chain.segments[chain.segments.length - 1];
-  const receiverChain: ParsedChain = { isNew: false, segments: chain.segments.slice(0, -1) };
+  const receiverChain = { isNew: false, segments: chain.segments.slice(0, -1) };
   const resolvedReceiver = resolveChain(receiverChain, locals, text);
   if (!resolvedReceiver) return null;
 
