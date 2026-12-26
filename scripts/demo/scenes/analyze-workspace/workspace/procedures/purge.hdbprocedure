@@ -1,0 +1,6 @@
+PROCEDURE "SHOP"."shop.procedures::purge" (IN iv_region NVARCHAR(10))
+    LANGUAGE SQLSCRIPT
+    SQL SECURITY INVOKER AS
+BEGIN
+    EXEC 'DELETE FROM "SHOP"."shop.data::ORDERS" WHERE "REGION" = ''' || :iv_region || '''';
+END;

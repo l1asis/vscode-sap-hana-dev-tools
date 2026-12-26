@@ -1,0 +1,3 @@
+schema = "SHOP";
+query = "SELECT * FROM \"SHOP\".\"shop.data::ORDERS\" WHERE \"STATUS\" = 'OPEN'";
+depends_on_table = ["shop.data::ORDERS"];

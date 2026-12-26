@@ -1,0 +1,8 @@
+PROCEDURE COUNT_EVENTS (OUT ev_count INTEGER)
+    LANGUAGE SQLSCRIPT AS
+BEGIN
+    DECLARE lv_first DATE = CURRENT_DATE;
+    lt_events = SELECT KEY, TYPE, DATE FROM EVENTS
+                WHERE LEVEL > 3 AND DATE >= :lv_first;
+    SELECT COUNT(*) INTO ev_count FROM :lt_events;
+END

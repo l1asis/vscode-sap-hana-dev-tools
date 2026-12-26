@@ -1,0 +1,4 @@
+{
+  "files.associations": { "**/before/*.hdbview": "plaintext" },
+  "hanasql.analyze.enable": false
+}
