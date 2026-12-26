@@ -36,3 +36,6 @@ Thumbs.db
 
 # TypeScript server plugin build (scripts/build-ts-plugin.js)
 ts-plugin/dist/
+
+# Website of the user guide (site/)
+site/.vitepress/cache/

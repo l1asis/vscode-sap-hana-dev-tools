@@ -1,0 +1,77 @@
+name: User Guide Website
+
+# Builds the website of docs/guide/ (site/). A release starts it for its tag (release.yml), so the site describes the
+# version that users have. A manual run publishes a branch, for the first version and for corrections in between.
+# Start it on main: the github-pages environment accepts deployments from there only.
+on:
+  pull_request:
+    paths:
+      - 'docs/guide/**'
+      - 'docs/media/**'
+      - 'site/**'
+      - 'syntaxes/**'
+      - 'images/icon.svg'
+      - 'package.json'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Tag or branch to publish'
+        required: false
+        default: 'main'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Website
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Build the site and check its links
+        working-directory: site
+        run: npm run build
+
+      - name: Upload the site
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

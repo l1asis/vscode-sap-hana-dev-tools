@@ -50,6 +50,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 | Jasmine | the Jasmine project |
 | codbex | codbex |
 | Mermaid | the Mermaid project |
+| VitePress | the VitePress project |
 
 ## Adding a name
 

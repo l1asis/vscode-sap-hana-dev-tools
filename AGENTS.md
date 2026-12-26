@@ -15,6 +15,7 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 - `test/host/` — Extension host tests in a real VS Code instance (`npm run test:host`), on a copy of `test/fixtures/host-workspace/`.
 - `samples/` — Sample SAP HANA artifacts for manual and automated testing.
 - `docs/guide/` — User guide: what each feature does, its settings and limits, one page per feature. `test/guide.test.ts` checks its links and the settings, commands and rule IDs it names.
+- `site/` — Builds the website of the user guide from `docs/guide/` with VitePress (`CONTRIBUTING.md`, "User Guide Website"). It has its own `package.json`. `test/site.test.ts` checks how it reads the guide.
 - `docs/specs/` — Technical specifications, governed by `docs/specs/SPEC_RULES.md`.
 - `docs/specs/EXTERNAL_SOURCES.md` — Manifest of every source outside the SAP HANA guides that the specs cite (`SPEC_RULES.md` §1 rule 8).
 - `TRADEMARKS.md` — Every product and brand name the repository uses, with its owner.
