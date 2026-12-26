@@ -1210,6 +1210,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | :--- | :--- | :--- |
 | CDS `using` | the entities, views and structured types of the CDS files other than this one | `<namespace>::<path>` |
 | CDS association target, `via entity`, source of a view | the entities and views that this file defines; the names that its `using` declarations bring in (the alias, or the last step), and the entities and views in a context that one brings in (`<alias>.<path>`) | `<path>` from the top of the file; the name that `using` gives |
+| CDS type of an element, a parameter or a `cast` | the types that this file defines, without the one around the cursor; the types that its `using` declarations bring in, also those in a context; next to the primitive types of `sql-intellisense.md` §2.16 | as for an association target |
 | `resourceUri` of a `.hdbcalculationview` | tables, views, functions, synonyms | the name |
 | `resourceUri` of a `.calculationview` `[XSC]` | views of `_SYS_BIC` (§2.11, §2.16) | `/<package>/calculationviews/<name>`, of an attribute or analytic view `/<package>/attributeviews/<name>` or `/<package>/analyticviews/<name>` |
 | `associatedObjectUri` of a `.hdbcalculationview` | calculation views, as a dimension is one (`artifacts/calculationview-schema.md` §6.2), and synonyms | the name |
@@ -1234,7 +1235,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - **Why CDS names stay local:** CDS reads `<namespace>::<path>` only in `using`; any other place names an artifact of another file through a `using` declaration. A table, view or synonym that is not defined in CDS is not offered in CDS: the guides do not say how a CDS model of these platforms names one.
 - **Schema:** where the place gives one (the `schema` of a grant, `target.schema`, `schemaName`, `"<schema>".` of an OData service, `"<schema>".` of a Classic role, `schema` of a table import), only objects of that schema are offered.
 - **Item:** label the name; kind, detail and documentation as §6.2 (item); it replaces the whole name of the place up to its quotes, namespace and contexts included. Objects of the workspace folder of the file come first. A name is offered once, also when several objects have it.
-- **Not offered:** the entries that name a file, CDS contexts and types that create no table type, objects of another database or remote source (a `target` with `database`, `logical_schema` or `remote`), a privilege with `pattern_mode`, a `modelUri` with wildcards. Those places name no object of the index.
+- **Not offered:** the entries that name a file, CDS contexts, the CDS types that create no table type outside of the type of an element, objects of another database or remote source (a `target` with `database`, `logical_schema` or `remote`), a privilege with `pattern_mode`, a `modelUri` with wildcards. Those places name no object of the index.
 
 ### 6.13 Input parameters of calculation and analytic views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
