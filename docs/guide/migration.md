@@ -33,7 +33,7 @@ The QuickFix changes the file. The commands ask whether to replace the content o
 
 ### Example
 
-```text
+```hdbtable
 // Orders of the shop
 table.schemaName = "SHOP";
 table.tableType = COLUMNSTORE;
