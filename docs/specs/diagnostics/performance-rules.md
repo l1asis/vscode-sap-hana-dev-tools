@@ -1,7 +1,7 @@
 # SAP HANA SQLScript Performance & Lint Diagnostics Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-030` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-030` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-PERF-201` – `HANA-PERF-203` (XSJS, §10), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -22,6 +22,7 @@
 > - SAP HANA Cloud, Data Lake Performance and Tuning for Data Lake Relational Engine (Basics and Monitoring Views, QRC 3/2026): supporting evidence only (§8.1)
 > - SAP HANA XS Advanced Migration Guide, "Migrating XS Advanced Applications with the SAP HANA Application Migration Assistant" … "Migrate an XS Advanced Application to SAP CAP and SAP HANA Cloud with the SAP HANA Application Migration Assistant"
 > - `SAP-samples/hana-cloud-learning` @ `5777313d3045` and `SAP-samples/hana-shine-xsa` @ `0cfd539e629e`: calculation view XML attribute names (§6.1)
+> - SAP HANA Client Interface Programming Reference, "Reducing the Number of Requests", "Node.js Application Programming"; SAP HANA XS JavaScript API Reference (`HANA-PERF-201` – `203`)
 > - Tier 4 pages (supporting evidence only): the SQL standard's ordering rule and error 309 reports (`HANA-PERF-020`, `HANA-LINT-009`, `syntax-rules.md` `HANA-SYN-044`)
 
 ---
@@ -68,6 +69,9 @@
 | `HANA-PERF-106` | `Information` | `checkFilterPushdownOnRankNode` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Rank or window function node below a filter without _Allow Filter Push Down_. |
 | `HANA-PERF-107` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Node with several consumers below a filter without _Ignore Multiple Outputs for Filter_. |
 | `HANA-PERF-108` | `Information` | `checkExpressions` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Calculated column or node filter written in the column engine expression language. |
+| `HANA-PERF-201` | `Information` | — | `[XSC]` `[XSA]` | `.xsjs`, `.xsjslib` | No | Statement prepared on every iteration of a loop with the same text. |
+| `HANA-PERF-202` | `Warning` | — | `[XSC]` `[XSA]` | `.xsjs`, `.xsjslib` | No | `INSERT`, `UPDATE`, `UPSERT`, `DELETE` or `MERGE` run for every row instead of one batch. |
+| `HANA-PERF-203` | `Information` | — | `[XSC]` `[XSA]` | `.xsjs`, `.xsjslib` | No | Query run on every iteration of a loop. |
 | `HANA-LINT-001` | `Warning` / `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | Yes | Empty or non-rethrowing `DECLARE EXIT HANDLER FOR SQLEXCEPTION` silently swallows database errors. |
 | `HANA-LINT-002` | `Information` | `ROW_COUNT_AFTER_SELECT` / `ROW_COUNT_AFTER_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure` | No | `COMMIT` between the changes of a procedure without a handler, or unreliable `::ROWCOUNT` usage. |
 | `HANA-LINT-003` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | `SELECT ... INTO <scalar>` that can raise _no data found_ (error 1299). |
@@ -1571,7 +1575,7 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Skipping expensive queries | Not checked: needs to know which query is expensive |
 | Dynamic SQL, `INTO` / `USING` | `HANA-PERF-006`, `HANA-SEC-001` / `002` |
 | `MAP_MERGE` / `MAP_REDUCE` | `HANA-PERF-015` names `MAP_MERGE` |
-| Row-based to set-based | `HANA-PERF-003`, `HANA-PERF-005`, `HANA-PERF-030` |
+| Row-based to set-based | `HANA-PERF-003`, `HANA-PERF-005`, `HANA-PERF-030`; in XSJS `HANA-PERF-202`, `HANA-PERF-203` |
 | Busy waiting | `HANA-PERF-017` |
 | Named parameters, container signature | `HANA-PERF-018` |
 | Colon for reads | Not checked: output parameters need the callee's signature (`HANA-PERF-018`) |
@@ -1616,7 +1620,7 @@ Every topic of the Platform guide was checked for advice on statements, procedur
 | Out of Memory Caused by Sudden Increased Memory Usage; Setting a Memory Limit for SQL Statements | Large intermediate results, statement memory limits | Not checkable: run time and configuration |
 | Internal Columns, Large Memory LOBs, Large Delta Store, Delta Storage Optimization | Concatenated attributes, hybrid LOBs, partitioning large tables | Not checkable: data volume. LOB types in table definitions: as in §8 (_Typed columns_) |
 | Controlling Parallel Execution of SQL Statements | Thread pool parameters | Not checkable: workload. `HANA-LINT-202` checks the values against the reference |
-| Application Performance Analysis: SQL Trace Analysis, Data Analysis, Source Analysis | Too many calls, repeated identical selects, all columns selected; calculation view checks (cardinality, dynamic joins, execution hints, calculated join attributes, engine switches) | Covered: `SELECT *` by `HANA-PERF-004`; calculation view checks by `HANA-PERF-101` – `108`. Repeated calls and result sizes: run time. Calculation view execution hints: not checked, a hint may be a deliberate choice, as `WITH HINT` is (`HANA-PERF-006` reports SQL hints only) |
+| Application Performance Analysis: SQL Trace Analysis, Data Analysis, Source Analysis | Too many calls, repeated identical selects, all columns selected; calculation view checks (cardinality, dynamic joins, execution hints, calculated join attributes, engine switches) | Covered: `SELECT *` by `HANA-PERF-004`; calculation view checks by `HANA-PERF-101` – `108`; calls and prepared statements in the loops of XSJS code by `HANA-PERF-201` – `203`. Other repeated calls and result sizes: run time. Calculation view execution hints: not checked, a hint may be a deliberate choice, as `WITH HINT` is (`HANA-PERF-006` reports SQL hints only) |
 | Analyzing SQL Execution with the Plan Explanation | Avoid engine switches between row and column engine | Not checkable: the engine of each operator is known from the plan only |
 | Static Result Cache, Dynamic Result Cache | Not for views that read the current time; dynamic cache only on aggregations of one column table; hints to read the cache | Not checked: the cache is added by `ALTER VIEW ... ADD CACHE` or a separate result cache artifact, usually not in the view's file. Hints: §7.2 |
 | SAP HANA Dynamic Tiering: Statistics, Data Loading Performance | Statistics on extended tables; `IMPORT FROM` with several files, `INSERT ... SELECT`, array inserts | Not checked: dynamic tiering is deprecated, and an extended table is not known from the statement. `HANA-PERF-021` notes the `THREADS` restriction |
@@ -1652,3 +1656,131 @@ The shared topics of chapters 5.5, 6.4 and 7 have identical text except for the 
 | Join pruning | — | Greedy join pruning | none |
 | Health check | Two checks, `action` always empty | Check list (`list` action) with the check names of §6 | §6 uses the Cloud names |
 | Condensed suggestions | badges as linked icons | same | `HANA-PERF-101` – `105` |
+
+---
+
+## 10. XSJS Performance Rules (`HANA-PERF-201` – `HANA-PERF-203`)
+
+> Source: SAP HANA Client Interface Programming Reference, "Reducing the Number of Requests"; "Node.js Application Programming" § Prepared Statement Execution
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "SQL Trace Analysis"; "SQL Plan Cache Analysis"
+> Source: SAP HANA XS JavaScript API Reference, `$.db.Connection`, `$.db.PreparedStatement`, `$.hdb.Connection`
+> Source: SAP HANA XS JavaScript Reference, "Migrate SAP HANA XS JavaScript Applications to Asynchronous XS JavaScript" (`forEach` and `map` with SQL operations)
+
+XSJS code `[XSC]` `[XSA]` that sends a request to the database for every row spends its time on the requests, not on the data. The facts behind the rules:
+
+- A prepared statement can run many times, so a repeated statement is prepared once.
+- A batch changes many rows with one request. With `$.db`, `setBatchSize(<rows>)` reserves the batch, `addBatch()` stores the parameters of one row, and `executeBatch()` sends them. With `$.hdb`, `executeUpdate(<statement>, <rows>)` takes an array of arrays, one for each row, and returns an array of row counts.
+- Many calls in one step of an application, identical queries that run again and again, and statements that are not reused are signs of application logic that loads the database without need.
+
+The rules read `.xsjs` and `.xsjslib` files in both dialects (`xsjs-language-service.md` §7). A call with `await` before it is read like one without. They run in every TypeScript mode, because TypeScript does not report such code.
+
+### 10.1 What counts as a loop
+
+| Reported | Not reported |
+| :--- | :--- |
+| The body of `for`, `for ... in`, `for ... of`, `for each`, `for await`, `while` and `do ... while`, with or without braces | The start value of a `for`, and the list of a `for ... in` or `for ... of`: they run once |
+| The condition and the step of a loop | |
+| A function written as the argument of `<list>.forEach(...)` or `<list>.map(...)` | Any other function inside a loop: nothing tells whether, or how often, it runs. A function passed by name, and a function that a loop calls |
+| A function that is called where it is written, inside a loop | |
+
+A call in a loop is **not reported** when:
+
+1. **The loop is short by its own text:** it counts between two numbers that are at most 10 apart, its `while` condition compares with `<` or `<=` to a number up to 10 (attempts), or it runs over an array or object that the file writes out with at most 10 elements and never changes. A name counts as such a number or list when the file gives it one value.
+2. **The loop ends right after the call:** a `return` or `throw` holds the call or follows it, or a `break` of this loop follows it, in the same block or a block around it. In a callback only `throw` counts, since `return` ends one call of the function.
+3. **The text of the statement changes** (§10.2).
+
+With nested loops, one loop around the call that none of these points excludes is enough. A call is reported once.
+
+### 10.2 When a text stays the same
+
+The first argument of the call has the same text on every iteration when each of its parts has the same value: literals, names, properties, and the text methods `concat`, `join`, `replace`, `trim`, `toUpperCase`, `toLowerCase`, `toString`, `substring`, `substr` and `slice`. The result of any other function call may change.
+
+- A name keeps its value when no write to it is inside the loop. A write is an assignment, `++`, `--`, a changed property or element, or a method that changes an array, such as `push`. The variables of `for ... in` and `for ... of` and the parameters of a callback change.
+- A name that is written inside the loop keeps its value when the last write before the call always runs, and its value stays the same: `var sql = 'INSERT ...'; sql += ' VALUES (?)';`. A write in a branch may give another text.
+
+A statement whose text changes needs another repair. When values are part of the text, `HANA-SEC-010` reports it (`security-rules.md`); with parameters in their place, the rules below apply.
+
+The kind of a statement is its first word, as far as the text is known. For `<statement>.executeUpdate()`, `.executeQuery()` and `.execute()` without arguments, it comes from the `prepareStatement` or `prepareCall` that gives `<statement>` its value.
+
+---
+
+### `HANA-PERF-201` Statement Prepared Inside a Loop
+
+- **Severity:** `Information`
+- **Trigger:** `<connection>.prepareStatement(<text>)` or `<connection>.prepareCall(<text>)` in a loop (§10.1) with a text that stays the same (§10.2).
+- **Diagnostic Span & Message:** the call. `This statement is prepared again on every iteration, but its text stays the same. Prepare it once before the loop.`
+- **QuickFix:** none. The declaration, the `close()` of the statement and often its connection move with it.
+  - **Before:**
+
+    ```js
+    for (var i = 0; i < ids.length; i++) {
+      var st = conn.prepareStatement("UPDATE parcels SET status = 'SENT' WHERE id = ?");
+      st.setInteger(1, ids[i]);
+      st.executeUpdate();
+      st.close();
+    }
+    ```
+
+  - **After** (also the repair of `HANA-PERF-202`):
+
+    ```js
+    var st = conn.prepareStatement("UPDATE parcels SET status = 'SENT' WHERE id = ?");
+    st.setBatchSize(ids.length);
+    for (var i = 0; i < ids.length; i++) {
+      st.setInteger(1, ids[i]);
+      st.addBatch();
+    }
+    st.executeBatch();
+    st.close();
+    ```
+
+---
+
+### `HANA-PERF-202` Rows Changed One by One
+
+- **Severity:** `Warning`, as for the same code in SQLScript (`HANA-PERF-005`).
+- **Trigger:** `executeUpdate` or `execute` in a loop, with a text that stays the same, that runs `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `DELETE` or `MERGE`. An `executeUpdate` whose text is not known counts too, since it runs no query. An `execute` whose statement is not known is not reported: other objects have a method of this name.
+- **Not reported:**
+  - `addBatch()` and `executeBatch()`: a loop over parts of a large batch is fine.
+  - An `executeUpdate` of `$.hdb` that passes rows: one argument after a text with several `?`, an array of arrays, a part of an array (`splice`, `slice`, `map`, `filter`), or a name that the file fills as an array.
+  - A known text without `?`: there are no rows to collect.
+  - Other statements, such as `CREATE`, `TRUNCATE` and `CALL`.
+- **Diagnostic Span & Message:** the call. `This <verb> runs once for every iteration, each time with its own request to the database.`, followed by:
+  - for a prepared statement: `Collect the rows with setBatchSize() and addBatch(), and run executeBatch() once after the loop.`
+  - for a call with the text as argument: `Collect the rows in an array of arrays, and pass it to one executeUpdate() after the loop.`
+  - `<verb>` is `statement` when the text is not known.
+- **QuickFix:** none: the parameters and the uses of the row count change with it.
+  - **Before:**
+
+    ```js
+    items.forEach(function (item) {
+      conn.executeUpdate('INSERT INTO parcels (id, weight) VALUES (?, ?)', item.id, item.weight);
+    });
+    ```
+
+  - **After:**
+
+    ```js
+    var rows = items.map(function (item) { return [item.id, item.weight]; });
+    if (rows.length > 0) { conn.executeUpdate('INSERT INTO parcels (id, weight) VALUES (?, ?)', rows); }
+    ```
+
+---
+
+### `HANA-PERF-203` Query Run for Every Iteration
+
+- **Severity:** `Information`, as for `HANA-PERF-030`: a loop over a few rows is fine.
+- **Trigger:** `executeQuery` or `execute` in a loop, with a text that stays the same, that runs `SELECT` or `WITH`. An `executeQuery` whose text is not known counts too.
+- **Not reported:** reading the rows of a result (`rs.next()`, an iterator), and a `CALL`.
+- **Diagnostic Span & Message:** the call. `This query runs once for every iteration, each time with its own request to the database. Read the rows with one query before the loop.`
+- **QuickFix:** none: the one query depends on what the loop does. A join or an `IN` list reads the rows of all keys, and an object with the key as property finds a row in the loop.
+
+---
+
+### 10.3 Not checked
+
+| Pattern | Reason |
+| :--- | :--- |
+| `SELECT *` in a statement string | In 840 XSJS files of public sample repositories, 263 of 1,050 `SELECT` strings in 133 files have a `*`. Many read one row by its key, test whether a row exists (`TOP 1 *`), or pass the whole row on as JSON. The code that reads the columns is often in another file, so the finding would be a guess in one query out of four. In views and procedures `HANA-PERF-004` reports it |
+| Procedures called in a loop (`loadProcedure`, `XSProc`, `prepareCall` with `CALL`) | A procedure that takes one row cannot be called for many rows without a change of its own |
+| Wrappers such as `query.statement(sql).execute(...)` of a library | Only the documented calls of `$.db` and `$.hdb` are known to send a request |
