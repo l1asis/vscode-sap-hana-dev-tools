@@ -7,6 +7,8 @@ export type SqlKeywordKind = 'keyword' | 'type' | 'constant' | 'sysvar' | 'pragm
 export interface SqlKeywordForm {
   readonly syntax: string;
   readonly description: string;
+  /** The only place of the form: the body of a GraphScript routine. */
+  readonly region?: 'graph-body';
   /** Patterns of the places where the form fits. */
   readonly when: readonly string[];
 }
@@ -22,6 +24,8 @@ export interface SqlKeywordEntry {
   readonly description?: string;
   readonly hintCategory?: string;
   readonly syntax?: readonly string[];
+  /** Patterns of the places where `syntax` fits; a word without them has the same use everywhere. */
+  readonly when?: readonly string[];
   /** The forms of a word with several uses, in place of `syntax`. */
   readonly forms?: readonly SqlKeywordForm[];
   readonly deprecated?: boolean;
@@ -153,6 +157,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Stored SQL plan that the optimizer can be made to use again.",
     "syntax": [
       "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
+    ],
+    "when": [
+      "ABSTRACT SQL PLAN"
     ]
   },
   {
@@ -169,6 +176,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Component that connects to one kind of remote source.",
     "syntax": [
       "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
+    ],
+    "when": [
+      "SOURCE <name> ADAPTER",
+      "CREATE/ALTER/DROP ADAPTER"
     ]
   },
   {
@@ -183,8 +194,80 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Adds a column, constraint, partition or other part to an existing object.",
-    "syntax": [
-      "ALTER TABLE <table> ADD (<column> <type>[, ...])"
+    "forms": [
+      {
+        "syntax": "ALTER TABLE <table> ADD (<column> <type>[, ...])",
+        "description": "Adds a column, constraint, partition or other part to an existing object.",
+        "when": [
+          "ADD (",
+          "TABLE <name> ADD <name>"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ADD CONSTRAINT <name> { PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY } ...",
+        "description": "Adds a constraint to the table.",
+        "when": [
+          "ADD CONSTRAINT/PRIMARY/UNIQUE/FOREIGN/CHECK"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ADD PARTITION <range>",
+        "description": "Adds a partition to a table with range partitions.",
+        "when": [
+          "ADD PARTITION"
+        ]
+      },
+      {
+        "syntax": "ALTER VIEW <view> ADD { STATIC | DYNAMIC } CACHE ...",
+        "description": "Caches the result of a view or function.",
+        "when": [
+          "ADD STATIC/DYNAMIC CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ADD [SYNCHRONOUS | ASYNCHRONOUS] REPLICA AT ...",
+        "description": "Adds a copy of a table that the database keeps up to date.",
+        "when": [
+          "ADD REPLICA/ASYNCHRONOUS/SYNCHRONOUS/SHARED"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ADD STATEMENT HINT (<hint>[, ...]) FOR <statement>",
+        "description": "Adds hints to a statement without a change of its text.",
+        "when": [
+          "SYSTEM ADD STATEMENT"
+        ]
+      },
+      {
+        "syntax": "ALTER <object kind> <name> ADD <part>",
+        "description": "Adds a part to an existing object.",
+        "when": [
+          "ALTER USERGROUP/ROLE/ROLEGROUP/PSE/DATABASE/STATISTICS/VIEW/USER/FUNCTION <name> ADD",
+          "ALTER TABLE GROUP <name> ADD",
+          "ALTER REMOTE SOURCE <name> ADD",
+          "ALTER VIRTUAL TABLE <name> ADD <name>",
+          "CREATE TABLE GROUP <name> ADD",
+          "ALTER LDAP/JWT/SAML/X509 PROVIDER <name> ADD",
+          "SYSTEM ADD ABSTRACT",
+          "ALTER CLIENTSIDE ... ADD"
+        ]
+      },
+      {
+        "syntax": "ALTER EXTENDED STORAGE ALTER DBSPACE <name> ADD FILE <name>",
+        "description": "Adds a file to the extended storage, or space to a file.",
+        "when": [
+          "DBSPACE ... ADD",
+          "STORAGE ... ADD"
+        ]
+      },
+      {
+        "syntax": "ALTER <graph> ADD TEMPORARY { VERTEX | EDGE } ATTRIBUTE (<type> <name> [= <value>])",
+        "description": "Adds an attribute to the graph variable; the graph workspace stays as it is.",
+        "region": "graph-body",
+        "when": [
+          "ADD"
+        ]
+      }
     ]
   },
   {
@@ -198,6 +281,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Index on the edges of a Document Store collection, for graph processing.",
     "syntax": [
       "CREATE ADJACENCY INDEX <index> ON <collection>\n  (ID <path>, SOURCE <path>, TARGET <path>, TYPE <path>)"
+    ],
+    "when": [
+      "ADJACENCY INDEX"
     ]
   },
   {
@@ -214,6 +300,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Attaches orphaned nodes to the hierarchy instead of leaving them out.",
     "syntax": [
       "ORPHAN ADOPT"
+    ],
+    "when": [
+      "ORPHAN ADOPT"
     ]
   },
   {
@@ -228,8 +317,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Runs the trigger after the change was made.",
-    "syntax": [
-      "CREATE TRIGGER <name> AFTER { INSERT | UPDATE | DELETE } ON <table> ..."
+    "forms": [
+      {
+        "syntax": "CREATE TRIGGER <name> AFTER { INSERT | UPDATE | DELETE } ON <table> ...",
+        "description": "Runs the trigger after the change was made.",
+        "when": [
+          "AFTER INSERT/UPDATE/DELETE"
+        ]
+      },
+      {
+        "syntax": "LOCATE_REGEXPR(AFTER <pattern> IN <string>)",
+        "description": "Returns the position after the match instead of its start.",
+        "when": [
+          "( AFTER"
+        ]
+      },
+      {
+        "syntax": "SYNC FLUSH QUEUE EVERY <n> MINUTES OR AFTER <n> DOCUMENTS",
+        "description": "Number of changed documents after which a full-text index is updated.",
+        "when": [
+          "OR AFTER",
+          "QUEUE AFTER"
+        ]
+      }
     ]
   },
   {
@@ -349,6 +459,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Names the algorithm of an anonymized view or encryption key.",
     "syntax": [
       "WITH ANONYMIZATION (ALGORITHM '<algorithm>' ...)"
+    ],
+    "when": [
+      "ALGORITHM <string>"
     ]
   },
   {
@@ -368,7 +481,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "UNION ALL",
         "description": "Keeps the duplicate rows; `UNION` alone removes them.",
         "when": [
-          "UNION ALL"
+          "UNION ALL",
+          "!AUDITING ALL"
         ]
       },
       {
@@ -377,6 +491,95 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "<operator> ALL",
           "= ALL"
+        ]
+      },
+      {
+        "syntax": "OCCURRENCE ALL",
+        "description": "Replaces every match.",
+        "when": [
+          "OCCURRENCE ALL"
+        ]
+      },
+      {
+        "syntax": "LOAD <table> ALL",
+        "description": "Loads the whole table into memory.",
+        "when": [
+          "LOAD <name> ALL"
+        ]
+      },
+      {
+        "syntax": "{ IMPORT | EXPORT } ALL ...",
+        "description": "Imports every object of the files, or exports every object that the condition selects.",
+        "when": [
+          "IMPORT/EXPORT ALL"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING ALL <actions> ...",
+        "description": "Records successful and failed actions.",
+        "when": [
+          "AUDITING ALL"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { ENABLE | DISABLE | REMOVE } ... ALL",
+        "description": "Applies the action to every entry.",
+        "when": [
+          "SYSTEM ENABLE/DISABLE/REMOVE ... ALL",
+          "SYSTEM ENABLE/DISABLE ALL",
+          "UNSET ALL",
+          "HINT ALL",
+          "SYSTEM ... ALL"
+        ]
+      },
+      {
+        "syntax": "GRANT ALL PRIVILEGES ON <object> TO <grantee>",
+        "description": "Every privilege on the object that the grantor may grant.",
+        "when": [
+          "ALL PRIVILEGES"
+        ]
+      },
+      {
+        "syntax": "TYPE ALL",
+        "description": "Every kind of data statistics.",
+        "when": [
+          "TYPE ALL"
+        ]
+      },
+      {
+        "syntax": "RECOVER ... CHECK ACCESS ALL",
+        "description": "Checks every backup that the recovery needs.",
+        "when": [
+          "ACCESS ALL"
+        ]
+      },
+      {
+        "syntax": "ALTER USERGROUP <group> DROP CONNECT RESTRICTION ALL",
+        "description": "Removes every restriction of the group.",
+        "when": [
+          "RESTRICTION/PROPERTY ALL"
+        ]
+      },
+      {
+        "syntax": "REPLICA AT ALL LOCATIONS",
+        "description": "Copies of the table on every host.",
+        "when": [
+          "ALL LOCATIONS"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CREATE WAITGRAPH ALL THREADS",
+        "description": "Covers the waits of every thread.",
+        "when": [
+          "ALL THREADS"
+        ]
+      },
+      {
+        "syntax": "END TRAVERSE ALL",
+        "description": "Ends the whole traversal.",
+        "region": "graph-body",
+        "when": [
+          "TRAVERSE ALL"
         ]
       }
     ]
@@ -395,6 +598,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "In a connect restriction of a user group, lists the client applications that may connect; the default.",
     "syntax": [
       "APPLICATION [ALLOW] ('<application>'[, ...])"
+    ],
+    "when": [
+      "APPLICATION ALLOW ("
     ]
   },
   {
@@ -424,8 +630,92 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Changes the definition of an object, or the configuration of the system.",
-    "syntax": [
-      "ALTER <object kind> <name> ..."
+    "forms": [
+      {
+        "syntax": "ALTER <object kind> <name> ...",
+        "description": "Changes the definition of an object, or the configuration of the system.",
+        "when": [
+          "^ ALTER"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ALTER (<column> <type>[, ...])",
+        "description": "Changes the type, default or other properties of columns.",
+        "when": [
+          "TABLE <name> ALTER ("
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ALTER PARTITION <partition> ...",
+        "description": "Changes properties of a partition.",
+        "when": [
+          "ALTER PARTITION",
+          "ALTER SUBPARTITION"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ALTER { CONSTRAINT | PRIMARY KEY } ...",
+        "description": "Changes a constraint or the primary key of the table.",
+        "when": [
+          "TABLE <name> ALTER CONSTRAINT/PRIMARY"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>') SET ...",
+        "description": "Changes a parameter of the system configuration.",
+        "when": [
+          "SYSTEM ALTER CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER { TABLE PLACEMENT | STATEMENT HINT | SESSION | AUDIT LOG } ...",
+        "description": "Changes a setting of the system.",
+        "when": [
+          "SYSTEM ALTER TABLE/STATEMENT/SESSION/AUDIT/SYSTEM"
+        ]
+      },
+      {
+        "syntax": "GRANT ALTER ON <object> TO <grantee>",
+        "description": "Allows changes of the definition of the object.",
+        "when": [
+          "GRANT/REVOKE ALTER",
+          "GRANT/REVOKE ... , ALTER"
+        ]
+      },
+      {
+        "syntax": "ALTER EXTENDED STORAGE ALTER DBSPACE <name> ...",
+        "description": "Changes a store of the extended storage.",
+        "when": [
+          "STORAGE ALTER"
+        ]
+      },
+      {
+        "syntax": "ALTER <object kind> <name> ALTER <part> ...",
+        "description": "Changes a part of an existing object.",
+        "when": [
+          "USERGROUP/VIEW/FUNCTION/ROLE/USER <name> ALTER",
+          "SYSTEM ALTER DATAVOLUME",
+          "DBSPACE ... ALTER",
+          "TABLE <name> ALTER",
+          "DATABASE <name> ALTER",
+          "SYSTEM ALTER KEY"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> ALTER <object kind> ...",
+        "description": "Records the changing of objects.",
+        "when": [
+          "AUDITING ... ALTER"
+        ]
+      },
+      {
+        "syntax": "ALTER <graph> ADD TEMPORARY { VERTEX | EDGE } ATTRIBUTE (<type> <name> [= <value>])",
+        "description": "Adds an attribute to the graph variable; the graph workspace stays as it is.",
+        "region": "graph-body",
+        "when": [
+          "ALTER"
+        ]
+      }
     ]
   },
   {
@@ -442,6 +732,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "The database sets the value of the column on every insert.",
     "syntax": [
       "GENERATED ALWAYS AS { IDENTITY | <expression> }"
+    ],
+    "when": [
+      "GENERATED ALWAYS AS"
     ]
   },
   {
@@ -458,6 +751,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Turns text analysis, such as the extraction of names and places, on or off for a full-text index.",
     "syntax": [
       "TEXT ANALYSIS { ON | OFF }"
+    ],
+    "when": [
+      "TEXT ANALYSIS ON/OFF"
     ]
   },
   {
@@ -474,6 +770,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Analytic model, created from an XML definition.",
     "syntax": [
       "CREATE ANALYTIC MODEL <name> USING '<definition>'"
+    ],
+    "when": [
+      "ANALYTIC MODEL"
     ]
   },
   {
@@ -490,6 +789,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Turns off the named SQLScript Code Analyzer rules for the next statement or declaration. The rule name is case-sensitive.",
     "syntax": [
       "@AnalyzerSuppress('<namespace>.<rule>.<category>'[, ...])"
+    ],
+    "when": [
+      "ANALYZERSUPPRESS ("
     ]
   },
   {
@@ -547,7 +849,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Attaches a key-value pair to an object.",
         "when": [
           "ANNOTATE ... SET",
-          "!ANNOTATE COLUMN"
+          "!ANNOTATE COLUMN",
+          "ANNOTATE <name> UNSET"
         ]
       },
       {
@@ -573,6 +876,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Adds key-value pairs to a view or table, its columns or its parameters.",
     "syntax": [
       "WITH ANNOTATIONS (SET '<key>' = '<value>')"
+    ],
+    "when": [
+      "WITH ANNOTATIONS ("
     ]
   },
   {
@@ -616,8 +922,35 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "True when the comparison holds for at least one value of the list or subquery; `= ANY` means the same as `IN`.",
-    "syntax": [
-      "<expression> <operator> ANY (<list or subquery>)"
+    "forms": [
+      {
+        "syntax": "<expression> <operator> ANY (<list or subquery>)",
+        "description": "True when the comparison holds for at least one value of the list or subquery; `= ANY` means the same as `IN`.",
+        "when": [
+          "ANY ("
+        ]
+      },
+      {
+        "syntax": "CREATE USER <user> WITH IDENTITY ANY FOR { SAML | JWT } PROVIDER <provider>",
+        "description": "Takes the user that the provider names.",
+        "when": [
+          "IDENTITY ANY"
+        ]
+      },
+      {
+        "syntax": "PARTITIONING ON ANY COLUMNS { ON | OFF } FOR NON CURRENT PARTITIONS UNIQUE CONSTRAINTS { ON | OFF } FOR DEFAULT STORAGE ...",
+        "description": "Allows partitions by columns outside the primary key.",
+        "when": [
+          "ON ANY COLUMNS"
+        ]
+      },
+      {
+        "syntax": "GRANT CREATE ANY ON SCHEMA <schema> TO <grantee>",
+        "description": "Allows the creation of objects of any kind in the schema.",
+        "when": [
+          "CREATE ANY ON"
+        ]
+      }
     ]
   },
   {
@@ -647,6 +980,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "APPLICATION ENCRYPTION"
         ]
+      },
+      {
+        "syntax": "{ START | STOP } KERNEL PROFILER APPLICATION USER <user>",
+        "description": "User of the application whose statements are measured.",
+        "when": [
+          "PROFILER ... APPLICATION USER",
+          "APPLICATION USER"
+        ]
+      },
+      {
+        "syntax": "APPLICATION TIME <table> (<valid from>, <valid to>)",
+        "description": "Period of a table with application-time versions.",
+        "when": [
+          "^ APPLICATION TIME"
+        ]
+      },
+      {
+        "syntax": "CREATE JWT PROVIDER <name> ... CLAIM '<claim>' AS APPLICATION USER",
+        "description": "Claim of the token that holds the name of the application user.",
+        "when": [
+          "AS APPLICATION USER"
+        ]
       }
     ]
   },
@@ -664,6 +1019,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Uses the recorded abstract SQL plans for matching statements.",
     "syntax": [
       "ALTER SYSTEM { START | STOP } APPLY ABSTRACT SQL PLAN"
+    ],
+    "when": [
+      "STOP/START APPLY ABSTRACT"
     ]
   },
   {
@@ -707,8 +1065,136 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives a column, table or expression another name. In DDL, it introduces the definition of an object.",
-    "syntax": [
-      "<expression> AS <alias>"
+    "forms": [
+      {
+        "syntax": "<expression> AS <alias>",
+        "description": "Gives a column, table or expression another name. In DDL, it introduces the definition of an object.",
+        "when": [
+          "!AS BEGIN",
+          "!CAST ( ... AS",
+          "!VIEW .. AS",
+          "!TYPE <name> AS",
+          "!WITH <name> AS (",
+          "!WITH <name> () AS (",
+          "!() , <name> AS (",
+          "!() , <name> () AS (",
+          "!GENERATED ALWAYS/DEFAULT AS",
+          "!BY DEFAULT AS",
+          "!PROCEDURE/FUNCTION/LIBRARY .. AS",
+          "!IMPORT/EXPORT ... AS",
+          "!FOR <name> AS",
+          "!TABLE <name> AS (",
+          "!TABLE <name> () AS (",
+          "!WITH IDENTITY <string> AS",
+          "!AS OF",
+          "!AS EXTERNAL IDENTITY",
+          "!AS HEADER ONLY",
+          "!AS EXPRESSION"
+        ]
+      },
+      {
+        "syntax": "CREATE { PROCEDURE | FUNCTION | LIBRARY } <name> ... AS BEGIN <statements> END",
+        "description": "Introduces the body of a routine or library.",
+        "when": [
+          "PROCEDURE/FUNCTION/LIBRARY .. AS BEGIN/DECLARE/USING/SQL/HEADER",
+          "AS BEGIN",
+          "PROCEDURE/FUNCTION/LIBRARY <name> .. AS <name>",
+          "AS HEADER ONLY",
+          "PROCEDURE/FUNCTION/LIBRARY .. AS"
+        ]
+      },
+      {
+        "syntax": "CAST(<expression> AS <type>)",
+        "description": "Gives the data type of the result.",
+        "when": [
+          "CAST ( ... AS"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> [(<columns>)] AS <query>",
+        "description": "Introduces the query of the view.",
+        "when": [
+          "VIEW .. AS SELECT/WITH",
+          "VIEW .. AS (",
+          "PROJECTION VIEW .. AS"
+        ]
+      },
+      {
+        "syntax": "CREATE TABLE <table> [(<columns>)] AS (<query>) [WITH [NO] DATA]",
+        "description": "Introduces the query that gives the columns and rows of the table.",
+        "when": [
+          "TABLE <name> AS (",
+          "TABLE <name> () AS ("
+        ]
+      },
+      {
+        "syntax": "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])",
+        "description": "Introduces the columns of the table type.",
+        "when": [
+          "TYPE <name> AS TABLE"
+        ]
+      },
+      {
+        "syntax": "WITH <name> [(<columns>)] AS (<subquery>)",
+        "description": "Introduces the subquery that the name stands for.",
+        "when": [
+          "WITH <name> AS (",
+          "WITH <name> () AS (",
+          "() , <name> AS (",
+          "() , <name> () AS ("
+        ]
+      },
+      {
+        "syntax": "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS { IDENTITY | <expression> | ROW { START | END } }",
+        "description": "Says where the value of the column comes from.",
+        "when": [
+          "GENERATED ALWAYS AS",
+          "BY DEFAULT AS"
+        ]
+      },
+      {
+        "syntax": "FOR <row> AS <cursor> DO <statements> END FOR",
+        "description": "Names the cursor whose rows the loop reads.",
+        "when": [
+          "FOR <name> AS"
+        ]
+      },
+      {
+        "syntax": "USING <library> AS <alias>",
+        "description": "Gives a SQLScript library a short name.",
+        "when": [
+          "USING <name> AS",
+          "!MERGE ... USING <name> AS"
+        ]
+      },
+      {
+        "syntax": "EXPORT <objects> AS { BINARY | CSV | PARQUET } INTO '<path>'",
+        "description": "Gives the format of the exported or imported files.",
+        "when": [
+          "IMPORT/EXPORT ... AS"
+        ]
+      },
+      {
+        "syntax": "FROM <table> AS OF { COMMIT ID <id> | UTCTIMESTAMP '<timestamp>' }",
+        "description": "Reads the rows as they were at an earlier time.",
+        "when": [
+          "AS OF"
+        ]
+      },
+      {
+        "syntax": "CLAIM '<claim>' AS EXTERNAL IDENTITY",
+        "description": "Claim of the token that holds the external name of the user.",
+        "when": [
+          "AS EXTERNAL IDENTITY"
+        ]
+      },
+      {
+        "syntax": "CREATE JWT PROVIDER <name> ... CLAIM '<claim>' AS APPLICATION USER",
+        "description": "Claim of the token that holds the name of the application user.",
+        "when": [
+          "AS APPLICATION"
+        ]
+      }
     ]
   },
   {
@@ -741,6 +1227,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Defines named joins on a table or view, which queries then follow with a path expression.",
     "syntax": [
       "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition>)"
+    ],
+    "when": [
+      "WITH ASSOCIATIONS ("
     ]
   },
   {
@@ -755,8 +1244,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Updates a replica after the transaction commits, so it can lag behind.",
-    "syntax": [
-      "ALTER SYSTEM { ENABLE | DISABLE } ALL ASYNCHRONOUS TABLE REPLICAS"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM { ENABLE | DISABLE } ALL ASYNCHRONOUS TABLE REPLICAS",
+        "description": "Updates a replica after the transaction commits, so it can lag behind.",
+        "when": [
+          "ALL ASYNCHRONOUS TABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> { ADD | ENABLE | DISABLE } ASYNCHRONOUS REPLICA ...",
+        "description": "Replica that receives the changes of the table after the commit.",
+        "when": [
+          "ASYNCHRONOUS REPLICA"
+        ]
+      }
     ]
   },
   {
@@ -786,6 +1288,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "In data lake Relational Engine, a compound statement that succeeds or fails as a whole.",
     "syntax": [
       "BEGIN ATOMIC <statements> END"
+    ],
+    "when": [
+      "BEGIN ATOMIC"
     ]
   },
   {
@@ -814,6 +1319,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "CLEAR AUDIT LOG"
         ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } AUDIT POLICY <name> ...",
+        "description": "Audit policy to change or drop.",
+        "when": [
+          "ALTER/DROP AUDIT POLICY"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL TABLE <table> (<column> <type> AUDIT { READ | NONE }[, ...]) AT <remote object>",
+        "description": "Says whether reading the column is recorded in the audit trail.",
+        "when": [
+          "AUDIT READ/NONE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER AUDIT LOG ...",
+        "description": "Changes how the audit log table is loaded.",
+        "when": [
+          "ALTER AUDIT LOG"
+        ]
       }
     ]
   },
@@ -829,8 +1355,44 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "In SQLScript, takes the type of a variable from its first value. For a column table, `AUTO MERGE` merges the delta store automatically.",
-    "syntax": [
-      "DECLARE <name> AUTO = <value>"
+    "forms": [
+      {
+        "syntax": "DECLARE <name> AUTO = <value>",
+        "description": "In SQLScript, takes the type of a variable from its first value. For a column table, `AUTO MERGE` merges the delta store automatically.",
+        "when": [
+          "DECLARE <name> AUTO",
+          "DECLARE <name> CONSTANT AUTO",
+          ", <name> AUTO"
+        ]
+      },
+      {
+        "syntax": "CREATE COLUMN TABLE <table> (<columns>) AUTO MERGE",
+        "description": "Merges the delta store of a column table automatically; `NO AUTO MERGE` turns this off.",
+        "when": [
+          "AUTO MERGE"
+        ]
+      },
+      {
+        "syntax": "REFRESH TYPE AUTO",
+        "description": "Refreshes the data statistics automatically.",
+        "when": [
+          "TYPE AUTO"
+        ]
+      },
+      {
+        "syntax": "WITH SCHEMA FLEXIBILITY ([NO] AUTO DATA TYPE PROMOTION)",
+        "description": "Changes the type of a dynamic column when a value does not fit.",
+        "when": [
+          "AUTO DATA TYPE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { SET | VALIDATE } LSS AUTO BACKUP PASSWORD <password>",
+        "description": "Password for automatic backups of the local secure store.",
+        "when": [
+          "LSS AUTO"
+        ]
+      }
     ]
   },
   {
@@ -847,6 +1409,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says whether DDL statements commit the transaction by themselves.",
     "syntax": [
       "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
+    ],
+    "when": [
+      "TRANSACTION AUTOCOMMIT DDL"
     ]
   },
   {
@@ -863,6 +1428,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Runs the block in a transaction of its own, which commits implicitly at the end and is not undone by a rollback of the caller.",
     "syntax": [
       "BEGIN AUTONOMOUS TRANSACTION ... END"
+    ],
+    "when": [
+      "BEGIN AUTONOMOUS TRANSACTION"
     ]
   },
   {
@@ -879,6 +1447,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Adds a row that aggregates the values not returned, such as the groups beyond `LIMIT`.",
     "syntax": [
       "WITH BALANCE"
+    ],
+    "when": [
+      "WITH BALANCE",
+      "BALANCE WITH",
+      ", BALANCE"
     ]
   },
   {
@@ -895,6 +1468,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Runs the trigger before the change is made.",
     "syntax": [
       "CREATE TRIGGER <name> BEFORE { INSERT | UPDATE | DELETE } ON <table> ..."
+    ],
+    "when": [
+      "BEFORE INSERT/UPDATE/DELETE"
     ]
   },
   {
@@ -925,8 +1501,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Tests a range that includes both ends. Also gives the bounds of a window frame.",
-    "syntax": [
-      "<expression> [NOT] BETWEEN <low> AND <high>"
+    "forms": [
+      {
+        "syntax": "<expression> [NOT] BETWEEN <low> AND <high>",
+        "description": "Tests a range that includes both ends. Also gives the bounds of a window frame.",
+        "when": [
+          "!ROWS/GROUPS BETWEEN"
+        ]
+      },
+      {
+        "syntax": "ROWS BETWEEN <start> AND <end>",
+        "description": "Gives the first and the last row of a window frame.",
+        "when": [
+          "ROWS/GROUPS BETWEEN"
+        ]
+      }
     ]
   },
   {
@@ -943,6 +1532,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "GraphScript traversal that visits the graph level by level, starting from the given vertices.",
     "syntax": [
       "TRAVERSE BFS <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
+    ],
+    "when": [
+      "TRAVERSE BFS"
     ]
   },
   {
@@ -997,6 +1589,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Index of a Document Store collection that keeps the range of values per block.",
     "syntax": [
       "CREATE BLOCK RANGE INDEX <index> ON <collection> (<path>)"
+    ],
+    "when": [
+      "BLOCK RANGE"
     ]
   },
   {
@@ -1026,6 +1621,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Trims at both ends of the string; the default of `TRIM`.",
     "syntax": [
       "TRIM(BOTH '<character>' FROM <string>)"
+    ],
+    "when": [
+      "( BOTH"
     ]
   },
   {
@@ -1055,6 +1653,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Cuts a cycle in the hierarchy at the node that closes it; the default.",
     "syntax": [
       "CYCLE BREAKUP"
+    ],
+    "when": [
+      "CYCLE BREAKUP"
     ]
   },
   {
@@ -1069,8 +1670,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "B+ tree index of a row table.",
-    "syntax": [
-      "CREATE BTREE INDEX <index> ON <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE BTREE INDEX <index> ON <table> (<columns>)",
+        "description": "B+ tree index of a row table.",
+        "when": [
+          "BTREE INDEX"
+        ]
+      },
+      {
+        "syntax": "{ PRIMARY KEY | UNIQUE } [BTREE | CPBTREE] [(<columns>)]",
+        "description": "Index type of the key: a B+ tree, for row tables.",
+        "when": [
+          "KEY/UNIQUE BTREE"
+        ]
+      }
     ]
   },
   {
@@ -1087,6 +1701,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Loads the whole source of a hierarchy at once; the default.",
     "syntax": [
       "LOAD BULK"
+    ],
+    "when": [
+      "LOAD BULK",
+      "LOAD/INCREMENTAL/BULK BULK"
     ]
   },
   {
@@ -1117,11 +1735,12 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "PARTITION BY <expression>[, <expression> ...]",
+        "syntax": "OVER (PARTITION BY <expression>[, <expression> ...] ...)",
         "description": "Splits the rows of a window function into groups.",
         "when": [
           "OVER ( PARTITION BY",
-          "AS ( PARTITION BY"
+          "AS ( PARTITION BY",
+          "() PARTITION BY <name> )"
         ]
       },
       {
@@ -1135,7 +1754,86 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "INCREMENT BY <n>",
         "description": "Step between two values of a sequence or an identity column.",
         "when": [
-          "INCREMENT BY"
+          "INCREMENT BY",
+          "PARTITION BY (",
+          "() BY HASH/RANGE/ROUNDROBIN"
+        ]
+      },
+      {
+        "syntax": "SUBPARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) }",
+        "description": "Splits each partition again.",
+        "when": [
+          "SUBPARTITION BY"
+        ]
+      },
+      {
+        "syntax": "GENERATED BY DEFAULT AS IDENTITY",
+        "description": "Numbers the rows when the insert gives no value.",
+        "when": [
+          "GENERATED BY DEFAULT"
+        ]
+      },
+      {
+        "syntax": "CREATE SEQUENCE <name> ... RESET BY <subquery>",
+        "description": "Query that gives the next number of the sequence after a restart of the database.",
+        "when": [
+          "RESET BY"
+        ]
+      },
+      {
+        "syntax": "{ ROW | FIELD } DELIMITED BY '<characters>'",
+        "description": "Characters that separate the rows or fields of the file.",
+        "when": [
+          "DELIMITED BY"
+        ]
+      },
+      {
+        "syntax": "CREATE SCHEMA <name> OWNED BY <user>",
+        "description": "User who owns the schema.",
+        "when": [
+          "OWNED BY"
+        ]
+      },
+      {
+        "syntax": "IDENTIFIED BY { <srid> | <password> }",
+        "description": "Number of the spatial reference system, or the password of the user.",
+        "when": [
+          "IDENTIFIED BY"
+        ]
+      },
+      {
+        "syntax": "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ...",
+        "description": "Column with the points that are grouped.",
+        "when": [
+          "CLUSTER BY"
+        ]
+      },
+      {
+        "syntax": "CONTROLLED BY { LOCAL DATABASE | SYSTEM DATABASE }",
+        "description": "Database that controls the settings.",
+        "when": [
+          "CONTROLLED BY"
+        ]
+      },
+      {
+        "syntax": "REVOKE <role> FROM <grantee> GRANTED BY <grantor>",
+        "description": "The user or role group who gave the role away.",
+        "when": [
+          "GRANTED BY"
+        ]
+      },
+      {
+        "syntax": "CREATE PSE <name> MANAGED BY JWKS URL '<url>'",
+        "description": "Address from which the store reads its keys.",
+        "when": [
+          "MANAGED BY"
+        ]
+      },
+      {
+        "syntax": "FIELD DELIMITED BY '<character>' OPTIONALLY ENCLOSED BY '<character>'",
+        "description": "Character around text fields of the file.",
+        "when": [
+          "ENCLOSED BY"
         ]
       }
     ]
@@ -1157,14 +1855,17 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "CREATE SEQUENCE <name> CACHE <n>",
         "description": "Keeps this many numbers of the sequence in memory, ready to be given out.",
         "when": [
-          "CACHE <number>"
+          "CACHE <number>",
+          "SEQUENCE ... NO CACHE",
+          "IDENTITY ( ... NO CACHE"
         ]
       },
       {
-        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-        "description": "Keeps compiled SQL statements for reuse. `CLEAR` removes those that are not in use.",
+        "syntax": "SQL PLAN CACHE",
+        "description": "Keeps compiled SQL statements for reuse. `ALTER SYSTEM CLEAR SQL PLAN CACHE` removes those that are not in use.",
         "when": [
-          "SQL PLAN CACHE"
+          "SQL PLAN CACHE",
+          "PLAN CACHE ENTRY"
         ]
       },
       {
@@ -1172,6 +1873,60 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Keeps the result of a view or function. A static cache may be as old as its retention, a dynamic one follows the changes of its tables.",
         "when": [
           "STATIC/DYNAMIC CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER { VIEW | FUNCTION } <name> DROP CACHE",
+        "description": "Stops caching the result.",
+        "when": [
+          "DROP CACHE"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY(... { CACHE | CACHE FORCE | NO CACHE } ...)",
+        "description": "Says whether the hierarchy stays in memory for the next query.",
+        "when": [
+          "CACHE FORCE",
+          "SOURCE ... CACHE",
+          "SOURCE ... NO CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER RESULT CACHE <name> ADD VARIABLE CACHE ON <table> ...",
+        "description": "Cached part of the result that follows the changes of its tables.",
+        "when": [
+          "VARIABLE CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { CLEAR | REMOVE } { CACHE | RESULT CACHE | TIMEZONE CACHE } ...",
+        "description": "Empties a cache of the system, or removes entries from it.",
+        "when": [
+          "CLEAR CACHE",
+          "TIMEZONE CACHE",
+          "RESULT CACHE",
+          "REMOVE CACHE"
+        ]
+      },
+      {
+        "syntax": "WITH CACHE RETENTION <minutes>",
+        "description": "Keeps the result of the function for this time.",
+        "when": [
+          "WITH CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER { VIEW | FUNCTION } <name> ALTER [STATIC | DYNAMIC] CACHE ...",
+        "description": "Changes how the result is cached.",
+        "when": [
+          "ALTER CACHE"
+        ]
+      },
+      {
+        "syntax": "RESULT CACHE <name> ON VIEW <view> WITH RETENTION <minutes>",
+        "description": "Keeps the result of a view for reuse, defined in an HDI container.",
+        "when": [
+          "^ RESULT CACHE"
         ]
       }
     ]
@@ -1221,6 +1976,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Records the plans of running statements as abstract SQL plans.",
     "syntax": [
       "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
+    ],
+    "when": [
+      "STOP/START CAPTURE ABSTRACT"
     ]
   },
   {
@@ -1241,7 +1999,12 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Also drops the objects that depend on this one.",
         "when": [
           "DROP ... CASCADE",
-          "!STATISTICS ... CASCADE"
+          "!STATISTICS ... CASCADE",
+          "UNSET GROUP CASCADE",
+          "GROUP ... CASCADE",
+          "LOADABLE CASCADE",
+          "LINKED OBJECTS CASCADE",
+          "IMMEDIATE/DEFERRED CASCADE"
         ]
       },
       {
@@ -1249,6 +2012,20 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "The action on the key also reaches the rows that refer to it.",
         "when": [
           "ON DELETE/UPDATE CASCADE"
+        ]
+      },
+      {
+        "syntax": "DROP STATISTICS ON <table> (<columns>) CASCADE ...",
+        "description": "Drops the statistics of each of the columns as well.",
+        "when": [
+          "STATISTICS ... CASCADE"
+        ]
+      },
+      {
+        "syntax": "WITH HINT (<hint> [REMOTE] [CASCADE])",
+        "description": "Applies the hint also to the views and other objects that the statement reads.",
+        "when": [
+          "HINT ( ... CASCADE"
         ]
       }
     ]
@@ -1281,6 +2058,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
           "!CASE WHEN",
           "!END CASE"
         ]
+      },
+      {
+        "syntax": "{ CASE SENSITIVE | CASE INSENSITIVE } IDENTITY",
+        "description": "Says whether upper and lower case matter in external names.",
+        "when": [
+          "CASE SENSITIVE/INSENSITIVE"
+        ]
+      },
+      {
+        "syntax": "<table> LEFT OUTER MANY TO ONE CASE JOIN WHEN <condition> THEN RETURN (<columns>) FROM <table> ON <condition> [...] END AS <alias>",
+        "description": "Joins each row with the table of the first branch whose condition is true.",
+        "when": [
+          "CASE JOIN"
+        ]
+      },
+      {
+        "syntax": "CASE <statements> END CASE",
+        "description": "Closes the `CASE` statement.",
+        "when": [
+          "END CASE"
+        ]
       }
     ]
   },
@@ -1298,6 +2096,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Number of cells of a spatial grid along an axis.",
     "syntax": [
       "USING GRID X CELLS <n> Y CELLS <n>"
+    ],
+    "when": [
+      "CELLS <number>",
+      "X/Y CELLS"
     ]
   },
   {
@@ -1312,8 +2114,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Public key certificate stored in the database.",
-    "syntax": [
-      "CREATE CERTIFICATE <name> FROM '<PEM text>'"
+    "forms": [
+      {
+        "syntax": "CREATE CERTIFICATE <name> FROM '<PEM text>'",
+        "description": "Public key certificate stored in the database.",
+        "when": [
+          "CREATE CERTIFICATE"
+        ]
+      },
+      {
+        "syntax": "ALTER PSE <store> { ADD | DROP } CERTIFICATE <certificate>",
+        "description": "Adds a certificate to a certificate store or takes it out.",
+        "when": [
+          "PSE <name> ADD/DROP CERTIFICATE"
+        ]
+      },
+      {
+        "syntax": "DROP CERTIFICATE <name>",
+        "description": "Drops the certificate.",
+        "when": [
+          "^ DROP CERTIFICATE"
+        ]
+      }
     ]
   },
   {
@@ -1344,8 +2166,70 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Constraint that rejects rows for which the condition is false.",
-    "syntax": [
-      "CHECK (<condition>)"
+    "forms": [
+      {
+        "syntax": "CHECK (<condition>)",
+        "description": "Constraint that rejects rows for which the condition is false.",
+        "when": [
+          "CHECK ("
+        ]
+      },
+      {
+        "syntax": "WITH STRUCTURED { PRIVILEGE | FILTER } CHECK",
+        "description": "Rows of the view are filtered by the structured privileges or filters of the user.",
+        "when": [
+          "PRIVILEGE/FILTER CHECK"
+        ]
+      },
+      {
+        "syntax": "WITH STRUCTURED COLUMN MASK CHECK",
+        "description": "Columns of the view are masked by its structured column masks.",
+        "when": [
+          "MASK CHECK"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH CHECK OPTION",
+        "description": "Refuses changes through the view whose rows the view would not show.",
+        "when": [
+          "WITH CHECK OPTION"
+        ]
+      },
+      {
+        "syntax": "PHRASE CHECK FACTOR <0.0 to 1.0>",
+        "description": "Factor for the score of texts that have the search words in another order.",
+        "when": [
+          "PHRASE CHECK"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR CONSISTENCY CHECK HISTORY",
+        "description": "Checks of tables or the catalog for damaged data.",
+        "when": [
+          "CONSISTENCY CHECK"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> SET DYNAMIC RANGE CHECK INTERVAL <seconds>",
+        "description": "Time between two checks whether a dynamic partition is full.",
+        "when": [
+          "RANGE CHECK INTERVAL"
+        ]
+      },
+      {
+        "syntax": "RECOVER ... CHECK ACCESS { USING FILE | ALL }",
+        "description": "Checks before the recovery whether the backups can be read.",
+        "when": [
+          "CHECK ACCESS"
+        ]
+      },
+      {
+        "syntax": "<column> ST_GEOMETRY(<srid>) BOUNDARY CHECK { ON | OFF }",
+        "description": "Rejects geometries that lie outside the bounds of the spatial reference system.",
+        "when": [
+          "BOUNDARY CHECK"
+        ]
+      }
     ]
   },
   {
@@ -1377,6 +2261,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Workload class: limits on priority, threads and memory for the sessions mapped to it.",
     "syntax": [
       "CREATE WORKLOAD CLASS <name> [SET '<property>' = '<value>'[, ...]]"
+    ],
+    "when": [
+      "CREATE/ALTER/DROP WORKLOAD CLASS",
+      "MAPPING ... WORKLOAD CLASS",
+      "WORKLOAD CLASS"
     ]
   },
   {
@@ -1405,6 +2294,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "CLEAR TRACES"
         ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR <cache, log or history> ...",
+        "description": "Empties a cache, trace, log or history of the system.",
+        "when": [
+          "SYSTEM CLEAR",
+          "!CLEAR SQL PLAN",
+          "!CLEAR TRACES"
+        ]
+      },
+      {
+        "syntax": "RECOVER DATABASE ... CLEAR LOG",
+        "description": "Empties the log area; changes that are only there are lost.",
+        "when": [
+          "RECOVER ... CLEAR LOG"
+        ]
+      },
+      {
+        "syntax": "ALTER { USER | USERGROUP } <name> CLEAR PARAMETER '<parameter>'",
+        "description": "Removes the parameter from the user or group.",
+        "when": [
+          "ALTER ... CLEAR PARAMETER",
+          "CLEAR PARAMETER/ALL"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> CLEAR COLUMN JOIN DATA STATISTICS",
+        "description": "Removes the join statistics of the table.",
+        "when": [
+          "TABLE <name> CLEAR"
+        ]
       }
     ]
   },
@@ -1422,6 +2342,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Encrypts columns in the client, so that the server never sees the plain values.",
     "syntax": [
       "CLIENTSIDE ENCRYPTION ON WITH <column key> [RANDOM | DETERMINISTIC]"
+    ],
+    "when": [
+      "CLIENTSIDE ENCRYPTION"
     ]
   },
   {
@@ -1467,6 +2390,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Groups points by location with a spatial clustering algorithm.",
     "syntax": [
       "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ..."
+    ],
+    "when": [
+      "GROUP CLUSTER BY"
     ]
   },
   {
@@ -1483,6 +2409,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Number of clusters that k-means forms.",
     "syntax": [
       "USING KMEANS CLUSTERS <n>"
+    ],
+    "when": [
+      "KMEANS CLUSTERS"
     ]
   },
   {
@@ -1496,8 +2425,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Set of JSON documents in the Document Store.",
-    "syntax": [
-      "CREATE COLLECTION <name>"
+    "forms": [
+      {
+        "syntax": "CREATE COLLECTION <name>",
+        "description": "Set of JSON documents in the Document Store.",
+        "when": [
+          "CREATE COLLECTION",
+          "^ COLLECTION"
+        ]
+      },
+      {
+        "syntax": "DROP COLLECTION <name> [CASCADE | RESTRICT]",
+        "description": "Drops a collection of the Document Store.",
+        "when": [
+          "DROP COLLECTION"
+        ]
+      }
     ]
   },
   {
@@ -1517,7 +2460,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "CREATE COLUMN TABLE <table> (<columns>)",
         "description": "A column table stores its data column by column, which suits aggregation and scans of many rows.",
         "when": [
-          "COLUMN TABLE"
+          "COLUMN TABLE",
+          "CREATE ... COLUMN TABLE",
+          "COLUMN VIEW",
+          "^ COLUMN"
         ]
       },
       {
@@ -1539,6 +2485,70 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Gives a column another name.",
         "when": [
           "RENAME COLUMN"
+        ]
+      },
+      {
+        "syntax": "{ SOURCE | TARGET | KEY } COLUMN <column>",
+        "description": "Column with the start, the end or the ID of a graph element.",
+        "when": [
+          "SOURCE/TARGET/KEY COLUMN"
+        ]
+      },
+      {
+        "syntax": "{ LANGUAGE | MIME TYPE | CHANGE TYPE | CHANGE TIME | CHANGE SEQUENCE } COLUMN <column>",
+        "description": "Column that holds this property of the row.",
+        "when": [
+          "LANGUAGE/TYPE/TIME/SEQUENCE COLUMN"
+        ]
+      },
+      {
+        "syntax": "WITH { ANONYMIZATION | ANNOTATIONS } (... COLUMN <column> ...)",
+        "description": "Column to which the following settings belong.",
+        "when": [
+          "ANONYMIZATION/ANNOTATIONS ( ... COLUMN",
+          "ANNOTATE ... COLUMN"
+        ]
+      },
+      {
+        "syntax": "CLIENTSIDE ENCRYPTION COLUMN KEY <name>",
+        "description": "Key that encrypts the values of a column on the client.",
+        "when": [
+          "COLUMN KEY"
+        ]
+      },
+      {
+        "syntax": "STRUCTURED COLUMN MASK <name>",
+        "description": "Hides values of columns from users without the privilege.",
+        "when": [
+          "STRUCTURED COLUMN"
+        ]
+      },
+      {
+        "syntax": "[FILE] COLUMN LIST { (<columns>) | IN FIRST ROW }",
+        "description": "Order of the columns in the file to import.",
+        "when": [
+          "COLUMN LIST"
+        ]
+      },
+      {
+        "syntax": "{ PAGE | COLUMN | DEFAULT } LOADABLE",
+        "description": "Loads the whole column into memory when it is used.",
+        "when": [
+          "COLUMN LOADABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR COLUMN JOIN DATA STATISTICS",
+        "description": "Statistics that the database keeps for joins of column tables.",
+        "when": [
+          "COLUMN JOIN"
+        ]
+      },
+      {
+        "syntax": "COLUMN PROVIDER <procedure>",
+        "description": "Procedure that returns the columns of the mask.",
+        "when": [
+          "COLUMN PROVIDER"
         ]
       }
     ]
@@ -1587,8 +2597,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Column list of `JSON_TABLE` or `XMLTABLE`.",
-    "syntax": [
-      "JSON_TABLE(<json>, '<path>' COLUMNS (<name> <type> PATH '<path>'[, ...]))"
+    "forms": [
+      {
+        "syntax": "JSON_TABLE(<json>, '<path>' COLUMNS (<name> <type> PATH '<path>'[, ...]))",
+        "description": "Column list of `JSON_TABLE` or `XMLTABLE`.",
+        "when": [
+          "COLUMNS ("
+        ]
+      },
+      {
+        "syntax": "XMLTABLE('<path>' PASSING <xml> COLUMNS <name> <type> PATH '<path>'[, ...])",
+        "description": "Names the columns of the result and the paths of their values.",
+        "when": [
+          "PASSING ... COLUMNS <name>"
+        ]
+      },
+      {
+        "syntax": "PARTITIONING ON ANY COLUMNS { ON | OFF } FOR ...",
+        "description": "Allows partitions by columns outside the primary key.",
+        "when": [
+          "ANY COLUMNS"
+        ]
+      }
     ]
   },
   {
@@ -1603,8 +2633,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Stores a description of an object or column in the catalog.",
-    "syntax": [
-      "COMMENT ON { TABLE | VIEW | COLUMN } <name> IS '<text>'"
+    "forms": [
+      {
+        "syntax": "COMMENT ON { TABLE | VIEW | COLUMN } <name> IS '<text>'",
+        "description": "Stores a description of an object or column in the catalog.",
+        "when": [
+          "COMMENT ON"
+        ]
+      },
+      {
+        "syntax": "<column> <type> COMMENT '<text>'",
+        "description": "Describes a column, table, view or other object in its definition.",
+        "when": [
+          "COMMENT <string>"
+        ]
+      }
     ]
   },
   {
@@ -1647,8 +2690,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Names an error code or defines an error of your own, for handlers and `SIGNAL`.",
-    "syntax": [
-      "DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <code>]"
+    "forms": [
+      {
+        "syntax": "DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <code>]",
+        "description": "Names an error code or defines an error of your own, for handlers and `SIGNAL`.",
+        "when": [
+          "DECLARE <name> CONDITION",
+          "^ <name> CONDITION"
+        ]
+      },
+      {
+        "syntax": "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> CONDITION PROVIDER <procedure>",
+        "description": "Names the procedure that returns the filter condition.",
+        "when": [
+          "CONDITION PROVIDER"
+        ]
+      }
     ]
   },
   {
@@ -1663,8 +2720,58 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Parameters of the configuration files.",
-    "syntax": [
-      "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>')\n  SET ('<section>', '<key>') = '<value>' [WITH RECONFIGURE]"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>')\n  SET ('<section>', '<key>') = '<value>' [WITH RECONFIGURE]",
+        "description": "Parameters of the configuration files.",
+        "when": [
+          "ALTER CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ...",
+        "description": "Gives the connection properties of the remote source.",
+        "when": [
+          "SOURCE ... CONFIGURATION <string>"
+        ]
+      },
+      {
+        "syntax": "CREATE FULLTEXT INDEX <index> ON <table> (<column>) CONFIGURATION '<name>'",
+        "description": "Names the text analysis configuration of the index.",
+        "when": [
+          "FULLTEXT INDEX ... CONFIGURATION",
+          "TEXT/ANALYSIS/ASYNC/SYNC CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL { FUNCTION | PROCEDURE } <name> ... CONFIGURATION '<properties>' AT <remote source>",
+        "description": "Gives the properties of the remote function.",
+        "when": [
+          "VIRTUAL FUNCTION/PROCEDURE .. CONFIGURATION",
+          "^ FUNCTION/PROCEDURE .. CONFIGURATION <string>"
+        ]
+      },
+      {
+        "syntax": "{ BUILD | SEARCH } CONFIGURATION '<JSON>'",
+        "description": "Gives the parameters for building or searching a vector index.",
+        "when": [
+          "BUILD/SEARCH CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "ENCRYPTION CONFIGURATION CONTROLLED BY { LOCAL DATABASE | SYSTEM DATABASE }",
+        "description": "Says which database controls the encryption settings.",
+        "when": [
+          "ENCRYPTION CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ACTIVATE KEY MANAGEMENT CONFIGURATION <name>",
+        "description": "Settings for keys in an external key management system.",
+        "when": [
+          "MANAGEMENT CONFIGURATION"
+        ]
+      }
     ]
   },
   {
@@ -1679,8 +2786,35 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Opens the session as another user. For a user group, `CONNECT RESTRICTION` limits where its members may log on from.",
-    "syntax": [
-      "CONNECT <user> PASSWORD <password>"
+    "forms": [
+      {
+        "syntax": "CONNECT <user> PASSWORD <password>",
+        "description": "Opens the session as another user. For a user group, `CONNECT RESTRICTION` limits where its members may log on from.",
+        "when": [
+          "^ CONNECT"
+        ]
+      },
+      {
+        "syntax": "ALTER USERGROUP <group> { ENABLE | DISABLE } CLIENT CONNECT",
+        "description": "Says whether the users of the group may connect as database clients.",
+        "when": [
+          "CLIENT CONNECT"
+        ]
+      },
+      {
+        "syntax": "ADD CONNECT RESTRICTION (<name> { IP | APPLICATION } ...)",
+        "description": "Limits the addresses or applications from which the users of a group connect.",
+        "when": [
+          "CONNECT RESTRICTION"
+        ]
+      },
+      {
+        "syntax": "ALTER USER <user> RESET CONNECT ATTEMPTS",
+        "description": "Sets the count of failed logons back to zero.",
+        "when": [
+          "CONNECT ATTEMPTS"
+        ]
+      }
     ]
   },
   {
@@ -1697,6 +2831,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Check of tables or the catalog for damage.",
     "syntax": [
       "ALTER SYSTEM CLEAR CONSISTENCY CHECK HISTORY ..."
+    ],
+    "when": [
+      "CLEAR CONSISTENCY CHECK"
     ]
   },
   {
@@ -1742,8 +2879,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Names a primary key, unique, check or foreign key rule.",
-    "syntax": [
-      "CONSTRAINT <name> { PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY } ..."
+    "forms": [
+      {
+        "syntax": "CONSTRAINT <name> { PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY } ...",
+        "description": "Names a primary key, unique, check or foreign key rule.",
+        "when": [
+          "!DROP/ALTER/RENAME CONSTRAINT",
+          "CONSTRAINT <name>"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> { DROP | ALTER | RENAME } CONSTRAINT <name> ...",
+        "description": "Names the constraint to drop or change.",
+        "when": [
+          "DROP/ALTER/RENAME CONSTRAINT"
+        ]
+      }
     ]
   },
   {
@@ -1776,6 +2927,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Content of the configuration files, as kept in their change history.",
     "syntax": [
       "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
+    ],
+    "when": [
+      "INIFILE CONTENT HISTORY"
     ]
   },
   {
@@ -1804,6 +2958,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "DECLARE CONTINUE HANDLER"
         ]
+      },
+      {
+        "syntax": "CONTINUE",
+        "description": "Skips to the next iteration of the innermost loop.",
+        "region": "graph-body",
+        "when": [
+          "CONTINUE"
+        ]
       }
     ]
   },
@@ -1819,8 +2981,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Compressed prefix B+ tree index of a row table; smaller than `BTREE` and faster for long keys.",
-    "syntax": [
-      "CREATE CPBTREE INDEX <index> ON <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE CPBTREE INDEX <index> ON <table> (<columns>)",
+        "description": "Compressed prefix B+ tree index of a row table; smaller than `BTREE` and faster for long keys.",
+        "when": [
+          "CPBTREE INDEX"
+        ]
+      },
+      {
+        "syntax": "{ PRIMARY KEY | UNIQUE } [BTREE | CPBTREE] [(<columns>)]",
+        "description": "Index type of the key: a compressed prefix B+ tree, for row tables with character, binary or decimal keys.",
+        "when": [
+          "KEY/UNIQUE CPBTREE"
+        ]
+      }
     ]
   },
   {
@@ -1835,8 +3010,50 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Creates a database object.",
-    "syntax": [
-      "CREATE [OR REPLACE] <object kind> <name> ..."
+    "forms": [
+      {
+        "syntax": "CREATE [OR REPLACE] <object kind> <name> ...",
+        "description": "Creates a database object.",
+        "when": [
+          "^ CREATE"
+        ]
+      },
+      {
+        "syntax": "GRANT CREATE { ANY ON SCHEMA <schema> | SCHEMA | REMOTE SOURCE | ... } TO <grantee>",
+        "description": "Allows the creation of objects of this kind.",
+        "when": [
+          "GRANT/REVOKE CREATE",
+          "GRANT/REVOKE ... , CREATE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CREATE { RUNTIMEDUMP | WAITGRAPH } ...",
+        "description": "Writes information about the running system for an analysis.",
+        "when": [
+          "SYSTEM CREATE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM <kind> ENCRYPTION CREATE NEW [ROOT] KEY ...",
+        "description": "Makes a new encryption key.",
+        "when": [
+          "ENCRYPTION CREATE"
+        ]
+      },
+      {
+        "syntax": "BACKUP DATA ... CREATE SNAPSHOT",
+        "description": "Creates a data snapshot.",
+        "when": [
+          "CREATE SNAPSHOT"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> CREATE <object kind> ...",
+        "description": "Records the creating of objects.",
+        "when": [
+          "AUDITING ... CREATE"
+        ]
+      }
     ]
   },
   {
@@ -1851,8 +3068,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Stored secret for connecting to a remote source or service.",
-    "syntax": [
-      "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>'\n  PURPOSE '<purpose>' TYPE '<type>' [USING '<secret>']"
+    "forms": [
+      {
+        "syntax": "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>'\n  PURPOSE '<purpose>' TYPE '<type>' [USING '<secret>']",
+        "description": "Stored secret for connecting to a remote source or service.",
+        "when": [
+          "CREATE/ALTER/DROP CREDENTIAL FOR"
+        ]
+      },
+      {
+        "syntax": "WITH CREDENTIAL TYPE '<type>' [USING '<secret>']",
+        "description": "Gives the logon data for the remote source or provider.",
+        "when": [
+          "CREDENTIAL TYPE",
+          "ALTER/DROP/ADD CREDENTIAL"
+        ]
+      },
+      {
+        "syntax": "IMPORT FROM CSV FILE '<path>' INTO <table> WITH CREDENTIAL '<name>'",
+        "description": "Names the stored credential for the cloud storage.",
+        "when": [
+          "CREDENTIAL <string>"
+        ]
+      },
+      {
+        "syntax": "SET SESSION CREDENTIAL FOR REMOTE SOURCE <source> TYPE '<type>' USING '<secret>'",
+        "description": "Logon data that the session uses for the remote source.",
+        "when": [
+          "SESSION CREDENTIAL"
+        ]
+      }
     ]
   },
   {
@@ -1869,6 +3114,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Joins every row of one table with every row of the other; there is no `ON` condition.",
     "syntax": [
       "<table> CROSS JOIN <table>"
+    ],
+    "when": [
+      "CROSS JOIN"
     ]
   },
   {
@@ -2341,6 +3589,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Aggregates by every combination of the listed columns, including the grand total.",
     "syntax": [
       "GROUP BY CUBE (<columns>)"
+    ],
+    "when": [
+      "CUBE ("
     ]
   },
   {
@@ -2525,6 +3776,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Last number that `NEXTVAL` took from the sequence in this session.",
     "syntax": [
       "<sequence>.CURRVAL"
+    ],
+    "when": [
+      ". CURRVAL"
     ]
   },
   {
@@ -2539,8 +3793,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Declares a named query whose rows are read one at a time.",
-    "syntax": [
-      "DECLARE CURSOR <name>[(<param> <type>, ...)] [{ WITH | WITHOUT } HOLD] FOR <query>"
+    "forms": [
+      {
+        "syntax": "DECLARE CURSOR <name>[(<param> <type>, ...)] [{ WITH | WITHOUT } HOLD] FOR <query>",
+        "description": "Declares a named query whose rows are read one at a time.",
+        "when": [
+          "CURSOR <name> FOR",
+          "CURSOR <name> () FOR",
+          "CURSOR <name> WITH/WITHOUT",
+          "CURSOR <name> () WITH/WITHOUT",
+          "DECLARE CURSOR",
+          "AS CURSOR",
+          "^ CURSOR"
+        ]
+      },
+      {
+        "syntax": "DECLARE <cursor> CURSOR [(<param> <type>, ...)] FOR <query>",
+        "description": "Declares a cursor over the rows of a query, with the name first.",
+        "when": [
+          "DECLARE <name> CURSOR"
+        ]
+      }
     ]
   },
   {
@@ -2623,6 +3896,48 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
           "WITH DATA",
           "WITH NO DATA"
         ]
+      },
+      {
+        "syntax": "IMPORT DATA INTO TABLE <table> FROM '<file>'",
+        "description": "Loads the rows of a file into a table.",
+        "when": [
+          "IMPORT DATA"
+        ]
+      },
+      {
+        "syntax": "STATISTICS ... VALID FOR DATA DEPENDENCY",
+        "description": "Uses the statistics also for conditions that connect the columns.",
+        "when": [
+          "DATA DEPENDENCY"
+        ]
+      },
+      {
+        "syntax": "{ BACKUP | RECOVER } DATA ...",
+        "description": "Backs up or restores the data of a database.",
+        "when": [
+          "BACKUP/RECOVER DATA"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR COLUMN JOIN DATA STATISTICS",
+        "description": "Statistics that the database keeps for joins of column tables.",
+        "when": [
+          "DATA STATISTICS"
+        ]
+      },
+      {
+        "syntax": "[DEFAULT] DATA TYPE",
+        "description": "Type of the columns that `WITH SCHEMA FLEXIBILITY` creates.",
+        "when": [
+          "DATA TYPE"
+        ]
+      },
+      {
+        "syntax": "RECOVER ... USING DATA PATH ('<path>')",
+        "description": "Place of the data backup.",
+        "when": [
+          "USING DATA"
+        ]
       }
     ]
   },
@@ -2656,8 +3971,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Tenant database.",
-    "syntax": [
-      "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>"
+    "forms": [
+      {
+        "syntax": "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>",
+        "description": "Tenant database.",
+        "when": [
+          "CREATE DATABASE",
+          "SOURCE DATABASE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP | RECOVER } DATABASE <name> ...",
+        "description": "Tenant database to change, drop or recover.",
+        "when": [
+          "ALTER/DROP/RECOVER/START/STOP/RENAME DATABASE"
+        ]
+      },
+      {
+        "syntax": "GRANT LINKED DATABASE ON REMOTE SOURCE <source> TO <grantee>",
+        "description": "Allows access to remote objects by their name, without a virtual table.",
+        "when": [
+          "LINKED DATABASE"
+        ]
+      },
+      {
+        "syntax": "ENCRYPTION CONFIGURATION CONTROLLED BY { LOCAL DATABASE | SYSTEM DATABASE }",
+        "description": "Says which database controls the encryption settings.",
+        "when": [
+          "LOCAL/SYSTEM DATABASE"
+        ]
+      }
     ]
   },
   {
@@ -2716,6 +4059,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Spatial clustering by density: points with enough neighbors form a cluster.",
     "syntax": [
       "USING DBSCAN EPS <distance> MINPTS <n>"
+    ],
+    "when": [
+      "USING DBSCAN EPS"
     ]
   },
   {
@@ -2730,8 +4076,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Statements that define objects, such as `CREATE`, `ALTER` and `DROP`.",
-    "syntax": [
-      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
+    "forms": [
+      {
+        "syntax": "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }",
+        "description": "Statements that define objects, such as `CREATE`, `ALTER` and `DROP`.",
+        "when": [
+          "AUTOCOMMIT DDL",
+          "TRANSACTION DDL"
+        ]
+      },
+      {
+        "syntax": "WITH [NO] DDL ONLY",
+        "description": "Says whether the view is only a definition for other objects, without queries on it.",
+        "when": [
+          "DDL ONLY"
+        ]
+      }
     ]
   },
   {
@@ -2778,8 +4138,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Declares a local variable, table variable, cursor, condition or handler of a block. Scalar variables start as NULL unless given a value.",
-    "syntax": [
-      "DECLARE <name> [CONSTANT] <type> [NOT NULL] [{ DEFAULT | = } <value>]"
+    "forms": [
+      {
+        "syntax": "DECLARE <name> [CONSTANT] <type> [NOT NULL] [{ DEFAULT | = } <value>]",
+        "description": "Declares a local variable, table variable, cursor, condition or handler of a block. Scalar variables start as NULL unless given a value.",
+        "when": [
+          "!DECLARE CURSOR",
+          "!DECLARE EXIT/CONTINUE HANDLER",
+          "!DECLARE <name> CONDITION"
+        ]
+      },
+      {
+        "syntax": "DECLARE CURSOR <name>[(<param> <type>, ...)] FOR <query>",
+        "description": "Declares a cursor over the rows of a query.",
+        "when": [
+          "DECLARE CURSOR"
+        ]
+      },
+      {
+        "syntax": "DECLARE { EXIT | CONTINUE } HANDLER FOR <condition> <statement>",
+        "description": "Declares what to do when an error occurs.",
+        "when": [
+          "DECLARE EXIT/CONTINUE HANDLER"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <code>]",
+        "description": "Names an error for handlers and `SIGNAL`.",
+        "when": [
+          "DECLARE <name> CONDITION"
+        ]
+      }
     ]
   },
   {
@@ -2794,8 +4183,86 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Value used when none is given.",
-    "syntax": [
-      "<column> <type> DEFAULT <value>"
+    "forms": [
+      {
+        "syntax": "<column> <type> DEFAULT <value>",
+        "description": "Value used when none is given.",
+        "when": [
+          "!DEFAULT SCHEMA",
+          "!SET DEFAULT",
+          "!BY DEFAULT",
+          "!DEFAULT STORAGE",
+          "!DEFAULT DATA TYPE",
+          "!DEFAULT LOADABLE",
+          "!WITH DEFAULT FILTER",
+          "!DEFAULT ON/OFF",
+          "!DEFAULT USER"
+        ]
+      },
+      {
+        "syntax": "CREATE PROCEDURE <name> ... DEFAULT SCHEMA <schema>",
+        "description": "Schema of the names in the body that have none.",
+        "when": [
+          "DEFAULT SCHEMA"
+        ]
+      },
+      {
+        "syntax": "ON { DELETE | UPDATE } SET DEFAULT",
+        "description": "Sets the column of the dependent rows to its default value.",
+        "when": [
+          "DELETE/UPDATE SET DEFAULT"
+        ]
+      },
+      {
+        "syntax": "GENERATED BY DEFAULT AS IDENTITY",
+        "description": "Numbers the rows when the insert gives no value.",
+        "when": [
+          "BY DEFAULT"
+        ]
+      },
+      {
+        "syntax": "USING { DEFAULT | EXTENDED } STORAGE",
+        "description": "Keeps a table or partition in the main store.",
+        "when": [
+          "DEFAULT STORAGE"
+        ]
+      },
+      {
+        "syntax": "WITH SCHEMA FLEXIBILITY (DEFAULT DATA TYPE <type>)",
+        "description": "Type of the columns that an insert creates.",
+        "when": [
+          "DEFAULT DATA TYPE"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition> WITH DEFAULT FILTER <condition>)",
+        "description": "Filter of the association when a query gives none.",
+        "when": [
+          "WITH DEFAULT FILTER"
+        ]
+      },
+      {
+        "syntax": "{ PAGE | COLUMN | DEFAULT } LOADABLE",
+        "description": "Loads the data in the way that the partition or table sets.",
+        "when": [
+          "DEFAULT LOADABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER LDAP PROVIDER <name> DEFAULT { ON | OFF }",
+        "description": "Makes the provider the one for all users.",
+        "when": [
+          "ON DEFAULT ON/OFF",
+          "PROVIDER <name> DEFAULT"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ALTER PARTITION <partition> SET DEFAULT MOVABLE",
+        "description": "Takes back the setting for moving the partition.",
+        "when": [
+          "SET DEFAULT MOVABLE"
+        ]
+      }
     ]
   },
   {
@@ -2810,8 +4277,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Checks the foreign key only at commit instead of during each statement.",
-    "syntax": [
-      "INITIALLY DEFERRED"
+    "forms": [
+      {
+        "syntax": "INITIALLY DEFERRED",
+        "description": "Checks the foreign key only at commit instead of during each statement.",
+        "when": [
+          "INITIALLY DEFERRED"
+        ]
+      },
+      {
+        "syntax": "NUMA NODE (<nodes>) [IMMEDIATE | DEFERRED]",
+        "description": "Applies the change when the table is loaded the next time.",
+        "when": [
+          "() DEFERRED",
+          "MEMORY ON/OFF DEFERRED"
+        ]
+      }
     ]
   },
   {
@@ -2828,6 +4309,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "The routine has the privileges of its creator, whoever calls it.",
     "syntax": [
       "SQL SECURITY DEFINER"
+    ],
+    "when": [
+      "SECURITY DEFINER"
     ]
   },
   {
@@ -2876,10 +4360,38 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "{ BEFORE | AFTER | INSTEAD OF } DELETE ON <table>",
+        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER | INSTEAD OF } DELETE ON <table> ...",
         "description": "Trigger event: the trigger runs for each `DELETE` on the table.",
         "when": [
           "TRIGGER ... DELETE"
+        ]
+      },
+      {
+        "syntax": "UNLOAD <table> DELETE PERSISTENT MEMORY",
+        "description": "Removes the copy of the table in persistent memory too.",
+        "when": [
+          "UNLOAD ... DELETE"
+        ]
+      },
+      {
+        "syntax": "CREATE GLOBAL TEMPORARY TABLE <table> (<columns>) ON COMMIT DELETE ROWS",
+        "description": "Deletes the rows of the session at each commit.",
+        "when": [
+          "COMMIT DELETE"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> DELETE ON <objects> ...",
+        "description": "Records the deleting of rows.",
+        "when": [
+          "AUDITING ... DELETE"
+        ]
+      },
+      {
+        "syntax": ":<table variable>.DELETE([<index> | <from>..<to> | <array>])",
+        "description": "Deletes the rows at these positions of the table variable. Without a position, it deletes every row.",
+        "when": [
+          ". DELETE ()"
         ]
       }
     ]
@@ -2896,8 +4408,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Part of a column table that takes new rows until they are merged into the main store.",
-    "syntax": [
-      "MERGE DELTA OF <table>"
+    "forms": [
+      {
+        "syntax": "MERGE DELTA OF <table>",
+        "description": "Part of a column table that takes new rows until they are merged into the main store.",
+        "when": [
+          "MERGE DELTA",
+          "HISTORY DELTA"
+        ]
+      },
+      {
+        "syntax": "LOAD <table> DELTA",
+        "description": "Loads the delta store of the table into memory.",
+        "when": [
+          "LOAD <name> DELTA"
+        ]
+      },
+      {
+        "syntax": "EXTENDED STORAGE ENABLE DELTA",
+        "description": "Turns on a delta store for the table in extended storage.",
+        "when": [
+          "ENABLE/DISABLE DELTA"
+        ]
+      }
     ]
   },
   {
@@ -2914,6 +4447,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "In a connect restriction of a user group, lists the client applications that may not connect.",
     "syntax": [
       "APPLICATION DENY ('<application>'[, ...])"
+    ],
+    "when": [
+      "APPLICATION DENY ("
     ]
   },
   {
@@ -2946,6 +4482,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Languages to choose from when a full-text index detects the language of a document.",
     "syntax": [
       "LANGUAGE DETECTION ('<language>'[, ...])"
+    ],
+    "when": [
+      "LANGUAGE DETECTION ("
     ]
   },
   {
@@ -2990,6 +4529,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "GraphScript traversal that follows each path as deep as it goes before it turns back.",
     "syntax": [
       "TRAVERSE DFS <graph> FROM <vertex> ON VISIT { VERTEX | EDGE } ..."
+    ],
+    "when": [
+      "TRAVERSE DFS"
     ]
   },
   {
@@ -3004,8 +4546,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Turns an object or feature off without deleting it.",
-    "syntax": [
-      "ALTER SYSTEM DISABLE ..."
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM DISABLE ...",
+        "description": "Turns an object or feature off without deleting it.",
+        "when": [
+          "SYSTEM DISABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER <object kind> <name> DISABLE ...",
+        "description": "Turns the object, or one of its functions, off.",
+        "when": [
+          "ALTER ... DISABLE ,",
+          "ALTER ... DISABLE"
+        ]
+      },
+      {
+        "syntax": "{ ENABLE | DISABLE } SCHEMA FLEXIBILITY",
+        "description": "Says whether an insert may create columns that the table does not have.",
+        "when": [
+          "DISABLE SCHEMA FLEXIBILITY"
+        ]
+      }
     ]
   },
   {
@@ -3080,6 +4643,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "<name> ( DISTINCT"
         ]
+      },
+      {
+        "syntax": "<query> { UNION | INTERSECT | EXCEPT } DISTINCT <query>",
+        "description": "Removes duplicate rows from the combined result.",
+        "when": [
+          "UNION/INTERSECT/EXCEPT DISTINCT"
+        ]
       }
     ]
   },
@@ -3140,8 +4710,38 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Starts an anonymous block: SQLScript that runs at once, without a catalog object. Also opens the body of `FOR` and `WHILE`.",
-    "syntax": [
-      "DO [(<parameters>)] BEGIN <statements> END"
+    "forms": [
+      {
+        "syntax": "DO [(<parameters>)] BEGIN <statements> END",
+        "description": "Starts an anonymous block: SQLScript that runs at once, without a catalog object. Also opens the body of `FOR` and `WHILE`.",
+        "when": [
+          "DO BEGIN",
+          "DO (",
+          "DO LANGUAGE"
+        ]
+      },
+      {
+        "syntax": "FOR <i> IN <from>..<to> DO <statements> END FOR",
+        "description": "Starts the statements of a `FOR` loop.",
+        "when": [
+          "FOR <name> IN ... DO",
+          "FOR <name> AS ... DO"
+        ]
+      },
+      {
+        "syntax": "WHILE <condition> DO <statements> END WHILE",
+        "description": "Starts the statements of a `WHILE` loop.",
+        "when": [
+          "WHILE ... DO"
+        ]
+      },
+      {
+        "syntax": "WITH SQL STATISTICS INTO <variable> DO <statement>",
+        "description": "Starts the statement whose statistics are collected.",
+        "when": [
+          "STATISTICS INTO * DO"
+        ]
+      }
     ]
   },
   {
@@ -3199,8 +4799,57 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Deletes a database object. `CASCADE` also drops what depends on it; `RESTRICT` refuses when something does.",
-    "syntax": [
-      "DROP <object kind> <name> [CASCADE | RESTRICT]"
+    "forms": [
+      {
+        "syntax": "DROP <object kind> <name> [CASCADE | RESTRICT]",
+        "description": "Deletes a database object. `CASCADE` also drops what depends on it; `RESTRICT` refuses when something does.",
+        "when": [
+          "^ DROP"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> DROP (<column>[, ...])",
+        "description": "Drops columns of the table.",
+        "when": [
+          "TABLE <name> DROP ("
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> DROP { CONSTRAINT <name> | PRIMARY KEY }",
+        "description": "Drops a constraint of the table.",
+        "when": [
+          "DROP CONSTRAINT/PRIMARY"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> DROP PARTITION <partition>",
+        "description": "Drops a partition with its rows.",
+        "when": [
+          "TABLE <name> DROP PARTITION/EMPTY"
+        ]
+      },
+      {
+        "syntax": "ALTER <object kind> <name> DROP <part>",
+        "description": "Takes a part out of an existing object.",
+        "when": [
+          "ALTER ... DROP"
+        ]
+      },
+      {
+        "syntax": "GRANT DROP ON <object> TO <grantee>",
+        "description": "Allows the user to drop the object.",
+        "when": [
+          "GRANT/REVOKE DROP",
+          "GRANT/REVOKE ... , DROP"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> DROP <object kind> ...",
+        "description": "Records the dropping of objects.",
+        "when": [
+          "AUDITING ... DROP"
+        ]
+      }
     ]
   },
   {
@@ -3217,10 +4866,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "A dynamic result cache follows the changes of its tables; a dynamic range partition is split as it fills up.",
     "forms": [
       {
-        "syntax": "ADD DYNAMIC CACHE",
+        "syntax": "{ ADD | ALTER | DROP } DYNAMIC CACHE ...",
         "description": "A dynamic result cache follows the changes of its tables.",
         "when": [
-          "DYNAMIC CACHE"
+          "DYNAMIC CACHE",
+          "!WITH DYNAMIC CACHE"
         ]
       },
       {
@@ -3228,6 +4878,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Splits the last range partition as it fills up.",
         "when": [
           "PARTITION OTHERS DYNAMIC"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> ALTER PARTITION <partition> { DYNAMIC | NO DYNAMIC }",
+        "description": "Says whether the partition for other values is split as it fills up.",
+        "when": [
+          "NO DYNAMIC"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> SET DYNAMIC RANGE CHECK INTERVAL <seconds>",
+        "description": "Time between two checks whether a dynamic partition is full.",
+        "when": [
+          "DYNAMIC RANGE"
+        ]
+      },
+      {
+        "syntax": "CREATE { VIEW | FUNCTION } ... WITH DYNAMIC CACHE",
+        "description": "A dynamic result cache follows the changes of its tables.",
+        "when": [
+          "WITH DYNAMIC CACHE"
         ]
       }
     ]
@@ -3279,6 +4950,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says whether a trigger runs once per row or once per statement.",
     "syntax": [
       "FOR EACH { ROW | STATEMENT }"
+    ],
+    "when": [
+      "FOR EACH ROW/STATEMENT"
     ]
   },
   {
@@ -3293,8 +4967,38 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Edge of a graph workspace: a row that connects a source vertex with a target vertex.",
-    "syntax": [
-      "EDGE TABLE <table> SOURCE COLUMN <column> TARGET COLUMN <column> KEY COLUMN <column>"
+    "forms": [
+      {
+        "syntax": "EDGE TABLE <table> SOURCE COLUMN <column> TARGET COLUMN <column> KEY COLUMN <column>",
+        "description": "Edge of a graph workspace: a row that connects a source vertex with a target vertex.",
+        "when": [
+          "EDGE TABLE"
+        ]
+      },
+      {
+        "syntax": "EDGE <name> = <edge>",
+        "description": "GraphScript type: an edge of the graph.",
+        "region": "graph-body",
+        "when": [
+          "EDGE"
+        ]
+      },
+      {
+        "syntax": "ON VISIT EDGE (<parameters>) { <statements> }",
+        "description": "Code that runs at each edge that the traversal follows.",
+        "region": "graph-body",
+        "when": [
+          "VISIT EDGE"
+        ]
+      },
+      {
+        "syntax": "ALTER <graph> ADD TEMPORARY EDGE ATTRIBUTE (<type> <name> [= <value>])",
+        "description": "Gives each edge an attribute that lasts as long as the routine runs.",
+        "region": "graph-body",
+        "when": [
+          "TEMPORARY EDGE"
+        ]
+      }
     ]
   },
   {
@@ -3318,12 +5022,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "ELSE <value>",
+        "syntax": "CASE ... THEN <value> ELSE <value> END",
         "description": "Value of the `CASE` expression when no branch before it matched; NULL when there is no `ELSE`.",
         "when": [
           "THEN ... ELSE",
           "!^ ELSE",
           "!ELSE RETURN"
+        ]
+      },
+      {
+        "syntax": "CASE JOIN ... ELSE RETURN (<columns>) FROM <table> ON <condition>",
+        "description": "Table for the rows for which no condition is true.",
+        "when": [
+          "ELSE RETURN () FROM"
+        ]
+      },
+      {
+        "syntax": "IF (<condition>) { <statements> } ELSE { <statements> }",
+        "description": "Runs these statements when the condition is not true.",
+        "region": "graph-body",
+        "when": [
+          "ELSE"
         ]
       }
     ]
@@ -3356,8 +5075,39 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Turns an object or feature on.",
-    "syntax": [
-      "ALTER SYSTEM ENABLE ..."
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM ENABLE ...",
+        "description": "Turns an object or feature on.",
+        "when": [
+          "SYSTEM ENABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER <object kind> <name> ENABLE ...",
+        "description": "Turns the object, or one of its functions, on.",
+        "when": [
+          "!SYSTEM ENABLE",
+          "!JOB ... ENABLE",
+          "ALTER ... ENABLE",
+          "CREATE ... ENABLE",
+          "ADD VARIABLE CACHE ... ENABLE"
+        ]
+      },
+      {
+        "syntax": "CREATE SCHEDULER JOB <name> CRON '<cron>' [ENABLE | DISABLE] PROCEDURE <procedure>",
+        "description": "The job runs at the times of its schedule.",
+        "when": [
+          "JOB ... ENABLE"
+        ]
+      },
+      {
+        "syntax": "{ ENABLE | DISABLE } SCHEMA FLEXIBILITY",
+        "description": "Says whether an insert may create columns that the table does not have.",
+        "when": [
+          "ENABLE SCHEMA FLEXIBILITY"
+        ]
+      }
     ]
   },
   {
@@ -3372,8 +5122,42 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Encryption of SQLScript source, columns or stored data. `WITH ENCRYPTION` hides the source of a routine, and this cannot be undone.",
-    "syntax": [
-      "WITH ENCRYPTION"
+    "forms": [
+      {
+        "syntax": "WITH ENCRYPTION",
+        "description": "Encryption of SQLScript source, columns or stored data. `WITH ENCRYPTION` hides the source of a routine, and this cannot be undone.",
+        "when": [
+          "WITH ENCRYPTION"
+        ]
+      },
+      {
+        "syntax": "CLIENTSIDE ENCRYPTION { COLUMN KEY | KEYPAIR } <name>",
+        "description": "Encryption of columns by the client, so that the server never has the clear text.",
+        "when": [
+          "CLIENTSIDE ENCRYPTION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { PERSISTENCE | LOG | BACKUP | APPLICATION } ENCRYPTION { ON | OFF | CREATE NEW KEY | ... }",
+        "description": "Encryption of data volumes, redo log, backups or application data.",
+        "when": [
+          "PERSISTENCE/LOG/BACKUP/APPLICATION ENCRYPTION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ENCRYPTION CONFIGURATION CONTROLLED BY { LOCAL DATABASE | SYSTEM DATABASE }",
+        "description": "Says which database controls the encryption settings.",
+        "when": [
+          "ENCRYPTION CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { SET | VALIDATE } ENCRYPTION ROOT KEYS BACKUP PASSWORD <password>",
+        "description": "Password that protects the backup of the root keys.",
+        "when": [
+          "ENCRYPTION ROOT"
+        ]
+      }
     ]
   },
   {
@@ -3401,6 +5185,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Closes the statement that the word after `END` names.",
         "when": [
           "END IF/LOOP/WHILE/FOR/CASE"
+        ]
+      },
+      {
+        "syntax": "END TRAVERSE [ALL]",
+        "description": "Goes no further from this vertex or edge; with `ALL`, ends the whole traversal.",
+        "region": "graph-body",
+        "when": [
+          "END TRAVERSE"
         ]
       }
     ]
@@ -3433,8 +5225,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Single entry of a cache.",
-    "syntax": [
-      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>"
+    "forms": [
+      {
+        "syntax": "{ SQL PLAN | RESULT } CACHE ENTRY <id>",
+        "description": "Single entry of a cache.",
+        "when": [
+          "CACHE ENTRY"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { ENABLE | DISABLE | REMOVE } ABSTRACT SQL PLAN ENTRY { FOR <id> | ALL }",
+        "description": "Stored SQL plan to use, leave out or remove.",
+        "when": [
+          "PLAN ENTRY"
+        ]
+      }
     ]
   },
   {
@@ -3451,6 +5256,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Largest distance between two neighboring points in DBSCAN clustering.",
     "syntax": [
       "USING DBSCAN EPS <distance> MINPTS <n>"
+    ],
+    "when": [
+      "DBSCAN EPS"
     ]
   },
   {
@@ -3467,6 +5275,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Series whose neighboring points always lie the same step apart.",
     "syntax": [
       "SERIES (... EQUIDISTANT INCREMENT BY <step> ...)"
+    ],
+    "when": [
+      "EQUIDISTANT INCREMENT",
+      "NOT EQUIDISTANT",
+      "EQUIDISTANT PIECEWISE"
     ]
   },
   {
@@ -3481,8 +5294,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Character that makes the next `%` or `_` of a `LIKE` pattern an ordinary character.",
-    "syntax": [
-      "LIKE <pattern> ESCAPE '<character>'"
+    "forms": [
+      {
+        "syntax": "LIKE <pattern> ESCAPE '<character>'",
+        "description": "Character that makes the next `%` or `_` of a `LIKE` pattern an ordinary character.",
+        "when": [
+          "LIKE * ESCAPE",
+          "LIKE ... ESCAPE",
+          "ESCAPE <string> LIKE"
+        ]
+      },
+      {
+        "syntax": "IMPORT FROM CSV FILE '<path>' ... ESCAPE '<character>'",
+        "description": "Character that quotes the delimiters in the file.",
+        "when": [
+          "IMPORT ... ESCAPE"
+        ]
+      }
     ]
   },
   {
@@ -3687,7 +5515,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "CONTAINS(<columns>, '<search string>', EXACT)",
         "description": "Exact search: a value has to contain the search terms as they are written.",
         "when": [
-          "CONTAINS ( ... EXACT"
+          "CONTAINS ( ... EXACT",
+          "GROUP_SCORE ( ... EXACT",
+          "IN ( ... EXACT"
         ]
       },
       {
@@ -3695,6 +5525,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Join cardinality that promises one match for every row.",
         "when": [
           "EXACT ONE"
+        ]
+      },
+      {
+        "syntax": "EXACT SEARCH MODE '<mode>'",
+        "description": "Exact search in `SCORE`.",
+        "when": [
+          "EXACT SEARCH",
+          "SCORE ( ... EXACT"
+        ]
+      },
+      {
+        "syntax": "DROP STATISTICS ON <table> (<columns>) EXACT ...",
+        "description": "Drops only the statistics on exactly these columns.",
+        "when": [
+          "STATISTICS ... EXACT"
         ]
       }
     ]
@@ -3711,8 +5556,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Returns the distinct rows of the first query that the second one does not return.",
-    "syntax": [
-      "<query> EXCEPT [DISTINCT] <query>"
+    "forms": [
+      {
+        "syntax": "<query> EXCEPT [DISTINCT] <query>",
+        "description": "Returns the distinct rows of the first query that the second one does not return.",
+        "when": [
+          "!EXCEPT OF",
+          "!EXCEPT FOR"
+        ]
+      },
+      {
+        "syntax": "CREATE TRIGGER <name> AFTER UPDATE EXCEPT OF <columns> ON <table> ...",
+        "description": "Runs the trigger unless only these columns change.",
+        "when": [
+          "EXCEPT OF"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING ... EXCEPT FOR <users>",
+        "description": "Leaves out the actions of these users.",
+        "when": [
+          "EXCEPT FOR"
+        ]
+      },
+      {
+        "syntax": "<multiset> EXCEPT [ALL] <multiset>",
+        "description": "Elements of the first multiset that the second one does not have; without `ALL`, each element is there once.",
+        "region": "graph-body",
+        "when": [
+          "EXCEPT"
+        ]
+      }
     ]
   },
   {
@@ -3742,6 +5616,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Token exchanger: gets OAuth tokens for access to other services.",
     "syntax": [
       "CREATE TOKEN EXCHANGER <name> WITH URL '<url>' CLIENT ID '<id>'"
+    ],
+    "when": [
+      "TOKEN EXCHANGER"
     ]
   },
   {
@@ -3756,8 +5633,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Leaves the end value out of the validity interval of a temporal hierarchy.",
-    "syntax": [
-      "VALID FROM <column> EXCLUDED UNTIL <column>"
+    "forms": [
+      {
+        "syntax": "VALID FROM <column> EXCLUDED UNTIL <column>",
+        "description": "Leaves the end value out of the validity interval of a temporal hierarchy.",
+        "when": [
+          "EXCLUDED UNTIL"
+        ]
+      },
+      {
+        "syntax": "VALID FROM <column> UNTIL <column> EXCLUDED",
+        "description": "The end of the interval does not belong to it.",
+        "when": [
+          "UNTIL * EXCLUDED",
+          "UNTIL EXCLUDED"
+        ]
+      }
     ]
   },
   {
@@ -3788,8 +5679,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Runs a SQL statement given as a string and returns its result sets. Bind values with `USING` instead of concatenating them, to avoid SQL injection. Also the privilege to run a routine.",
-    "syntax": [
-      "EXECUTE IMMEDIATE '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
+    "forms": [
+      {
+        "syntax": "EXECUTE IMMEDIATE '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]",
+        "description": "Runs a SQL statement given as a string and returns its result sets. Bind values with `USING` instead of concatenating them, to avoid SQL injection. Also the privilege to run a routine.",
+        "when": [
+          "EXECUTE IMMEDIATE"
+        ]
+      },
+      {
+        "syntax": "GRANT EXECUTE ON <routine> TO <grantee>",
+        "description": "Allows calls of the procedure or function.",
+        "when": [
+          "GRANT/REVOKE EXECUTE",
+          "GRANT/REVOKE ... , EXECUTE",
+          "EXECUTE ON"
+        ]
+      }
     ]
   },
   {
@@ -3806,6 +5712,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says how the statements of a block or loop run.",
     "syntax": [
       "BEGIN { SEQUENTIAL | PARALLEL } EXECUTION"
+    ],
+    "when": [
+      "PARALLEL/SEQUENTIAL EXECUTION"
     ]
   },
   {
@@ -3820,8 +5729,24 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "True when the subquery returns at least one row.",
-    "syntax": [
-      "[NOT] EXISTS (<subquery>)"
+    "forms": [
+      {
+        "syntax": "[NOT] EXISTS (<subquery>)",
+        "description": "True when the subquery returns at least one row.",
+        "when": [
+          "!IF EXISTS",
+          "!IF NOT EXISTS",
+          "EXISTS ("
+        ]
+      },
+      {
+        "syntax": "DROP <object kind> <name> IF EXISTS",
+        "description": "Reports no error when the object does not exist.",
+        "when": [
+          "IF EXISTS",
+          "IF NOT EXISTS"
+        ]
+      }
     ]
   },
   {
@@ -3836,8 +5761,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Handler kind that leaves the block after handling the error.",
-    "syntax": [
-      "DECLARE EXIT HANDLER FOR <condition> <statement>"
+    "forms": [
+      {
+        "syntax": "DECLARE EXIT HANDLER FOR <condition> <statement>",
+        "description": "Handler kind that leaves the block after handling the error.",
+        "when": [
+          "DECLARE EXIT HANDLER"
+        ]
+      },
+      {
+        "syntax": "ON EXIT VERTEX (<parameters>) { <statements> }",
+        "description": "Code that runs when a depth-first search goes back from a vertex.",
+        "region": "graph-body",
+        "when": [
+          "EXIT"
+        ]
+      }
     ]
   },
   {
@@ -3854,6 +5793,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Writes the execution plan of a statement to `EXPLAIN_PLAN_TABLE`.",
     "syntax": [
       "EXPLAIN PLAN [SET STATEMENT_NAME = '<name>'] FOR <statement>"
+    ],
+    "when": [
+      "EXPLAIN PLAN/RECOMPILED"
     ]
   },
   {
@@ -3897,8 +5839,58 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "File on the server that a statement writes or reads.",
-    "syntax": [
-      "ALTER SYSTEM CREATE RUNTIMEDUMP INTO FILE '<file>'"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CREATE RUNTIMEDUMP INTO FILE '<file>'",
+        "description": "File on the server that a statement writes or reads.",
+        "when": [
+          "INTO FILE",
+          "PERFTRACE FILE"
+        ]
+      },
+      {
+        "syntax": "IMPORT FROM { CSV | PARQUET | CONTROL } FILE '<path>' INTO <table>",
+        "description": "File with the rows to import.",
+        "when": [
+          "CSV/PARQUET/CONTROL/ORC FILE"
+        ]
+      },
+      {
+        "syntax": "CREATE EXTENDED STORAGE ... ALTER DBSPACE <name> { ADD | DROP | EMPTY } FILE <name>",
+        "description": "File of the extended storage.",
+        "when": [
+          "DBSPACE ... FILE",
+          "STORAGE ... FILE"
+        ]
+      },
+      {
+        "syntax": "COLUMN LIST (<columns>) FILE COLUMN LIST (<numbers>)",
+        "description": "Positions of the columns in the file.",
+        "when": [
+          "FILE COLUMN"
+        ]
+      },
+      {
+        "syntax": "EXPORT ... SUCCESS FILE '<name>'",
+        "description": "File that is written when the export is complete.",
+        "when": [
+          "SUCCESS FILE"
+        ]
+      },
+      {
+        "syntax": "BACKUP DATA ... USING FILE ('<prefix>')",
+        "description": "Start of the names of the backup files.",
+        "when": [
+          "USING FILE"
+        ]
+      },
+      {
+        "syntax": "{ IMPORT | EXPORT } { FROM | INTO } RDF FILE '<path>'",
+        "description": "File with the triples of a knowledge graph.",
+        "when": [
+          "RDF FILE"
+        ]
+      }
     ]
   },
   {
@@ -3913,8 +5905,43 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Condition that limits rows, kept as an object of its own or added to another one.",
-    "syntax": [
-      "CREATE STRUCTURED FILTER <name> FOR SELECT ON <objects> WHERE <condition>"
+    "forms": [
+      {
+        "syntax": "{ CREATE | ALTER } STRUCTURED FILTER <name> FOR SELECT ON <objects> WHERE <condition>",
+        "description": "Condition that limits rows, kept as an object of its own.",
+        "when": [
+          "CREATE/ALTER/REPLACE STRUCTURED FILTER",
+          "^ STRUCTURED FILTER"
+        ]
+      },
+      {
+        "syntax": "WITH STRUCTURED FILTER CHECK",
+        "description": "Rows of the view or function are filtered by its structured filters.",
+        "when": [
+          "FILTER CHECK"
+        ]
+      },
+      {
+        "syntax": "DROP STRUCTURED FILTER <name>",
+        "description": "Drops the structured filter.",
+        "when": [
+          "DROP STRUCTURED FILTER"
+        ]
+      },
+      {
+        "syntax": "WITH DEFAULT FILTER <condition>",
+        "description": "Filter of an association when a query gives none.",
+        "when": [
+          "DEFAULT FILTER"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { ADD | ALTER | REMOVE } ABSTRACT SQL PLAN FILTER '<name>' ...",
+        "description": "Says which SQL plans are captured.",
+        "when": [
+          "PLAN FILTER"
+        ]
+      }
     ]
   },
   {
@@ -3989,8 +6016,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Puts NULL values before all others.",
-    "syntax": [
-      "NULLS FIRST"
+    "forms": [
+      {
+        "syntax": "NULLS FIRST",
+        "description": "Puts NULL values before all others.",
+        "when": [
+          "NULLS FIRST"
+        ]
+      },
+      {
+        "syntax": "COLUMN LIST IN FIRST ROW",
+        "description": "The first row of the file has the column names.",
+        "when": [
+          "FIRST ROW"
+        ]
+      },
+      {
+        "syntax": "SKIP FIRST <n> ROW",
+        "description": "Leaves out rows at the start of the file.",
+        "when": [
+          "SKIP FIRST"
+        ]
+      }
     ]
   },
   {
@@ -4007,6 +6054,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Flexible table: an insert that names an unknown column adds it.",
     "syntax": [
       "WITH SCHEMA FLEXIBILITY [(<options>)]"
+    ],
+    "when": [
+      "SCHEMA FLEXIBILITY"
     ]
   },
   {
@@ -4058,16 +6108,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
         "description": "Runs the statements once for each number of the range.",
         "when": [
-          "FOR <name> IN",
-          "END FOR"
+          "FOR <name> IN"
         ]
       },
       {
         "syntax": "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR",
         "description": "Runs the statements once for each row of the cursor.",
         "when": [
-          "FOR <name> AS",
-          "END FOR"
+          "FOR <name> AS"
         ]
       },
       {
@@ -4082,7 +6130,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Gives the query of the cursor.",
         "when": [
           "CURSOR <name> FOR",
-          "CURSOR <name> () FOR"
+          "CURSOR <name> () FOR",
+          "CURSOR FOR",
+          "CURSOR () FOR",
+          "HOLD FOR"
         ]
       },
       {
@@ -4097,6 +6148,171 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Runs the trigger once for each changed row, or once for the whole statement.",
         "when": [
           "FOR EACH ROW/STATEMENT"
+        ]
+      },
+      {
+        "syntax": "CREATE SYNONYM <name> FOR <object>",
+        "description": "Object that the synonym stands for.",
+        "when": [
+          "SYNONYM <name> FOR"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> CONDITION FOR SQL_ERROR_CODE <code>",
+        "description": "Gives the error code of the condition.",
+        "when": [
+          "CONDITION FOR"
+        ]
+      },
+      {
+        "syntax": "PERIOD FOR { SERIES | SYSTEM_TIME | APPLICATION_TIME } (<columns>)",
+        "description": "Names the kind of the period that the columns hold.",
+        "when": [
+          "PERIOD FOR",
+          "PERIOD FOR SERIES/SYSTEM_TIME/APPLICATION_TIME"
+        ]
+      },
+      {
+        "syntax": "CREATE STRUCTURED { PRIVILEGE | FILTER } <name> FOR SELECT ON <view> ...",
+        "description": "Statement for which the condition counts.",
+        "when": [
+          "FOR SELECT ON"
+        ]
+      },
+      {
+        "syntax": "<name> FOR ORDINALITY",
+        "description": "Adds a column that numbers the rows.",
+        "when": [
+          "FOR ORDINALITY"
+        ]
+      },
+      {
+        "syntax": "EXPLAIN PLAN FOR <statement>",
+        "description": "Statement whose plan is wanted.",
+        "when": [
+          "PLAN FOR",
+          "PLAN SET ... FOR"
+        ]
+      },
+      {
+        "syntax": "{ DROP | ADD } IDENTITY FOR { SAML | JWT | X509 } PROVIDER <provider>",
+        "description": "Identity provider that vouches for the user.",
+        "when": [
+          "FOR SAML/JWT/X509"
+        ]
+      },
+      {
+        "syntax": "{ ENABLE | DISABLE } USER CREATION FOR LDAP",
+        "description": "Says whether the provider may create users at their first logon.",
+        "when": [
+          "CREATION FOR"
+        ]
+      },
+      {
+        "syntax": "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>' ...",
+        "description": "User or component to whom the credential belongs.",
+        "when": [
+          "CREDENTIAL FOR"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ... STATEMENT HINT ... FOR <statement>",
+        "description": "Statement that gets the hints.",
+        "when": [
+          "HINT ... FOR",
+          "SYSTEM ... HINT () FOR"
+        ]
+      },
+      {
+        "syntax": "SELECT ... FOR { JSON | XML } [(<options>)]",
+        "description": "Returns the result as one JSON or XML text.",
+        "when": [
+          "FOR JSON/XML"
+        ]
+      },
+      {
+        "syntax": "SELECT ... FOR SHARE LOCK",
+        "description": "Locks the rows against changes by others until the transaction ends.",
+        "when": [
+          "FOR SHARE"
+        ]
+      },
+      {
+        "syntax": "STATISTICS ... VALID FOR DATA DEPENDENCY",
+        "description": "Uses the statistics also for conditions that connect the columns.",
+        "when": [
+          "VALID FOR"
+        ]
+      },
+      {
+        "syntax": "{ USING | FOR } { DEFAULT | EXTENDED } STORAGE",
+        "description": "Store to which the settings belong.",
+        "when": [
+          "FOR DEFAULT/EXTENDED STORAGE"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING ... { FOR | EXCEPT FOR } <users>",
+        "description": "Users whose actions are recorded or left out.",
+        "when": [
+          "AUDITING ... FOR"
+        ]
+      },
+      {
+        "syntax": "{ BACKUP | RECOVER } ... FOR { FULL SYSTEM | <database> }",
+        "description": "Database that is backed up or restored.",
+        "when": [
+          "BACKUP/RECOVER ... FOR"
+        ]
+      },
+      {
+        "syntax": "FOR { APPLICATION_TIME | SYSTEM_TIME } { AS OF | FROM | BETWEEN } ...",
+        "description": "Reads the rows that were valid at the given time.",
+        "when": [
+          "FOR APPLICATION_TIME/SYSTEM_TIME"
+        ]
+      },
+      {
+        "syntax": "CREATE ROLEGROUP <name> FOR GRANTS TO TENANT USERS",
+        "description": "Roles of the group are meant for the users of the tenant.",
+        "when": [
+          "ROLEGROUP <name> FOR"
+        ]
+      },
+      {
+        "syntax": "SET SESSION CREDENTIAL FOR REMOTE SOURCE <source> ...",
+        "description": "Remote source to which the session logs on.",
+        "when": [
+          "CREDENTIAL FOR REMOTE"
+        ]
+      },
+      {
+        "syntax": "{ UPDATE | DELETE FROM } <table> FOR PORTION OF APPLICATION_TIME FROM <start> TO <end>",
+        "description": "Changes the rows only for a part of their valid time.",
+        "when": [
+          "FOR PORTION"
+        ]
+      },
+      {
+        "syntax": "PARTITIONING ON ANY COLUMNS { ON | OFF } FOR NON CURRENT PARTITIONS",
+        "description": "Applies the setting to the older partitions.",
+        "when": [
+          "FOR NON CURRENT"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM START CAPTURE ABSTRACT SQL PLAN FOR USER <user>[, ...]",
+        "description": "Users whose plans are captured.",
+        "when": [
+          "SQL PLAN FOR USER"
+        ]
+      },
+      {
+        "syntax": "END FOR",
+        "description": "Closes the `FOR` loop.",
+        "when": [
+          "END FOR",
+          "!END FOR UPDATE/JSON/XML/SHARE"
         ]
       }
     ]
@@ -4126,6 +6342,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Makes the user choose a new password at the next logon.",
         "when": [
           "FORCE PASSWORD"
+        ]
+      },
+      {
+        "syntax": "{ DROP | MERGE } ... FORCE",
+        "description": "Carries out the action although objects still depend on it or the system would wait.",
+        "when": [
+          "DROP ... FORCE",
+          "DELTA ... FORCE"
         ]
       }
     ]
@@ -4160,6 +6384,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Rule that the values of the columns must exist as a key of another table.",
     "syntax": [
       "FOREIGN KEY (<columns>) REFERENCES <table> [(<columns>)]\n  [ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }]"
+    ],
+    "when": [
+      "FOREIGN KEY"
     ]
   },
   {
@@ -4174,8 +6401,90 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Names the tables, views, functions or subqueries that are read. `DUMMY` is the built-in table with one row.",
-    "syntax": [
-      "FROM <table> [[AS] <alias>][, ...]"
+    "forms": [
+      {
+        "syntax": "FROM <table> [[AS] <alias>][, ...]",
+        "description": "Names the tables, views, functions or subqueries that are read. `DUMMY` is the built-in table with one row.",
+        "when": [
+          "!REVOKE .. FROM",
+          "!IMPORT ... FROM",
+          "!DELETE FROM",
+          "!TRIM ( ... FROM",
+          "!EXTRACT ( ... FROM",
+          "!VALID FROM",
+          "!LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... FROM",
+          "!CERTIFICATE <name> FROM",
+          "!DELETE HISTORY FROM",
+          "!IMPORT FROM"
+        ]
+      },
+      {
+        "syntax": "DELETE FROM <table> [WHERE <condition>]",
+        "description": "Names the table whose rows are deleted.",
+        "when": [
+          "DELETE FROM",
+          "DELETE HISTORY FROM",
+          "DELETE TOP * FROM"
+        ]
+      },
+      {
+        "syntax": "REVOKE <privilege>[, ...] [ON <object>] FROM <grantee>",
+        "description": "Names the user or role that loses the privilege or role.",
+        "when": [
+          "REVOKE .. FROM"
+        ]
+      },
+      {
+        "syntax": "TRIM([[LEADING | TRAILING | BOTH] '<character>'] FROM <string>)",
+        "description": "Names the string to trim.",
+        "when": [
+          "TRIM ( ... FROM"
+        ]
+      },
+      {
+        "syntax": "EXTRACT({ YEAR | MONTH | DAY | HOUR | MINUTE | SECOND } FROM <date>)",
+        "description": "Names the date whose part is returned.",
+        "when": [
+          "EXTRACT ( ... FROM"
+        ]
+      },
+      {
+        "syntax": "SUBSTR_REGEXPR(<pattern> IN <string> FROM <position>)",
+        "description": "Position in the string at which the search starts.",
+        "when": [
+          "LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... FROM"
+        ]
+      },
+      {
+        "syntax": "IMPORT FROM { CSV | PARQUET | CONTROL } FILE '<path>' INTO <table>",
+        "description": "Names the file or folder to import.",
+        "when": [
+          "IMPORT ... FROM",
+          "IMPORT FROM"
+        ]
+      },
+      {
+        "syntax": "VALID FROM <column> UNTIL <column>",
+        "description": "First column of the time interval in which a hierarchy edge is valid.",
+        "when": [
+          "VALID FROM"
+        ]
+      },
+      {
+        "syntax": "CREATE CERTIFICATE <name> FROM '<PEM text>'",
+        "description": "Introduces the text of the certificate.",
+        "when": [
+          "CERTIFICATE <name> FROM"
+        ]
+      },
+      {
+        "syntax": "TRAVERSE { BFS | DFS | DIJKSTRA } <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ...",
+        "description": "Vertices at which the traversal starts.",
+        "region": "graph-body",
+        "when": [
+          "FROM"
+        ]
+      }
     ]
   },
   {
@@ -4190,8 +6499,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Join that keeps every row of both tables and fills the missing side with NULL.",
-    "syntax": [
-      "<table> FULL [OUTER] JOIN <table> ON <condition>"
+    "forms": [
+      {
+        "syntax": "<table> FULL [OUTER] JOIN <table> ON <condition>",
+        "description": "Join that keeps every row of both tables and fills the missing side with NULL.",
+        "when": [
+          "FULL OUTER/JOIN"
+        ]
+      },
+      {
+        "syntax": "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT",
+        "description": "The snapshot covers the system database and all tenants.",
+        "when": [
+          "FOR FULL SYSTEM"
+        ]
+      }
     ]
   },
   {
@@ -4206,8 +6528,52 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Read-only routine that returns scalar values or a table and is used inside SQL statements.",
-    "syntax": [
-      "CREATE FUNCTION <name>(<parameters>)\n  RETURNS { <name> <type> | TABLE (<columns>) }\nAS BEGIN <statements> END"
+    "forms": [
+      {
+        "syntax": "CREATE FUNCTION <name>(<parameters>)\n  RETURNS { <name> <type> | TABLE (<columns>) }\nAS BEGIN <statements> END",
+        "description": "Read-only routine that returns scalar values or a table and is used inside SQL statements.",
+        "when": [
+          "CREATE/REPLACE FUNCTION",
+          "^ FUNCTION <name>",
+          "^ FUNCTION"
+        ]
+      },
+      {
+        "syntax": "{ PUBLIC | PRIVATE } FUNCTION <name>(<parameters>) RETURNS ... AS BEGIN <statements> END",
+        "description": "Function that belongs to a library.",
+        "when": [
+          "PUBLIC/PRIVATE FUNCTION"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL FUNCTION <name>(<parameters>) RETURNS ... AT <remote source>",
+        "description": "Function that runs in a remote source.",
+        "when": [
+          "VIRTUAL FUNCTION"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } FUNCTION <name> ...",
+        "description": "Function to change or drop.",
+        "when": [
+          "ALTER/DROP FUNCTION",
+          "ON FUNCTION"
+        ]
+      },
+      {
+        "syntax": "SQL FUNCTION [(<parameters>)] RETURNS TABLE (<columns>) BEGIN <statements> END",
+        "description": "SQLScript code written directly in the `FROM` clause of a query.",
+        "when": [
+          "SQL FUNCTION"
+        ]
+      },
+      {
+        "syntax": "SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }",
+        "description": "Function that compares the vectors of a vector index.",
+        "when": [
+          "SIMILARITY FUNCTION"
+        ]
+      }
     ]
   },
   {
@@ -4235,6 +6601,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Turns the index that speeds up fuzzy searches on the column on or off.",
         "when": [
           "FUZZY SEARCH INDEX ON/OFF"
+        ]
+      },
+      {
+        "syntax": "CREATE FUZZY SEARCH INDEX <index> ON <table>(<column>) SEARCH MODE <mode>",
+        "description": "Index for fuzzy search in one column.",
+        "when": [
+          "CREATE FUZZY SEARCH INDEX",
+          "DROP/ALTER FUZZY"
+        ]
+      },
+      {
+        "syntax": "FUZZY SEARCH MODE '<mode>'",
+        "description": "Way in which fuzzy search compares the values of the column, for example as postal code or house number.",
+        "when": [
+          "FUZZY SEARCH MODE"
+        ]
+      },
+      {
+        "syntax": "SCORE('<search string>' IN <column> FUZZY MINIMAL { TOKEN SCORE | SCORE } <0.0 to 1.0>)",
+        "description": "Fuzzy search with the lowest score that counts as a match.",
+        "when": [
+          "FUZZY MINIMAL"
         ]
       }
     ]
@@ -4267,6 +6655,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "GENERATED ... AS IDENTITY"
         ]
+      },
+      {
+        "syntax": "<column> TIMESTAMP GENERATED ALWAYS AS ROW { START | END }",
+        "description": "Time from which, or up to which, a version of the row is valid.",
+        "when": [
+          "GENERATED ALWAYS AS ROW"
+        ]
       }
     ]
   },
@@ -4284,6 +6679,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Index that turns address columns into coordinates.",
     "syntax": [
       "CREATE GEOCODE INDEX <index> ON <table> (...)"
+    ],
+    "when": [
+      "GEOCODE INDEX"
     ]
   },
   {
@@ -4300,6 +6698,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "`GLOBAL TEMPORARY` table: every session sees the definition, but only its own rows.",
     "syntax": [
       "CREATE GLOBAL TEMPORARY [COLUMN | ROW] TABLE <table> (<columns>)"
+    ],
+    "when": [
+      "GLOBAL TEMPORARY"
     ]
   },
   {
@@ -4314,8 +6715,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives a privilege or role to a user or role.",
-    "syntax": [
-      "GRANT <privilege>[, ...] [ON <object>] TO <grantee> [WITH { GRANT | ADMIN } OPTION]"
+    "forms": [
+      {
+        "syntax": "GRANT <privilege>[, ...] [ON <object>] TO <grantee> [WITH { GRANT | ADMIN } OPTION]",
+        "description": "Gives a privilege or role to a user or role.",
+        "when": [
+          "^ GRANT"
+        ]
+      },
+      {
+        "syntax": "GRANT ... TO <grantee> WITH GRANT OPTION",
+        "description": "Allows the grantee to grant the privilege to others.",
+        "when": [
+          "WITH GRANT OPTION"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> { GRANT | REVOKE } { PRIVILEGE | ROLE } ...",
+        "description": "Records the granting of privileges or roles.",
+        "when": [
+          "GRANT PRIVILEGE/ROLE",
+          "AUDITING ... GRANT"
+        ]
+      },
+      {
+        "syntax": "CREATE ROLE <name> NO GRANT TO CREATOR",
+        "description": "The user who creates the role does not get it.",
+        "when": [
+          "NO GRANT TO CREATOR"
+        ]
+      }
     ]
   },
   {
@@ -4329,8 +6758,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Graph workspace: vertex and edge tables that are read as one graph.",
-    "syntax": [
-      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
+    "forms": [
+      {
+        "syntax": "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ...",
+        "description": "Graph workspace: vertex and edge tables that are read as one graph.",
+        "when": [
+          "GRAPH WORKSPACE"
+        ]
+      },
+      {
+        "syntax": "GRAPH <name> = GRAPH(...)",
+        "description": "GraphScript type: a graph that the body works on.",
+        "region": "graph-body",
+        "when": [
+          "GRAPH <name>"
+        ]
+      }
     ]
   },
   {
@@ -4347,6 +6790,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Spatial clustering into rectangular cells.",
     "syntax": [
       "USING GRID X CELLS <n> Y CELLS <n>"
+    ],
+    "when": [
+      "USING GRID X"
     ]
   },
   {
@@ -4361,8 +6807,65 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Forms one result row per distinct combination of the grouping expressions.",
-    "syntax": [
-      "GROUP BY <expression>[, <expression> ...]"
+    "forms": [
+      {
+        "syntax": "GROUP BY <expression>[, <expression> ...]",
+        "description": "Forms one result row per distinct combination of the grouping expressions.",
+        "when": [
+          "GROUP BY"
+        ]
+      },
+      {
+        "syntax": "WITHIN GROUP (ORDER BY <expression> [ASC | DESC])",
+        "description": "Gives the order of the values for an aggregate function.",
+        "when": [
+          "WITHIN GROUP"
+        ]
+      },
+      {
+        "syntax": "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ...",
+        "description": "Puts points that lie close together into groups.",
+        "when": [
+          "GROUP CLUSTER"
+        ]
+      },
+      {
+        "syntax": "CREATE TABLE <table> (<columns>) GROUP { TYPE | NAME | SUBTYPE } '<name>'",
+        "description": "Puts a table or partition into a table group, whose tables are kept on the same hosts.",
+        "when": [
+          "GROUP TYPE/NAME/SUBTYPE",
+          "UNSET GROUP",
+          "GROUP LEAD"
+        ]
+      },
+      {
+        "syntax": "REPLACE_REGEXPR(<pattern> IN <string> GROUP <n>)",
+        "description": "Number of the group in the pattern whose match counts.",
+        "when": [
+          "LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... GROUP"
+        ]
+      },
+      {
+        "syntax": "GRANT <role> TO <user> USING GROUP",
+        "description": "Grants the role through its role group.",
+        "when": [
+          "USING GROUP"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } ROLE <role> ... LDAP GROUP '<name>'",
+        "description": "Group of the directory server whose members get the role.",
+        "when": [
+          "LDAP GROUP"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER | DROP } TABLE GROUP <name> ...",
+        "description": "Set of tables that the database keeps on the same hosts.",
+        "when": [
+          "TABLE GROUP"
+        ]
+      }
     ]
   },
   {
@@ -4422,6 +6925,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Statement that runs when the block raises one of the listed errors.",
     "syntax": [
       "DECLARE { EXIT | CONTINUE } HANDLER\n  FOR { SQLEXCEPTION | SQL_ERROR_CODE <code> | <condition> } <statement>"
+    ],
+    "when": [
+      "CONTINUE/EXIT HANDLER FOR"
     ]
   },
   {
@@ -4436,8 +6942,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Spreads rows evenly over partitions by a hash of the columns, or indexes them by that hash.",
-    "syntax": [
-      "PARTITION BY HASH (<columns>) PARTITIONS <n>"
+    "forms": [
+      {
+        "syntax": "PARTITION BY HASH (<columns>) PARTITIONS <n>",
+        "description": "Spreads rows evenly over partitions by a hash of the columns, or indexes them by that hash.",
+        "when": [
+          "BY HASH",
+          "() , HASH"
+        ]
+      },
+      {
+        "syntax": "CREATE INVERTED HASH INDEX <index> ON <table> (<columns>)",
+        "description": "Index over several columns that stores a hash of their values: smaller, for searches with all columns.",
+        "when": [
+          "INVERTED HASH"
+        ]
+      },
+      {
+        "syntax": "FOR STATEMENT HASH '<hash>'",
+        "description": "Identifies a statement by the hash of its text.",
+        "when": [
+          "STATEMENT HASH"
+        ]
+      },
+      {
+        "syntax": "HASH INDEX <index> ON <collection> (<path>)",
+        "description": "Index over a field of the documents, for searches by equality.",
+        "when": [
+          "^ HASH INDEX",
+          "CREATE HASH INDEX"
+        ]
+      }
     ]
   },
   {
@@ -4817,6 +7352,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Spatial clustering into hexagonal cells.",
     "syntax": [
       "USING HEXAGON X CELLS <n>"
+    ],
+    "when": [
+      "USING HEXAGON"
     ]
   },
   {
@@ -4831,8 +7369,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Asks the optimizer for a certain plan or execution option for one statement.",
-    "syntax": [
-      "WITH HINT (<hint>[, <hint> ...])"
+    "forms": [
+      {
+        "syntax": "WITH HINT (<hint>[, <hint> ...])",
+        "description": "Asks the optimizer for a certain plan or execution option for one statement.",
+        "when": [
+          "WITH HINT"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { ADD | ALTER | REMOVE | ENABLE | DISABLE } STATEMENT HINT ...",
+        "description": "Hints that the system adds to a statement.",
+        "when": [
+          "STATEMENT HINT"
+        ]
+      }
     ]
   },
   {
@@ -4847,8 +7398,43 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Earlier states: the change log of configuration files, or the past versions of rows.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR { INIFILE CONTENT | CONSISTENCY CHECK } HISTORY",
+        "description": "Records of earlier changes or checks.",
+        "when": [
+          "CONTENT HISTORY",
+          "CHECK HISTORY"
+        ]
+      },
+      {
+        "syntax": "CREATE HISTORY COLUMN TABLE <table> (<columns>)",
+        "description": "Column table that keeps the old versions of its rows.",
+        "when": [
+          "HISTORY COLUMN"
+        ]
+      },
+      {
+        "syntax": "WITH SYSTEM VERSIONING HISTORY TABLE <table>",
+        "description": "Names the table that receives the old versions of the rows.",
+        "when": [
+          "HISTORY TABLE"
+        ]
+      },
+      {
+        "syntax": "SET HISTORY SESSION TO { NOW | COMMIT ID <id> | UTCTIMESTAMP '<timestamp>' }",
+        "description": "Time at which the session reads history tables.",
+        "when": [
+          "SET HISTORY SESSION"
+        ]
+      },
+      {
+        "syntax": "DELETE HISTORY FROM <table> [WHERE <condition>]",
+        "description": "Deletes old versions of rows from a history table.",
+        "when": [
+          "DELETE HISTORY"
+        ]
+      }
     ]
   },
   {
@@ -4862,6 +7448,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Approximate nearest neighbor index on a vector column: searches get faster but can miss a neighbor.",
     "syntax": [
       "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>)\n  SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
+    ],
+    "when": [
+      "HNSW VECTOR"
     ]
   },
   {
@@ -4878,6 +7467,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Decides if a cursor stays open when the transaction ends: `WITH HOLD` keeps it open after a commit and a rollback, `WITHOUT HOLD` after neither. Without this clause, only a commit keeps it open.",
     "syntax": [
       "DECLARE CURSOR <name>[(<param> <type>, ...)] { WITH | WITHOUT } HOLD FOR <query>"
+    ],
+    "when": [
+      "WITHOUT/WITH HOLD FOR"
     ]
   },
   {
@@ -4907,8 +7499,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Numbers the rows with a sequence that belongs to the column. For a user, gives the name an identity provider knows it by.",
-    "syntax": [
-      "GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [(START WITH <n> INCREMENT BY <n>)]"
+    "forms": [
+      {
+        "syntax": "GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [(START WITH <n> INCREMENT BY <n>)]",
+        "description": "Numbers the rows with a sequence that belongs to the column. For a user, gives the name an identity provider knows it by.",
+        "when": [
+          "AS IDENTITY"
+        ]
+      },
+      {
+        "syntax": "CREATE USER <user> WITH IDENTITY '<external name>' FOR { SAML | JWT | X509 } PROVIDER <provider>",
+        "description": "External name with which the user logs on.",
+        "when": [
+          "IDENTITY <string>",
+          "IDENTITY ANY",
+          "DROP/ADD IDENTITY FOR"
+        ]
+      },
+      {
+        "syntax": "{ CASE SENSITIVE | CASE INSENSITIVE } IDENTITY",
+        "description": "Says whether upper and lower case matter in external names.",
+        "when": [
+          "SENSITIVE/INSENSITIVE IDENTITY"
+        ]
+      },
+      {
+        "syntax": "CREATE JWT PROVIDER <name> ... CLAIM '<claim>' AS EXTERNAL IDENTITY",
+        "description": "Claim of the token that holds the external name of the user.",
+        "when": [
+          "EXTERNAL IDENTITY"
+        ]
+      }
     ]
   },
   {
@@ -4923,8 +7544,39 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Runs statements only when the condition is true; unknown counts as not true.",
-    "syntax": [
-      "IF <condition> THEN <statements>\n  [ELSEIF <condition> THEN <statements>]\n  [ELSE <statements>]\nEND IF"
+    "forms": [
+      {
+        "syntax": "IF <condition> THEN <statements>\n  [ELSEIF <condition> THEN <statements>]\n  [ELSE <statements>]\nEND IF",
+        "description": "Runs statements only when the condition is true; unknown counts as not true.",
+        "when": [
+          "!END IF",
+          "!IF EXISTS",
+          "!IF NOT EXISTS"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | DROP } <object kind> <name> IF [NOT] EXISTS",
+        "description": "Reports no error when the object already exists or is missing.",
+        "when": [
+          "IF EXISTS",
+          "IF NOT EXISTS"
+        ]
+      },
+      {
+        "syntax": "IF <condition> THEN <statements> END IF",
+        "description": "Closes the `IF` block.",
+        "when": [
+          "END IF"
+        ]
+      },
+      {
+        "syntax": "IF (<condition>) { <statements> } [ELSE { <statements> }]",
+        "description": "Runs the statements in braces only when the condition is true.",
+        "region": "graph-body",
+        "when": [
+          "IF"
+        ]
+      }
     ]
   },
   {
@@ -4968,6 +7620,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "INITIALLY IMMEDIATE"
         ]
+      },
+      {
+        "syntax": "{ NUMA NODE (<nodes>) | PERSISTENT MEMORY { ON | OFF } } [IMMEDIATE | DEFERRED]",
+        "description": "Applies the change now, not at the next load of the table.",
+        "when": [
+          "() IMMEDIATE",
+          "NULL/ON/OFF IMMEDIATE"
+        ]
       }
     ]
   },
@@ -4998,7 +7658,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "( IN <name> *",
           ", IN <name> *",
-          "!LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
+          "!LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN",
+          "() IN <name> *",
+          ", INOUT ... IN"
         ]
       },
       {
@@ -5013,6 +7675,50 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Separates the pattern of a regular expression function from the string it searches.",
         "when": [
           "LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
+        ]
+      },
+      {
+        "syntax": "SCORE('<search string>' IN <column> ...)",
+        "description": "Column that is searched.",
+        "when": [
+          "SCORE/GROUP_SCORE ( <string> IN"
+        ]
+      },
+      {
+        "syntax": "LOCK TABLE <table> IN EXCLUSIVE MODE",
+        "description": "Locks the table against changes by others.",
+        "when": [
+          "LOCK ... IN"
+        ]
+      },
+      {
+        "syntax": "COLUMN LIST IN FIRST ROW",
+        "description": "The first row of the file has the column names.",
+        "when": [
+          "LIST IN FIRST"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CANCEL WORK IN SESSION '<connection ID>'",
+        "description": "Connection whose statement is cancelled.",
+        "when": [
+          "WORK IN"
+        ]
+      },
+      {
+        "syntax": "FOREACH <element> IN <container> { <statements> }",
+        "description": "Container whose elements the loop goes through.",
+        "region": "graph-body",
+        "when": [
+          "FOREACH <name> IN"
+        ]
+      },
+      {
+        "syntax": "<value> [NOT] IN <container>",
+        "description": "Tests whether a container has the value, or names the elements of a filter.",
+        "region": "graph-body",
+        "when": [
+          "IN"
         ]
       }
     ]
@@ -5031,6 +7737,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Step between two numbers of a sequence or two points of a series.",
     "syntax": [
       "INCREMENT BY <n>"
+    ],
+    "when": [
+      "INCREMENT BY"
     ]
   },
   {
@@ -5047,6 +7756,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Loads only the hierarchy rows that the start nodes lead to. In `BACKUP DATA`, saves only what changed since the last data backup.",
     "syntax": [
       "LOAD INCREMENTAL"
+    ],
+    "when": [
+      "LOAD INCREMENTAL"
     ]
   },
   {
@@ -5061,8 +7773,50 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Speeds up searches on the indexed columns, at the cost of memory and slower writes.",
-    "syntax": [
-      "CREATE [UNIQUE] [<index type>] INDEX <index> ON <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE [UNIQUE] [<index type>] INDEX <index> ON <table> (<columns>)",
+        "description": "Speeds up searches on the indexed columns, at the cost of memory and slower writes.",
+        "when": [
+          "CREATE INDEX",
+          "CREATE ... INDEX <name> ON",
+          "^ INDEX <name>",
+          "^ UNIQUE INDEX",
+          "^ FULLTEXT INDEX",
+          "^ HASH INDEX",
+          "ADJACENCY INDEX",
+          "GEOCODE INDEX"
+        ]
+      },
+      {
+        "syntax": "FUZZY SEARCH INDEX { ON | OFF }",
+        "description": "Extra data structures of a column that make fuzzy search faster.",
+        "when": [
+          "FUZZY SEARCH INDEX ON/OFF"
+        ]
+      },
+      {
+        "syntax": "PHRASE INDEX RATIO <ratio>",
+        "description": "Memory for an index over word pairs, as a share of the size of the full-text index.",
+        "when": [
+          "PHRASE INDEX"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } INDEX <name> ...",
+        "description": "Index to change or drop.",
+        "when": [
+          "ALTER/DROP INDEX",
+          "ALTER/DROP FULLTEXT INDEX"
+        ]
+      },
+      {
+        "syntax": "PRIMARY KEY USING INDEX <index>",
+        "description": "Existing index that the key takes over.",
+        "when": [
+          "USING INDEX"
+        ]
+      }
     ]
   },
   {
@@ -5107,8 +7861,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Configuration file (`.ini`).",
-    "syntax": [
-      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY",
+        "description": "Configuration file (`.ini`).",
+        "when": [
+          "CLEAR INIFILE CONTENT"
+        ]
+      },
+      {
+        "syntax": "GRANT INIFILE ADMIN TO <grantee>",
+        "description": "Allows changes of the system configuration.",
+        "when": [
+          "INIFILE ADMIN"
+        ]
+      }
     ]
   },
   {
@@ -5125,6 +7892,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says when a foreign key is checked.",
     "syntax": [
       "INITIALLY { IMMEDIATE | DEFERRED }"
+    ],
+    "when": [
+      "INITIALLY IMMEDIATE/DEFERRED"
     ]
   },
   {
@@ -5156,6 +7926,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Join that keeps only the rows with a match on both sides; the default kind of `JOIN`.",
     "syntax": [
       "<table> [INNER] JOIN <table> ON <condition>"
+    ],
+    "when": [
+      "INNER JOIN/ONE/MANY/EXACT"
     ]
   },
   {
@@ -5213,10 +7986,31 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "{ BEFORE | AFTER | INSTEAD OF } INSERT ON <table>",
+        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER | INSTEAD OF } INSERT ON <table> ...",
         "description": "Trigger event: the trigger runs for each `INSERT` on the table.",
         "when": [
           "TRIGGER ... INSERT"
+        ]
+      },
+      {
+        "syntax": "PARTITION <range> INSERT { ON | OFF }",
+        "description": "Says whether new rows may go into the partition.",
+        "when": [
+          "PARTITION ... INSERT"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> INSERT ON <objects> ...",
+        "description": "Records the inserting of rows.",
+        "when": [
+          "AUDITING ... INSERT"
+        ]
+      },
+      {
+        "syntax": ":<table variable>.INSERT((<values>)[, <index>])",
+        "description": "Adds a row, or the rows of another table variable, to the table variable: at the index or at the end.",
+        "when": [
+          ". INSERT ()"
         ]
       }
     ]
@@ -5235,6 +8029,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Runs the trigger in place of the change on a view.",
     "syntax": [
       "CREATE TRIGGER <name> INSTEAD OF { INSERT | UPDATE | DELETE } ON <view> ..."
+    ],
+    "when": [
+      "INSTEAD OF"
     ]
   },
   {
@@ -5275,8 +8072,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Returns the distinct rows that both queries have in common.",
-    "syntax": [
-      "<query> INTERSECT [DISTINCT] <query>"
+    "forms": [
+      {
+        "syntax": "<query> INTERSECT [DISTINCT] <query>",
+        "description": "Returns the distinct rows that both queries have in common.",
+        "when": [
+          "INTERSECT"
+        ]
+      },
+      {
+        "syntax": "<multiset> INTERSECT [ALL] <multiset>",
+        "description": "Elements that both multisets have; without `ALL`, each element is there once.",
+        "region": "graph-body",
+        "when": [
+          "INTERSECT"
+        ]
+      }
     ]
   },
   {
@@ -5305,7 +8116,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "SELECT ... INTO",
           "!INSERT/MERGE INTO",
-          "!FETCH <name> INTO"
+          "!FETCH <name> INTO",
+          "!EXPORT ... INTO",
+          "!STATISTICS INTO",
+          "!EXEC/IMMEDIATE ... INTO",
+          "!IMPORT ... INTO"
         ]
       },
       {
@@ -5320,6 +8135,48 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Names the variables that receive the next row of the cursor.",
         "when": [
           "FETCH <name> INTO"
+        ]
+      },
+      {
+        "syntax": "{ EXEC | EXECUTE IMMEDIATE } '<statement>' INTO <variables>",
+        "description": "Variables that receive the result of the dynamic query.",
+        "when": [
+          "EXEC/IMMEDIATE ... INTO"
+        ]
+      },
+      {
+        "syntax": "IMPORT FROM CSV FILE '<path>' INTO <table>",
+        "description": "Table that receives the rows.",
+        "when": [
+          "IMPORT ... INTO"
+        ]
+      },
+      {
+        "syntax": "EXPORT <objects> AS <format> INTO '<path>'",
+        "description": "Folder or cloud storage that receives the files.",
+        "when": [
+          "EXPORT ... INTO"
+        ]
+      },
+      {
+        "syntax": "WITH SQL STATISTICS INTO <variable> DO <statement>",
+        "description": "Variable that receives the figures.",
+        "when": [
+          "STATISTICS INTO"
+        ]
+      },
+      {
+        "syntax": "INTO FILE '<file>'",
+        "description": "File that receives the output.",
+        "when": [
+          "INTO FILE"
+        ]
+      },
+      {
+        "syntax": "{ UPSERT | REPLACE } INTO <table> ...",
+        "description": "Table that receives the rows.",
+        "when": [
+          "UPSERT/REPLACE INTO"
         ]
       }
     ]
@@ -5336,8 +8193,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Index of a column table: by value (the default), by hash, or on each column alone.",
-    "syntax": [
-      "CREATE INVERTED { VALUE | HASH | INDIVIDUAL } INDEX <index> ON <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE INVERTED { VALUE | HASH | INDIVIDUAL } INDEX <index> ON <table> (<columns>)",
+        "description": "Index of a column table: by value (the default), by hash, or on each column alone.",
+        "when": [
+          "INVERTED VALUE/HASH/INDIVIDUAL INDEX"
+        ]
+      },
+      {
+        "syntax": "PRIMARY KEY INVERTED { VALUE | HASH | INDIVIDUAL } (<columns>)",
+        "description": "Index type of the key in a column table: values, hashes of the values, or one index for each column.",
+        "when": [
+          "KEY/UNIQUE INVERTED",
+          "INVERTED VALUE/HASH/INDIVIDUAL"
+        ]
+      }
     ]
   },
   {
@@ -5354,6 +8225,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "The routine has only the privileges of the user who calls it.",
     "syntax": [
       "SQL SECURITY INVOKER"
+    ],
+    "when": [
+      "SECURITY INVOKER"
     ]
   },
   {
@@ -5368,8 +8242,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Tests for NULL; unlike `=`, the test never gives unknown.",
-    "syntax": [
-      "<expression> IS [NOT] NULL"
+    "forms": [
+      {
+        "syntax": "<expression> IS [NOT] NULL",
+        "description": "Tests for NULL; unlike `=`, the test never gives unknown.",
+        "when": [
+          "IS NULL/NOT",
+          "!COMMENT ON ... IS"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON <object kind> <object> IS '<text>'",
+        "description": "Introduces the text of the comment.",
+        "when": [
+          "COMMENT ON ... IS"
+        ]
+      },
+      {
+        "syntax": "PARTITION <range> IS CURRENT",
+        "description": "Marks the partition with the current data.",
+        "when": [
+          "IS CURRENT"
+        ]
+      }
     ]
   },
   {
@@ -5386,6 +8281,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Scheduler job: runs a procedure at the times of a cron expression.",
     "syntax": [
       "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
+    ],
+    "when": [
+      "SCHEDULER JOB"
     ]
   },
   {
@@ -5400,8 +8298,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Combines the rows of two tables that meet the condition. Without a kind in front, it is an inner join.",
-    "syntax": [
-      "<table> [INNER | { LEFT | RIGHT | FULL } [OUTER]] JOIN <table> ON <condition>"
+    "forms": [
+      {
+        "syntax": "<table> [INNER | { LEFT | RIGHT | FULL } [OUTER]] JOIN <table> ON <condition>",
+        "description": "Combines the rows of two tables that meet the condition. Without a kind in front, it is an inner join.",
+        "when": [
+          "!CROSS JOIN",
+          "!CASE JOIN",
+          "!COLUMN JOIN",
+          "!ASSOCIATIONS ( ... JOIN"
+        ]
+      },
+      {
+        "syntax": "<table> CROSS JOIN <table>",
+        "description": "Combines every row of one table with every row of the other.",
+        "when": [
+          "CROSS JOIN"
+        ]
+      },
+      {
+        "syntax": "<table> LEFT OUTER MANY TO ONE CASE JOIN WHEN <condition> THEN RETURN (<columns>) FROM <table> ON <condition> [...] END AS <alias>",
+        "description": "Joins each row with the table of the first branch whose condition is true.",
+        "when": [
+          "CASE JOIN"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition>)",
+        "description": "Defines an association of the view, a join that queries use by its name.",
+        "when": [
+          "ASSOCIATIONS ( ... JOIN"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR COLUMN JOIN DATA STATISTICS",
+        "description": "Statistics that the database keeps for joins of column tables.",
+        "when": [
+          "COLUMN JOIN"
+        ]
+      }
     ]
   },
   {
@@ -5561,8 +8496,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Identity provider whose JSON Web Tokens the database accepts for logon.",
-    "syntax": [
-      "CREATE JWT PROVIDER <name> WITH ISSUER '<issuer>' CLAIM '<claim>' AS EXTERNAL IDENTITY"
+    "forms": [
+      {
+        "syntax": "{ CREATE | ALTER | DROP } JWT PROVIDER <name> ...",
+        "description": "Identity provider whose JSON Web Tokens the database accepts for logon.",
+        "when": [
+          "CREATE/ALTER/DROP/ON JWT PROVIDER"
+        ]
+      },
+      {
+        "syntax": "CREATE USER <user> WITH IDENTITY '<external name>' FOR JWT PROVIDER <provider>",
+        "description": "The user logs on with a JSON Web Token.",
+        "when": [
+          "FOR JWT",
+          "ENABLE/DISABLE JWT"
+        ]
+      }
     ]
   },
   {
@@ -5579,6 +8528,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Profiler that samples where the server spends its time.",
     "syntax": [
       "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER"
+    ],
+    "when": [
+      "CLEAR/SAVE/STOP/START KERNEL PROFILER"
     ]
   },
   {
@@ -5593,8 +8545,65 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Part of `PRIMARY KEY`, `FOREIGN KEY` and the statements for encryption keys.",
-    "syntax": [
-      "PRIMARY KEY (<columns>)"
+    "forms": [
+      {
+        "syntax": "PRIMARY KEY (<columns>)",
+        "description": "Part of `PRIMARY KEY`, `FOREIGN KEY` and the statements for encryption keys.",
+        "when": [
+          "PRIMARY KEY"
+        ]
+      },
+      {
+        "syntax": "FOREIGN KEY (<columns>) REFERENCES <table> [(<columns>)]",
+        "description": "Columns whose values must exist in the other table.",
+        "when": [
+          "FOREIGN KEY"
+        ]
+      },
+      {
+        "syntax": "SERIES KEY (<columns>)",
+        "description": "Columns that tell one series from the others.",
+        "when": [
+          "SERIES KEY"
+        ]
+      },
+      {
+        "syntax": "KEY COLUMN <column>",
+        "description": "Column that identifies a vertex or an edge of the graph.",
+        "when": [
+          "KEY COLUMN"
+        ]
+      },
+      {
+        "syntax": "CLIENTSIDE ENCRYPTION COLUMN KEY <name>",
+        "description": "Key that encrypts the values of a column on the client.",
+        "when": [
+          "COLUMN KEY"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM <kind> ENCRYPTION CREATE NEW [ROOT] KEY ...",
+        "description": "Key of the encryption that is replaced.",
+        "when": [
+          "NEW KEY",
+          "ROOT KEY",
+          "KEY MANAGEMENT"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> TABLE (<columns>) SEARCH KEY (<columns>)",
+        "description": "Columns by which `SEARCH` finds a row of the table variable fast.",
+        "when": [
+          "SEARCH KEY"
+        ]
+      },
+      {
+        "syntax": "PUBLIC KEY <name>",
+        "description": "Public key for a certificate store.",
+        "when": [
+          "PUBLIC KEY"
+        ]
+      }
     ]
   },
   {
@@ -5611,6 +8620,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Public and private key of a user for client-side encryption.",
     "syntax": [
       "CREATE CLIENTSIDE ENCRYPTION KEYPAIR <name>"
+    ],
+    "when": [
+      "ENCRYPTION KEYPAIR",
+      "WITH KEYPAIR"
     ]
   },
   {
@@ -5627,6 +8640,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Spatial clustering into a fixed number of clusters around their centers.",
     "syntax": [
       "USING KMEANS CLUSTERS <n>"
+    ],
+    "when": [
+      "USING KMEANS CLUSTERS"
     ]
   },
   {
@@ -5643,6 +8659,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Names the kind of vertices or edges that a table of a graph workspace holds.",
     "syntax": [
       "LABEL '<label>'"
+    ],
+    "when": [
+      "LABEL <string>"
     ]
   },
   {
@@ -5657,8 +8676,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Language a routine is written in, or the text language of a full-text index.",
-    "syntax": [
-      "LANGUAGE { SQLSCRIPT | R | GRAPH }"
+    "forms": [
+      {
+        "syntax": "LANGUAGE { SQLSCRIPT | R | GRAPH }",
+        "description": "Language a routine is written in, or the text language of a full-text index.",
+        "when": [
+          "LANGUAGE SQLSCRIPT/R/RLANG/GRAPH/LLANG/AFLLANG/SQL"
+        ]
+      },
+      {
+        "syntax": "LANGUAGE DETECTION ('<language>'[, ...])",
+        "description": "Languages among which the full-text index chooses.",
+        "when": [
+          "LANGUAGE DETECTION"
+        ]
+      },
+      {
+        "syntax": "LANGUAGE { COLUMN <column> | '<language>' }",
+        "description": "Language of the texts, or the column that holds it.",
+        "when": [
+          "LANGUAGE COLUMN",
+          "LANGUAGE <string>"
+        ]
+      }
     ]
   },
   {
@@ -5674,6 +8714,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ],
     "description": "Puts NULL values after all others.",
     "syntax": [
+      "NULLS LAST"
+    ],
+    "when": [
       "NULLS LAST"
     ]
   },
@@ -5702,8 +8745,30 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Directory server that the database uses to authenticate or authorize users.",
-    "syntax": [
-      "CREATE LDAP PROVIDER <name> ..."
+    "forms": [
+      {
+        "syntax": "{ CREATE | ALTER | DROP } LDAP PROVIDER <name> ...",
+        "description": "Directory server that the database uses to authenticate or authorize users.",
+        "when": [
+          "CREATE/ALTER/DROP LDAP PROVIDER",
+          "VALIDATE LDAP PROVIDER",
+          "LDAP PROVIDER"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } ROLE <role> ... LDAP GROUP '<name>'",
+        "description": "Group of the directory server whose members get the role.",
+        "when": [
+          "LDAP GROUP"
+        ]
+      },
+      {
+        "syntax": "{ ENABLE | DISABLE } USER CREATION FOR LDAP",
+        "description": "Says whether the provider may create users at their first logon.",
+        "when": [
+          "FOR LDAP"
+        ]
+      }
     ]
   },
   {
@@ -5720,6 +8785,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Trims only at the start of the string.",
     "syntax": [
       "TRIM(LEADING '<character>' FROM <string>)"
+    ],
+    "when": [
+      "( LEADING"
     ]
   },
   {
@@ -5735,6 +8803,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ],
     "description": "Allows a hierarchy node several parents only if it has no children of its own.",
     "syntax": [
+      "MULTIPARENT LEAVES"
+    ],
+    "when": [
       "MULTIPARENT LEAVES"
     ]
   },
@@ -5768,6 +8839,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Columns of a leveled source that form the levels of the hierarchy.",
     "syntax": [
       "LEVELS (<columns>)"
+    ],
+    "when": [
+      "LEVELS ("
     ]
   },
   {
@@ -5781,8 +8855,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "SQLScript library: variables, procedures and functions in one object, used through `USING ... AS` and `<alias>:<member>`.",
-    "syntax": [
-      "CREATE LIBRARY <name> LANGUAGE SQLSCRIPT AS BEGIN <members> END"
+    "forms": [
+      {
+        "syntax": "CREATE LIBRARY <name> LANGUAGE SQLSCRIPT AS BEGIN <members> END",
+        "description": "SQLScript library: variables, procedures and functions in one object, used through `USING ... AS` and `<alias>:<member>`.",
+        "when": [
+          "CREATE/REPLACE LIBRARY",
+          "^ LIBRARY <name>"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } LIBRARY <name> ...",
+        "description": "Library to change or drop.",
+        "when": [
+          "ALTER/DROP LIBRARY"
+        ]
+      }
     ]
   },
   {
@@ -5797,8 +8885,31 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Matches a string pattern: `%` stands for any number of characters, `_` for exactly one. In DDL, `LIKE` copies the definition of another table.",
-    "syntax": [
-      "<string> [NOT] LIKE <pattern> [ESCAPE <character>]"
+    "forms": [
+      {
+        "syntax": "<string> [NOT] LIKE <pattern> [ESCAPE <character>]",
+        "description": "Matches a string pattern: `%` stands for any number of characters, `_` for exactly one. In DDL, `LIKE` copies the definition of another table.",
+        "when": [
+          "!TABLE <name> LIKE",
+          "!ROW LIKE",
+          "!TABLE LIKE",
+          "!TABLE GROUP ... LIKE"
+        ]
+      },
+      {
+        "syntax": "CREATE TABLE <table> LIKE <table> [WITH [NO] DATA]",
+        "description": "Copies the columns and constraints of another table.",
+        "when": [
+          "TABLE <name> LIKE"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> { ROW | TABLE } LIKE <table>",
+        "description": "Gives the variable the columns of another table or cursor.",
+        "when": [
+          "ROW/TABLE LIKE"
+        ]
+      }
     ]
   },
   {
@@ -5861,6 +8972,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Search that also finds other forms of the same word.",
     "syntax": [
       "CONTAINS(<columns>, '<search string>', LINGUISTIC)"
+    ],
+    "when": [
+      "CONTAINS ( ... LINGUISTIC"
     ]
   },
   {
@@ -5875,8 +8989,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Loads a column table into memory ahead of its first use.",
-    "syntax": [
-      "LOAD <table> { DELTA | ALL | (<columns>) }"
+    "forms": [
+      {
+        "syntax": "LOAD <table> { DELTA | ALL | (<columns>) }",
+        "description": "Loads a column table into memory ahead of its first use.",
+        "when": [
+          "^ LOAD"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY(... LOAD { BULK | INCREMENTAL })",
+        "description": "Says whether the hierarchy is built at once or as it is read.",
+        "when": [
+          "LOAD BULK/INCREMENTAL",
+          "HIERARCHY_SPANTREE/HIERARCHY ( ... LOAD"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM LOAD PERFTRACE FILE '<file>' ...",
+        "description": "Makes a performance trace readable.",
+        "when": [
+          "SYSTEM LOAD"
+        ]
+      }
     ]
   },
   {
@@ -5893,6 +9028,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says whether data is loaded into memory by page, as needed, or by whole column.",
     "syntax": [
       "{ PAGE | COLUMN | DEFAULT } LOADABLE"
+    ],
+    "when": [
+      "DEFAULT/COLUMN/PAGE LOADABLE"
     ]
   },
   {
@@ -5907,8 +9045,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Large object: a `BLOB`, `CLOB` or `NCLOB` value.",
-    "syntax": [
-      "ALTER SYSTEM RECLAIM LOB SPACE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM RECLAIM LOB SPACE",
+        "description": "Large object: a `BLOB`, `CLOB` or `NCLOB` value.",
+        "when": [
+          "RECLAIM LOB",
+          "SPACE LOB"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> LOB REORGANIZE [(<columns>)]",
+        "description": "Moves large objects to the storage that fits their size and the memory threshold.",
+        "when": [
+          "LOB REORGANIZE"
+        ]
+      }
     ]
   },
   {
@@ -5923,8 +9075,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "`LOCAL TEMPORARY` table: its definition and rows exist only in the session that made it, and its name starts with `#`.",
-    "syntax": [
-      "CREATE LOCAL TEMPORARY [COLUMN | ROW] TABLE #<table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE LOCAL TEMPORARY [COLUMN | ROW] TABLE #<table> (<columns>)",
+        "description": "`LOCAL TEMPORARY` table: its definition and rows exist only in the session that made it, and its name starts with `#`.",
+        "when": [
+          "LOCAL TEMPORARY"
+        ]
+      },
+      {
+        "syntax": "ENCRYPTION CONFIGURATION CONTROLLED BY LOCAL { DATABASE | DATABASES }",
+        "description": "Lets each tenant database control its encryption settings.",
+        "when": [
+          "BY LOCAL"
+        ]
+      }
     ]
   },
   {
@@ -5939,8 +9104,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Host and port of the service to use.",
-    "syntax": [
-      "AT LOCATION '<host>:<port>'"
+    "forms": [
+      {
+        "syntax": "AT LOCATION '<host>:<port>'",
+        "description": "Host and port of the service to use.",
+        "when": [
+          "AT LOCATION <string>",
+          "AT LOCATION ("
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER TABLE PLACEMENT (...) SET (LOCATION => '<location>')",
+        "description": "Location of the tables and partitions that the rule names.",
+        "when": [
+          "LOCATION =>",
+          "UNSET ( LOCATION"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SOURCE <name> ADAPTER <adapter> AT LOCATION { DPSERVER | AGENT <agent> } CONFIGURATION '<properties>' ...",
+        "description": "Says where the adapter runs.",
+        "when": [
+          "AT LOCATION <name>",
+          "AT LOCATION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER TABLE PLACEMENT LOCATION <location> { SET (INCLUDE => '<hosts>', EXCLUDE => '<hosts>') | UNSET }",
+        "description": "Names a set of hosts for the placement rules.",
+        "when": [
+          "PLACEMENT LOCATION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM UPDATE ABSTRACT SQL PLAN SET LOCATION '<host>:<port>' TO '<host>:<port>'",
+        "description": "Moves stored SQL plans to another host.",
+        "when": [
+          "SET LOCATION"
+        ]
+      }
     ]
   },
   {
@@ -5968,6 +9170,35 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Frees space of redo log files that are no longer needed.",
         "when": [
           "RECLAIM LOG"
+        ]
+      },
+      {
+        "syntax": "ERROR LOG '<path>'",
+        "description": "File for the rows that the import could not load.",
+        "when": [
+          "ERROR LOG"
+        ]
+      },
+      {
+        "syntax": "RECOVER DATABASE ... CLEAR LOG",
+        "description": "Empties the log area; changes that are only there are lost.",
+        "when": [
+          "CLEAR LOG",
+          "USING LOG"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM LOG ENCRYPTION { ON | OFF | CREATE NEW KEY | ... }",
+        "description": "Encryption of the redo log.",
+        "when": [
+          "LOG ENCRYPTION"
+        ]
+      },
+      {
+        "syntax": "RECOVER DATABASE UNTIL LOG POSITION <position> AT VOLUME <n>",
+        "description": "Position in the log up to which the changes are applied.",
+        "when": [
+          "UNTIL LOG"
         ]
       }
     ]
@@ -6010,8 +9241,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Repeats statements until `BREAK` leaves the loop.",
-    "syntax": [
-      "LOOP <statements> END LOOP"
+    "forms": [
+      {
+        "syntax": "LOOP <statements> END LOOP",
+        "description": "Repeats statements until `BREAK` leaves the loop.",
+        "when": [
+          "!END LOOP"
+        ]
+      },
+      {
+        "syntax": "LOOP <statements> END LOOP",
+        "description": "Closes the `LOOP` block.",
+        "when": [
+          "END LOOP"
+        ]
+      }
     ]
   },
   {
@@ -6028,6 +9272,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Named aggregate expressions stored with a view and called with `EXPRESSION_MACRO`.",
     "syntax": [
       "WITH EXPRESSION MACROS (<expression> AS <name>[, ...])"
+    ],
+    "when": [
+      "EXPRESSION MACROS ("
     ]
   },
   {
@@ -6105,6 +9352,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Assigns sessions to a workload class by user, application or other properties.",
     "syntax": [
       "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> SET '<property>' = '<value>'"
+    ],
+    "when": [
+      "WORKLOAD MAPPING"
     ]
   },
   {
@@ -6119,8 +9369,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Replaces the values of a column with an expression for users without the `UNMASKED` privilege.",
-    "syntax": [
-      "WITH MASK (<column> USING <expression>)"
+    "forms": [
+      {
+        "syntax": "WITH MASK (<column> USING <expression>)",
+        "description": "Replaces the values of a column with an expression for users without the `UNMASKED` privilege.",
+        "when": [
+          "WITH MASK (",
+          "USER MASK ("
+        ]
+      },
+      {
+        "syntax": "STRUCTURED COLUMN MASK <name>",
+        "description": "Hides values of columns from users without the privilege.",
+        "when": [
+          "COLUMN MASK"
+        ]
+      },
+      {
+        "syntax": "ALTER VIEW <view> { ADD | ALTER | DROP } MASK (<column> USING <expression>)",
+        "description": "Changes the masked columns of the view or table.",
+        "when": [
+          "ADD/ALTER/DROP MASK"
+        ]
+      }
     ]
   },
   {
@@ -6135,8 +9406,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Branch of `MERGE` for source rows with a match in the target, or with `NOT` for those without.",
-    "syntax": [
-      "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }"
+    "forms": [
+      {
+        "syntax": "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }",
+        "description": "Branch of `MERGE` for source rows with a match in the target, or with `NOT` for those without.",
+        "when": [
+          "NOT/WHEN MATCHED AND/THEN"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY_COMPOSITE_ID(... WITH NOT MATCHED '<text>')",
+        "description": "Label of the row for the values without a node.",
+        "when": [
+          "WITH NOT MATCHED"
+        ]
+      }
     ]
   },
   {
@@ -6212,8 +9496,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Largest number of a sequence, or last point of a series.",
-    "syntax": [
-      "{ MAXVALUE <n> | NO MAXVALUE }"
+    "forms": [
+      {
+        "syntax": "{ MAXVALUE <n> | NO MAXVALUE }",
+        "description": "Largest number of a sequence, or last point of a series.",
+        "when": [
+          "!MAXVALUE <string>"
+        ]
+      },
+      {
+        "syntax": "SERIES (... MAXVALUE '<value>')",
+        "description": "Last value of the series.",
+        "when": [
+          "MAXVALUE <string>"
+        ]
+      }
     ]
   },
   {
@@ -6230,6 +9527,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Unit in which spatial distances or angles are given.",
     "syntax": [
       "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
+    ],
+    "when": [
+      "OF MEASURE"
     ]
   },
   {
@@ -6246,6 +9546,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Aggregates that a hierarchy function computes for each node.",
     "syntax": [
       "MEASURES (<aggregate> AS <name>[, ...])"
+    ],
+    "when": [
+      "MEASURES ("
     ]
   },
   {
@@ -6272,7 +9575,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "MERGE DELTA OF <table>",
         "description": "Moves the delta store of a column table into its main store.",
         "when": [
-          "MERGE DELTA"
+          "MERGE DELTA",
+          "MERGE HISTORY DELTA"
+        ]
+      },
+      {
+        "syntax": "CREATE COLUMN TABLE <table> (<columns>) AUTO MERGE",
+        "description": "Merges the delta store of a column table automatically; `NO AUTO MERGE` turns this off.",
+        "when": [
+          "AUTO MERGE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> MERGE PARTITIONS",
+        "description": "Turns a partitioned table into one without partitions.",
+        "when": [
+          "MERGE PARTITIONS"
         ]
       }
     ]
@@ -6320,6 +9638,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Number of points, including itself, that a point needs around it to be a core point of a DBSCAN cluster.",
     "syntax": [
       "USING DBSCAN EPS <distance> MINPTS <n>"
+    ],
+    "when": [
+      "MINPTS <number>",
+      "EPS * MINPTS"
     ]
   },
   {
@@ -6350,8 +9672,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Smallest number of a sequence, or first point of a series.",
-    "syntax": [
-      "{ MINVALUE <n> | NO MINVALUE }"
+    "forms": [
+      {
+        "syntax": "{ MINVALUE <n> | NO MINVALUE }",
+        "description": "Smallest number of a sequence, or first point of a series.",
+        "when": [
+          "!MINVALUE <string>"
+        ]
+      },
+      {
+        "syntax": "SERIES (... MINVALUE '<value>')",
+        "description": "First value of the series.",
+        "when": [
+          "MINVALUE <string>"
+        ]
+      }
     ]
   },
   {
@@ -6382,6 +9717,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Analytic model, created from an XML definition.",
     "syntax": [
       "CREATE ANALYTIC MODEL <name> USING '<definition>'"
+    ],
+    "when": [
+      "ANALYTIC MODEL"
     ]
   },
   {
@@ -6411,6 +9749,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Monitoring view whose counters start again from zero.",
     "syntax": [
       "ALTER SYSTEM RESET MONITORING VIEW <view>"
+    ],
+    "when": [
+      "RESET MONITORING VIEW"
     ]
   },
   {
@@ -6485,6 +9826,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Takes the next number of a sequence.",
     "syntax": [
       "<sequence>.NEXTVAL"
+    ],
+    "when": [
+      ". NEXTVAL"
     ]
   },
   {
@@ -8298,8 +11642,83 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Negates a condition. A negated unknown stays unknown.",
-    "syntax": [
-      "NOT <condition>"
+    "forms": [
+      {
+        "syntax": "NOT <condition>",
+        "description": "Negates a condition. A negated unknown stays unknown.",
+        "when": [
+          "!NOT NULL",
+          "!NOT IN/LIKE/BETWEEN/LIKE_REGEXPR/MEMBER",
+          "!NOT MATCHED",
+          "!NOT ENFORCED/VALIDATED",
+          "!NOT EXISTS",
+          "!NOT EQUIDISTANT/ALLOWED"
+        ]
+      },
+      {
+        "syntax": "<column> <type> NOT NULL",
+        "description": "The column or variable takes no NULL.",
+        "when": [
+          "!IS NOT NULL",
+          "NOT NULL"
+        ]
+      },
+      {
+        "syntax": "<expression> IS NOT NULL",
+        "description": "True for every value but NULL.",
+        "when": [
+          "IS NOT NULL"
+        ]
+      },
+      {
+        "syntax": "<expression> NOT { IN | BETWEEN | LIKE } ...",
+        "description": "True when the comparison is false.",
+        "when": [
+          "NOT IN/LIKE/BETWEEN/LIKE_REGEXPR/MEMBER"
+        ]
+      },
+      {
+        "syntax": "NOT EXISTS (<subquery>)",
+        "description": "True when the subquery returns no row.",
+        "when": [
+          "NOT EXISTS ("
+        ]
+      },
+      {
+        "syntax": "CREATE <object kind> <name> IF NOT EXISTS",
+        "description": "Reports no error when the object already exists.",
+        "when": [
+          "IF NOT EXISTS"
+        ]
+      },
+      {
+        "syntax": "WHEN NOT MATCHED THEN INSERT ...",
+        "description": "Branch of a `MERGE` for source rows without a matching target row.",
+        "when": [
+          "NOT MATCHED"
+        ]
+      },
+      {
+        "syntax": "[NOT] { ENFORCED | VALIDATED }",
+        "description": "The database does not check the constraint for new rows, or did not check the rows that exist.",
+        "when": [
+          "NOT ENFORCED/VALIDATED"
+        ]
+      },
+      {
+        "syntax": "SERIES (... { NOT EQUIDISTANT | MISSING ELEMENTS NOT ALLOWED } ...)",
+        "description": "The distance between the rows of a series varies, or no row may be missing.",
+        "when": [
+          "NOT EQUIDISTANT/ALLOWED"
+        ]
+      },
+      {
+        "syntax": "{ GROUPING SETS | HIERARCHY_DESCENDANTS_AGGREGATE } ... WITH NOT MATCHED ['<text>']",
+        "description": "Adds a row for the values that belong to no node or group.",
+        "when": [
+          "WITH NOT MATCHED"
+        ]
+      }
     ]
   },
   {
@@ -8314,8 +11733,25 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Fails at once when a lock is not free, instead of waiting for it.",
-    "syntax": [
-      "SELECT ... FOR UPDATE NOWAIT"
+    "forms": [
+      {
+        "syntax": "SELECT ... FOR UPDATE NOWAIT",
+        "description": "Fails at once when a lock is not free, instead of waiting for it.",
+        "when": [
+          "UPDATE NOWAIT",
+          "UPDATE OF ... NOWAIT",
+          "SHARE LOCK NOWAIT",
+          "SHARE LOCK OF ... NOWAIT"
+        ]
+      },
+      {
+        "syntax": "{ LOCK TABLE <table> IN EXCLUSIVE MODE | <statement> WITH } NOWAIT",
+        "description": "Reports an error at once when another transaction holds the lock.",
+        "when": [
+          "MODE/WITH NOWAIT",
+          "SET ... NOWAIT"
+        ]
+      }
     ]
   },
   {
@@ -8330,8 +11766,40 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Missing value. A comparison with NULL gives unknown, so test it with `IS NULL`.",
-    "syntax": [
-      "<expression> IS [NOT] NULL"
+    "forms": [
+      {
+        "syntax": "NULL",
+        "description": "Missing value: a comparison with it is neither true nor false.",
+        "when": [
+          "!IS NULL",
+          "!IS NOT NULL",
+          "!NOT NULL",
+          "!DELETE/UPDATE SET NULL"
+        ]
+      },
+      {
+        "syntax": "<expression> IS [NOT] NULL",
+        "description": "Tests for a missing value; `= NULL` is never true.",
+        "when": [
+          "IS NULL",
+          "IS NOT NULL"
+        ]
+      },
+      {
+        "syntax": "<column> <type> NOT NULL",
+        "description": "The column or variable takes no NULL.",
+        "when": [
+          "!IS NOT NULL",
+          "NOT NULL"
+        ]
+      },
+      {
+        "syntax": "ON { DELETE | UPDATE } SET NULL",
+        "description": "Sets the column of the dependent rows to NULL.",
+        "when": [
+          "DELETE/UPDATE SET NULL"
+        ]
+      }
     ]
   },
   {
@@ -8359,6 +11827,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Says whether the function takes NULL values into account or skips them.",
         "when": [
           "RESPECT/IGNORE NULLS"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY_LEVELED(... RETAIN NULLS { 'none' | 'not trailing' | 'all' })",
+        "description": "Says which NULL values of the level columns become nodes.",
+        "when": [
+          "RETAIN NULLS"
         ]
       }
     ]
@@ -8505,8 +11980,19 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Gives the condition that joined rows have to meet.",
         "when": [
           "JOIN .. ON",
-          "!COMMENT ON",
-          "!TRIGGER .. ON"
+          "JOIN .. JOIN .. ON .. ON",
+          "JOIN .. JOIN .. JOIN .. ON .. ON .. ON",
+          "JOIN .. JOIN .. ON .. JOIN .. ON .. ON",
+          "END <name> ON",
+          "END AS <name> ON",
+          "RETURN .. FROM .. ON",
+          "!TRIGGER .. ON",
+          "!STATISTICS .. ON",
+          "!AUDITING ... ON",
+          "!FOR SELECT ON",
+          "!MERGE ... CROSS JOIN <name> ON",
+          "!MERGE ... CROSS JOIN <name> <name> ON",
+          "!MERGE ... CROSS JOIN <name> AS <name> ON"
         ]
       },
       {
@@ -8514,14 +12000,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Gives the condition under which a source row matches a row of the target.",
         "when": [
           "MERGE ... USING .. ON",
-          "!JOIN .. ON"
+          "MERGE ... USING ... JOIN .. ON .. ON",
+          "MERGE ... USING .. JOIN .. JOIN .. ON .. ON .. ON",
+          "MERGE ... USING ... CROSS JOIN .. ON",
+          "!<name> JOIN .. ON",
+          "!() JOIN .. ON",
+          "!INNER/OUTER/LEFT/RIGHT/FULL/ONE JOIN .. ON",
+          "!JOIN .. JOIN .. ON .. ON"
         ]
       },
       {
         "syntax": "CREATE INDEX <index> ON <table> (<columns>)",
         "description": "Names the table and the columns of the index.",
         "when": [
-          "INDEX <name> ON"
+          "INDEX <name> ON",
+          "INDEX ON"
         ]
       },
       {
@@ -8550,7 +12043,126 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "COMMENT ON <object kind> <object> IS '<text>'",
         "description": "Names the object that the comment describes.",
         "when": [
-          "COMMENT ON"
+          "^ COMMENT ON"
+        ]
+      },
+      {
+        "syntax": "CREATE STATISTICS [<name>] ON <table> (<columns>) ...",
+        "description": "Table and columns that the statistics describe.",
+        "when": [
+          "STATISTICS .. ON"
+        ]
+      },
+      {
+        "syntax": "CREATE STRUCTURED { PRIVILEGE | FILTER } <name> FOR SELECT ON <view> ...",
+        "description": "View to which the condition belongs.",
+        "when": [
+          "FOR SELECT ON"
+        ]
+      },
+      {
+        "syntax": "{ PREPROCESS | INDEX | ONLY | ANALYSIS | MINING } { ON | OFF }",
+        "description": "Turns the option of the column or full-text index on.",
+        "when": [
+          "PREPROCESS/ANALYSIS/MINING ON",
+          "SEARCH ONLY/INDEX ON"
+        ]
+      },
+      {
+        "syntax": "<setting> { ON | OFF }",
+        "description": "Turns the setting on.",
+        "when": [
+          "ENCRYPTION/COLUMNS/CONSTRAINTS/DDL/MEMORY/SSL/DEFAULT/DEPENDENCY/CHECK/LOGGING ON",
+          "KEY UPDATE ON",
+          "PARTITION ... INSERT ON"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> <actions> ON <objects> ...",
+        "description": "Objects whose use is recorded.",
+        "when": [
+          "AUDITING ... ON"
+        ]
+      },
+      {
+        "syntax": "CREATE GLOBAL TEMPORARY TABLE <table> (<columns>) ON COMMIT { DELETE | PRESERVE } ROWS",
+        "description": "Says whether the rows of the session stay after a commit.",
+        "when": [
+          "ON COMMIT"
+        ]
+      },
+      {
+        "syntax": "PARTITIONING ON ANY COLUMNS { ON | OFF } FOR ...",
+        "description": "Allows partitions by columns outside the primary key.",
+        "when": [
+          "ON ANY"
+        ]
+      },
+      {
+        "syntax": "AS HEADER ONLY ON INVALID",
+        "description": "Keeps only the header of the routine when it becomes invalid.",
+        "when": [
+          "ON INVALID"
+        ]
+      },
+      {
+        "syntax": "JSON_VALUE(... { <value> | NULL | ERROR } ON { EMPTY | ERROR })",
+        "description": "Result when the path finds nothing or fails.",
+        "when": [
+          "ON EMPTY/ERROR"
+        ]
+      },
+      {
+        "syntax": "REFRESH STATISTICS ON <table>",
+        "description": "Table whose statistics are read again.",
+        "when": [
+          "REFRESH STATISTICS ON",
+          "REFRESH STATISTICS <name> ON"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { REMOVE | ENABLE | DISABLE } STATEMENT HINT ON PROCEDURE <procedure> ...",
+        "description": "Routine whose statement has the hint.",
+        "when": [
+          "HINT ON"
+        ]
+      },
+      {
+        "syntax": "ON { VISIT { VERTEX | EDGE } | EXIT VERTEX } (<parameters>) { <statements> }",
+        "description": "Code that runs at each vertex or edge of the traversal.",
+        "region": "graph-body",
+        "when": [
+          "ON"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> ...",
+        "description": "Virtual table whose changes are sent.",
+        "when": [
+          "SUBSCRIPTION <name> ON"
+        ]
+      },
+      {
+        "syntax": "CONSTRAINT <name> ON <table> FOREIGN KEY (<columns>) REFERENCES <table>",
+        "description": "Table that gets the constraint.",
+        "when": [
+          "CONSTRAINT <name> ON"
+        ]
+      },
+      {
+        "syntax": "REMOTE TABLE REPLICA <name> ON <virtual table>",
+        "description": "Virtual table that is copied.",
+        "when": [
+          "REPLICA <name> ON",
+          "LOADABLE ON",
+          "REPLICA ON"
+        ]
+      },
+      {
+        "syntax": "RESULT CACHE <name> ON VIEW <view> WITH RETENTION <minutes>",
+        "description": "View whose result is kept.",
+        "when": [
+          "^ RESULT CACHE <name> ON"
         ]
       }
     ]
@@ -8615,8 +12227,42 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "With `DDL ONLY`, a view serves only as a base for other definitions; users cannot query it.",
-    "syntax": [
-      "WITH [NO] DDL ONLY"
+    "forms": [
+      {
+        "syntax": "WITH [NO] DDL ONLY",
+        "description": "With `DDL ONLY`, a view serves only as a base for other definitions; users cannot query it.",
+        "when": [
+          "DDL ONLY"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH READ ONLY",
+        "description": "Refuses changes of the data through the view.",
+        "when": [
+          "READ ONLY"
+        ]
+      },
+      {
+        "syntax": "SEARCH ONLY { ON | OFF }",
+        "description": "Says whether the text itself is left out of the index or column, so that only search works.",
+        "when": [
+          "SEARCH ONLY"
+        ]
+      },
+      {
+        "syntax": "CREATE { PROCEDURE | FUNCTION } <name> ... AS HEADER ONLY",
+        "description": "Declares the routine without a body, so that other objects can refer to it.",
+        "when": [
+          "HEADER ONLY"
+        ]
+      },
+      {
+        "syntax": "{ CATALOG | STATISTICS } ONLY",
+        "description": "Exports or imports the definitions, or the statistics, without the data.",
+        "when": [
+          "CATALOG/STATISTICS ONLY"
+        ]
+      }
     ]
   },
   {
@@ -8694,8 +12340,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "True when at least one of the conditions is true. It binds weaker than `AND`.",
-    "syntax": [
-      "<condition> OR <condition>"
+    "forms": [
+      {
+        "syntax": "<condition> OR <condition>",
+        "description": "True when at least one of the conditions is true. It binds weaker than `AND`.",
+        "when": [
+          "!OR REPLACE",
+          "!MINUTES OR",
+          "!TRIGGER ... OR"
+        ]
+      },
+      {
+        "syntax": "CREATE OR REPLACE <object kind> <name> ...",
+        "description": "Creates the object or replaces the definition of an existing one.",
+        "when": [
+          "OR REPLACE"
+        ]
+      },
+      {
+        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER } { INSERT | UPDATE | DELETE }[ OR ...] ON <table> ...",
+        "description": "Runs the trigger for several kinds of changes.",
+        "when": [
+          "TRIGGER ... OR"
+        ]
+      },
+      {
+        "syntax": "SYNC FLUSH QUEUE EVERY <n> MINUTES OR AFTER <n> DOCUMENTS",
+        "description": "Updates a full-text index when the first of the two limits is reached.",
+        "when": [
+          "MINUTES OR"
+        ]
+      }
     ]
   },
   {
@@ -8710,8 +12385,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Sorts the result. Without it, the order of the rows is not defined.",
-    "syntax": [
-      "ORDER BY <expression> [ASC | DESC] [NULLS { FIRST | LAST }][, ...]"
+    "forms": [
+      {
+        "syntax": "ORDER BY <expression> [ASC | DESC] [NULLS { FIRST | LAST }][, ...]",
+        "description": "Sorts the result. Without it, the order of the rows is not defined.",
+        "when": [
+          "!SIBLING ORDER"
+        ]
+      },
+      {
+        "syntax": "SIBLING ORDER BY <columns>",
+        "description": "Order of the nodes with the same parent.",
+        "when": [
+          "SIBLING ORDER"
+        ]
+      }
     ]
   },
   {
@@ -8739,6 +12427,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Adds a column with the position of each element in its array.",
         "when": [
           "WITH ORDINALITY"
+        ]
+      },
+      {
+        "syntax": "<element> IN <container> WITH ORDINALITY AS <position>",
+        "description": "Counts the elements of the container, from 1.",
+        "region": "graph-body",
+        "when": [
+          "ORDINALITY"
         ]
       }
     ]
@@ -8789,6 +12485,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Optional word of a left, right or full join.",
     "syntax": [
       "{ LEFT | RIGHT | FULL } [OUTER] JOIN"
+    ],
+    "when": [
+      "LEFT/RIGHT/FULL OUTER"
     ]
   },
   {
@@ -8821,6 +12520,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says whether the inserted value or the generated one wins in an identity column.",
     "syntax": [
       "OVERRIDING { SYSTEM | USER } VALUE"
+    ],
+    "when": [
+      "OVERRIDING SYSTEM/USER"
     ]
   },
   {
@@ -8837,6 +12539,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Returns one extra result that lists the table each output of the `CALL` was written to.",
     "syntax": [
       "CALL <procedure>(...) WITH OVERVIEW"
+    ],
+    "when": [
+      "WITH OVERVIEW"
     ]
   },
   {
@@ -8853,6 +12558,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Virtual package: code that virtual functions and procedures run on a remote source.",
     "syntax": [
       "CREATE VIRTUAL PACKAGE <name> ..."
+    ],
+    "when": [
+      "VIRTUAL PACKAGE",
+      "() PACKAGE"
     ]
   },
   {
@@ -8868,6 +12577,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ],
     "description": "Loads data page by page instead of whole columns, which saves memory.",
     "syntax": [
+      "PAGE LOADABLE"
+    ],
+    "when": [
       "PAGE LOADABLE"
     ]
   },
@@ -8885,6 +12597,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Runs the independent statements of the block at the same time.",
     "syntax": [
       "BEGIN PARALLEL EXECUTION <statements> END"
+    ],
+    "when": [
+      "PARALLEL EXECUTION"
     ]
   },
   {
@@ -8948,8 +12663,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Introduces name-value pairs, such as the input parameters of a calculation view or the arguments of a scheduler job.",
-    "syntax": [
-      "FROM <view> WITH PARAMETERS ('PLACEHOLDER' = ('$$<param>$$', '<value>'))"
+    "forms": [
+      {
+        "syntax": "FROM <view> WITH PARAMETERS ('PLACEHOLDER' = ('$$<param>$$', '<value>'))",
+        "description": "Introduces name-value pairs, such as the input parameters of a calculation view or the arguments of a scheduler job.",
+        "when": [
+          "WITH PARAMETERS ("
+        ]
+      },
+      {
+        "syntax": "ALGORITHM '<algorithm>' PARAMETERS '<JSON>'",
+        "description": "Gives the options of the anonymization, for the view or for one column.",
+        "when": [
+          "PARAMETERS <string>"
+        ]
+      },
+      {
+        "syntax": "CREATE SCHEDULER JOB <name> ... PROCEDURE <procedure> PARAMETERS <param>=<value>[, ...]",
+        "description": "Arguments of the procedure that the job calls.",
+        "when": [
+          "PROCEDURE <name> PARAMETERS",
+          "ENABLE/DISABLE PARAMETERS"
+        ]
+      }
     ]
   },
   {
@@ -8970,7 +12706,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Splits the rows of a window function into groups. The function starts anew for each group.",
         "when": [
           "OVER ( PARTITION BY",
-          "AS ( PARTITION BY"
+          "AS ( PARTITION BY",
+          "( PARTITION BY"
         ]
       },
       {
@@ -8978,7 +12715,32 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Splits the data of the table into partitions.",
         "when": [
           "PARTITION BY HASH/RANGE/ROUNDROBIN",
-          "!( PARTITION BY"
+          "!( PARTITION BY",
+          "() PARTITION BY",
+          "TABLE ... PARTITION BY (",
+          "AUTO MERGE PARTITION BY"
+        ]
+      },
+      {
+        "syntax": "(PARTITION <low> <= VALUES < <high>, PARTITION OTHERS)",
+        "description": "Range of values, or all other values, that go into this partition.",
+        "when": [
+          "( PARTITION",
+          ", PARTITION"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> { ADD | ALTER | DROP | MOVE } PARTITION <partition> ...",
+        "description": "Partition to add, change, drop or move.",
+        "when": [
+          "ADD/ALTER/DROP/MOVE/TRUNCATE PARTITION"
+        ]
+      },
+      {
+        "syntax": "<table> PARTITION (<partition IDs>)",
+        "description": "Reads or changes only these partitions.",
+        "when": [
+          "<name> PARTITION ("
         ]
       }
     ]
@@ -9010,8 +12772,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Place of a column's value in the JSON or XML source.",
-    "syntax": [
-      "<name> <type> PATH '<path>'"
+    "forms": [
+      {
+        "syntax": "<name> <type> PATH '<path>'",
+        "description": "Place of a column's value in the JSON or XML source.",
+        "when": [
+          "PATH <string>"
+        ]
+      },
+      {
+        "syntax": "RECOVER ... USING { CATALOG | DATA | LOG } PATH ('<path>')",
+        "description": "Folder with the backup files.",
+        "when": [
+          "CATALOG/DATA/LOG PATH"
+        ]
+      }
     ]
   },
   {
@@ -9028,6 +12803,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Performance trace of the server.",
     "syntax": [
       "ALTER SYSTEM { START | STOP } PERFTRACE"
+    ],
+    "when": [
+      "START/STOP/SAVE/LOAD PERFTRACE"
     ]
   },
   {
@@ -9044,6 +12822,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Columns that hold the point in time or the validity of a row in series and temporal tables.",
     "syntax": [
       "PERIOD FOR { SERIES | SYSTEM_TIME | APPLICATION_TIME } (<columns>)"
+    ],
+    "when": [
+      "PERIOD FOR"
     ]
   },
   {
@@ -9058,8 +12839,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Part of a full-text index that speeds up searches for phrases.",
-    "syntax": [
-      "PHRASE INDEX RATIO <ratio>"
+    "forms": [
+      {
+        "syntax": "PHRASE INDEX RATIO <ratio>",
+        "description": "Part of a full-text index that speeds up searches for phrases.",
+        "when": [
+          "PHRASE INDEX"
+        ]
+      },
+      {
+        "syntax": "PHRASE CHECK FACTOR <0.0 to 1.0>",
+        "description": "Factor for the score of texts that have the search words in another order.",
+        "when": [
+          "PHRASE CHECK"
+        ]
+      }
     ]
   },
   {
@@ -9075,6 +12869,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ],
     "description": "Series that is equidistant within sections, while the step may differ from one section to the next.",
     "syntax": [
+      "EQUIDISTANT PIECEWISE"
+    ],
+    "when": [
       "EQUIDISTANT PIECEWISE"
     ]
   },
@@ -9092,6 +12889,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Rules for which hosts tables are placed on.",
     "syntax": [
       "ALTER SYSTEM ALTER TABLE PLACEMENT (...) SET (LOCATION => '<location>')"
+    ],
+    "when": [
+      "TABLE PLACEMENT"
     ]
   },
   {
@@ -9115,10 +12915,32 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-        "description": "The plan cache keeps compiled SQL statements for reuse.",
+        "syntax": "SQL PLAN CACHE",
+        "description": "Keeps compiled SQL statements for reuse.",
         "when": [
-          "PLAN CACHE"
+          "PLAN CACHE",
+          "SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER",
+        "description": "Measures the running time of SQLScript code.",
+        "when": [
+          "PLAN PROFILER"
+        ]
+      },
+      {
+        "syntax": "ABSTRACT SQL PLAN",
+        "description": "Stored SQL plan that the optimizer can be made to use again.",
+        "when": [
+          "ABSTRACT SQL PLAN"
+        ]
+      },
+      {
+        "syntax": "EXPLAIN RECOMPILED PLAN FOR <statement>",
+        "description": "Shows the plan of a statement that is compiled again.",
+        "when": [
+          "RECOMPILED PLAN"
         ]
       }
     ]
@@ -9173,6 +12995,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Audit policy: the actions, users and objects that are written to the audit trail.",
     "syntax": [
       "CREATE AUDIT POLICY <name> AUDITING { SUCCESSFUL | UNSUCCESSFUL | ALL } <actions> LEVEL <level>"
+    ],
+    "when": [
+      "CREATE AUDIT POLICY",
+      "AUDIT POLICY"
     ]
   },
   {
@@ -9189,6 +13015,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Ends the pragmas of the last `@PushScope(...)`.",
     "syntax": [
       "@PopScope()"
+    ],
+    "when": [
+      "POPSCOPE ("
     ]
   },
   {
@@ -9266,6 +13095,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Installs a spatial reference system that comes with SAP HANA.",
     "syntax": [
       "CREATE PREDEFINED SPATIAL REFERENCE SYSTEM IDENTIFIED BY <srid>"
+    ],
+    "when": [
+      "PREDEFINED SPATIAL"
     ]
   },
   {
@@ -9343,6 +13175,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "`ON` skips the linguistic analysis of a full-text index, so linguistic search is not possible.",
     "syntax": [
       "FAST PREPROCESS { ON | OFF }"
+    ],
+    "when": [
+      "FAST PREPROCESS ON/OFF"
     ]
   },
   {
@@ -9374,6 +13209,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Columns that identify each row: unique and never NULL.",
     "syntax": [
       "PRIMARY KEY (<columns>)"
+    ],
+    "when": [
+      "PRIMARY KEY"
     ]
   },
   {
@@ -9401,8 +13239,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Rank of an object. For `UNLOAD PRIORITY`, 0 never unloads the table and 9 unloads it first.",
-    "syntax": [
-      "UNLOAD PRIORITY <0 to 9>"
+    "forms": [
+      {
+        "syntax": "UNLOAD PRIORITY <0 to 9>",
+        "description": "Rank of an object. For `UNLOAD PRIORITY`, 0 never unloads the table and 9 unloads it first.",
+        "when": [
+          "UNLOAD PRIORITY"
+        ]
+      },
+      {
+        "syntax": "CREATE X509 PROVIDER <name> WITH ISSUER '<issuer>' ... PRIORITY <n>",
+        "description": "Order in which the providers are tried.",
+        "when": [
+          "PROVIDER ... PRIORITY"
+        ]
+      }
     ]
   },
   {
@@ -9419,6 +13270,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Library member that only the library itself can use.",
     "syntax": [
       "PRIVATE { VARIABLE | FUNCTION | PROCEDURE } ..."
+    ],
+    "when": [
+      "PRIVATE VARIABLE/FUNCTION/PROCEDURE"
     ]
   },
   {
@@ -9433,8 +13287,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Structured privilege: limits which rows of a view a user sees.",
-    "syntax": [
-      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
+    "forms": [
+      {
+        "syntax": "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>",
+        "description": "Structured privilege: limits which rows of a view a user sees.",
+        "when": [
+          "CREATE/REPLACE STRUCTURED PRIVILEGE",
+          "^ STRUCTURED PRIVILEGE"
+        ]
+      },
+      {
+        "syntax": "WITH STRUCTURED PRIVILEGE CHECK",
+        "description": "Rows of the view are filtered by the structured privileges of the user.",
+        "when": [
+          "PRIVILEGE CHECK"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> { GRANT | REVOKE } PRIVILEGE ...",
+        "description": "Records the granting and revoking of privileges.",
+        "when": [
+          "GRANT/REVOKE PRIVILEGE",
+          "!STRUCTURED PRIVILEGE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } STRUCTURED PRIVILEGE <name> ...",
+        "description": "Structured privilege to change or drop.",
+        "when": [
+          "ALTER/DROP STRUCTURED PRIVILEGE"
+        ]
+      },
+      {
+        "syntax": "GRANT STRUCTURED PRIVILEGE <privilege> TO <grantee>",
+        "description": "Structured privilege that the grantee gets.",
+        "when": [
+          "GRANT/REVOKE STRUCTURED PRIVILEGE",
+          "GRANT/REVOKE ... , STRUCTURED PRIVILEGE"
+        ]
+      }
     ]
   },
   {
@@ -9449,8 +13340,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Routine that is run with `CALL` and returns data through `OUT` parameters or result sets.",
-    "syntax": [
-      "CREATE PROCEDURE <name>(<parameters>)\n  [LANGUAGE SQLSCRIPT]\n  [SQL SECURITY { DEFINER | INVOKER }]\n  [READS SQL DATA]\nAS BEGIN <statements> END"
+    "forms": [
+      {
+        "syntax": "CREATE PROCEDURE <name>(<parameters>)\n  [LANGUAGE SQLSCRIPT]\n  [SQL SECURITY { DEFINER | INVOKER }]\n  [READS SQL DATA]\nAS BEGIN <statements> END",
+        "description": "Routine that is run with `CALL` and returns data through `OUT` parameters or result sets.",
+        "when": [
+          "CREATE/REPLACE PROCEDURE",
+          "^ PROCEDURE <name>",
+          "^ PROCEDURE"
+        ]
+      },
+      {
+        "syntax": "{ PUBLIC | PRIVATE } PROCEDURE <name>(<parameters>) AS BEGIN <statements> END",
+        "description": "Procedure that belongs to a library.",
+        "when": [
+          "PUBLIC/PRIVATE PROCEDURE"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL PROCEDURE <name>(<parameters>) ... AT <remote source>",
+        "description": "Procedure that runs in a remote source.",
+        "when": [
+          "VIRTUAL PROCEDURE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } PROCEDURE <name> ...",
+        "description": "Procedure to change or drop.",
+        "when": [
+          "ALTER/DROP PROCEDURE",
+          "ON PROCEDURE"
+        ]
+      },
+      {
+        "syntax": "CREATE SCHEDULER JOB <name> CRON '<cron>' [ENABLE] PROCEDURE <procedure>",
+        "description": "Procedure that the job calls.",
+        "when": [
+          "JOB ... PROCEDURE"
+        ]
+      }
     ]
   },
   {
@@ -9467,6 +13395,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Named set of options, such as what goes into a runtime dump.",
     "syntax": [
       "ALTER SYSTEM CREATE RUNTIMEDUMP PROFILE '<profile>'"
+    ],
+    "when": [
+      "RUNTIMEDUMP PROFILE <string>"
     ]
   },
   {
@@ -9512,6 +13443,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "View that only selects and renames columns of one table and can be written to.",
     "syntax": [
       "CREATE PROJECTION VIEW <name> AS SELECT <columns> FROM <table>"
+    ],
+    "when": [
+      "PROJECTION VIEW"
     ]
   },
   {
@@ -9538,8 +13472,42 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Trusted source of user identities.",
-    "syntax": [
-      "CREATE { JWT | LDAP | SAML | X509 } PROVIDER <name> ..."
+    "forms": [
+      {
+        "syntax": "{ CREATE | ALTER | DROP } { JWT | LDAP | SAML | X509 } PROVIDER <name> ...",
+        "description": "Trusted source of user identities.",
+        "when": [
+          "CREATE/ALTER/DROP/VALIDATE/ON JWT/LDAP/SAML/X509 PROVIDER"
+        ]
+      },
+      {
+        "syntax": "{ CONDITION | COLUMN } PROVIDER <procedure>",
+        "description": "Procedure that returns the filter condition or the columns of the structured privilege or mask.",
+        "when": [
+          "CONDITION/COLUMN PROVIDER"
+        ]
+      },
+      {
+        "syntax": "CREATE LDAP PROVIDER <name> ... { ENABLE | DISABLE } PROVIDER",
+        "description": "Says whether users can log on through the provider.",
+        "when": [
+          "ENABLE/DISABLE PROVIDER"
+        ]
+      },
+      {
+        "syntax": "FOR { SAML | JWT | X509 | LDAP } PROVIDER <provider>",
+        "description": "Identity provider that vouches for the user.",
+        "when": [
+          "JWT/LDAP/SAML/X509 PROVIDER"
+        ]
+      },
+      {
+        "syntax": "ALTER PSE <store> { ADD | DROP } PROVIDER <provider>",
+        "description": "Provider whose keys and certificates the store holds.",
+        "when": [
+          "DROP/ADD PROVIDER"
+        ]
+      }
     ]
   },
   {
@@ -9567,8 +13535,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Certificate collection for authentication and secure connections.",
-    "syntax": [
-      "CREATE PSE <name>"
+    "forms": [
+      {
+        "syntax": "CREATE PSE <name>",
+        "description": "Certificate collection for authentication and secure connections.",
+        "when": [
+          "CREATE PSE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP | SET } PSE <name> ...",
+        "description": "Certificate store to change, drop or give a purpose.",
+        "when": [
+          "ALTER/DROP/SET PSE",
+          "PSE <name>"
+        ]
+      },
+      {
+        "syntax": "GRANT { REFERENCES | USAGE | ALTER | DROP } ON PSE <store> TO <grantee>",
+        "description": "Certificate store for which the privilege counts.",
+        "when": [
+          "ON PSE"
+        ]
+      },
+      {
+        "syntax": "CREATE CREDENTIAL ... TYPE 'X509' PSE <store>",
+        "description": "Certificate store with the client certificate.",
+        "when": [
+          "TYPE <string> PSE"
+        ]
+      }
     ]
   },
   {
@@ -9583,8 +13579,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Library member that callers can use. Also the role every user has, and the schema-independent kind of synonym.",
-    "syntax": [
-      "PUBLIC { VARIABLE | FUNCTION | PROCEDURE } ..."
+    "forms": [
+      {
+        "syntax": "PUBLIC { VARIABLE | FUNCTION | PROCEDURE } ...",
+        "description": "Library member that callers can use. Also the role every user has, and the schema-independent kind of synonym.",
+        "when": [
+          "PUBLIC VARIABLE/FUNCTION/PROCEDURE"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | DROP } PUBLIC SYNONYM <name> ...",
+        "description": "Synonym that every schema sees.",
+        "when": [
+          "PUBLIC SYNONYM"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | DROP | ALTER PSE <store> ADD } PUBLIC KEY <name>",
+        "description": "Public key for a certificate store.",
+        "when": [
+          "PUBLIC KEY"
+        ]
+      }
     ]
   },
   {
@@ -9614,6 +13630,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Applies the given pragmas to every statement and declaration up to the matching `@PopScope()`.",
     "syntax": [
       "@PushScope(<pragma>[, <pragma> ...])"
+    ],
+    "when": [
+      "PUSHSCOPE ("
     ]
   },
   {
@@ -9628,8 +13647,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Assigns rows to partitions by ranges of values.",
-    "syntax": [
-      "PARTITION BY RANGE (<column>) (PARTITION <low> <= VALUES < <high>[, ...])"
+    "forms": [
+      {
+        "syntax": "PARTITION BY RANGE (<column>) (PARTITION <low> <= VALUES < <high>[, ...])",
+        "description": "Assigns rows to partitions by ranges of values.",
+        "when": [
+          "BY RANGE",
+          "() , RANGE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> SET DYNAMIC RANGE CHECK INTERVAL <seconds>",
+        "description": "Time between two checks whether a dynamic partition is full.",
+        "when": [
+          "DYNAMIC RANGE"
+        ]
+      },
+      {
+        "syntax": "CREATE BLOCK RANGE INDEX <index> ON <collection> (<path>)",
+        "description": "Index that stores the lowest and highest value of each block of a collection.",
+        "when": [
+          "BLOCK RANGE"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> { ADD | ALTER | DROP | MOVE } PARTITION RANGE (<column>) (PARTITION ...)",
+        "description": "Names the partitions by their level and range.",
+        "when": [
+          "PARTITION/MOVE RANGE"
+        ]
+      }
     ]
   },
   {
@@ -9661,6 +13708,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Size of the phrase index as a share of the full-text index.",
     "syntax": [
       "PHRASE INDEX RATIO <ratio>"
+    ],
+    "when": [
+      "INDEX RATIO"
     ]
   },
   {
@@ -9685,8 +13735,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Reads data, as in `AUDIT READ` or the isolation level `READ COMMITTED`.",
-    "syntax": [
-      "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+    "forms": [
+      {
+        "syntax": "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        "description": "Reads data, as in `AUDIT READ` or the isolation level `READ COMMITTED`.",
+        "when": [
+          "LEVEL READ"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH READ ONLY",
+        "description": "Refuses changes of the data through the view.",
+        "when": [
+          "READ ONLY"
+        ]
+      },
+      {
+        "syntax": "SET TRANSACTION { READ ONLY | READ WRITE }",
+        "description": "Says whether the transaction may change data.",
+        "when": [
+          "TRANSACTION READ",
+          "READ WRITE"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL TABLE <table> (<column> <type> AUDIT { READ | NONE }[, ...]) AT <remote object>",
+        "description": "Records in the audit trail when the column is read.",
+        "when": [
+          "AUDIT READ"
+        ]
+      }
     ]
   },
   {
@@ -9703,6 +13781,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Marks the routine or dynamic statement as read-only.",
     "syntax": [
       "READS SQL DATA"
+    ],
+    "when": [
+      "READS SQL"
     ]
   },
   {
@@ -9743,8 +13824,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives back space that is no longer used.",
-    "syntax": [
-      "ALTER SYSTEM RECLAIM { DATA SPACE | DATAVOLUME | LOB SPACE | LOG | VERSION SPACE } ..."
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM RECLAIM { DATA SPACE | DATAVOLUME | LOB SPACE | LOG | VERSION SPACE } ...",
+        "description": "Gives back space that is no longer used.",
+        "when": [
+          "SYSTEM RECLAIM",
+          "^ RECLAIM"
+        ]
+      },
+      {
+        "syntax": "WITH SCHEMA FLEXIBILITY ([NO] RECLAIM)",
+        "description": "Drops dynamic columns that have become empty.",
+        "when": [
+          "NO RECLAIM",
+          "( RECLAIM"
+        ]
+      }
     ]
   },
   {
@@ -9790,6 +13886,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Shows the plan that the statement would get if it were compiled now.",
     "syntax": [
       "EXPLAIN RECOMPILED PLAN FOR <statement>"
+    ],
+    "when": [
+      "EXPLAIN RECOMPILED"
     ]
   },
   {
@@ -9804,8 +13903,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Applies changed configuration parameters to the running system.",
-    "syntax": [
-      "ALTER SYSTEM ALTER CONFIGURATION (...) SET ... WITH RECONFIGURE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM ALTER CONFIGURATION (...) SET ... WITH RECONFIGURE",
+        "description": "Applies changed configuration parameters to the running system.",
+        "when": [
+          "WITH RECONFIGURE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM RECONFIGURE SERVICE ('<service>', '<host>', <port>)",
+        "description": "Applies the configuration parameters to a running service.",
+        "when": [
+          "SYSTEM RECONFIGURE"
+        ]
+      }
     ]
   },
   {
@@ -9822,6 +13934,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Spatial reference system: says which places the coordinates of a geometry stand for.",
     "syntax": [
       "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
+    ],
+    "when": [
+      "SPATIAL REFERENCE SYSTEM"
     ]
   },
   {
@@ -9866,6 +13981,34 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "REFRESH VIEW"
         ]
+      },
+      {
+        "syntax": "ALTER VIRTUAL TABLE <table> REFRESH SNAPSHOT REPLICA",
+        "description": "Reads the snapshot replica of the remote table again.",
+        "when": [
+          "REFRESH SNAPSHOT/REPLICA"
+        ]
+      },
+      {
+        "syntax": "ALTER REMOTE SOURCE <name> REFRESH LINKED OBJECTS",
+        "description": "Reads the definitions of the linked remote objects again.",
+        "when": [
+          "REFRESH LINKED"
+        ]
+      },
+      {
+        "syntax": "STATISTICS ... REFRESH TYPE { AUTO | MANUAL | DEFAULT }",
+        "description": "Says who brings the statistics up to date.",
+        "when": [
+          "REFRESH TYPE"
+        ]
+      },
+      {
+        "syntax": "CREATE STATISTICS ON <table> ... NO INITIAL REFRESH",
+        "description": "Creates the statistics without reading the data.",
+        "when": [
+          "INITIAL REFRESH"
+        ]
       }
     ]
   },
@@ -9881,8 +14024,68 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Object of another system, such as a remote source or subscription.",
-    "syntax": [
-      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
+    "forms": [
+      {
+        "syntax": "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ...",
+        "description": "Object of another system, such as a remote source or subscription.",
+        "when": [
+          "CREATE REMOTE SOURCE",
+          "!ALTER/DROP REMOTE SOURCE",
+          "!ON REMOTE SOURCE",
+          "!FOR/ADD REMOTE SOURCE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } REMOTE SOURCE <name> ...",
+        "description": "Remote source to change or drop.",
+        "when": [
+          "ALTER/DROP REMOTE SOURCE"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER | DROP } REMOTE SUBSCRIPTION <name> ...",
+        "description": "Sends the changes of remote data to a table, task or procedure.",
+        "when": [
+          "REMOTE SUBSCRIPTION"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL TABLE <table> AT <remote object> WITH REMOTE",
+        "description": "Creates the table in the remote source as well.",
+        "when": [
+          "WITH REMOTE"
+        ]
+      },
+      {
+        "syntax": "REMOTE TABLE REPLICA <name> ON <virtual table>",
+        "description": "Copies the rows of the remote table into the database.",
+        "when": [
+          "REMOTE TABLE"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } USER <user> WITH REMOTE IDENTITY <remote user> AT DATABASE <database>",
+        "description": "User of another tenant database who may log on as this user.",
+        "when": [
+          "WITH/ADD/DROP REMOTE IDENTITY"
+        ]
+      },
+      {
+        "syntax": "WITH HINT (<hint> [REMOTE] [CASCADE])",
+        "description": "Passes the hint on to the remote source of a virtual table.",
+        "when": [
+          "HINT ( ... REMOTE"
+        ]
+      },
+      {
+        "syntax": "REMOTE SOURCE <name>",
+        "description": "Connection to another database or system.",
+        "when": [
+          "ON REMOTE SOURCE",
+          "FOR/ADD REMOTE SOURCE",
+          "REMOTE SOURCE"
+        ]
+      }
     ]
   },
   {
@@ -10031,8 +14234,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Deletes cache entries, traces or plans.",
     "forms": [
       {
-        "syntax": "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
-        "description": "Deletes one plan from the cache.",
+        "syntax": "ALTER SYSTEM REMOVE SQL PLAN CACHE ...",
+        "description": "Deletes plans from the plan cache.",
         "when": [
           "REMOVE SQL PLAN CACHE"
         ]
@@ -10042,6 +14245,20 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Deletes trace files.",
         "when": [
           "REMOVE TRACES"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM REMOVE { ABSTRACT SQL PLAN | STATEMENT HINT | STATIC RESULT CACHE } ...",
+        "description": "Deletes an entry, such as a cached result, a stored plan or a hint.",
+        "when": [
+          "SYSTEM REMOVE ABSTRACT/STATEMENT/STATIC/CACHE/RESULT"
+        ]
+      },
+      {
+        "syntax": "ALTER DATABASE <name> REMOVE '<service>' AT LOCATION '<host>:<port>'",
+        "description": "Takes a service out of the tenant database.",
+        "when": [
+          "DATABASE <name> REMOVE"
         ]
       }
     ]
@@ -10072,6 +14289,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "RENAME COLUMN"
         ]
+      },
+      {
+        "syntax": "ALTER TABLE <table> RENAME CONSTRAINT <old name> TO <new name>",
+        "description": "Gives a constraint another name.",
+        "when": [
+          "RENAME CONSTRAINT"
+        ]
+      },
+      {
+        "syntax": "IMPORT ... WITH RENAME SCHEMA <old name> TO <new name>",
+        "description": "Creates the objects in another schema.",
+        "when": [
+          "RENAME SCHEMA"
+        ]
+      },
+      {
+        "syntax": "RENAME { INDEX | COLLECTION | DATABASE } <old name> TO <new name>",
+        "description": "Gives the object another name.",
+        "when": [
+          "RENAME INDEX/COLLECTION/DATABASE"
+        ]
       }
     ]
   },
@@ -10101,6 +14339,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "OR REPLACE"
         ]
+      },
+      {
+        "syntax": "{ IMPORT | EXPORT } ... WITH REPLACE",
+        "description": "Replaces objects or files that already exist.",
+        "when": [
+          "WITH REPLACE",
+          "IMPORT/EXPORT ... REPLACE"
+        ]
       }
     ]
   },
@@ -10118,17 +14364,41 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Copy of a table that the database keeps up to date, for faster local reads.",
     "forms": [
       {
-        "syntax": "ALTER TABLE <table> ADD REPLICA",
+        "syntax": "ALTER TABLE <table> { ADD | DROP | MOVE | ENABLE | DISABLE } REPLICA ...",
         "description": "Copy of the table that the database keeps up to date, for faster local reads.",
         "when": [
-          "ALTER TABLE ... REPLICA"
+          "ALTER TABLE ... REPLICA",
+          "CREATE ... REPLICA"
         ]
       },
       {
-        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA",
+        "syntax": "ALTER VIRTUAL TABLE <table> { ADD | ALTER | DROP | REFRESH } [SHARED] [SNAPSHOT] REPLICA ...",
         "description": "Local copy of the data of the virtual table, for faster reads.",
         "when": [
           "VIRTUAL TABLE ... REPLICA"
+        ]
+      },
+      {
+        "syntax": "REMOTE TABLE REPLICA <name> ON <virtual table>",
+        "description": "Copies the rows of the remote table into the database.",
+        "when": [
+          "^ REMOTE TABLE REPLICA"
+        ]
+      },
+      {
+        "syntax": "[SHARED] [SNAPSHOT] REPLICA [{ PAGE | COLUMN } LOADABLE] ON <virtual table>",
+        "description": "Copy of a virtual table in an HDI container.",
+        "when": [
+          "SNAPSHOT REPLICA PAGE/COLUMN/DEFAULT/ON",
+          "SHARED REPLICA PAGE/COLUMN/DEFAULT/ON",
+          "^ REPLICA"
+        ]
+      },
+      {
+        "syntax": "ALTER DATABASE <name> { FINALIZE | CANCEL } REPLICA",
+        "description": "Ends or stops the copying of a tenant database.",
+        "when": [
+          "FINALIZE/CANCEL REPLICA"
         ]
       }
     ]
@@ -10145,8 +14415,50 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Sets counters or a setting back.",
-    "syntax": [
-      "ALTER SYSTEM RESET MONITORING VIEW <view>"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM RESET MONITORING VIEW <view>",
+        "description": "Sets counters or a setting back.",
+        "when": [
+          "SYSTEM RESET",
+          "RESET MONITORING"
+        ]
+      },
+      {
+        "syntax": "CREATE SEQUENCE <name> ... RESET BY <subquery>",
+        "description": "Query that gives the next number of the sequence after a restart of the database.",
+        "when": [
+          "RESET BY"
+        ]
+      },
+      {
+        "syntax": "ALTER USER <user> RESET CONNECT ATTEMPTS",
+        "description": "Sets the count of failed logons back to zero.",
+        "when": [
+          "RESET CONNECT"
+        ]
+      },
+      {
+        "syntax": "ALTER AUDIT POLICY <name> RESET RETENTION",
+        "description": "Removes the retention period of the audit entries.",
+        "when": [
+          "RESET RETENTION"
+        ]
+      },
+      {
+        "syntax": "ALTER AUDIT POLICY <name> RESET TRAIL TYPE",
+        "description": "Uses the default place for the audit entries again.",
+        "when": [
+          "RESET TRAIL"
+        ]
+      },
+      {
+        "syntax": "ALTER REMOTE SUBSCRIPTION <name> RESET",
+        "description": "Stops the subscription and clears its queue.",
+        "when": [
+          "SUBSCRIPTION <name> RESET"
+        ]
+      }
     ]
   },
   {
@@ -10177,8 +14489,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Result cache: query results kept for reuse.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR RESULT CACHE"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM { CLEAR | REMOVE [STATIC] } RESULT CACHE ...",
+        "description": "Result cache: query results kept for reuse.",
+        "when": [
+          "CLEAR/REMOVE RESULT CACHE",
+          "STATIC RESULT CACHE",
+          "RESULT CACHE"
+        ]
+      },
+      {
+        "syntax": "CREATE FUNCTION <name> ... WITH RESULT VIEW <view>",
+        "description": "Creates a view for reading the result of the routine in SQL.",
+        "when": [
+          "RESULT VIEW"
+        ]
+      },
+      {
+        "syntax": "GROUPING SETS ... STRUCTURED RESULT [WITH OVERVIEW]",
+        "description": "Writes the rows of each grouping set to a temporary table of its own.",
+        "when": [
+          "STRUCTURED RESULT"
+        ]
+      },
+      {
+        "syntax": "RESULT CACHE <name> ON VIEW <view> WITH RETENTION <minutes>",
+        "description": "Keeps the result of a view for reuse, defined in an HDI container.",
+        "when": [
+          "^ RESULT CACHE"
+        ]
+      },
+      {
+        "syntax": "TRAVERSE DIJKSTRA ... WITH RESULT <variable>",
+        "description": "Variable that keeps the shortest paths for later.",
+        "region": "graph-body",
+        "when": [
+          "WITH RESULT"
+        ]
+      }
     ]
   },
   {
@@ -10354,6 +14703,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Returns each grouping set as a result set of its own.",
     "syntax": [
       "MULTIPLE RESULTSETS"
+    ],
+    "when": [
+      "MULTIPLE RESULTSETS"
     ]
   },
   {
@@ -10368,8 +14720,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Keeps something that would otherwise be dropped, such as persistent memory on `UNLOAD`.",
-    "syntax": [
-      "UNLOAD <table> RETAIN PERSISTENT MEMORY"
+    "forms": [
+      {
+        "syntax": "UNLOAD <table> RETAIN PERSISTENT MEMORY",
+        "description": "Keeps something that would otherwise be dropped, such as persistent memory on `UNLOAD`.",
+        "when": [
+          "RETAIN PERSISTENT"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY_LEVELED(... RETAIN NULLS { 'none' | 'not trailing' | 'all' })",
+        "description": "Says which NULL values of the level columns become nodes.",
+        "when": [
+          "RETAIN NULLS"
+        ]
+      }
     ]
   },
   {
@@ -10384,8 +14749,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "How long data is kept, or how long a cached result is used.",
-    "syntax": [
-      "ADD STATIC CACHE RETENTION <minutes>"
+    "forms": [
+      {
+        "syntax": "CACHE RETENTION <minutes>",
+        "description": "Time for which a cached result is used before it is refreshed.",
+        "when": [
+          "CACHE RETENTION"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } AUDIT POLICY <name> ... TRAIL TYPE TABLE RETENTION <days>",
+        "description": "Days for which the entries in the audit table are kept.",
+        "when": [
+          "TABLE RETENTION",
+          "POLICY <name> SET/RESET RETENTION"
+        ]
+      },
+      {
+        "syntax": "UNUSED RETENTION PERIOD <period>",
+        "description": "Time without use after which a table may be unloaded.",
+        "when": [
+          "UNUSED RETENTION"
+        ]
+      },
+      {
+        "syntax": "WITH RETENTION <minutes>",
+        "description": "Age that the cached result may reach.",
+        "when": [
+          "WITH RETENTION"
+        ]
+      }
     ]
   },
   {
@@ -10400,8 +14793,37 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Returns the result of a table function, or leaves the routine.",
-    "syntax": [
-      "RETURN [<query or table variable>]"
+    "forms": [
+      {
+        "syntax": "RETURN [<query or table variable>]",
+        "description": "Returns the result of a table function, or leaves the routine.",
+        "when": [
+          "!RETURN TOP",
+          "!THEN/ELSE RETURN () FROM"
+        ]
+      },
+      {
+        "syntax": "GET_RELATED_TERMS(TERM '<text>' SEARCH <column> FROM <table> RETURN TOP <n> ...)",
+        "description": "Number and columns of the results of a text mining function.",
+        "when": [
+          "RETURN TOP"
+        ]
+      },
+      {
+        "syntax": "CASE JOIN WHEN <condition> THEN RETURN (<columns>) FROM <table> ON <condition>",
+        "description": "Columns that the branch of the join returns.",
+        "when": [
+          "THEN/ELSE RETURN () FROM"
+        ]
+      },
+      {
+        "syntax": "RETURN [<expression>]",
+        "description": "Leaves the function, closure or hook, and gives the value back where there is one.",
+        "region": "graph-body",
+        "when": [
+          "RETURN"
+        ]
+      }
     ]
   },
   {
@@ -10448,8 +14870,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Takes a privilege or role away again.",
-    "syntax": [
-      "REVOKE <privilege>[, ...] [ON <object>] FROM <grantee>"
+    "forms": [
+      {
+        "syntax": "REVOKE <privilege>[, ...] [ON <object>] FROM <grantee>",
+        "description": "Takes a privilege or role away again.",
+        "when": [
+          "^ REVOKE"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> { GRANT | REVOKE } { PRIVILEGE | ROLE } ...",
+        "description": "Records the revoking of privileges or roles.",
+        "when": [
+          "REVOKE PRIVILEGE/ROLE"
+        ]
+      }
     ]
   },
   {
@@ -10480,8 +14915,43 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Privileges collected under one name, granted to users or other roles together.",
-    "syntax": [
-      "CREATE ROLE <name>"
+    "forms": [
+      {
+        "syntax": "CREATE ROLE <name>",
+        "description": "Privileges collected under one name, granted to users or other roles together.",
+        "when": [
+          "CREATE ROLE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } ROLE <name> ...",
+        "description": "Role to change or drop.",
+        "when": [
+          "ALTER/DROP ROLE"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> { GRANT | REVOKE } ROLE ...",
+        "description": "Records the granting and revoking of roles.",
+        "when": [
+          "GRANT/REVOKE ROLE"
+        ]
+      },
+      {
+        "syntax": "GRANT ROLE ADMIN TO <grantee>",
+        "description": "Allows the creation and the change of roles.",
+        "when": [
+          "ROLE ADMIN",
+          "GRANT ROLE ADMIN"
+        ]
+      },
+      {
+        "syntax": "ALTER ROLEGROUP <group> { ENABLE | DISABLE } ROLE ADMIN",
+        "description": "Says who administers the roles of the group: its operators only, or also users with `ROLE ADMIN`.",
+        "when": [
+          "ENABLE/DISABLE ROLE ADMIN"
+        ]
+      }
     ]
   },
   {
@@ -10493,8 +14963,42 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Group of roles that is administered separately from all others.",
-    "syntax": [
-      "CREATE ROLEGROUP <name>"
+    "forms": [
+      {
+        "syntax": "CREATE ROLEGROUP <name>",
+        "description": "Group of roles that is administered separately from all others.",
+        "when": [
+          "CREATE ROLEGROUP"
+        ]
+      },
+      {
+        "syntax": "ALTER ROLE <role> { SET ROLEGROUP <group> | UNSET ROLEGROUP }",
+        "description": "Role group to which the role belongs.",
+        "when": [
+          "SET/UNSET ROLEGROUP"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } ROLEGROUP <name> ...",
+        "description": "Role group to change or drop.",
+        "when": [
+          "ALTER/DROP ROLEGROUP"
+        ]
+      },
+      {
+        "syntax": "SET ROLEGROUP <group>",
+        "description": "Role group for the roles that the session creates.",
+        "when": [
+          "^ SET ROLEGROUP"
+        ]
+      },
+      {
+        "syntax": "GRANT OPERATOR ON ROLEGROUP <group> TO <grantee>",
+        "description": "Role group that the grantee administers.",
+        "when": [
+          "ON ROLEGROUP"
+        ]
+      }
     ]
   },
   {
@@ -10527,6 +15031,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Aggregates by the full column list, then by one column less each time, down to the grand total.",
     "syntax": [
       "GROUP BY ROLLUP (<columns>)"
+    ],
+    "when": [
+      "ROLLUP ("
     ]
   },
   {
@@ -10541,8 +15048,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Turns orphaned hierarchy nodes into root nodes.",
-    "syntax": [
-      "ORPHAN ROOT"
+    "forms": [
+      {
+        "syntax": "ORPHAN ROOT",
+        "description": "Turns orphaned hierarchy nodes into root nodes.",
+        "when": [
+          "ORPHAN ROOT"
+        ]
+      },
+      {
+        "syntax": "ENCRYPTION { CREATE NEW ROOT KEY | ROOT KEYS BACKUP PASSWORD <password> }",
+        "description": "Key that protects the other encryption keys.",
+        "when": [
+          "ROOT KEY/KEYS"
+        ]
+      }
     ]
   },
   {
@@ -10647,7 +15167,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "CREATE ROW TABLE <table> (<columns>)",
         "description": "A row table stores its data row by row, which suits reads and writes of whole rows.",
         "when": [
-          "ROW TABLE"
+          "ROW TABLE",
+          "CREATE ... ROW TABLE"
         ]
       },
       {
@@ -10669,6 +15190,35 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "The row for which the window function is computed.",
         "when": [
           "CURRENT ROW"
+        ]
+      },
+      {
+        "syntax": "REFERENCING { NEW | OLD } ROW <name>",
+        "description": "Names the row after, or before, the change for the trigger.",
+        "when": [
+          "NEW/OLD ROW"
+        ]
+      },
+      {
+        "syntax": "<column> TIMESTAMP GENERATED ALWAYS AS ROW { START | END }",
+        "description": "Time from which, or up to which, a version of the row is valid.",
+        "when": [
+          "AS ROW START/END"
+        ]
+      },
+      {
+        "syntax": "IMPORT ... ROW DELIMITED BY '<characters>'",
+        "description": "Characters that separate the rows of the file.",
+        "when": [
+          "ROW DELIMITED"
+        ]
+      },
+      {
+        "syntax": "{ COLUMN LIST IN FIRST ROW | SKIP FIRST <n> ROW }",
+        "description": "Rows at the start of the file that hold no data.",
+        "when": [
+          "FIRST ROW",
+          "FIRST <number> ROW"
         ]
       }
     ]
@@ -10727,8 +15277,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Window frame counted in rows.",
-    "syntax": [
-      "ROWS { <start> | BETWEEN <start> AND <end> }"
+    "forms": [
+      {
+        "syntax": "ROWS { <start> | BETWEEN <start> AND <end> }",
+        "description": "Window frame counted in rows.",
+        "when": [
+          "!ON COMMIT ... ROWS",
+          "!COMMIT PRESERVE/DELETE ROWS"
+        ]
+      },
+      {
+        "syntax": "CREATE GLOBAL TEMPORARY TABLE <table> (<columns>) ON COMMIT { DELETE | PRESERVE } ROWS",
+        "description": "Says whether the rows of the session stay after a commit.",
+        "when": [
+          "COMMIT PRESERVE/DELETE ROWS"
+        ]
+      }
     ]
   },
   {
@@ -10745,6 +15309,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Writes the current state of a service to a file, for support cases.",
     "syntax": [
       "ALTER SYSTEM CREATE RUNTIMEDUMP [AT LOCATION '<host>:<port>'] [INTO FILE '<file>']"
+    ],
+    "when": [
+      "CREATE RUNTIMEDUMP"
     ]
   },
   {
@@ -10759,8 +15326,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Identity provider whose SAML assertions the database accepts for logon.",
-    "syntax": [
-      "CREATE SAML PROVIDER <name> WITH SUBJECT '<subject>' ISSUER '<issuer>'"
+    "forms": [
+      {
+        "syntax": "{ CREATE | ALTER | DROP } SAML PROVIDER <name> ...",
+        "description": "Identity provider whose SAML assertions the database accepts for logon.",
+        "when": [
+          "CREATE/ALTER/DROP/ON SAML PROVIDER"
+        ]
+      },
+      {
+        "syntax": "CREATE USER <user> WITH IDENTITY '<external name>' FOR SAML PROVIDER <provider>",
+        "description": "The user logs on with a SAML assertion.",
+        "when": [
+          "FOR SAML",
+          "ENABLE/DISABLE SAML"
+        ]
+      }
     ]
   },
   {
@@ -10793,6 +15374,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Writes recorded data to a file.",
     "syntax": [
       "ALTER SYSTEM SAVE PERFTRACE [INTO FILE '<file>']"
+    ],
+    "when": [
+      "SYSTEM SAVE"
     ]
   },
   {
@@ -10828,6 +15412,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "RELEASE SAVEPOINT"
         ]
+      },
+      {
+        "syntax": "ALTER SYSTEM SAVEPOINT",
+        "description": "Writes all changed data to disk now.",
+        "when": [
+          "SYSTEM SAVEPOINT"
+        ]
       }
     ]
   },
@@ -10845,6 +15436,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Runs procedures at set times.",
     "syntax": [
       "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
+    ],
+    "when": [
+      "SCHEDULER JOB"
     ]
   },
   {
@@ -10864,7 +15458,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "CREATE SCHEMA <name> [OWNED BY <user>]",
         "description": "Creates a container for tables, views, routines and other objects.",
         "when": [
-          "CREATE SCHEMA"
+          "CREATE SCHEMA",
+          "!CREATE SCHEMA SYNONYM"
         ]
       },
       {
@@ -10872,6 +15467,78 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Sets the schema of the session, where names without a schema are looked up.",
         "when": [
           "SET SCHEMA"
+        ]
+      },
+      {
+        "syntax": "DROP SCHEMA <name> [CASCADE | RESTRICT]",
+        "description": "Schema to drop.",
+        "when": [
+          "ALTER/DROP/RENAME SCHEMA"
+        ]
+      },
+      {
+        "syntax": "CREATE PROCEDURE <name> ... DEFAULT SCHEMA <schema>",
+        "description": "Schema of the names in the body that have none.",
+        "when": [
+          "DEFAULT SCHEMA"
+        ]
+      },
+      {
+        "syntax": "GRANT <privilege>[, ...] ON SCHEMA <schema> TO <grantee>",
+        "description": "The privilege counts for every object of the schema.",
+        "when": [
+          "ON SCHEMA"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | DROP } SCHEMA SYNONYM <name> ...",
+        "description": "Another name for a schema, for `SET SCHEMA` and connections.",
+        "when": [
+          "REPLACE SCHEMA SYNONYM",
+          "DROP SCHEMA SYNONYM",
+          "CREATE SCHEMA SYNONYM"
+        ]
+      },
+      {
+        "syntax": "CREATE COLUMN TABLE <table> (<columns>) WITH SCHEMA FLEXIBILITY [(<options>)]",
+        "description": "Lets an insert create columns that the table does not have.",
+        "when": [
+          "SCHEMA FLEXIBILITY"
+        ]
+      },
+      {
+        "syntax": "GRANT CREATE SCHEMA TO <grantee>",
+        "description": "Allows the creation of schemas.",
+        "when": [
+          "GRANT/REVOKE CREATE SCHEMA"
+        ]
+      },
+      {
+        "syntax": "IMPORT ... WITH RENAME SCHEMA <old name> TO <new name>",
+        "description": "Creates the objects in another schema.",
+        "when": [
+          "WITH RENAME SCHEMA"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> WITH SCHEMA CHANGES ...",
+        "description": "Sends changes of the table definition too.",
+        "when": [
+          "SCHEMA CHANGES"
+        ]
+      },
+      {
+        "syntax": "ALTER TABLE GROUP <name> SET MATCH SCHEMA <schema>",
+        "description": "New tables of the schema go into the table group.",
+        "when": [
+          "MATCH SCHEMA"
+        ]
+      },
+      {
+        "syntax": "{ ENABLE | DISABLE } SCHEMA FLEXIBILITY",
+        "description": "Says whether an insert may create columns that the table does not have.",
+        "when": [
+          "ENABLE/DISABLE SCHEMA FLEXIBILITY"
         ]
       }
     ]
@@ -10888,8 +15555,57 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Text search on a column.",
-    "syntax": [
-      "FUZZY SEARCH INDEX { ON | OFF }"
+    "forms": [
+      {
+        "syntax": "FUZZY SEARCH INDEX { ON | OFF }",
+        "description": "Text search on a column.",
+        "when": [
+          "FUZZY SEARCH INDEX"
+        ]
+      },
+      {
+        "syntax": "FUZZY SEARCH MODE '<mode>'",
+        "description": "Way in which fuzzy search compares the values of the column, for example as postal code or house number.",
+        "when": [
+          "SEARCH MODE"
+        ]
+      },
+      {
+        "syntax": "SEARCH ONLY { ON | OFF }",
+        "description": "Says whether the text itself is left out of the index or column, so that only search works.",
+        "when": [
+          "SEARCH ONLY"
+        ]
+      },
+      {
+        "syntax": "GET_RELATED_TERMS(TERM '<text>' SEARCH <column> FROM <table> ...)",
+        "description": "Text column that a text mining function searches.",
+        "when": [
+          "SEARCH <name> FROM",
+          "SEARCH NEAREST"
+        ]
+      },
+      {
+        "syntax": "SEARCH CONFIGURATION '<JSON>'",
+        "description": "Parameters for searches in a vector index.",
+        "when": [
+          "SEARCH CONFIGURATION"
+        ]
+      },
+      {
+        "syntax": "DECLARE <name> TABLE (<columns>) SEARCH KEY (<columns>)",
+        "description": "Columns by which `SEARCH` finds a row of the table variable fast.",
+        "when": [
+          "SEARCH KEY"
+        ]
+      },
+      {
+        "syntax": ":<table variable>.SEARCH((<columns>), (<values>)[, <start>])",
+        "description": "Position of the first row of the table variable whose columns have these values; NULL when there is none.",
+        "when": [
+          ". SEARCH ()"
+        ]
+      }
     ]
   },
   {
@@ -10919,6 +15635,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Parts to include in a runtime dump.",
     "syntax": [
       "SECTIONS ('<section>'[, ...])"
+    ],
+    "when": [
+      "SECTIONS ("
     ]
   },
   {
@@ -10935,6 +15654,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says whose privileges a routine runs with.",
     "syntax": [
       "SQL SECURITY { DEFINER | INVOKER }"
+    ],
+    "when": [
+      "SQL SECURITY DEFINER/INVOKER"
     ]
   },
   {
@@ -10968,7 +15690,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
           "HINT ... FOR SELECT",
           "DEFAULT SELECT",
           "RESET BY SELECT",
-          "!GRANT/REVOKE ... SELECT"
+          "!GRANT/REVOKE ... SELECT",
+          "EXCEPT/INTERSECT/MINUS/UNION SELECT",
+          ", <name> => SELECT",
+          "INTO <operator> <name> <operator> SELECT",
+          "INSERT INTO * SELECT"
         ]
       },
       {
@@ -10978,6 +15704,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
           "GRANT/REVOKE SELECT",
           "GRANT/REVOKE ... , SELECT",
           "OPTION FOR SELECT"
+        ]
+      },
+      {
+        "syntax": "CREATE STRUCTURED { PRIVILEGE | FILTER } <name> FOR SELECT ON <view> ...",
+        "description": "Statement for which the condition counts.",
+        "when": [
+          "FOR SELECT ON"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> SELECT ON <objects> ...",
+        "description": "Records the reading of rows.",
+        "when": [
+          "AUDITING ... SELECT"
+        ]
+      },
+      {
+        "syntax": "SELECT <expressions> FOREACH <element> IN <container>",
+        "description": "Makes a table with one row for each element of the container.",
+        "region": "graph-body",
+        "when": [
+          "SELECT"
         ]
       }
     ]
@@ -11038,8 +15786,30 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Object that generates unique numbers.",
-    "syntax": [
-      "CREATE SEQUENCE <name> [START WITH <n>] [INCREMENT BY <n>] [CYCLE | NO CYCLE]"
+    "forms": [
+      {
+        "syntax": "CREATE SEQUENCE <name> [START WITH <n>] [INCREMENT BY <n>] [CYCLE | NO CYCLE]",
+        "description": "Object that generates unique numbers.",
+        "when": [
+          "CREATE/REPLACE SEQUENCE",
+          "^ SEQUENCE <name>"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } SEQUENCE <name> ...",
+        "description": "Sequence to change or drop.",
+        "when": [
+          "ALTER/DROP SEQUENCE"
+        ]
+      },
+      {
+        "syntax": "SEQUENCE<...> <name>",
+        "description": "GraphScript type: a list of vertices, edges or values in a fixed order.",
+        "region": "graph-body",
+        "when": [
+          "SEQUENCE"
+        ]
+      }
     ]
   },
   {
@@ -11056,6 +15826,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Runs the statements one after another, without implicit parallel execution.",
     "syntax": [
       "BEGIN SEQUENTIAL EXECUTION"
+    ],
+    "when": [
+      "SEQUENTIAL EXECUTION"
     ]
   },
   {
@@ -11070,8 +15843,39 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Series data, such as measurements over time: the key, step and period of a table or window.",
-    "syntax": [
-      "SERIES (SERIES KEY (<columns>) [EQUIDISTANT INCREMENT BY <step>] PERIOD FOR SERIES (<column>))"
+    "forms": [
+      {
+        "syntax": "CREATE COLUMN TABLE <table> (<columns>) SERIES (SERIES KEY (<columns>) [EQUIDISTANT INCREMENT BY <step>] PERIOD FOR SERIES (<column>))",
+        "description": "Series data, such as measurements over time: the key, step and period of a table or window.",
+        "when": [
+          "( SERIES (",
+          "() SERIES (",
+          "<name> SERIES (",
+          "MERGE SERIES (",
+          "<number> SERIES ("
+        ]
+      },
+      {
+        "syntax": "SERIES KEY (<columns>)",
+        "description": "Columns that tell one series from the others.",
+        "when": [
+          "SERIES KEY"
+        ]
+      },
+      {
+        "syntax": "PERIOD FOR SERIES (<column>[, <column>])",
+        "description": "Columns with the start, or the start and end, of the period of a row.",
+        "when": [
+          "FOR SERIES"
+        ]
+      },
+      {
+        "syntax": "SERIES_ROUND(<value>, SERIES TABLE <table>)",
+        "description": "Takes the settings of the series from the table.",
+        "when": [
+          "SERIES TABLE"
+        ]
+      }
     ]
   },
   {
@@ -11088,6 +15892,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Server process, such as the index server.",
     "syntax": [
       "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
+    ],
+    "when": [
+      "START/STOP/RECONFIGURE SERVICE"
     ]
   },
   {
@@ -11102,8 +15909,45 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Connection of a user, with its own variables and temporary data.",
-    "syntax": [
-      "SET SESSION '<variable>' = '<value>'"
+    "forms": [
+      {
+        "syntax": "SET SESSION '<variable>' = '<value>'",
+        "description": "Connection of a user, with its own variables and temporary data.",
+        "when": [
+          "SET SESSION <string>",
+          "UNSET SESSION"
+        ]
+      },
+      {
+        "syntax": "SET HISTORY SESSION TO { NOW | COMMIT ID <id> | UTCTIMESTAMP '<timestamp>' }",
+        "description": "Time at which the session reads history tables.",
+        "when": [
+          "HISTORY SESSION"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { CANCEL | DISCONNECT | ALTER } SESSION '<connection ID>' ...",
+        "description": "Connection to stop or change.",
+        "when": [
+          "SYSTEM CANCEL/DISCONNECT/ALTER/RECLAIM SESSION",
+          "CANCEL WORK IN SESSION",
+          "IN SESSION"
+        ]
+      },
+      {
+        "syntax": "CREATE VIEW <view> AS <query> WITH SESSION USER MASK (...)",
+        "description": "Masks the columns by the privileges of the session user, not of the view owner.",
+        "when": [
+          "SESSION USER"
+        ]
+      },
+      {
+        "syntax": "SET SESSION CREDENTIAL FOR REMOTE SOURCE <source> ...",
+        "description": "Logon data that only this session uses.",
+        "when": [
+          "SESSION CREDENTIAL"
+        ]
+      }
     ]
   },
   {
@@ -11137,7 +15981,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "UPDATE ... SET",
           "!^ SET",
-          "!UPDATE ... ON DELETE/UPDATE SET"
+          "!UPDATE ... ON DELETE/UPDATE SET",
+          "SET (",
+          "!SYSTEM ... SET",
+          "!SIGNAL/RESIGNAL ... SET",
+          "!PLAN SET",
+          "!ALTER ... SET",
+          "!CREATE ... SET",
+          "!( SET"
         ]
       },
       {
@@ -11152,7 +16003,91 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Sets a session variable, which `SESSION_CONTEXT` reads.",
         "when": [
           "^ SET <string>",
-          "SET SESSION <string>"
+          "SET SESSION <string>",
+          "^ SET * ="
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>') SET ('<section>', '<key>') = '<value>'",
+        "description": "Gives parameters their new values.",
+        "when": [
+          "CONFIGURATION () SET"
+        ]
+      },
+      {
+        "syntax": "{ SIGNAL | RESIGNAL } <condition> SET MESSAGE_TEXT = '<text>'",
+        "description": "Gives the text of the error.",
+        "when": [
+          "SIGNAL/RESIGNAL ... SET",
+          "SET MESSAGE_TEXT"
+        ]
+      },
+      {
+        "syntax": "EXPLAIN PLAN SET STATEMENT_NAME = '<name>' FOR <statement>",
+        "description": "Name under which the plan is stored.",
+        "when": [
+          "PLAN SET"
+        ]
+      },
+      {
+        "syntax": "ON { DELETE | UPDATE } SET { NULL | DEFAULT }",
+        "description": "What happens to the column of the dependent rows.",
+        "when": [
+          "DELETE/UPDATE SET NULL/DEFAULT"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } <object kind> <name> ... SET <property> ...",
+        "description": "Gives a setting of the object its value.",
+        "when": [
+          "ALTER ... SET",
+          "!UPDATE ... SET",
+          "!SYSTEM ALTER CONFIGURATION () SET",
+          "!DELETE/UPDATE SET",
+          "CREATE ... SET"
+        ]
+      },
+      {
+        "syntax": "WITH ANNOTATIONS (SET '<key>' = '<value>'[, ...])",
+        "description": "Attaches key-value pairs to the object or to one of its columns.",
+        "when": [
+          "ANNOTATIONS ( ... SET",
+          "ANNOTATE ... SET"
+        ]
+      },
+      {
+        "syntax": "SET TRANSACTION { ISOLATION LEVEL <level> | READ ONLY | AUTOCOMMIT DDL <switch> }",
+        "description": "Changes how the transaction works.",
+        "when": [
+          "SET TRANSACTION"
+        ]
+      },
+      {
+        "syntax": "SET HISTORY SESSION TO { NOW | COMMIT ID <id> | UTCTIMESTAMP '<timestamp>' }",
+        "description": "Time at which the session reads history tables.",
+        "when": [
+          "SET HISTORY"
+        ]
+      },
+      {
+        "syntax": "SET PSE <store> PURPOSE <purpose> [FOR <providers>]",
+        "description": "Says for what the certificate store is used.",
+        "when": [
+          "SET PSE"
+        ]
+      },
+      {
+        "syntax": "SET SESSION CREDENTIAL FOR REMOTE SOURCE <source> ...",
+        "description": "Logon data that only this session uses.",
+        "when": [
+          "SET SESSION CREDENTIAL"
+        ]
+      },
+      {
+        "syntax": "SET { USERGROUP | ROLEGROUP } <group>",
+        "description": "Group for the users or roles that the session creates.",
+        "when": [
+          "^ SET USERGROUP/ROLEGROUP"
         ]
       }
     ]
@@ -11171,6 +16106,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Aggregates by several lists of columns in one query.",
     "syntax": [
       "GROUP BY GROUPING SETS ((<columns>), (<columns>)[, ...])"
+    ],
+    "when": [
+      "GROUPING SETS"
     ]
   },
   {
@@ -11187,6 +16125,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Replica that several virtual tables on the same remote object can use.",
     "syntax": [
       "ALTER VIRTUAL TABLE <table> ADD SHARED [SNAPSHOT] REPLICA"
+    ],
+    "when": [
+      "SHARED SNAPSHOT/REPLICA"
     ]
   },
   {
@@ -11218,6 +16159,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Sorts the children of each hierarchy node.",
     "syntax": [
       "SIBLING ORDER BY <columns>"
+    ],
+    "when": [
+      "SIBLING ORDER"
     ]
   },
   {
@@ -11261,8 +16205,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Measure that a vector index ranks neighbors by.",
-    "syntax": [
-      "SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
+    "forms": [
+      {
+        "syntax": "SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }",
+        "description": "Measure that a vector index ranks neighbors by.",
+        "when": [
+          "SIMILARITY FUNCTION"
+        ]
+      },
+      {
+        "syntax": "ABBREVIATION SIMILARITY <0.0 to 1.0>",
+        "description": "Score for a word that matches an abbreviation in a fuzzy search.",
+        "when": [
+          "ABBREVIATION SIMILARITY"
+        ]
+      }
     ]
   },
   {
@@ -11317,6 +16274,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "CREATE SNAPSHOT"
         ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } DATABASE ... FALLBACK SNAPSHOT",
+        "description": "State of a tenant database to which it can be set back.",
+        "when": [
+          "FALLBACK SNAPSHOT"
+        ]
       }
     ]
   },
@@ -11334,6 +16298,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Same as `ANY`: true when the comparison holds for at least one value of the list or subquery.",
     "syntax": [
       "<expression> <operator> SOME (<list or subquery>)"
+    ],
+    "when": [
+      "SOME ("
     ]
   },
   {
@@ -11350,7 +16317,7 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Origin of data: a remote source, the start vertex column of graph edges, or the input of a hierarchy.",
     "forms": [
       {
-        "syntax": "CREATE REMOTE SOURCE <name> ...",
+        "syntax": "REMOTE SOURCE <name>",
         "description": "Connection to another database or system, whose tables become virtual tables.",
         "when": [
           "REMOTE SOURCE"
@@ -11367,7 +16334,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "HIERARCHY(SOURCE <query or table> ...)",
         "description": "Gives the rows from which the hierarchy is built.",
         "when": [
-          "HIERARCHY ( SOURCE"
+          "HIERARCHY ( SOURCE",
+          "HIERARCHY_LEVELED/HIERARCHY_SPANTREE/HIERARCHY_TEMPORAL/HIERARCHY_ANCESTORS/HIERARCHY_DESCENDANTS/HIERARCHY_SIBLINGS/HIERARCHY_DESCENDANTS_AGGREGATE/HIERARCHY_ANCESTORS_AGGREGATE/HIERARCHY_COMPOSITE_ID ( SOURCE"
+        ]
+      },
+      {
+        "syntax": "CREATE ADJACENCY INDEX <index> ON <collection> (ID <path>, SOURCE <path>, TARGET <path>, TYPE <path>)",
+        "description": "Path of the start vertex in the documents.",
+        "when": [
+          "ADJACENCY INDEX ... ( ... SOURCE",
+          ", SOURCE <name> , TARGET"
+        ]
+      },
+      {
+        "syntax": "RECOVER DATABASE ... USING SOURCE '<database>@<system>'",
+        "description": "Database whose backup is restored.",
+        "when": [
+          "USING SOURCE"
         ]
       }
     ]
@@ -11386,6 +16369,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Disk or memory space that is given back.",
     "syntax": [
       "ALTER SYSTEM RECLAIM DATA SPACE"
+    ],
+    "when": [
+      "DATA SPACE",
+      "LOB SPACE",
+      "VERSION SPACE"
     ]
   },
   {
@@ -11402,6 +16390,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Spatial reference system or unit of measure.",
     "syntax": [
       "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
+    ],
+    "when": [
+      "CREATE/DROP/ALTER SPATIAL",
+      "CREATE/DROP PREDEFINED SPATIAL",
+      "UNUSED SPATIAL"
     ]
   },
   {
@@ -11430,6 +16423,34 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "SQL DATA"
         ]
+      },
+      {
+        "syntax": "SQL PLAN CACHE",
+        "description": "Keeps compiled SQL statements for reuse.",
+        "when": [
+          "SQL PLAN CACHE"
+        ]
+      },
+      {
+        "syntax": "ABSTRACT SQL PLAN",
+        "description": "Stored SQL plan that the optimizer can be made to use again.",
+        "when": [
+          "ABSTRACT SQL"
+        ]
+      },
+      {
+        "syntax": "WITH SQL STATISTICS INTO <variable> DO <statement>",
+        "description": "Writes figures about the run of the statement, such as its time and memory, to a variable.",
+        "when": [
+          "SQL STATISTICS"
+        ]
+      },
+      {
+        "syntax": "SQL FUNCTION [(<parameters>)] RETURNS TABLE (<columns>) BEGIN <statements> END",
+        "description": "SQLScript code written directly in the `FROM` clause of a query.",
+        "when": [
+          "SQL FUNCTION"
+        ]
       }
     ]
   },
@@ -11454,10 +16475,25 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "FOR SQL_ERROR_CODE <code>",
-        "description": "Names an error by its code. User-defined codes go from 10000 to 19999.",
+        "syntax": "DECLARE <name> CONDITION FOR SQL_ERROR_CODE <code>",
+        "description": "Error code that the condition stands for.",
         "when": [
-          "SQL_ERROR_CODE <number>"
+          "CONDITION FOR SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "DECLARE { EXIT | CONTINUE } HANDLER FOR SQL_ERROR_CODE <code>[, ...] <statement>",
+        "description": "Error code that the handler catches.",
+        "when": [
+          "HANDLER FOR SQL_ERROR_CODE",
+          "HANDLER FOR ... , SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "{ SIGNAL | RESIGNAL } SQL_ERROR_CODE <code> [SET MESSAGE_TEXT = '<text>']",
+        "description": "Error code that is raised. User-defined codes go from 10000 to 19999.",
+        "when": [
+          "SIGNAL/RESIGNAL SQL_ERROR_CODE"
         ]
       }
     ]
@@ -11506,8 +16542,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Language of a routine or library written in SQLScript.",
-    "syntax": [
-      "LANGUAGE SQLSCRIPT"
+    "forms": [
+      {
+        "syntax": "LANGUAGE SQLSCRIPT",
+        "description": "Language of a routine or library written in SQLScript.",
+        "when": [
+          "LANGUAGE SQLSCRIPT"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT { PLAN PROFILER | CODE COVERAGE } ...",
+        "description": "Measures the running time or the coverage of SQLScript code.",
+        "when": [
+          "SQLSCRIPT PLAN/CODE"
+        ]
+      },
+      {
+        "syntax": "GRANT SQLSCRIPT { DEBUG | LOGGING } ON <procedure> TO <grantee>",
+        "description": "Allows debugging or logging of the procedure.",
+        "when": [
+          "SQLSCRIPT DEBUG/LOGGING"
+        ]
+      }
     ]
   },
   {
@@ -11770,6 +16826,43 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "START WHERE"
         ]
+      },
+      {
+        "syntax": "ALTER SYSTEM START { KERNEL PROFILER | PERFTRACE | SERVICE | DATABASE | ... } ...",
+        "description": "Starts a trace, service or tenant database.",
+        "when": [
+          "SYSTEM START"
+        ]
+      },
+      {
+        "syntax": "GENERATED ALWAYS AS ROW { START | END }",
+        "description": "Time from which a version of the row is valid.",
+        "when": [
+          "ROW START"
+        ]
+      },
+      {
+        "syntax": "LOCATE_REGEXPR(START <pattern> IN <string>)",
+        "description": "Returns the position where the match starts.",
+        "when": [
+          "( START <string>",
+          "( START <name>"
+        ]
+      },
+      {
+        "syntax": "HIERARCHY_DESCENDANTS(SOURCE <hierarchy> START <query or table>)",
+        "description": "Rows with the start nodes.",
+        "when": [
+          "SOURCE ... START (",
+          "SOURCE ... START"
+        ]
+      },
+      {
+        "syntax": "START TASK <task> [ASYNC] [(<variables>)]",
+        "description": "Runs a task that copies or changes data.",
+        "when": [
+          "START TASK"
+        ]
       }
     ]
   },
@@ -11785,8 +16878,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Runs the trigger once for the whole statement, however many rows it changes.",
-    "syntax": [
-      "FOR EACH STATEMENT"
+    "forms": [
+      {
+        "syntax": "FOR EACH STATEMENT",
+        "description": "Runs the trigger once for the whole statement, however many rows it changes.",
+        "when": [
+          "EACH STATEMENT"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { ADD | ALTER | REMOVE | ENABLE | DISABLE } STATEMENT HINT ...",
+        "description": "Hints that the system adds to a statement.",
+        "when": [
+          "STATEMENT HINT"
+        ]
+      },
+      {
+        "syntax": "FOR STATEMENT HASH '<hash>'",
+        "description": "Identifies a statement by the hash of its text.",
+        "when": [
+          "STATEMENT HASH"
+        ]
+      }
     ]
   },
   {
@@ -11801,8 +16914,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Result cache that is refreshed only after its retention time, so queries can return older data.",
-    "syntax": [
-      "ADD STATIC CACHE [RETENTION <minutes>]"
+    "forms": [
+      {
+        "syntax": "{ ADD | ALTER | DROP } STATIC CACHE ...",
+        "description": "Result cache that is refreshed only after its retention time, so queries can return older data.",
+        "when": [
+          "STATIC CACHE",
+          "!WITH STATIC CACHE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM REMOVE STATIC RESULT CACHE ENTRY <id>",
+        "description": "Removes a cached result.",
+        "when": [
+          "STATIC RESULT"
+        ]
+      },
+      {
+        "syntax": "CREATE { VIEW | FUNCTION } ... WITH STATIC CACHE [RETENTION <minutes>]",
+        "description": "Result cache that is refreshed only after its retention time, so queries can return older data.",
+        "when": [
+          "WITH STATIC CACHE"
+        ]
+      }
     ]
   },
   {
@@ -11817,8 +16951,36 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Data statistics that the optimizer uses to estimate row counts.",
-    "syntax": [
-      "CREATE STATISTICS ON <table> (<columns>) [TYPE <type>]"
+    "forms": [
+      {
+        "syntax": "CREATE STATISTICS ON <table> (<columns>) [TYPE <type>]",
+        "description": "Data statistics that the optimizer uses to estimate row counts.",
+        "when": [
+          "CREATE STATISTICS",
+          "^ STATISTICS"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP | REFRESH } STATISTICS ...",
+        "description": "Data statistics to change, drop or read again.",
+        "when": [
+          "ALTER/DROP/REFRESH STATISTICS"
+        ]
+      },
+      {
+        "syntax": "WITH SQL STATISTICS INTO <variable> DO <statement>",
+        "description": "Writes figures about the run of the statement, such as its time and memory, to a variable.",
+        "when": [
+          "SQL STATISTICS"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR COLUMN JOIN DATA STATISTICS",
+        "description": "Statistics that the database keeps for joins of column tables.",
+        "when": [
+          "DATA STATISTICS"
+        ]
+      }
     ]
   },
   {
@@ -11847,6 +17009,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "STOP SERVICE"
         ]
+      },
+      {
+        "syntax": "ALTER SYSTEM STOP { KERNEL PROFILER | PERFTRACE | SQLSCRIPT PLAN PROFILER | ... }",
+        "description": "Ends a trace or a recording.",
+        "when": [
+          "SYSTEM STOP KERNEL/PERFTRACE/SQLSCRIPT/CAPTURE/APPLY/CLIENT"
+        ]
       }
     ]
   },
@@ -11862,8 +17031,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Where the rows of a partition are kept, such as extended storage on disk.",
-    "syntax": [
-      "USING { DEFAULT | EXTENDED } STORAGE"
+    "forms": [
+      {
+        "syntax": "USING { DEFAULT | EXTENDED } STORAGE",
+        "description": "Where the rows of a partition are kept, such as extended storage on disk.",
+        "when": [
+          "USING DEFAULT/EXTENDED STORAGE",
+          "FOR DEFAULT/EXTENDED STORAGE"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER | DROP } EXTENDED STORAGE ...",
+        "description": "Store on disk for data that is used less often.",
+        "when": [
+          "CREATE/ALTER/DROP EXTENDED STORAGE",
+          "EXTENDED STORAGE"
+        ]
+      }
     ]
   },
   {
@@ -11878,8 +17062,54 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Privilege or filter that limits the rows a user sees by a SQL condition.",
-    "syntax": [
-      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
+    "forms": [
+      {
+        "syntax": "STRUCTURED PRIVILEGE <name>",
+        "description": "Limits the rows of a view that a user sees by a SQL condition.",
+        "when": [
+          "STRUCTURED PRIVILEGE",
+          "!STRUCTURED PRIVILEGE CHECK",
+          "!GRANT/REVOKE STRUCTURED PRIVILEGE",
+          "!GRANT/REVOKE ... , STRUCTURED PRIVILEGE"
+        ]
+      },
+      {
+        "syntax": "STRUCTURED FILTER <name>",
+        "description": "Filter condition for the rows of views and functions.",
+        "when": [
+          "STRUCTURED FILTER",
+          "!STRUCTURED FILTER CHECK"
+        ]
+      },
+      {
+        "syntax": "WITH STRUCTURED { PRIVILEGE | FILTER } CHECK",
+        "description": "Rows of the view are filtered by the structured privileges or filters of the user.",
+        "when": [
+          "STRUCTURED PRIVILEGE/FILTER CHECK"
+        ]
+      },
+      {
+        "syntax": "STRUCTURED COLUMN MASK <name>",
+        "description": "Hides values of columns from users without the privilege.",
+        "when": [
+          "STRUCTURED COLUMN"
+        ]
+      },
+      {
+        "syntax": "GROUPING SETS ... STRUCTURED RESULT [WITH OVERVIEW]",
+        "description": "Writes the rows of each grouping set to a temporary table of its own.",
+        "when": [
+          "STRUCTURED RESULT"
+        ]
+      },
+      {
+        "syntax": "GRANT STRUCTURED PRIVILEGE <privilege> TO <grantee>",
+        "description": "Structured privilege that the grantee gets.",
+        "when": [
+          "GRANT/REVOKE STRUCTURED PRIVILEGE",
+          "GRANT/REVOKE ... , STRUCTURED PRIVILEGE"
+        ]
+      }
     ]
   },
   {
@@ -11911,6 +17141,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Sends the changes of a remote table or query to a local table, task or procedure.",
     "syntax": [
       "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> TARGET TABLE <table>"
+    ],
+    "when": [
+      "REMOTE SUBSCRIPTION"
     ]
   },
   {
@@ -11927,6 +17160,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Adds a row that aggregates the values that are returned.",
     "syntax": [
       "WITH SUBTOTAL"
+    ],
+    "when": [
+      "WITH SUBTOTAL",
+      ", SUBTOTAL"
     ]
   },
   {
@@ -11941,8 +17178,31 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Second name for an object, which can be in another schema.",
-    "syntax": [
-      "CREATE [PUBLIC] SYNONYM <name> FOR <object>"
+    "forms": [
+      {
+        "syntax": "CREATE [PUBLIC] SYNONYM <name> FOR <object>",
+        "description": "Second name for an object, which can be in another schema.",
+        "when": [
+          "CREATE/PUBLIC/REPLACE SYNONYM",
+          "^ SYNONYM",
+          "!DROP PUBLIC SYNONYM"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | DROP } SCHEMA SYNONYM <name> ...",
+        "description": "Another name for a schema, for `SET SCHEMA` and connections.",
+        "when": [
+          "SCHEMA SYNONYM"
+        ]
+      },
+      {
+        "syntax": "DROP [PUBLIC] SYNONYM <name>",
+        "description": "Synonym to drop.",
+        "when": [
+          "DROP/ALTER SYNONYM",
+          "DROP PUBLIC SYNONYM"
+        ]
+      }
     ]
   },
   {
@@ -11971,6 +17231,48 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "OVERRIDING SYSTEM VALUE"
         ]
+      },
+      {
+        "syntax": "WITH SYSTEM VERSIONING HISTORY TABLE <table>",
+        "description": "Keeps the old versions of the rows in a history table.",
+        "when": [
+          "SYSTEM VERSIONING"
+        ]
+      },
+      {
+        "syntax": "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>",
+        "description": "Administrator of the new tenant database.",
+        "when": [
+          "SYSTEM USER"
+        ]
+      },
+      {
+        "syntax": "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ...",
+        "description": "Coordinate system of spatial data.",
+        "when": [
+          "REFERENCE SYSTEM"
+        ]
+      },
+      {
+        "syntax": "CONTROLLED BY SYSTEM DATABASE",
+        "description": "Lets the system database control the settings.",
+        "when": [
+          "BY SYSTEM DATABASE"
+        ]
+      },
+      {
+        "syntax": "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT",
+        "description": "Covers the system database and all tenants.",
+        "when": [
+          "FULL SYSTEM"
+        ]
+      },
+      {
+        "syntax": "FROM <table> TABLESAMPLE SYSTEM (<percent>)",
+        "description": "Picks whole blocks of rows for the sample.",
+        "when": [
+          "TABLESAMPLE SYSTEM"
+        ]
       }
     ]
   },
@@ -11988,6 +17290,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Acts on all predefined spatial reference systems at once.",
     "syntax": [
       "CREATE PREDEFINED SPATIAL REFERENCE SYSTEMS"
+    ],
+    "when": [
+      "REFERENCE SYSTEMS"
     ]
   },
   {
@@ -12023,7 +17328,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
           "CREATE ... COLUMN/ROW/TEMPORARY TABLE",
           "^ TABLE",
           "^ COLUMN/ROW TABLE",
-          "!RETURNS ... TABLE"
+          "!RETURNS ... TABLE",
+          "!TYPE <name> AS TABLE",
+          "!VIRTUAL TABLE",
+          "!TABLE GROUP",
+          "VIRTUAL TEMPORARY TABLE",
+          "!ALTER SYSTEM ... TABLE",
+          "GLOBAL/LOCAL TEMPORARY COLUMN/ROW TABLE",
+          "GLOBAL/LOCAL TEMPORARY TABLE"
         ]
       },
       {
@@ -12031,7 +17343,13 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Variable or parameter that holds rows with the given columns.",
         "when": [
           "DECLARE ... TABLE",
-          "IN/OUT/INOUT <name> TABLE"
+          "IN/OUT/INOUT <name> TABLE",
+          "PUBLIC/PRIVATE ... TABLE",
+          ", <name> TABLE (",
+          "( <name> TABLE (",
+          "DECLARE <name> CONSTANT TABLE",
+          "^ <name> TABLE (",
+          ", <name> TABLE LIKE"
         ]
       },
       {
@@ -12039,6 +17357,121 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Gives the columns of the rows that the function returns.",
         "when": [
           "RETURNS TABLE"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP | TRUNCATE | RENAME | LOCK } TABLE <table> ...",
+        "description": "Table to change, drop, empty, rename or lock.",
+        "when": [
+          "ALTER/DROP/TRUNCATE/RENAME/LOCK TABLE",
+          "!ALTER/DROP TABLE GROUP",
+          "!ALTER TABLE PLACEMENT"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER | DROP } VIRTUAL TABLE <table> ...",
+        "description": "Table that stands for a table of a remote source.",
+        "when": [
+          "VIRTUAL TABLE"
+        ]
+      },
+      {
+        "syntax": "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])",
+        "description": "Columns of the table type.",
+        "when": [
+          "AS TABLE"
+        ]
+      },
+      {
+        "syntax": "EDGE TABLE <table> ... VERTEX TABLE <table> ...",
+        "description": "Table with the edges or vertices of a graph workspace.",
+        "when": [
+          "EDGE/VERTEX TABLE"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER | DROP } TABLE GROUP <name> ...",
+        "description": "Group of tables that are kept on the same hosts.",
+        "when": [
+          "TABLE GROUP"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON TABLE <table> IS '<text>'",
+        "description": "Table that gets the comment.",
+        "when": [
+          "ON TABLE"
+        ]
+      },
+      {
+        "syntax": "WITH SYSTEM VERSIONING HISTORY TABLE <table>",
+        "description": "Table that receives the old versions of the rows.",
+        "when": [
+          "HISTORY TABLE"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> TARGET TABLE <table>",
+        "description": "Table that receives the changes.",
+        "when": [
+          "TARGET TABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER TABLE PLACEMENT (...) SET (LOCATION => '<location>')",
+        "description": "Rules for the hosts on which tables are kept.",
+        "when": [
+          "TABLE PLACEMENT"
+        ]
+      },
+      {
+        "syntax": "TRAIL TYPE TABLE [RETENTION <days>]",
+        "description": "Writes the audit entries to a table of the database.",
+        "when": [
+          "TYPE TABLE"
+        ]
+      },
+      {
+        "syntax": "REFERENCING { NEW | OLD } TABLE <name>",
+        "description": "Names the changed rows after, or before, the change for the trigger.",
+        "when": [
+          "NEW/OLD TABLE"
+        ]
+      },
+      {
+        "syntax": "SERIES_ROUND(<value>, SERIES TABLE <table>)",
+        "description": "Table whose series settings are used.",
+        "when": [
+          "SERIES TABLE"
+        ]
+      },
+      {
+        "syntax": "IMPORT DATA INTO TABLE <table> FROM '<file>'",
+        "description": "Table that receives the rows.",
+        "when": [
+          "INTO TABLE"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM { ENABLE | DISABLE } ALL ASYNCHRONOUS TABLE REPLICAS",
+        "description": "Copies of tables on other hosts.",
+        "when": [
+          "TABLE REPLICAS",
+          "TABLE REPLICA"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } TABLE GROUP <name> ADD TABLE <table>[, ...]",
+        "description": "Tables that go into the table group.",
+        "when": [
+          "ADD/REMOVE TABLE"
+        ]
+      },
+      {
+        "syntax": "REMOTE TABLE REPLICA <name> ON <virtual table>",
+        "description": "Copies the rows of the remote table into the database.",
+        "when": [
+          "REMOTE TABLE REPLICA"
         ]
       }
     ]
@@ -12103,6 +17536,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "TARGET TABLE"
         ]
+      },
+      {
+        "syntax": "CREATE ADJACENCY INDEX <index> ON <collection> (ID <path>, SOURCE <path>, TARGET <path>, TYPE <path>)",
+        "description": "Path of the end vertex in the documents.",
+        "when": [
+          "SOURCE <name> , TARGET"
+        ]
+      },
+      {
+        "syntax": "CREATE TOKEN EXCHANGER ... TARGET '<name>'",
+        "description": "Application for which the new token is meant.",
+        "when": [
+          "TARGET <string>"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> TARGET { TASK | PROCEDURE } <name>",
+        "description": "Task or procedure that receives the changes.",
+        "when": [
+          "TARGET TASK/PROCEDURE"
+        ]
       }
     ]
   },
@@ -12118,8 +17572,30 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Table whose rows are visible only to the session that wrote them.",
-    "syntax": [
-      "CREATE { GLOBAL | LOCAL } TEMPORARY TABLE <table> (<columns>)"
+    "forms": [
+      {
+        "syntax": "CREATE { GLOBAL | LOCAL } TEMPORARY TABLE <table> (<columns>)",
+        "description": "Table whose rows are visible only to the session that wrote them.",
+        "when": [
+          "LOCAL/GLOBAL TEMPORARY"
+        ]
+      },
+      {
+        "syntax": "ALTER <graph> ADD TEMPORARY { VERTEX | EDGE } ATTRIBUTE (<type> <name> [= <value>])",
+        "description": "Attribute that lasts as long as the routine runs.",
+        "region": "graph-body",
+        "when": [
+          "ADD TEMPORARY"
+        ]
+      },
+      {
+        "syntax": "GRAPH(...) WITH TEMPORARY ATTRIBUTES ({ VERTEX | EDGE } <type> <name>[, ...])",
+        "description": "Attributes that last as long as the routine runs.",
+        "region": "graph-body",
+        "when": [
+          "WITH TEMPORARY"
+        ]
+      }
     ]
   },
   {
@@ -12133,8 +17609,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Marks a procedure without parameters in a `LANGUAGE SQLSCRIPT TEST` library as a test.",
-    "syntax": [
-      "@Test()"
+    "forms": [
+      {
+        "syntax": "@Test()",
+        "description": "Marks a procedure without parameters in a `LANGUAGE SQLSCRIPT TEST` library as a test.",
+        "when": [
+          "TEST ("
+        ]
+      },
+      {
+        "syntax": "CREATE LIBRARY <name> LANGUAGE SQLSCRIPT TEST AS BEGIN <members> END",
+        "description": "Library with SQLScript unit tests.",
+        "when": [
+          "SQLSCRIPT TEST"
+        ]
+      }
     ]
   },
   {
@@ -12151,6 +17640,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Tags a test or configuration with names used to select which tests run.",
     "syntax": [
       "@TestClassification('<tag>'[, '<tag>' ...])"
+    ],
+    "when": [
+      "TESTCLASSIFICATION ("
     ]
   },
   {
@@ -12167,6 +17659,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure run before each test of the library.",
     "syntax": [
       "@TestSetUp()"
+    ],
+    "when": [
+      "TESTSETUP ("
     ]
   },
   {
@@ -12183,6 +17678,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure that prepares a named configuration; the tests of the library run once for each configuration.",
     "syntax": [
       "@TestSetUpConfig('<config>')"
+    ],
+    "when": [
+      "TESTSETUPCONFIG ("
     ]
   },
   {
@@ -12199,6 +17697,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure run once, before everything else in the test library.",
     "syntax": [
       "@TestSetUpLibrary()"
+    ],
+    "when": [
+      "TESTSETUPLIBRARY ("
     ]
   },
   {
@@ -12215,6 +17716,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure run before each test of the library.",
     "syntax": [
       "@TestSetUpTest()"
+    ],
+    "when": [
+      "TESTSETUPTEST ("
     ]
   },
   {
@@ -12231,6 +17735,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure run after each test of the library.",
     "syntax": [
       "@TestTearDown()"
+    ],
+    "when": [
+      "TESTTEARDOWN ("
     ]
   },
   {
@@ -12247,6 +17754,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure that cleans up after the tests of the named configurations.",
     "syntax": [
       "@TestTearDownConfig('<config>'[, '<config>' ...])"
+    ],
+    "when": [
+      "TESTTEARDOWNCONFIG ("
     ]
   },
   {
@@ -12263,6 +17773,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure run once, after everything else in the test library.",
     "syntax": [
       "@TestTearDownLibrary()"
+    ],
+    "when": [
+      "TESTTEARDOWNLIBRARY ("
     ]
   },
   {
@@ -12279,6 +17792,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Procedure run after each test of the library.",
     "syntax": [
       "@TestTearDownTest()"
+    ],
+    "when": [
+      "TESTTEARDOWNTEST ("
     ]
   },
   {
@@ -12311,16 +17827,15 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Introduces the statements that run when the condition is true.",
         "when": [
           "IF/ELSEIF ... THEN",
-          "!WHEN ... THEN"
+          "!WHEN ... THEN",
+          "^ THEN"
         ]
       },
       {
         "syntax": "WHEN <condition> THEN <result>",
         "description": "Introduces the result or the statements of a branch of `CASE`.",
         "when": [
-          "WHEN ... THEN",
-          "!WHEN MATCHED ... THEN",
-          "!WHEN NOT MATCHED ... THEN"
+          "WHEN ... THEN"
         ]
       },
       {
@@ -12328,7 +17843,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Introduces what `MERGE` does with the rows of the branch.",
         "when": [
           "WHEN MATCHED ... THEN",
-          "WHEN NOT MATCHED ... THEN"
+          "WHEN NOT MATCHED ... THEN",
+          "!MATCHED ... CASE ... WHEN ... THEN"
         ]
       }
     ]
@@ -12345,8 +17861,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Includes every thread in a wait graph.",
-    "syntax": [
-      "ALTER SYSTEM CREATE WAITGRAPH ALL THREADS"
+    "forms": [
+      {
+        "syntax": "ALTER SYSTEM CREATE WAITGRAPH ALL THREADS",
+        "description": "Includes every thread in a wait graph.",
+        "when": [
+          "ALL THREADS"
+        ]
+      },
+      {
+        "syntax": "{ IMPORT | EXPORT } ... WITH THREADS <n>",
+        "description": "Number of threads that read or write the files.",
+        "when": [
+          "THREADS <number>"
+        ]
+      }
     ]
   },
   {
@@ -12361,8 +17890,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Limit at which something happens: the size up to which a LOB value stays in memory, or the row count at which a partition is split.",
-    "syntax": [
-      "MEMORY THRESHOLD <bytes>"
+    "forms": [
+      {
+        "syntax": "MEMORY THRESHOLD <bytes>",
+        "description": "Limit at which something happens: the size up to which a LOB value stays in memory, or the row count at which a partition is split.",
+        "when": [
+          "MEMORY THRESHOLD"
+        ]
+      },
+      {
+        "syntax": "PARTITION OTHERS DYNAMIC THRESHOLD <rows>",
+        "description": "Number of rows at which a new partition is created.",
+        "when": [
+          "DYNAMIC THRESHOLD"
+        ]
+      }
     ]
   },
   {
@@ -12452,6 +17994,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Time zone data kept in memory.",
     "syntax": [
       "ALTER SYSTEM CLEAR TIMEZONE CACHE"
+    ],
+    "when": [
+      "CLEAR TIMEZONE CACHE"
     ]
   },
   {
@@ -12492,8 +18037,42 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Characters that separate words in a full-text index, or the OAuth token of a token exchanger.",
-    "syntax": [
-      "TOKEN SEPARATORS '<characters>'"
+    "forms": [
+      {
+        "syntax": "TOKEN SEPARATORS '<characters>'",
+        "description": "Characters that separate words in a full-text index, or the OAuth token of a token exchanger.",
+        "when": [
+          "TOKEN SEPARATORS"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER | DROP } TOKEN EXCHANGER <name> ...",
+        "description": "Service that trades one access token for another.",
+        "when": [
+          "CREATE/ALTER/DROP TOKEN EXCHANGER"
+        ]
+      },
+      {
+        "syntax": "FUZZY MINIMAL TOKEN SCORE <0.0 to 1.0>",
+        "description": "Lowest score at which a single word counts as a match.",
+        "when": [
+          "TOKEN SCORE"
+        ]
+      },
+      {
+        "syntax": "SET PSE <store> PURPOSE TOKEN EXCHANGE",
+        "description": "Uses the certificate store for the exchange of access tokens.",
+        "when": [
+          "TOKEN EXCHANGE"
+        ]
+      },
+      {
+        "syntax": "TOKEN EXCHANGER <name>",
+        "description": "Service that trades the access token of the user for one of the target.",
+        "when": [
+          "TOKEN EXCHANGER"
+        ]
+      }
     ]
   },
   {
@@ -12508,8 +18087,28 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Returns only the first `<n>` rows. Which ones is only defined together with `ORDER BY`.",
-    "syntax": [
-      "SELECT TOP <n> <columns> FROM <table>"
+    "forms": [
+      {
+        "syntax": "SELECT TOP <n> <columns> FROM <table>",
+        "description": "Returns only the first `<n>` rows. Which ones is only defined together with `ORDER BY`.",
+        "when": [
+          "SELECT TOP"
+        ]
+      },
+      {
+        "syntax": "{ UPDATE | DELETE } TOP <n> ...",
+        "description": "Changes or deletes at most this many rows.",
+        "when": [
+          "UPDATE/DELETE TOP"
+        ]
+      },
+      {
+        "syntax": "GET_RELATED_TERMS(... RETURN TOP <n> ...)",
+        "description": "Number of results of a text mining function.",
+        "when": [
+          "RETURN TOP"
+        ]
+      }
     ]
   },
   {
@@ -12526,6 +18125,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Limits a trace to sessions with the named trace profile.",
     "syntax": [
       "ALTER SYSTEM START KERNEL PROFILER TRACEPROFILE '<profile>'"
+    ],
+    "when": [
+      "PROFILER TRACEPROFILE <string>"
     ]
   },
   {
@@ -12571,6 +18173,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Trims only at the end of the string.",
     "syntax": [
       "TRIM(TRAILING '<character>' FROM <string>)"
+    ],
+    "when": [
+      "( TRAILING"
     ]
   },
   {
@@ -12599,6 +18204,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "SET TRANSACTION ISOLATION"
         ]
+      },
+      {
+        "syntax": "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }",
+        "description": "Says whether statements that change definitions commit the transaction.",
+        "when": [
+          "TRANSACTION AUTOCOMMIT/DDL"
+        ]
+      },
+      {
+        "syntax": "SET TRANSACTION { READ ONLY | READ WRITE }",
+        "description": "Says whether the transaction may change data.",
+        "when": [
+          "TRANSACTION READ"
+        ]
+      },
+      {
+        "syntax": "SET TRANSACTION LOCK WAIT TIMEOUT <milliseconds>",
+        "description": "Sets how long the transaction waits for a lock.",
+        "when": [
+          "TRANSACTION LOCK"
+        ]
       }
     ]
   },
@@ -12614,8 +18240,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "GraphScript statement that walks a graph and runs code at every vertex or edge it visits.",
-    "syntax": [
-      "TRAVERSE { BFS | DFS } <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
+    "forms": [
+      {
+        "syntax": "TRAVERSE { BFS | DFS | DIJKSTRA } <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ...",
+        "description": "GraphScript statement that walks a graph and runs code at every vertex or edge it visits.",
+        "region": "graph-body",
+        "when": [
+          "TRAVERSE"
+        ]
+      },
+      {
+        "syntax": "END TRAVERSE [ALL]",
+        "description": "Goes no further from this vertex or edge; with `ALL`, ends the whole traversal.",
+        "region": "graph-body",
+        "when": [
+          "END TRAVERSE"
+        ]
+      }
     ]
   },
   {
@@ -12630,8 +18271,30 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "SQLScript block that runs when rows of a table are inserted, updated or deleted.",
-    "syntax": [
-      "CREATE TRIGGER <name>\n  { BEFORE | AFTER } { INSERT | UPDATE | DELETE } ON <table>\n  [REFERENCING ...] [FOR EACH { ROW | STATEMENT }]\nBEGIN <statements> END"
+    "forms": [
+      {
+        "syntax": "CREATE TRIGGER <name>\n  { BEFORE | AFTER } { INSERT | UPDATE | DELETE } ON <table>\n  [REFERENCING ...] [FOR EACH { ROW | STATEMENT }]\nBEGIN <statements> END",
+        "description": "SQLScript block that runs when rows of a table are inserted, updated or deleted.",
+        "when": [
+          "CREATE/REPLACE TRIGGER",
+          "^ TRIGGER <name>"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } TRIGGER <name> ...",
+        "description": "Trigger to change or drop.",
+        "when": [
+          "ALTER/DROP TRIGGER"
+        ]
+      },
+      {
+        "syntax": "GRANT TRIGGER ON <table> TO <grantee>",
+        "description": "Allows the creation of triggers on the table.",
+        "when": [
+          "GRANT/REVOKE TRIGGER",
+          "GRANT/REVOKE ... , TRIGGER"
+        ]
+      }
     ]
   },
   {
@@ -12675,8 +18338,96 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Table type: a named list of columns for parameters and variables.",
-    "syntax": [
-      "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])"
+    "forms": [
+      {
+        "syntax": "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])",
+        "description": "Table type: a named list of columns for parameters and variables.",
+        "when": [
+          "CREATE TYPE",
+          "^ TYPE"
+        ]
+      },
+      {
+        "syntax": "DROP TYPE <name>",
+        "description": "Table type to drop.",
+        "when": [
+          "DROP TYPE"
+        ]
+      },
+      {
+        "syntax": "{ CREDENTIAL | PURPOSE '<purpose>' } TYPE '<type>'",
+        "description": "Kind of the logon data, such as `PASSWORD`.",
+        "when": [
+          "CREDENTIAL TYPE",
+          "PURPOSE <string> TYPE"
+        ]
+      },
+      {
+        "syntax": "MIME TYPE '<type>'",
+        "description": "Format of the documents in a full-text index, such as `text/xml`.",
+        "when": [
+          "MIME TYPE"
+        ]
+      },
+      {
+        "syntax": "STATISTICS ... TYPE { HISTOGRAM | SIMPLE | TOPK | SKETCH | SAMPLE | RECORD COUNT }",
+        "description": "Kind of the data statistics.",
+        "when": [
+          "STATISTICS ... TYPE",
+          "REFRESH TYPE",
+          "HAVING TYPE"
+        ]
+      },
+      {
+        "syntax": "GROUP TYPE <type>",
+        "description": "Type of the table group to which the table belongs.",
+        "when": [
+          "GROUP TYPE"
+        ]
+      },
+      {
+        "syntax": "DATA TYPE",
+        "description": "Type of the columns that `WITH SCHEMA FLEXIBILITY` creates.",
+        "when": [
+          "DATA TYPE"
+        ]
+      },
+      {
+        "syntax": "TRAIL TYPE { TABLE | SYSLOG | CSV }",
+        "description": "Place to which an audit policy writes.",
+        "when": [
+          "TRAIL TYPE"
+        ]
+      },
+      {
+        "syntax": "USER TYPE { STANDARD | RESTRICTED }",
+        "description": "Rights of the users that the provider creates.",
+        "when": [
+          "USER TYPE"
+        ]
+      },
+      {
+        "syntax": "SPATIAL ... TYPE { LINEAR | ANGULAR | PLANAR | ROUND EARTH }",
+        "description": "Kind of the unit of measure or of the reference system.",
+        "when": [
+          "SPATIAL ... TYPE"
+        ]
+      },
+      {
+        "syntax": "CREATE ADJACENCY INDEX <index> ON <collection> (... TYPE <path>)",
+        "description": "Path of the edge type in the documents.",
+        "when": [
+          "ADJACENCY INDEX ... ( ... TYPE",
+          "TARGET <name> , TYPE"
+        ]
+      },
+      {
+        "syntax": "CREATE REMOTE SUBSCRIPTION ... CHANGE TYPE COLUMN <column>",
+        "description": "Column that receives the kind of the change.",
+        "when": [
+          "CHANGE TYPE"
+        ]
+      }
     ]
   },
   {
@@ -12708,6 +18459,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Frame bound at the first or last row of the partition.",
     "syntax": [
       "UNBOUNDED { PRECEDING | FOLLOWING }"
+    ],
+    "when": [
+      "UNBOUNDED PRECEDING/FOLLOWING"
     ]
   },
   {
@@ -12737,8 +18491,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Combines the rows of two queries and removes duplicates. `UNION ALL` keeps them and saves that step.",
-    "syntax": [
-      "<query> UNION [ALL | DISTINCT] <query>"
+    "forms": [
+      {
+        "syntax": "<query> UNION [ALL | DISTINCT] <query>",
+        "description": "Combines the rows of two queries and removes duplicates. `UNION ALL` keeps them and saves that step.",
+        "when": [
+          "UNION"
+        ]
+      },
+      {
+        "syntax": "<multiset> UNION [ALL] <multiset>",
+        "description": "Joins two multisets; without `ALL`, each element is there once.",
+        "region": "graph-body",
+        "when": [
+          "UNION"
+        ]
+      }
     ]
   },
   {
@@ -12788,7 +18556,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "UNIQUE (<columns>)",
         "description": "Rejects rows with the same values in the columns.",
         "when": [
-          "UNIQUE ("
+          "UNIQUE (",
+          "UNIQUE BTREE/CPBTREE/INVERTED (",
+          "UNIQUE INVERTED * ("
         ]
       },
       {
@@ -12798,6 +18568,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
           "UNIQUE INDEX",
           "UNIQUE <name> INDEX",
           "UNIQUE INVERTED * INDEX"
+        ]
+      },
+      {
+        "syntax": "<column> <type> UNIQUE",
+        "description": "Rejects rows with the same value in the column.",
+        "when": [
+          "<name> * UNIQUE",
+          "<name> * NOT NULL UNIQUE",
+          "!UNIQUE (",
+          "!UNIQUE INDEX"
+        ]
+      },
+      {
+        "syntax": "FOR NON CURRENT PARTITIONS UNIQUE CONSTRAINTS { ON | OFF }",
+        "description": "Says whether the database checks unique values across the partitions.",
+        "when": [
+          "UNIQUE CONSTRAINTS"
         ]
       }
     ]
@@ -12816,6 +18603,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Unit in which spatial distances or angles are given.",
     "syntax": [
       "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
+    ],
+    "when": [
+      "SPATIAL UNIT"
     ]
   },
   {
@@ -12843,8 +18633,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Removes a column table from memory; the next access loads it again.",
-    "syntax": [
-      "UNLOAD <table>"
+    "forms": [
+      {
+        "syntax": "UNLOAD <table>",
+        "description": "Removes a column table from memory; the next access loads it again.",
+        "when": [
+          "^ UNLOAD"
+        ]
+      },
+      {
+        "syntax": "CREATE TABLE <table> (<columns>) UNLOAD PRIORITY <0 to 9>",
+        "description": "Says how early the table leaves memory when memory is short: `0` never, `9` first.",
+        "when": [
+          "UNLOAD PRIORITY"
+        ]
+      }
     ]
   },
   {
@@ -12858,8 +18661,32 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Removes a session variable or another setting.",
-    "syntax": [
-      "UNSET '<variable>'"
+    "forms": [
+      {
+        "syntax": "UNSET '<variable>'",
+        "description": "Removes a session variable or another setting.",
+        "when": [
+          "^ UNSET <string>",
+          "UNSET SESSION"
+        ]
+      },
+      {
+        "syntax": "ALTER <object kind> <name> UNSET <property>",
+        "description": "Removes a setting of the object.",
+        "when": [
+          "ALTER ... UNSET",
+          "ALTER ... UNSET (",
+          "CREATE ... UNSET",
+          "ANNOTATIONS ( ... UNSET"
+        ]
+      },
+      {
+        "syntax": "ANNOTATE <object> UNSET { ALL | '<key>'[, ...] }",
+        "description": "Removes annotations.",
+        "when": [
+          "ANNOTATE ... UNSET"
+        ]
+      }
     ]
   },
   {
@@ -12874,8 +18701,44 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Upper end of a validity interval, or the time up to which traces are cleared.",
-    "syntax": [
-      "VALID FROM <column> UNTIL <column>"
+    "forms": [
+      {
+        "syntax": "VALID FROM <column> UNTIL <column>",
+        "description": "Upper end of a validity interval, or the time up to which traces are cleared.",
+        "when": [
+          "VALID FROM ... UNTIL",
+          "EXCLUDED UNTIL",
+          "VALID AT ... UNTIL"
+        ]
+      },
+      {
+        "syntax": "RECOVER { DATABASE | DATA } ... UNTIL TIMESTAMP '<timestamp>' ...",
+        "description": "Time up to which the changes in the log are applied.",
+        "when": [
+          "UNTIL TIMESTAMP"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM CLEAR <log or history> UNTIL '<timestamp>'",
+        "description": "Clears the entries up to this time.",
+        "when": [
+          "CLEAR ... UNTIL"
+        ]
+      },
+      {
+        "syntax": "VALID { FROM <time> | UNTIL <time> | FOREVER }",
+        "description": "Period in which the user can log on, or in which the certificate mapping counts.",
+        "when": [
+          "VALID UNTIL"
+        ]
+      },
+      {
+        "syntax": "RECOVER DATABASE UNTIL LOG POSITION <position> AT VOLUME <n>",
+        "description": "Position in the log up to which the changes are applied.",
+        "when": [
+          "UNTIL LOG"
+        ]
+      }
     ]
   },
   {
@@ -12961,10 +18824,38 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "{ BEFORE | AFTER | INSTEAD OF } UPDATE [OF <columns>] ON <table>",
+        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER | INSTEAD OF } UPDATE [OF <columns>] ON <table> ...",
         "description": "Trigger event: the trigger runs for each `UPDATE` on the table.",
         "when": [
           "TRIGGER ... UPDATE"
+        ]
+      },
+      {
+        "syntax": "PRIMARY KEY UPDATE { ON | OFF }",
+        "description": "Says whether values of the primary key can be changed.",
+        "when": [
+          "KEY UPDATE"
+        ]
+      },
+      {
+        "syntax": "UPDATE TOP <n> <table> SET ...",
+        "description": "Changes at most this many rows.",
+        "when": [
+          "UPDATE TOP"
+        ]
+      },
+      {
+        "syntax": "CREATE AUDIT POLICY <name> AUDITING <when> UPDATE ON <objects> ...",
+        "description": "Records the changing of rows.",
+        "when": [
+          "AUDITING ... UPDATE"
+        ]
+      },
+      {
+        "syntax": ":<table variable>.UPDATE((<values>), <index>)",
+        "description": "Changes the row at the index of the table variable.",
+        "when": [
+          ". UPDATE ()"
         ]
       }
     ]
@@ -13069,8 +18960,108 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Database user.",
-    "syntax": [
-      "CREATE USER <name> PASSWORD <password>"
+    "forms": [
+      {
+        "syntax": "CREATE USER <name> PASSWORD <password>",
+        "description": "Database user.",
+        "when": [
+          "CREATE USER"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP | VALIDATE } USER <name> ...",
+        "description": "User to change, drop or check.",
+        "when": [
+          "ALTER/DROP/VALIDATE USER"
+        ]
+      },
+      {
+        "syntax": "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>",
+        "description": "Administrator of the new tenant database.",
+        "when": [
+          "SYSTEM USER"
+        ]
+      },
+      {
+        "syntax": "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>' ...",
+        "description": "User to whom the credential belongs.",
+        "when": [
+          "FOR USER"
+        ]
+      },
+      {
+        "syntax": "{ ENABLE | DISABLE } USER ADMIN",
+        "description": "Says whether only the administrators of the user group may manage its users.",
+        "when": [
+          "ENABLE/DISABLE USER ADMIN"
+        ]
+      },
+      {
+        "syntax": "ENABLE USER CREATION FOR LDAP [USER TYPE { STANDARD | RESTRICTED }]",
+        "description": "Creates a database user at the first logon through the provider.",
+        "when": [
+          "USER CREATION",
+          "USER TYPE"
+        ]
+      },
+      {
+        "syntax": "GRANT USER ADMIN TO <grantee>",
+        "description": "Allows the creation and the change of users.",
+        "when": [
+          "USER ADMIN"
+        ]
+      },
+      {
+        "syntax": "ALTER USER <user> { ACTIVATE | DEACTIVATE } USER NOW",
+        "description": "Unlocks or locks the user.",
+        "when": [
+          "ACTIVATE/DEACTIVATE USER"
+        ]
+      },
+      {
+        "syntax": "OVERRIDING USER VALUE",
+        "description": "Uses the generated value, not the one of the insert.",
+        "when": [
+          "OVERRIDING USER"
+        ]
+      },
+      {
+        "syntax": "WITH SESSION USER MASK (...)",
+        "description": "Masks the columns by the privileges of the session user.",
+        "when": [
+          "SESSION USER"
+        ]
+      },
+      {
+        "syntax": "{ START | STOP } KERNEL PROFILER USER <user> ...",
+        "description": "User whose statements are measured.",
+        "when": [
+          "PROFILER USER",
+          "PROFILER ... APPLICATION USER",
+          "APPLICATION USER"
+        ]
+      },
+      {
+        "syntax": "CREATE LDAP PROVIDER <name> ... USER LOOKUP URL '<url>'",
+        "description": "Search in the directory server for the name of the user.",
+        "when": [
+          "USER LOOKUP"
+        ]
+      },
+      {
+        "syntax": "CREATE JWT PROVIDER <name> ... CLAIM '<claim>' AS APPLICATION USER",
+        "description": "Claim of the token that holds the name of the application user.",
+        "when": [
+          "AS APPLICATION USER"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM START CAPTURE ABSTRACT SQL PLAN FOR USER <user>[, ...]",
+        "description": "Users whose plans are captured.",
+        "when": [
+          "SQL PLAN FOR USER"
+        ]
+      }
     ]
   },
   {
@@ -13085,8 +19076,50 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Set of users with their own administrators and parameters, such as password rules.",
-    "syntax": [
-      "CREATE USERGROUP <name> [SET PARAMETER '<parameter>' = '<value>']"
+    "forms": [
+      {
+        "syntax": "CREATE USERGROUP <name> [SET PARAMETER '<parameter>' = '<value>']",
+        "description": "Set of users with their own administrators and parameters, such as password rules.",
+        "when": [
+          "CREATE USERGROUP"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } USERGROUP <name> ...",
+        "description": "User group to change or drop.",
+        "when": [
+          "ALTER/DROP USERGROUP"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } USER <user> ... SET USERGROUP <group>",
+        "description": "User group to which the user belongs.",
+        "when": [
+          "SET/UNSET USERGROUP"
+        ]
+      },
+      {
+        "syntax": "SET USERGROUP <group>",
+        "description": "User group for the users that the session creates.",
+        "when": [
+          "^ SET USERGROUP"
+        ]
+      },
+      {
+        "syntax": "GRANT OPERATOR ON USERGROUP <group> TO <grantee>",
+        "description": "User group that the grantee administers.",
+        "when": [
+          "ON USERGROUP"
+        ]
+      },
+      {
+        "syntax": "ENABLE USER CREATION FOR LDAP ... USERGROUP <group>",
+        "description": "User group for the users that the provider creates.",
+        "when": [
+          "LDAP USERGROUP",
+          "RESTRICTED/STANDARD USERGROUP"
+        ]
+      }
     ]
   },
   {
@@ -13106,14 +19139,17 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "syntax": "MERGE INTO <target> USING <source> ON <condition>",
         "description": "Gives the rows that are merged into the target.",
         "when": [
-          "MERGE ... USING"
+          "MERGE ... USING",
+          "!WITH/USING ... USING"
         ]
       },
       {
         "syntax": "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
         "description": "Gives the values of the `?` placeholders in the statement.",
         "when": [
-          "IMMEDIATE .. USING"
+          "IMMEDIATE .. USING",
+          "EXEC ... USING",
+          "IMMEDIATE ... USING"
         ]
       },
       {
@@ -13122,7 +19158,80 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "when": [
           "USING <name> AS",
           "!MERGE ... USING",
-          "!IMMEDIATE .. USING"
+          "!IMMEDIATE .. USING",
+          "^ USING <name>"
+        ]
+      },
+      {
+        "syntax": "CREDENTIAL TYPE '<type>' USING '<secret>'",
+        "description": "Logon data of the remote source, such as `user=<user>;password=<password>`.",
+        "when": [
+          "TYPE <string> USING"
+        ]
+      },
+      {
+        "syntax": "USING { DEFAULT | EXTENDED } STORAGE",
+        "description": "Store that holds the table or partition.",
+        "when": [
+          "USING DEFAULT/EXTENDED STORAGE"
+        ]
+      },
+      {
+        "syntax": "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ...",
+        "description": "Method that puts the points into groups.",
+        "when": [
+          "USING GRID/HEXAGON/KMEANS/DBSCAN",
+          "CLUSTER BY <name> USING"
+        ]
+      },
+      {
+        "syntax": "WITH MASK (<column> USING <expression>)",
+        "description": "Expression that replaces the value of the column.",
+        "when": [
+          "MASK ( ... USING",
+          "FOR SELECT ON ... USING"
+        ]
+      },
+      {
+        "syntax": "GRANT <role> TO <user> USING GROUP",
+        "description": "Grants the role through its role group.",
+        "when": [
+          "USING GROUP"
+        ]
+      },
+      {
+        "syntax": "RECOVER ... USING { CATALOG | DATA | LOG } PATH ('<path>')",
+        "description": "Place of the backup files.",
+        "when": [
+          "USING CATALOG/DATA/LOG/BACKUP/FILE/SNAPSHOT"
+        ]
+      },
+      {
+        "syntax": "CREATE ANALYTIC MODEL <name> USING '<definition>'",
+        "description": "Text with the definition of the model.",
+        "when": [
+          "MODEL <name> USING"
+        ]
+      },
+      {
+        "syntax": "{ START | STOP } KERNEL PROFILER ... USING ROOTSTATEMENT",
+        "description": "Measures the statement with all statements that it calls.",
+        "when": [
+          "PROFILER ... USING"
+        ]
+      },
+      {
+        "syntax": "RECOVER ... USING SOURCE '<database>@<system>'",
+        "description": "Database whose backup is restored.",
+        "when": [
+          "USING SOURCE"
+        ]
+      },
+      {
+        "syntax": "PRIMARY KEY USING INDEX <index>",
+        "description": "Existing index that the key takes over.",
+        "when": [
+          "USING INDEX"
         ]
       }
     ]
@@ -13168,8 +19277,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Columns with the start and end of the validity of a node in a temporal hierarchy.",
-    "syntax": [
-      "VALID FROM <column> [EXCLUDED] UNTIL <column>"
+    "forms": [
+      {
+        "syntax": "VALID FROM <column> [EXCLUDED] UNTIL <column>",
+        "description": "Columns with the start and end of the validity of a node in a temporal hierarchy.",
+        "when": [
+          "VALID FROM",
+          "VALID AT"
+        ]
+      },
+      {
+        "syntax": "STATISTICS ... VALID FOR DATA DEPENDENCY",
+        "description": "Uses the statistics also for conditions that connect the columns.",
+        "when": [
+          "VALID FOR"
+        ]
+      },
+      {
+        "syntax": "VALID UNTIL { FOREVER | '<timestamp>' }",
+        "description": "Last time at which the user can log on or the entry counts.",
+        "when": [
+          "VALID UNTIL"
+        ]
+      }
     ]
   },
   {
@@ -13200,8 +19330,27 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Gives the values of the row to insert.",
-    "syntax": [
-      "INSERT INTO <table> [(<columns>)] VALUES (<value>[, <value> ...])"
+    "forms": [
+      {
+        "syntax": "INSERT INTO <table> [(<columns>)] VALUES (<value>[, <value> ...])",
+        "description": "Gives the values of the row to insert.",
+        "when": [
+          "VALUES (",
+          "!PARTITION ... VALUES",
+          "INTO <name> PARTITION () VALUES",
+          "UPSERT/REPLACE <name> PARTITION () VALUES"
+        ]
+      },
+      {
+        "syntax": "PARTITION <low> <= VALUES < <high>",
+        "description": "Values that go into the range partition.",
+        "when": [
+          "<= VALUES",
+          "PARTITION VALUES",
+          "PARTITION <name> VALUES",
+          "PARTITION * <= VALUES"
+        ]
+      }
     ]
   },
   {
@@ -13250,6 +19399,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Index on a vector column for similarity search.",
     "syntax": [
       "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>) ..."
+    ],
+    "when": [
+      "VECTOR INDEX"
     ]
   },
   {
@@ -13279,8 +19431,38 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Vertex of a graph workspace: a row of the vertex table.",
-    "syntax": [
-      "VERTEX TABLE <table> KEY COLUMN <column>"
+    "forms": [
+      {
+        "syntax": "VERTEX TABLE <table> KEY COLUMN <column>",
+        "description": "Vertex of a graph workspace: a row of the vertex table.",
+        "when": [
+          "VERTEX TABLE"
+        ]
+      },
+      {
+        "syntax": "VERTEX <name> = <vertex>",
+        "description": "GraphScript type: a vertex of the graph.",
+        "region": "graph-body",
+        "when": [
+          "VERTEX"
+        ]
+      },
+      {
+        "syntax": "ON VISIT VERTEX (<parameters>) { <statements> }",
+        "description": "Code that runs at each vertex that the traversal reaches. With `EXIT` instead of `VISIT`, it runs when a depth-first search goes back.",
+        "region": "graph-body",
+        "when": [
+          "VISIT/EXIT VERTEX"
+        ]
+      },
+      {
+        "syntax": "ALTER <graph> ADD TEMPORARY VERTEX ATTRIBUTE (<type> <name> [= <value>])",
+        "description": "Gives each vertex an attribute that lasts as long as the routine runs.",
+        "region": "graph-body",
+        "when": [
+          "TEMPORARY VERTEX"
+        ]
+      }
     ]
   },
   {
@@ -13295,8 +19477,66 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Stored query that is read like a table.",
-    "syntax": [
-      "CREATE VIEW <name> [(<columns>)] AS <query>"
+    "forms": [
+      {
+        "syntax": "CREATE VIEW <name> [(<columns>)] AS <query>",
+        "description": "Stored query that is read like a table.",
+        "when": [
+          "CREATE/REPLACE VIEW",
+          "^ VIEW <name>",
+          "CREATE COLUMN/ROW VIEW",
+          "^ VIEW"
+        ]
+      },
+      {
+        "syntax": "{ ALTER | DROP } VIEW <name> ...",
+        "description": "View to change or drop.",
+        "when": [
+          "ALTER/DROP VIEW"
+        ]
+      },
+      {
+        "syntax": "CREATE PROJECTION VIEW <name> AS SELECT <columns> FROM <table>",
+        "description": "View that only selects columns of one table.",
+        "when": [
+          "PROJECTION VIEW"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM RESET MONITORING VIEW <view>",
+        "description": "Monitoring view whose counters start again at zero.",
+        "when": [
+          "MONITORING VIEW"
+        ]
+      },
+      {
+        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
+        "description": "Anonymized view to bring up to date.",
+        "when": [
+          "REFRESH VIEW"
+        ]
+      },
+      {
+        "syntax": "CREATE FUNCTION <name> ... WITH RESULT VIEW <view>",
+        "description": "Creates a view for reading the result of the routine in SQL.",
+        "when": [
+          "RESULT VIEW"
+        ]
+      },
+      {
+        "syntax": "COMMENT ON VIEW <view> IS '<text>'",
+        "description": "View that gets the comment.",
+        "when": [
+          "COMMENT ON VIEW"
+        ]
+      },
+      {
+        "syntax": "RESULT CACHE <name> ON VIEW <view> WITH RETENTION <minutes>",
+        "description": "View whose result is kept.",
+        "when": [
+          "CACHE <name> ON VIEW"
+        ]
+      }
     ]
   },
   {
@@ -13311,8 +19551,21 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Table, function or procedure that stands for an object of a remote source.",
-    "syntax": [
-      "CREATE VIRTUAL TABLE <table> AT \"<remote source>\".\"<database>\".\"<schema>\".\"<object>\""
+    "forms": [
+      {
+        "syntax": "CREATE VIRTUAL TABLE <table> AT \"<remote source>\".\"<database>\".\"<schema>\".\"<object>\"",
+        "description": "Table, function or procedure that stands for an object of a remote source.",
+        "when": [
+          "VIRTUAL TABLE"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL { FUNCTION | PROCEDURE } <name> ... AT <remote source>",
+        "description": "Routine that runs in a remote source.",
+        "when": [
+          "VIRTUAL FUNCTION/PROCEDURE/PACKAGE"
+        ]
+      }
     ]
   },
   {
@@ -13329,6 +19582,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Introduces the code that runs for each visited vertex or edge of a GraphScript traversal.",
     "syntax": [
       "ON VISIT { VERTEX | EDGE } (<parameters>) { <statements> }"
+    ],
+    "when": [
+      "ON VISIT VERTEX/EDGE"
     ]
   },
   {
@@ -13345,6 +19601,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Writes which threads wait for which others to a file.",
     "syntax": [
       "ALTER SYSTEM CREATE WAITGRAPH [ALL THREADS] [INTO FILE '<file>']"
+    ],
+    "when": [
+      "CREATE WAITGRAPH"
     ]
   },
   {
@@ -13359,8 +19618,34 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Starts a branch of `CASE`, or of `MERGE` as `WHEN [NOT] MATCHED`.",
-    "syntax": [
-      "WHEN <condition> THEN <result>"
+    "forms": [
+      {
+        "syntax": "WHEN <condition> THEN <result>",
+        "description": "Starts a branch of `CASE`, or of `MERGE` as `WHEN [NOT] MATCHED`.",
+        "when": [
+          "!CASE JOIN .. WHEN",
+          "!WHEN MATCHED",
+          "!WHEN NOT MATCHED",
+          "!JOIN WHEN",
+          "!RETURN () FROM .. WHEN"
+        ]
+      },
+      {
+        "syntax": "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }",
+        "description": "Branch of a `MERGE` for source rows with, or without, a matching target row.",
+        "when": [
+          "WHEN MATCHED",
+          "WHEN NOT MATCHED"
+        ]
+      },
+      {
+        "syntax": "CASE JOIN WHEN <condition> THEN RETURN (<columns>) FROM <table> ON <condition>",
+        "description": "Condition for the join with this table.",
+        "when": [
+          "JOIN WHEN",
+          "RETURN () FROM .. WHEN"
+        ]
+      }
     ]
   },
   {
@@ -13375,8 +19660,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Keeps only the rows for which the condition is true; rows where it is unknown are dropped.",
-    "syntax": [
-      "WHERE <condition>"
+    "forms": [
+      {
+        "syntax": "WHERE <condition>",
+        "description": "Keeps only the rows for which the condition is true; rows where it is unknown are dropped.",
+        "when": [
+          "WHERE"
+        ]
+      },
+      {
+        "syntax": "<element> IN <container> WHERE <condition>",
+        "description": "Keeps only the elements for which the condition is true.",
+        "region": "graph-body",
+        "when": [
+          "WHERE"
+        ]
+      }
     ]
   },
   {
@@ -13391,8 +19690,29 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Repeats statements as long as the condition is true.",
-    "syntax": [
-      "WHILE <condition> DO <statements> END WHILE"
+    "forms": [
+      {
+        "syntax": "WHILE <condition> DO <statements> END WHILE",
+        "description": "Repeats statements as long as the condition is true.",
+        "when": [
+          "WHILE"
+        ]
+      },
+      {
+        "syntax": "WHILE <condition> DO <statements> END WHILE",
+        "description": "Closes the `WHILE` block.",
+        "when": [
+          "END WHILE"
+        ]
+      },
+      {
+        "syntax": "WHILE (<condition>) { <statements> }",
+        "description": "Repeats the statements in braces as long as the condition is true.",
+        "region": "graph-body",
+        "when": [
+          "WHILE"
+        ]
+      }
     ]
   },
   {
@@ -13441,7 +19761,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Names subqueries, which the statement that follows reads like tables.",
         "when": [
           "WITH <name> AS (",
-          "WITH <name> () AS ("
+          "WITH <name> () AS (",
+          "WITH <name>"
         ]
       },
       {
@@ -13485,6 +19806,268 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
         "description": "Finds the row to update by the primary key.",
         "when": [
           "WITH PRIMARY KEY"
+        ]
+      },
+      {
+        "syntax": "START WITH <n>",
+        "description": "First number of a sequence or identity column.",
+        "when": [
+          "START/RESTART WITH"
+        ]
+      },
+      {
+        "syntax": "WITH EXPRESSION MACROS (<expression> AS <name>[, ...])",
+        "description": "Names expressions that queries on the view can use with `EXPRESSION_MACRO`.",
+        "when": [
+          "WITH EXPRESSION"
+        ]
+      },
+      {
+        "syntax": "WITH CREDENTIAL { TYPE '<type>' | '<name>' } ...",
+        "description": "Logon data for the remote source, provider or cloud storage.",
+        "when": [
+          "WITH CREDENTIAL"
+        ]
+      },
+      {
+        "syntax": "ALTER SYSTEM ALTER CONFIGURATION ... WITH RECONFIGURE",
+        "description": "Applies the changed parameters to the running system.",
+        "when": [
+          "WITH RECONFIGURE"
+        ]
+      },
+      {
+        "syntax": "JSON_QUERY(... WITH [CONDITIONAL | UNCONDITIONAL] [ARRAY] WRAPPER)",
+        "description": "Puts the result into a JSON array.",
+        "when": [
+          "WITH CONDITIONAL/UNCONDITIONAL/WRAPPER/ARRAY"
+        ]
+      },
+      {
+        "syntax": "WITH STRUCTURED { PRIVILEGE | FILTER } CHECK",
+        "description": "Rows of the view are filtered by the structured privileges or filters of the user.",
+        "when": [
+          "WITH STRUCTURED"
+        ]
+      },
+      {
+        "syntax": "REPLACE_REGEXPR(<pattern> IN <string> WITH '<replacement>')",
+        "description": "Text that replaces the match.",
+        "when": [
+          "REPLACE_REGEXPR ( ... WITH"
+        ]
+      },
+      {
+        "syntax": "CREATE USER <user> WITH IDENTITY '<external name>' FOR { SAML | JWT | X509 } PROVIDER <provider>",
+        "description": "External name with which the user logs on.",
+        "when": [
+          "WITH IDENTITY"
+        ]
+      },
+      {
+        "syntax": "WITH ANONYMIZATION (ALGORITHM '<algorithm>' ...)",
+        "description": "Makes the view return anonymized data.",
+        "when": [
+          "WITH ANONYMIZATION"
+        ]
+      },
+      {
+        "syntax": "WITH ANNOTATIONS (SET '<key>' = '<value>'[, ...])",
+        "description": "Attaches key-value pairs to the object or its columns.",
+        "when": [
+          "WITH ANNOTATIONS"
+        ]
+      },
+      {
+        "syntax": "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition>)",
+        "description": "Defines joins that queries use by their name.",
+        "when": [
+          "WITH ASSOCIATIONS"
+        ]
+      },
+      {
+        "syntax": "WITH MASK (<column> USING <expression>)",
+        "description": "Hides values of columns from users without the privilege.",
+        "when": [
+          "WITH MASK",
+          "WITH SESSION USER",
+          "WITH DEFINER"
+        ]
+      },
+      {
+        "syntax": "WITH PARAMETERS ('PLACEHOLDER' = ('$$<param>$$', '<value>'))",
+        "description": "Gives values to the input parameters of a calculation view.",
+        "when": [
+          "WITH PARAMETERS"
+        ]
+      },
+      {
+        "syntax": "WITH SQL STATISTICS INTO <variable> DO <statement>",
+        "description": "Writes figures about the run of the statement to a variable.",
+        "when": [
+          "WITH SQL STATISTICS"
+        ]
+      },
+      {
+        "syntax": "WITH SYSTEM VERSIONING HISTORY TABLE <table>",
+        "description": "Keeps the old versions of the rows in a history table.",
+        "when": [
+          "WITH SYSTEM VERSIONING"
+        ]
+      },
+      {
+        "syntax": "WITH SCHEMA FLEXIBILITY [(<options>)]",
+        "description": "Lets an insert create columns that the table does not have.",
+        "when": [
+          "WITH SCHEMA FLEXIBILITY"
+        ]
+      },
+      {
+        "syntax": "WITH { STATIC | DYNAMIC } CACHE ...",
+        "description": "Caches the result of the view or function.",
+        "when": [
+          "WITH STATIC/DYNAMIC/CACHE"
+        ]
+      },
+      {
+        "syntax": "WITH [NO] DDL ONLY",
+        "description": "Says whether the view is only a definition for other objects, without queries on it.",
+        "when": [
+          "WITH DDL ONLY",
+          "WITH NO DDL"
+        ]
+      },
+      {
+        "syntax": "UNNEST(<arrays>) WITH ORDINALITY",
+        "description": "Adds a column that numbers the rows.",
+        "when": [
+          "WITH ORDINALITY"
+        ]
+      },
+      {
+        "syntax": "{ IMPORT | EXPORT } ... WITH <options>",
+        "description": "Options of the import or export, such as `REPLACE` or `THREADS`.",
+        "when": [
+          "IMPORT/EXPORT ... WITH"
+        ]
+      },
+      {
+        "syntax": "CREATE FUNCTION <name> ... WITH RESULT VIEW <view>",
+        "description": "Creates a view for reading the result of the routine in SQL.",
+        "when": [
+          "WITH RESULT VIEW"
+        ]
+      },
+      {
+        "syntax": "GROUPING SETS ... { WITH SUBTOTAL | WITH BALANCE | WITH TOTAL | WITH OVERVIEW }",
+        "description": "Adds a row for the rows shown, for the others or for all, or an overview.",
+        "when": [
+          "WITH SUBTOTAL/BALANCE/TOTAL/OVERVIEW"
+        ]
+      },
+      {
+        "syntax": "CREATE <kind> PROVIDER <name> WITH { ISSUER | SUBJECT | IDENTITY } '<name>' ...",
+        "description": "Certificate or issuer that the provider trusts.",
+        "when": [
+          "WITH ISSUER/SUBJECT",
+          "PROVIDER ... WITH"
+        ]
+      },
+      {
+        "syntax": "DECLARE CURSOR <name> { WITH | WITHOUT } HOLD FOR <query>",
+        "description": "Says whether the cursor stays open after a commit.",
+        "when": [
+          "WITH HOLD FOR"
+        ]
+      },
+      {
+        "syntax": "PARTITION WITH NAME (<name>)",
+        "description": "Chooses partitions by name.",
+        "when": [
+          "WITH NAME"
+        ]
+      },
+      {
+        "syntax": "WITH PARTITIONING ON ANY COLUMNS { ON | OFF } ...",
+        "description": "Allows partitions by columns outside the primary key.",
+        "when": [
+          "WITH PARTITIONING"
+        ]
+      },
+      {
+        "syntax": "<statement> WITH { NOWAIT | WAIT <seconds> | IGNORE LOCKED }",
+        "description": "What happens when another transaction holds a lock.",
+        "when": [
+          "WITH NOWAIT/WAIT/IGNORE"
+        ]
+      },
+      {
+        "syntax": "CLIENTSIDE ENCRYPTION ON WITH <column key> [RANDOM | DETERMINISTIC]",
+        "description": "Key that encrypts the column.",
+        "when": [
+          "ENCRYPTION ON WITH",
+          "ENCRYPTION WITH"
+        ]
+      },
+      {
+        "syntax": "CREATE VIRTUAL TABLE <table> AT <remote object> WITH REMOTE",
+        "description": "Creates the table in the remote source as well.",
+        "when": [
+          "WITH REMOTE"
+        ]
+      },
+      {
+        "syntax": "ALTER CLIENTSIDE ENCRYPTION COLUMN KEY <key> ENCRYPTED WITH KEYPAIR <key pair>",
+        "description": "Key pair that protects the column key.",
+        "when": [
+          "ENCRYPTED WITH"
+        ]
+      },
+      {
+        "syntax": "{ CREATE | ALTER } USER <user> WITH REMOTE IDENTITY <remote user> AT DATABASE <database>",
+        "description": "Links the user to a user of another tenant database.",
+        "when": [
+          "WITH REMOTE IDENTITY"
+        ]
+      },
+      {
+        "syntax": "CALL <procedure>(..., ?) WITH OVERVIEW",
+        "description": "Writes each table result to a temporary or physical table and returns a list of these tables.",
+        "when": [
+          "CALL .. WITH OVERVIEW",
+          ") WITH OVERVIEW"
+        ]
+      },
+      {
+        "syntax": "TRAVERSE DIJKSTRA <graph> FROM <vertex> WITH WEIGHT (EDGE <name>) => <type> { <statements> } ...",
+        "description": "Function that returns the weight of an edge.",
+        "region": "graph-body",
+        "when": [
+          "WITH WEIGHT"
+        ]
+      },
+      {
+        "syntax": "TRAVERSE DIJKSTRA ... WITH RESULT <variable>",
+        "description": "Variable that keeps the shortest paths for later.",
+        "region": "graph-body",
+        "when": [
+          "WITH RESULT"
+        ]
+      },
+      {
+        "syntax": "GRAPH(...) WITH TEMPORARY ATTRIBUTES ({ VERTEX | EDGE } <type> <name>[, ...])",
+        "description": "Gives the graph attributes that last as long as the routine runs.",
+        "region": "graph-body",
+        "when": [
+          "WITH TEMPORARY"
+        ]
+      },
+      {
+        "syntax": "<element> IN <container> WITH ORDINALITY AS <position>",
+        "description": "Counts the elements of the container, from 1.",
+        "region": "graph-body",
+        "when": [
+          "WITH ORDINALITY"
         ]
       }
     ]
@@ -13550,6 +20133,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Graph workspace: vertex and edge tables that are read as one graph.",
     "syntax": [
       "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
+    ],
+    "when": [
+      "GRAPH WORKSPACE"
     ]
   },
   {
@@ -13566,6 +20152,9 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Says whether `JSON_QUERY` puts its result into an array.",
     "syntax": [
       "{ WITHOUT | WITH [CONDITIONAL | UNCONDITIONAL] } [ARRAY] WRAPPER"
+    ],
+    "when": [
+      "ARRAY/UNCONDITIONAL/CONDITIONAL/WITH/WITHOUT WRAPPER"
     ]
   },
   {
@@ -13580,8 +20169,22 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "CLOUD"
     ],
     "description": "Issuer whose client certificates the database accepts for logon.",
-    "syntax": [
-      "CREATE X509 PROVIDER <name> WITH ISSUER '<issuer>'"
+    "forms": [
+      {
+        "syntax": "{ CREATE | ALTER | DROP } X509 PROVIDER <name> ...",
+        "description": "Issuer whose client certificates the database accepts for logon.",
+        "when": [
+          "CREATE/ALTER/DROP/ON X509 PROVIDER"
+        ]
+      },
+      {
+        "syntax": "CREATE USER <user> WITH IDENTITY '<external name>' FOR X509",
+        "description": "The user logs on with a client certificate.",
+        "when": [
+          "FOR X509",
+          "ENABLE/DISABLE X509"
+        ]
+      }
     ]
   },
   {
@@ -13602,13469 +20205,7 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
   }
 ];
 
-export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
-  "ABSTRACT": {
-    "name": "ABSTRACT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Stored SQL plan that the optimizer can be made to use again.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
-    ]
-  },
-  "ADAPTER": {
-    "name": "ADAPTER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Component that connects to one kind of remote source.",
-    "syntax": [
-      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
-    ]
-  },
-  "ADD": {
-    "name": "ADD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Adds a column, constraint, partition or other part to an existing object.",
-    "syntax": [
-      "ALTER TABLE <table> ADD (<column> <type>[, ...])"
-    ]
-  },
-  "ADJACENCY": {
-    "name": "ADJACENCY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "Index on the edges of a Document Store collection, for graph processing.",
-    "syntax": [
-      "CREATE ADJACENCY INDEX <index> ON <collection>\n  (ID <path>, SOURCE <path>, TARGET <path>, TYPE <path>)"
-    ]
-  },
-  "ADOPT": {
-    "name": "ADOPT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Attaches orphaned nodes to the hierarchy instead of leaving them out.",
-    "syntax": [
-      "ORPHAN ADOPT"
-    ]
-  },
-  "AFTER": {
-    "name": "AFTER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the trigger after the change was made.",
-    "syntax": [
-      "CREATE TRIGGER <name> AFTER { INSERT | UPDATE | DELETE } ON <table> ..."
-    ]
-  },
-  "AGENT": {
-    "name": "AGENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Data provisioning agent: the process that hosts the Smart Data Integration adapters."
-  },
-  "AGGR_INTO_AGGR": {
-    "name": "AGGR_INTO_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers merging two stacked aggregations into one.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "AGGR_INTO_TABLE": {
-    "name": "AGGR_INTO_TABLE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers folding an aggregation into the table scan below it.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "AGGR_SIMPLIFICATION": {
-    "name": "AGGR_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers simplifying aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "AGGR_TARGET": {
-    "name": "AGGR_TARGET",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers placing aggregations toward a target operator of the plan.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "AGGR_THRU_FILTER": {
-    "name": "AGGR_THRU_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing aggregations down below filters.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "AGGR_THRU_JOIN": {
-    "name": "AGGR_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing aggregations down below joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "ALGORITHM": {
-    "name": "ALGORITHM",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names the algorithm of an anonymized view or encryption key.",
-    "syntax": [
-      "WITH ANONYMIZATION (ALGORITHM '<algorithm>' ...)"
-    ]
-  },
-  "ALL": {
-    "name": "ALL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Keeps duplicate rows in `UNION ALL`. In a comparison, requires it to hold for every value.",
-    "forms": [
-      {
-        "syntax": "UNION ALL",
-        "description": "Keeps the duplicate rows; `UNION` alone removes them.",
-        "when": [
-          "UNION ALL"
-        ]
-      },
-      {
-        "syntax": "<expression> <operator> ALL (<list or subquery>)",
-        "description": "The comparison has to hold for every value of the list or subquery.",
-        "when": [
-          "<operator> ALL",
-          "= ALL"
-        ]
-      }
-    ]
-  },
-  "ALLOW": {
-    "name": "ALLOW",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "In a connect restriction of a user group, lists the client applications that may connect; the default.",
-    "syntax": [
-      "APPLICATION [ALLOW] ('<application>'[, ...])"
-    ]
-  },
-  "ALPHANUM": {
-    "name": "ALPHANUM",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "description": "Alphanumeric string of variable length. Purely numeric values sort as if they had leading zeros.",
-    "syntax": [
-      "ALPHANUM(<n>)"
-    ]
-  },
-  "ALTER": {
-    "name": "ALTER",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Changes the definition of an object, or the configuration of the system.",
-    "syntax": [
-      "ALTER <object kind> <name> ..."
-    ]
-  },
-  "ALWAYS": {
-    "name": "ALWAYS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The database sets the value of the column on every insert.",
-    "syntax": [
-      "GENERATED ALWAYS AS { IDENTITY | <expression> }"
-    ]
-  },
-  "ANALYSIS": {
-    "name": "ANALYSIS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Turns text analysis, such as the extraction of names and places, on or off for a full-text index.",
-    "syntax": [
-      "TEXT ANALYSIS { ON | OFF }"
-    ]
-  },
-  "ANALYTIC": {
-    "name": "ANALYTIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Analytic model, created from an XML definition.",
-    "syntax": [
-      "CREATE ANALYTIC MODEL <name> USING '<definition>'"
-    ]
-  },
-  "ANALYZERSUPPRESS": {
-    "name": "ANALYZERSUPPRESS",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Turns off the named SQLScript Code Analyzer rules for the next statement or declaration. The rule name is case-sensitive.",
-    "syntax": [
-      "@AnalyzerSuppress('<namespace>.<rule>.<category>'[, ...])"
-    ]
-  },
-  "AND": {
-    "name": "AND",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "True when both conditions are true. It binds tighter than `OR`.",
-    "forms": [
-      {
-        "syntax": "<condition> AND <condition>",
-        "description": "True when both conditions are true. It binds tighter than `OR`.",
-        "when": [
-          "!BETWEEN .. AND"
-        ]
-      },
-      {
-        "syntax": "<expression> [NOT] BETWEEN <low> AND <high>",
-        "description": "Separates the two ends of the range. Both belong to the range.",
-        "when": [
-          "BETWEEN .. AND",
-          "!ROWS/GROUPS BETWEEN .. AND"
-        ]
-      },
-      {
-        "syntax": "ROWS BETWEEN <start> AND <end>",
-        "description": "Separates the first and the last row of the window frame.",
-        "when": [
-          "ROWS/GROUPS BETWEEN .. AND"
-        ]
-      }
-    ]
-  },
-  "ANNOTATE": {
-    "name": "ANNOTATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Attaches key-value pairs to an object, column or parameter.",
-    "forms": [
-      {
-        "syntax": "ANNOTATE <object> SET '<key>' = '<value>'",
-        "description": "Attaches a key-value pair to an object.",
-        "when": [
-          "ANNOTATE ... SET",
-          "!ANNOTATE COLUMN"
-        ]
-      },
-      {
-        "syntax": "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'",
-        "description": "Attaches a key-value pair to a column.",
-        "when": [
-          "ANNOTATE COLUMN"
-        ]
-      }
-    ]
-  },
-  "ANNOTATIONS": {
-    "name": "ANNOTATIONS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Adds key-value pairs to a view or table, its columns or its parameters.",
-    "syntax": [
-      "WITH ANNOTATIONS (SET '<key>' = '<value>')"
-    ]
-  },
-  "ANONYMIZATION": {
-    "name": "ANONYMIZATION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Makes a view return anonymized data, by k-anonymity or differential privacy for example.",
-    "forms": [
-      {
-        "syntax": "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
-        "description": "Makes the view return anonymized data, by k-anonymity or differential privacy for example.",
-        "when": [
-          "WITH ANONYMIZATION"
-        ]
-      },
-      {
-        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
-        "description": "Computes the anonymized data of the view, which can be read only after that.",
-        "when": [
-          "REFRESH VIEW ... ANONYMIZATION"
-        ]
-      }
-    ]
-  },
-  "ANY": {
-    "name": "ANY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "True when the comparison holds for at least one value of the list or subquery; `= ANY` means the same as `IN`.",
-    "syntax": [
-      "<expression> <operator> ANY (<list or subquery>)"
-    ]
-  },
-  "APPLICATION": {
-    "name": "APPLICATION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Client application, for example in connect restrictions, or the encryption of application data.",
-    "forms": [
-      {
-        "syntax": "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
-        "description": "Client applications that a connect restriction allows or denies.",
-        "when": [
-          "APPLICATION ALLOW/DENY",
-          "APPLICATION ("
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM APPLICATION ENCRYPTION ...",
-        "description": "Manages the keys that encrypt application data.",
-        "when": [
-          "APPLICATION ENCRYPTION"
-        ]
-      }
-    ]
-  },
-  "APPLY": {
-    "name": "APPLY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Uses the recorded abstract SQL plans for matching statements.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP } APPLY ABSTRACT SQL PLAN"
-    ]
-  },
-  "ARRAY": {
-    "name": "ARRAY",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
-    "forms": [
-      {
-        "syntax": "<type> ARRAY",
-        "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
-        "when": [
-          "!ARRAY ("
-        ]
-      },
-      {
-        "syntax": "ARRAY(<value>[, <value> ...])",
-        "description": "Makes an array of the values in parentheses.",
-        "when": [
-          "ARRAY ("
-        ]
-      }
-    ]
-  },
-  "AS": {
-    "name": "AS",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives a column, table or expression another name. In DDL, it introduces the definition of an object.",
-    "syntax": [
-      "<expression> AS <alias>"
-    ]
-  },
-  "ASC": {
-    "name": "ASC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Sorts from the smallest to the largest value; the default.",
-    "syntax": [
-      "ORDER BY <expression> ASC"
-    ]
-  },
-  "ASSOCIATIONS": {
-    "name": "ASSOCIATIONS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Defines named joins on a table or view, which queries then follow with a path expression.",
-    "syntax": [
-      "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition>)"
-    ]
-  },
-  "ASYNCHRONOUS": {
-    "name": "ASYNCHRONOUS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Updates a replica after the transaction commits, so it can lag behind.",
-    "syntax": [
-      "ALTER SYSTEM { ENABLE | DISABLE } ALL ASYNCHRONOUS TABLE REPLICAS"
-    ]
-  },
-  "AT": {
-    "name": "AT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.preposition.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names a place, such as a host and port (`AT LOCATION`), or a time zone."
-  },
-  "ATOMIC": {
-    "name": "ATOMIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "In data lake Relational Engine, a compound statement that succeeds or fails as a whole.",
-    "syntax": [
-      "BEGIN ATOMIC <statements> END"
-    ]
-  },
-  "AUDIT": {
-    "name": "AUDIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Records security-relevant actions in the audit trail.",
-    "forms": [
-      {
-        "syntax": "CREATE AUDIT POLICY <name> AUDITING ...",
-        "description": "An audit policy says which actions go to the audit trail.",
-        "when": [
-          "AUDIT POLICY"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM CLEAR AUDIT LOG ...",
-        "description": "Deletes entries of the audit trail.",
-        "when": [
-          "CLEAR AUDIT LOG"
-        ]
-      }
-    ]
-  },
-  "AUTO": {
-    "name": "AUTO",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "In SQLScript, takes the type of a variable from its first value. For a column table, `AUTO MERGE` merges the delta store automatically.",
-    "syntax": [
-      "DECLARE <name> AUTO = <value>"
-    ]
-  },
-  "AUTOCOMMIT": {
-    "name": "AUTOCOMMIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether DDL statements commit the transaction by themselves.",
-    "syntax": [
-      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
-    ]
-  },
-  "AUTONOMOUS": {
-    "name": "AUTONOMOUS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the block in a transaction of its own, which commits implicitly at the end and is not undone by a rollback of the caller.",
-    "syntax": [
-      "BEGIN AUTONOMOUS TRANSACTION ... END"
-    ]
-  },
-  "BALANCE": {
-    "name": "BALANCE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Adds a row that aggregates the values not returned, such as the groups beyond `LIMIT`.",
-    "syntax": [
-      "WITH BALANCE"
-    ]
-  },
-  "BEFORE": {
-    "name": "BEFORE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the trigger before the change is made.",
-    "syntax": [
-      "CREATE TRIGGER <name> BEFORE { INSERT | UPDATE | DELETE } ON <table> ..."
-    ]
-  },
-  "BEGIN": {
-    "name": "BEGIN",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Opens a block of statements, which may start with its own declarations and handlers.",
-    "syntax": [
-      "BEGIN [<declarations>] <statements> END"
-    ]
-  },
-  "BETWEEN": {
-    "name": "BETWEEN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Tests a range that includes both ends. Also gives the bounds of a window frame.",
-    "syntax": [
-      "<expression> [NOT] BETWEEN <low> AND <high>"
-    ]
-  },
-  "BFS": {
-    "name": "BFS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "GraphScript traversal that visits the graph level by level, starting from the given vertices.",
-    "syntax": [
-      "TRAVERSE BFS <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
-    ]
-  },
-  "BIGINT": {
-    "name": "BIGINT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "64-bit signed integer."
-  },
-  "BINTEXT": {
-    "name": "BINTEXT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "description": "Binary document (such as a PDF file) indexed for text search. Column tables only; selecting the column returns `NCLOB`."
-  },
-  "BLOB": {
-    "name": "BLOB",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Large binary object. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
-  },
-  "BLOCK": {
-    "name": "BLOCK",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Index of a Document Store collection that keeps the range of values per block.",
-    "syntax": [
-      "CREATE BLOCK RANGE INDEX <index> ON <collection> (<path>)"
-    ]
-  },
-  "BOOLEAN": {
-    "name": "BOOLEAN",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Truth value: `TRUE`, `FALSE` or `UNKNOWN` (the same as NULL)."
-  },
-  "BOTH": {
-    "name": "BOTH",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Trims at both ends of the string; the default of `TRIM`.",
-    "syntax": [
-      "TRIM(BOTH '<character>' FROM <string>)"
-    ]
-  },
-  "BREAK": {
-    "name": "BREAK",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Leaves the innermost loop."
-  },
-  "BREAKUP": {
-    "name": "BREAKUP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Cuts a cycle in the hierarchy at the node that closes it; the default.",
-    "syntax": [
-      "CYCLE BREAKUP"
-    ]
-  },
-  "BTREE": {
-    "name": "BTREE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "B+ tree index of a row table.",
-    "syntax": [
-      "CREATE BTREE INDEX <index> ON <table> (<columns>)"
-    ]
-  },
-  "BULK": {
-    "name": "BULK",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Loads the whole source of a hierarchy at once; the default.",
-    "syntax": [
-      "LOAD BULK"
-    ]
-  },
-  "BY": {
-    "name": "BY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`.",
-    "forms": [
-      {
-        "syntax": "GROUP BY <expression>[, <expression> ...]",
-        "description": "Forms one result row per distinct combination of the expressions.",
-        "when": [
-          "GROUP BY"
-        ]
-      },
-      {
-        "syntax": "ORDER BY <expression> [ASC | DESC][, ...]",
-        "description": "Sorts the rows.",
-        "when": [
-          "ORDER BY"
-        ]
-      },
-      {
-        "syntax": "PARTITION BY <expression>[, <expression> ...]",
-        "description": "Splits the rows of a window function into groups.",
-        "when": [
-          "OVER ( PARTITION BY",
-          "AS ( PARTITION BY"
-        ]
-      },
-      {
-        "syntax": "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }",
-        "description": "Splits the data of a table into partitions.",
-        "when": [
-          "PARTITION BY HASH/RANGE/ROUNDROBIN"
-        ]
-      },
-      {
-        "syntax": "INCREMENT BY <n>",
-        "description": "Step between two values of a sequence or an identity column.",
-        "when": [
-          "INCREMENT BY"
-        ]
-      }
-    ]
-  },
-  "CACHE": {
-    "name": "CACHE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Keeps results or values in memory for reuse: query results, SQL plans, sequence numbers or hierarchies.",
-    "forms": [
-      {
-        "syntax": "CREATE SEQUENCE <name> CACHE <n>",
-        "description": "Keeps this many numbers of the sequence in memory, ready to be given out.",
-        "when": [
-          "CACHE <number>"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-        "description": "Keeps compiled SQL statements for reuse. `CLEAR` removes those that are not in use.",
-        "when": [
-          "SQL PLAN CACHE"
-        ]
-      },
-      {
-        "syntax": "{ STATIC | DYNAMIC } CACHE [RETENTION <minutes>]",
-        "description": "Keeps the result of a view or function. A static cache may be as old as its retention, a dynamic one follows the changes of its tables.",
-        "when": [
-          "STATIC/DYNAMIC CACHE"
-        ]
-      }
-    ]
-  },
-  "CALC_VIEW_UNFOLDING": {
-    "name": "CALC_VIEW_UNFOLDING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Unfolds calculation views into the query; given view names, only those views.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "CALL": {
-    "name": "CALL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs a procedure. Arguments go by position or by name (`=>`).",
-    "syntax": [
-      "CALL <procedure>([<param> => ]<argument>[, ...])"
-    ]
-  },
-  "CAPTURE": {
-    "name": "CAPTURE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Records the plans of running statements as abstract SQL plans.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
-    ]
-  },
-  "CASCADE": {
-    "name": "CASCADE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Extends the action to dependent objects, or to the rows that refer to a deleted or updated key.",
-    "forms": [
-      {
-        "syntax": "DROP TABLE <table> CASCADE",
-        "description": "Also drops the objects that depend on this one.",
-        "when": [
-          "DROP ... CASCADE",
-          "!STATISTICS ... CASCADE"
-        ]
-      },
-      {
-        "syntax": "ON DELETE CASCADE",
-        "description": "The action on the key also reaches the rows that refer to it.",
-        "when": [
-          "ON DELETE/UPDATE CASCADE"
-        ]
-      }
-    ]
-  },
-  "CASE": {
-    "name": "CASE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns the value of the first branch that matches, or NULL when none does and there is no `ELSE`.",
-    "forms": [
-      {
-        "syntax": "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
-        "description": "Returns the value of the first branch whose condition is true, or NULL when none is and there is no `ELSE`.",
-        "when": [
-          "CASE WHEN"
-        ]
-      },
-      {
-        "syntax": "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END",
-        "description": "Compares the expression with the value of each branch and returns the result of the first equal one, or NULL when none is and there is no `ELSE`.",
-        "when": [
-          "CASE ... WHEN",
-          "!CASE WHEN",
-          "!END CASE"
-        ]
-      }
-    ]
-  },
-  "CELLS": {
-    "name": "CELLS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Number of cells of a spatial grid along an axis.",
-    "syntax": [
-      "USING GRID X CELLS <n> Y CELLS <n>"
-    ]
-  },
-  "CERTIFICATE": {
-    "name": "CERTIFICATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Public key certificate stored in the database.",
-    "syntax": [
-      "CREATE CERTIFICATE <name> FROM '<PEM text>'"
-    ]
-  },
-  "CHAR": {
-    "name": "CHAR",
-    "kind": "type",
-    "category": "reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Character string kept for old code; SAP does not guarantee the same behavior in row and column tables. Use `NVARCHAR` instead.",
-    "syntax": [
-      "CHAR[(<n>)]"
-    ]
-  },
-  "CHECK": {
-    "name": "CHECK",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Constraint that rejects rows for which the condition is false.",
-    "syntax": [
-      "CHECK (<condition>)"
-    ]
-  },
-  "CHECK_JOIN_CARDINALITY": {
-    "name": "CHECK_JOIN_CARDINALITY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs the query in join cardinality check mode: every join with cardinality information is checked against the data.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "CLASS": {
-    "name": "CLASS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Workload class: limits on priority, threads and memory for the sessions mapped to it.",
-    "syntax": [
-      "CREATE WORKLOAD CLASS <name> [SET '<property>' = '<value>'[, ...]]"
-    ]
-  },
-  "CLEAR": {
-    "name": "CLEAR",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Empties a cache, trace or log.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-        "description": "Removes the plans that are not in use from the SQL plan cache.",
-        "when": [
-          "CLEAR SQL PLAN CACHE"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
-        "description": "Clears the trace files of the given types.",
-        "when": [
-          "CLEAR TRACES"
-        ]
-      }
-    ]
-  },
-  "CLIENTSIDE": {
-    "name": "CLIENTSIDE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Encrypts columns in the client, so that the server never sees the plain values.",
-    "syntax": [
-      "CLIENTSIDE ENCRYPTION ON WITH <column key> [RANDOM | DETERMINISTIC]"
-    ]
-  },
-  "CLOB": {
-    "name": "CLOB",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Large text; on SAP HANA Platform 7-bit ASCII only. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
-  },
-  "CLOSE": {
-    "name": "CLOSE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Closes an open cursor.",
-    "syntax": [
-      "CLOSE <cursor>"
-    ]
-  },
-  "CLUSTER": {
-    "name": "CLUSTER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Groups points by location with a spatial clustering algorithm.",
-    "syntax": [
-      "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ..."
-    ]
-  },
-  "CLUSTERS": {
-    "name": "CLUSTERS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Number of clusters that k-means forms.",
-    "syntax": [
-      "USING KMEANS CLUSTERS <n>"
-    ]
-  },
-  "COLLECTION": {
-    "name": "COLLECTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Set of JSON documents in the Document Store.",
-    "syntax": [
-      "CREATE COLLECTION <name>"
-    ]
-  },
-  "COLUMN": {
-    "name": "COLUMN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Column of a table. `COLUMN TABLE` stores the data column by column, which suits aggregation and scans of many rows.",
-    "forms": [
-      {
-        "syntax": "CREATE COLUMN TABLE <table> (<columns>)",
-        "description": "A column table stores its data column by column, which suits aggregation and scans of many rows.",
-        "when": [
-          "COLUMN TABLE"
-        ]
-      },
-      {
-        "syntax": "ALTER TABLE <table> ADD (<column> <type>[, ...])",
-        "description": "Adds columns to a table. SAP HANA wants the new columns in parentheses and does not accept the word `COLUMN` here.",
-        "when": [
-          "ALTER TABLE <name> ADD COLUMN"
-        ]
-      },
-      {
-        "syntax": "COMMENT ON COLUMN <table>.<column> IS '<text>'",
-        "description": "Sets the comment of a column of a table or view.",
-        "when": [
-          "COMMENT ON COLUMN"
-        ]
-      },
-      {
-        "syntax": "RENAME COLUMN <table>.<old name> TO <new name>",
-        "description": "Gives a column another name.",
-        "when": [
-          "RENAME COLUMN"
-        ]
-      }
-    ]
-  },
-  "COLUMN_VIEW_ESTIMATION": {
-    "name": "COLUMN_VIEW_ESTIMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Estimates the output size of column views in each engine layer; RECORD COUNT or SIMPLE selects the method.",
-    "hintCategory": "Column View Cardinality Estimation",
-    "syntax": [
-      "COLUMN_VIEW_ESTIMATION(RECORD COUNT | SIMPLE)"
-    ]
-  },
-  "COLUMN_VIEW_LARGE_PREDICATE_SAMPLING": {
-    "name": "COLUMN_VIEW_LARGE_PREDICATE_SAMPLING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Samples large predicates (more than 200 terms) inside column views during estimation.",
-    "hintCategory": "Column View Cardinality Estimation"
-  },
-  "COLUMNS": {
-    "name": "COLUMNS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Column list of `JSON_TABLE` or `XMLTABLE`.",
-    "syntax": [
-      "JSON_TABLE(<json>, '<path>' COLUMNS (<name> <type> PATH '<path>'[, ...]))"
-    ]
-  },
-  "COMMENT": {
-    "name": "COMMENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Stores a description of an object or column in the catalog.",
-    "syntax": [
-      "COMMENT ON { TABLE | VIEW | COLUMN } <name> IS '<text>'"
-    ]
-  },
-  "COMMIT": {
-    "name": "COMMIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Ends the transaction and makes its changes permanent."
-  },
-  "CONCAT_FILTER": {
-    "name": "CONCAT_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers concat attribute replacements in the HEX engine.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "CONDITION": {
-    "name": "CONDITION",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names an error code or defines an error of your own, for handlers and `SIGNAL`.",
-    "syntax": [
-      "DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <code>]"
-    ]
-  },
-  "CONFIGURATION": {
-    "name": "CONFIGURATION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Parameters of the configuration files.",
-    "syntax": [
-      "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>')\n  SET ('<section>', '<key>') = '<value>' [WITH RECONFIGURE]"
-    ]
-  },
-  "CONNECT": {
-    "name": "CONNECT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Opens the session as another user. For a user group, `CONNECT RESTRICTION` limits where its members may log on from.",
-    "syntax": [
-      "CONNECT <user> PASSWORD <password>"
-    ]
-  },
-  "CONSISTENCY": {
-    "name": "CONSISTENCY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Check of tables or the catalog for damage.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR CONSISTENCY CHECK HISTORY ..."
-    ]
-  },
-  "CONST_VIEW_UNFOLDING": {
-    "name": "CONST_VIEW_UNFOLDING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers unfolding constant views into the query.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "CONSTANT": {
-    "name": "CONSTANT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Makes the variable read-only after its initial value.",
-    "syntax": [
-      "DECLARE <name> CONSTANT <type> = <value>"
-    ]
-  },
-  "CONSTRAINT": {
-    "name": "CONSTRAINT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names a primary key, unique, check or foreign key rule.",
-    "syntax": [
-      "CONSTRAINT <name> { PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY } ..."
-    ]
-  },
-  "CONTAINS": {
-    "name": "CONTAINS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Full-text search predicate: exact by default, or `FUZZY(...)` or `LINGUISTIC`.",
-    "syntax": [
-      "CONTAINS(<columns>, '<search string>'[, <search specifier>])"
-    ]
-  },
-  "CONTENT": {
-    "name": "CONTENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Content of the configuration files, as kept in their change history.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
-    ]
-  },
-  "CONTINUE": {
-    "name": "CONTINUE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Skips to the next iteration of the innermost loop. In `DECLARE CONTINUE HANDLER`, execution goes on after the failed statement.",
-    "forms": [
-      {
-        "syntax": "CONTINUE",
-        "description": "Skips to the next iteration of the innermost loop.",
-        "when": [
-          "^ CONTINUE"
-        ]
-      },
-      {
-        "syntax": "DECLARE CONTINUE HANDLER FOR <condition> <statement>",
-        "description": "Handles an error and goes on after the failed statement.",
-        "when": [
-          "DECLARE CONTINUE HANDLER"
-        ]
-      }
-    ]
-  },
-  "CPBTREE": {
-    "name": "CPBTREE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Compressed prefix B+ tree index of a row table; smaller than `BTREE` and faster for long keys.",
-    "syntax": [
-      "CREATE CPBTREE INDEX <index> ON <table> (<columns>)"
-    ]
-  },
-  "CREATE": {
-    "name": "CREATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Creates a database object.",
-    "syntax": [
-      "CREATE [OR REPLACE] <object kind> <name> ..."
-    ]
-  },
-  "CREDENTIAL": {
-    "name": "CREDENTIAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Stored secret for connecting to a remote source or service.",
-    "syntax": [
-      "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>'\n  PURPOSE '<purpose>' TYPE '<type>' [USING '<secret>']"
-    ]
-  },
-  "CROSS": {
-    "name": "CROSS",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Joins every row of one table with every row of the other; there is no `ON` condition.",
-    "syntax": [
-      "<table> CROSS JOIN <table>"
-    ]
-  },
-  "CS_AGGR": {
-    "name": "CS_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers aggregating in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_DISTINCT": {
-    "name": "CS_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers running DISTINCT in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_ESTIMATION": {
-    "name": "CS_ESTIMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Controls how column-store table queries are estimated: ALL, the default, estimates every predicate; SIMPLE skips the costly ones.",
-    "hintCategory": "Access Path Optimization on Column Store Tables",
-    "syntax": [
-      "CS_ESTIMATION(SIMPLE | ALL)"
-    ]
-  },
-  "CS_EXPR_JOIN": {
-    "name": "CS_EXPR_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers expression joins in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_FILTER": {
-    "name": "CS_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers filtering in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_FILTER_FIRST": {
-    "name": "CS_FILTER_FIRST",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Names the column that an AND filter on a column-store table evaluates first.",
-    "hintCategory": "Access Path Optimization on Column Store Tables",
-    "syntax": [
-      "CS_FILTER_FIRST(<column>)"
-    ]
-  },
-  "CS_ITAB_IN_PREDICATE": {
-    "name": "CS_ITAB_IN_PREDICATE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers column engine internal tables (ITAB) for multi-column predicates.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_ITAB_IN_SUBQUERY": {
-    "name": "CS_ITAB_IN_SUBQUERY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers column engine internal tables (ITAB) for subqueries.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_JOIN": {
-    "name": "CS_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers joining in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_JOIN_CYCLE_BREAK": {
-    "name": "CS_JOIN_CYCLE_BREAK",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Names the join edge, as a pair of tables, where the join engine breaks up a cyclic join.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_CYCLE_BREAK(' [<schema_name> :] <table_name_left> ', ' [<schema_name> :] <table_name_right> ')"
-    ]
-  },
-  "CS_JOIN_FILTER_AFTER_REDUCTION": {
-    "name": "CS_JOIN_FILTER_AFTER_REDUCTION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Applies the filters of the named table after the join engine reduction phase.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_FILTER_AFTER_REDUCTION(' [<schema_name> :] <table_name> ')"
-    ]
-  },
-  "CS_JOIN_FILTER_BEFORE_REDUCTION": {
-    "name": "CS_JOIN_FILTER_BEFORE_REDUCTION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Applies the filters of the named table before the join engine reduction phase.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_FILTER_BEFORE_REDUCTION(' [<schema_name> :] <table_name> ')"
-    ]
-  },
-  "CS_JOIN_MATERIALIZATION_BIGGEST_TABLE_FIRST": {
-    "name": "CS_JOIN_MATERIALIZATION_BIGGEST_TABLE_FIRST",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Starts join materialization at the largest table.",
-    "hintCategory": "Join Engine Optimization"
-  },
-  "CS_JOIN_MATERIALIZATION_CONCURRENCY": {
-    "name": "CS_JOIN_MATERIALIZATION_CONCURRENCY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets how many threads materialize the join result.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_MATERIALIZATION_CONCURRENCY(<number>)"
-    ]
-  },
-  "CS_JOIN_MATERIALIZATION_SMALLEST_TABLE_FIRST": {
-    "name": "CS_JOIN_MATERIALIZATION_SMALLEST_TABLE_FIRST",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Starts join materialization at the smallest table.",
-    "hintCategory": "Join Engine Optimization"
-  },
-  "CS_JOIN_POST_CHECK_SIZE_THRESHOLD": {
-    "name": "CS_JOIN_POST_CHECK_SIZE_THRESHOLD",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs post-condition and distinct checks on an intermediate join result once it grows past the given size.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_POST_CHECK_SIZE_THRESHOLD(<number>)"
-    ]
-  },
-  "CS_JOIN_REDUCTION": {
-    "name": "CS_JOIN_REDUCTION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Names the table where the join engine starts its reduction phase.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_REDUCTION(' [<schema_name> :] <table_name> ')"
-    ]
-  },
-  "CS_JOIN_REDUCTION_MULTICOLUMN_FIRST": {
-    "name": "CS_JOIN_REDUCTION_MULTICOLUMN_FIRST",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Names the column the join engine reduces first in a multi-column join over skewed data.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_REDUCTION_MULTICOLUMN_FIRST('<table_name>.<column_name>')"
-    ]
-  },
-  "CS_JOIN_RESULT_MATERIALIZATION": {
-    "name": "CS_JOIN_RESULT_MATERIALIZATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Names the table where the join engine starts materializing the result.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_RESULT_MATERIALIZATION(' [<schema_name> :] <table_name> ')"
-    ]
-  },
-  "CS_JOIN_SHRINK_SIZE_THRESHOLD": {
-    "name": "CS_JOIN_SHRINK_SIZE_THRESHOLD",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Tries to shrink an intermediate join result once it grows past the given size.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "CS_JOIN_SHRINK_SIZE_THRESHOLD(<number>)"
-    ]
-  },
-  "CS_LIMIT": {
-    "name": "CS_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers applying LIMIT in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_OUTER_JOIN_WITH_FILTER": {
-    "name": "CS_OUTER_JOIN_WITH_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers outer joins whose filter is pushed into the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_PRIMARY_KEY": {
-    "name": "CS_PRIMARY_KEY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Uses the primary key of a column-store table even where the optimizer estimates another access as cheaper; only when the query does not give the whole key.",
-    "hintCategory": "Access Path Optimization on Column Store Tables"
-  },
-  "CS_SCALAR_SUBQUERY": {
-    "name": "CS_SCALAR_SUBQUERY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers evaluating scalar subqueries in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_SEMI_JOIN": {
-    "name": "CS_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers semi-joins in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_SORT": {
-    "name": "CS_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers sorting (ORDER BY) in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CS_UNION_ALL": {
-    "name": "CS_UNION_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers running UNION ALL in the column engine; CS_UNION_ALL(CALC) prefers the calculation engine union.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)",
-    "syntax": [
-      "CS_UNION_ALL(CALC)"
-    ]
-  },
-  "CS_WINDOW": {
-    "name": "CS_WINDOW",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers column engine window functions for row numbers.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "CUBE": {
-    "name": "CUBE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Aggregates by every combination of the listed columns, including the grand total.",
-    "syntax": [
-      "GROUP BY CUBE (<columns>)"
-    ]
-  },
-  "CURRENT_CONNECTION": {
-    "name": "CURRENT_CONNECTION",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_DATE": {
-    "name": "CURRENT_DATE",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_LINE_NUMBER": {
-    "name": "CURRENT_LINE_NUMBER",
-    "kind": "sysvar",
-    "category": "non-reserved",
-    "scope": "support.variable.system.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Line number of the statement that reads it, counted from the start of the procedure, function, trigger or block.",
-    "syntax": [
-      "::CURRENT_LINE_NUMBER -> INTEGER"
-    ]
-  },
-  "CURRENT_OBJECT_NAME": {
-    "name": "CURRENT_OBJECT_NAME",
-    "kind": "sysvar",
-    "category": "non-reserved",
-    "scope": "support.variable.system.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Name of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
-    "syntax": [
-      "::CURRENT_OBJECT_NAME -> NVARCHAR(256)"
-    ]
-  },
-  "CURRENT_OBJECT_SCHEMA": {
-    "name": "CURRENT_OBJECT_SCHEMA",
-    "kind": "sysvar",
-    "category": "non-reserved",
-    "scope": "support.variable.system.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Schema of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
-    "syntax": [
-      "::CURRENT_OBJECT_SCHEMA -> NVARCHAR(256)"
-    ]
-  },
-  "CURRENT_SCHEMA": {
-    "name": "CURRENT_SCHEMA",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_TIME": {
-    "name": "CURRENT_TIME",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_TIMESTAMP": {
-    "name": "CURRENT_TIMESTAMP",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_TRANSACTION_ISOLATION_LEVEL": {
-    "name": "CURRENT_TRANSACTION_ISOLATION_LEVEL",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_USER": {
-    "name": "CURRENT_USER",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_UTCDATE": {
-    "name": "CURRENT_UTCDATE",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_UTCTIME": {
-    "name": "CURRENT_UTCTIME",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRENT_UTCTIMESTAMP": {
-    "name": "CURRENT_UTCTIMESTAMP",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "CURRVAL": {
-    "name": "CURRVAL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Last number that `NEXTVAL` took from the sequence in this session.",
-    "syntax": [
-      "<sequence>.CURRVAL"
-    ]
-  },
-  "CURSOR": {
-    "name": "CURSOR",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Declares a named query whose rows are read one at a time.",
-    "syntax": [
-      "DECLARE CURSOR <name>[(<param> <type>, ...)] [{ WITH | WITHOUT } HOLD] FOR <query>"
-    ]
-  },
-  "CYCLE": {
-    "name": "CYCLE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "For a sequence, starts again after the last number. For a hierarchy, says what to do when a node is its own ancestor.",
-    "forms": [
-      {
-        "syntax": "[NO] CYCLE",
-        "description": "Starts the sequence again after its last number. With `NO`, there is an error instead.",
-        "when": [
-          "NO CYCLE",
-          "SEQUENCE ... CYCLE",
-          "!CYCLE BREAKUP/ERROR"
-        ]
-      },
-      {
-        "syntax": "CYCLE { BREAKUP | ERROR }",
-        "description": "Says what to do when a node of the hierarchy is its own ancestor.",
-        "when": [
-          "CYCLE BREAKUP/ERROR"
-        ]
-      }
-    ]
-  },
-  "CYCLIC_JOIN": {
-    "name": "CYCLIC_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers cyclic joins within one column search.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "DATA": {
-    "name": "DATA",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Data of the database, as in `READS SQL DATA` or `CREATE TABLE ... WITH DATA`.",
-    "forms": [
-      {
-        "syntax": "READS SQL DATA",
-        "description": "Declares that the routine only reads data and changes nothing.",
-        "when": [
-          "SQL DATA"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM RECLAIM DATA SPACE",
-        "description": "Reorganizes the memory of the row store.",
-        "when": [
-          "RECLAIM DATA SPACE"
-        ]
-      },
-      {
-        "syntax": "WITH [NO] DATA",
-        "description": "Fills the new table with the rows of its source. With `NO`, the table starts empty.",
-        "when": [
-          "WITH DATA",
-          "WITH NO DATA"
-        ]
-      }
-    ]
-  },
-  "DATA_TRANSFER_COST": {
-    "name": "DATA_TRANSFER_COST",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the weight of the data transfer cost between hosts in the plan cost; 0 ignores it.",
-    "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "DATA_TRANSFER_COST(<value>)"
-    ]
-  },
-  "DATABASE": {
-    "name": "DATABASE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Tenant database.",
-    "syntax": [
-      "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>"
-    ]
-  },
-  "DATE": {
-    "name": "DATE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
-    "forms": [
-      {
-        "syntax": "DATE",
-        "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
-        "when": [
-          "!DATE <string>"
-        ]
-      },
-      {
-        "syntax": "DATE '<YYYY-MM-DD>'",
-        "description": "Date literal: a fixed value of the type `DATE`.",
-        "when": [
-          "DATE <string>"
-        ]
-      }
-    ]
-  },
-  "DAYDATE": {
-    "name": "DAYDATE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Calendar date without a time."
-  },
-  "DBSCAN": {
-    "name": "DBSCAN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spatial clustering by density: points with enough neighbors form a cluster.",
-    "syntax": [
-      "USING DBSCAN EPS <distance> MINPTS <n>"
-    ]
-  },
-  "DDL": {
-    "name": "DDL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Statements that define objects, such as `CREATE`, `ALTER` and `DROP`.",
-    "syntax": [
-      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
-    ]
-  },
-  "DEC": {
-    "name": "DEC",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Exact decimal number.",
-    "syntax": [
-      "DEC[(<p>[, <s>])]"
-    ]
-  },
-  "DECIMAL": {
-    "name": "DECIMAL",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Exact decimal number. `<p>` counts all digits and `<s>` the digits after the decimal point; without both, it is a decimal floating-point number.",
-    "syntax": [
-      "DECIMAL[(<p>[, <s>])]"
-    ]
-  },
-  "DECLARE": {
-    "name": "DECLARE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Declares a local variable, table variable, cursor, condition or handler of a block. Scalar variables start as NULL unless given a value.",
-    "syntax": [
-      "DECLARE <name> [CONSTANT] <type> [NOT NULL] [{ DEFAULT | = } <value>]"
-    ]
-  },
-  "DEFAULT": {
-    "name": "DEFAULT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Value used when none is given.",
-    "syntax": [
-      "<column> <type> DEFAULT <value>"
-    ]
-  },
-  "DEFERRED": {
-    "name": "DEFERRED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Checks the foreign key only at commit instead of during each statement.",
-    "syntax": [
-      "INITIALLY DEFERRED"
-    ]
-  },
-  "DEFINER": {
-    "name": "DEFINER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The routine has the privileges of its creator, whoever calls it.",
-    "syntax": [
-      "SQL SECURITY DEFINER"
-    ]
-  },
-  "DELETE": {
-    "name": "DELETE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
-    "forms": [
-      {
-        "syntax": "DELETE FROM <table> [WHERE <condition>]",
-        "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
-        "when": [
-          "^ DELETE",
-          "DELETE FROM",
-          "!MATCHED ... THEN DELETE"
-        ]
-      },
-      {
-        "syntax": "WHEN MATCHED [AND <condition>] THEN DELETE",
-        "description": "Deletes the matched row of the merge target.",
-        "when": [
-          "MATCHED ... THEN DELETE"
-        ]
-      },
-      {
-        "syntax": "ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
-        "description": "Says what happens to the referring rows when the row they refer to is deleted.",
-        "when": [
-          "ON DELETE"
-        ]
-      },
-      {
-        "syntax": "GRANT DELETE ON <object> TO <grantee>",
-        "description": "Privilege to delete rows of the object.",
-        "when": [
-          "GRANT/REVOKE DELETE",
-          "GRANT/REVOKE ... , DELETE",
-          "OPTION FOR DELETE"
-        ]
-      },
-      {
-        "syntax": "{ BEFORE | AFTER | INSTEAD OF } DELETE ON <table>",
-        "description": "Trigger event: the trigger runs for each `DELETE` on the table.",
-        "when": [
-          "TRIGGER ... DELETE"
-        ]
-      }
-    ]
-  },
-  "DELTA": {
-    "name": "DELTA",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Part of a column table that takes new rows until they are merged into the main store.",
-    "syntax": [
-      "MERGE DELTA OF <table>"
-    ]
-  },
-  "DENY": {
-    "name": "DENY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "In a connect restriction of a user group, lists the client applications that may not connect.",
-    "syntax": [
-      "APPLICATION DENY ('<application>'[, ...])"
-    ]
-  },
-  "DESC": {
-    "name": "DESC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Sorts from the largest to the smallest value.",
-    "syntax": [
-      "ORDER BY <expression> DESC"
-    ]
-  },
-  "DETECTION": {
-    "name": "DETECTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Languages to choose from when a full-text index detects the language of a document.",
-    "syntax": [
-      "LANGUAGE DETECTION ('<language>'[, ...])"
-    ]
-  },
-  "DETERMINISTIC": {
-    "name": "DETERMINISTIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Promises that the routine returns the same result for the same input, so that results can be cached."
-  },
-  "DEV_SQLSCRIPT_KERNEL_MODE": {
-    "name": "DEV_SQLSCRIPT_KERNEL_MODE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the SQLScript kernel mode for the statement.",
-    "hintCategory": "SQLScript",
-    "syntax": [
-      "DEV_SQLSCRIPT_KERNEL_MODE(<mode>)"
-    ]
-  },
-  "DFS": {
-    "name": "DFS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "GraphScript traversal that follows each path as deep as it goes before it turns back.",
-    "syntax": [
-      "TRAVERSE DFS <graph> FROM <vertex> ON VISIT { VERTEX | EDGE } ..."
-    ]
-  },
-  "DISABLE": {
-    "name": "DISABLE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Turns an object or feature off without deleting it.",
-    "syntax": [
-      "ALTER SYSTEM DISABLE ..."
-    ]
-  },
-  "DISJ_FILTER_TRANSFORMATION": {
-    "name": "DISJ_FILTER_TRANSFORMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers splitting an OR filter into branches of a UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "DISJ_JOIN_INTO_UNION": {
-    "name": "DISJ_JOIN_INTO_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers splitting OR join predicates into filters combined by UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "DISJUNCTIVE_HASH_JOIN": {
-    "name": "DISJUNCTIVE_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the disjunctive hash join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "DISTINCT": {
-    "name": "DISTINCT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Removes duplicate rows, or aggregates each distinct value once.",
-    "forms": [
-      {
-        "syntax": "SELECT DISTINCT <columns>",
-        "description": "Removes duplicate rows from the result.",
-        "when": [
-          "SELECT DISTINCT",
-          "SELECT TOP * DISTINCT"
-        ]
-      },
-      {
-        "syntax": "COUNT(DISTINCT <expression>)",
-        "description": "Aggregates each distinct value once.",
-        "when": [
-          "<name> ( DISTINCT"
-        ]
-      }
-    ]
-  },
-  "DISTINCT_INTO_DISTINCT": {
-    "name": "DISTINCT_INTO_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers merging two stacked DISTINCT operations into one.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "DISTINCT_INTO_SEMI_JOIN": {
-    "name": "DISTINCT_INTO_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers merging a DISTINCT into a join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "DISTINCT_THRU_UNION": {
-    "name": "DISTINCT_THRU_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing DISTINCT down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "DO": {
-    "name": "DO",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Starts an anonymous block: SQLScript that runs at once, without a catalog object. Also opens the body of `FOR` and `WHILE`.",
-    "syntax": [
-      "DO [(<parameters>)] BEGIN <statements> END"
-    ]
-  },
-  "DOUBLE": {
-    "name": "DOUBLE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "64-bit binary floating-point number. Most decimal fractions, such as 0.1, are only approximated; use `DECIMAL` for amounts."
-  },
-  "DOUBLE_JOIN_THRU_UNION_ALL": {
-    "name": "DOUBLE_JOIN_THRU_UNION_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing a join down through two UNION ALL inputs.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "DOUBLE_PREAGGR_BEFORE_JOIN": {
-    "name": "DOUBLE_PREAGGR_BEFORE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pre-aggregating both inputs of a join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "DROP": {
-    "name": "DROP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Deletes a database object. `CASCADE` also drops what depends on it; `RESTRICT` refuses when something does.",
-    "syntax": [
-      "DROP <object kind> <name> [CASCADE | RESTRICT]"
-    ]
-  },
-  "DYNAMIC": {
-    "name": "DYNAMIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "A dynamic result cache follows the changes of its tables; a dynamic range partition is split as it fills up.",
-    "forms": [
-      {
-        "syntax": "ADD DYNAMIC CACHE",
-        "description": "A dynamic result cache follows the changes of its tables.",
-        "when": [
-          "DYNAMIC CACHE"
-        ]
-      },
-      {
-        "syntax": "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]",
-        "description": "Splits the last range partition as it fills up.",
-        "when": [
-          "PARTITION OTHERS DYNAMIC"
-        ]
-      }
-    ]
-  },
-  "DYNAMIC_RESULT_CACHE": {
-    "name": "DYNAMIC_RESULT_CACHE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Uses the dynamic result cache where one is available, the default.",
-    "hintCategory": "Dynamic Result Cache"
-  },
-  "DYNAMIC_RESULT_CACHE_IMPLICIT_MATCH": {
-    "name": "DYNAMIC_RESULT_CACHE_IMPLICIT_MATCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Matches the query against the dynamic result caches of views automatically, whatever the server configuration says.",
-    "hintCategory": "Dynamic Result Cache",
-    "syntax": [
-      "DYNAMIC_RESULT_CACHE_IMPLICIT_MATCH(<input>)"
-    ]
-  },
-  "EACH": {
-    "name": "EACH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether a trigger runs once per row or once per statement.",
-    "syntax": [
-      "FOR EACH { ROW | STATEMENT }"
-    ]
-  },
-  "EDGE": {
-    "name": "EDGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Edge of a graph workspace: a row that connects a source vertex with a target vertex.",
-    "syntax": [
-      "EDGE TABLE <table> SOURCE COLUMN <column> TARGET COLUMN <column> KEY COLUMN <column>"
-    ]
-  },
-  "ELSE": {
-    "name": "ELSE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Branch taken when no condition before it was true.",
-    "forms": [
-      {
-        "syntax": "ELSE <statements>",
-        "description": "Statements that run when no condition before it was true.",
-        "when": [
-          "^ ELSE"
-        ]
-      },
-      {
-        "syntax": "ELSE <value>",
-        "description": "Value of the `CASE` expression when no branch before it matched; NULL when there is no `ELSE`.",
-        "when": [
-          "THEN ... ELSE",
-          "!^ ELSE",
-          "!ELSE RETURN"
-        ]
-      }
-    ]
-  },
-  "ELSEIF": {
-    "name": "ELSEIF",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Further condition of an `IF` statement, tested when the ones before it were not true.",
-    "syntax": [
-      "ELSEIF <condition> THEN <statements>"
-    ]
-  },
-  "ENABLE": {
-    "name": "ENABLE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Turns an object or feature on.",
-    "syntax": [
-      "ALTER SYSTEM ENABLE ..."
-    ]
-  },
-  "ENCRYPTION": {
-    "name": "ENCRYPTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Encryption of SQLScript source, columns or stored data. `WITH ENCRYPTION` hides the source of a routine, and this cannot be undone.",
-    "syntax": [
-      "WITH ENCRYPTION"
-    ]
-  },
-  "END": {
-    "name": "END",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Closes a block, loop, `IF` or `CASE`.",
-    "forms": [
-      {
-        "syntax": "END",
-        "description": "Closes a block or a `CASE` expression.",
-        "when": [
-          "!END IF/LOOP/WHILE/FOR/CASE"
-        ]
-      },
-      {
-        "syntax": "END { IF | LOOP | WHILE | FOR | CASE }",
-        "description": "Closes the statement that the word after `END` names.",
-        "when": [
-          "END IF/LOOP/WHILE/FOR/CASE"
-        ]
-      }
-    ]
-  },
-  "ENFORCED": {
-    "name": "ENFORCED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether the database checks a constraint when data changes.",
-    "syntax": [
-      "[NOT] ENFORCED"
-    ]
-  },
-  "ENTRY": {
-    "name": "ENTRY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Single entry of a cache.",
-    "syntax": [
-      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>"
-    ]
-  },
-  "EPS": {
-    "name": "EPS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Largest distance between two neighboring points in DBSCAN clustering.",
-    "syntax": [
-      "USING DBSCAN EPS <distance> MINPTS <n>"
-    ]
-  },
-  "EQUIDISTANT": {
-    "name": "EQUIDISTANT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Series whose neighboring points always lie the same step apart.",
-    "syntax": [
-      "SERIES (... EQUIDISTANT INCREMENT BY <step> ...)"
-    ]
-  },
-  "ESCAPE": {
-    "name": "ESCAPE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Character that makes the next `%` or `_` of a `LIKE` pattern an ordinary character.",
-    "syntax": [
-      "LIKE <pattern> ESCAPE '<character>'"
-    ]
-  },
-  "ESTIMATION_SAMPLES": {
-    "name": "ESTIMATION_SAMPLES",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets how many random samples each base table contributes to the estimation of filter and join selectivity.",
-    "hintCategory": "Size Estimation",
-    "syntax": [
-      "ESTIMATION_SAMPLES(<number>)"
-    ]
-  },
-  "ESX_AGGR": {
-    "name": "ESX_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers aggregating in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_DISK_HASH_JOIN": {
-    "name": "ESX_DISK_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers the disk-based hash join of the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_DISTINCT": {
-    "name": "ESX_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers running DISTINCT in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_FILTER": {
-    "name": "ESX_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers filtering in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_JOIN": {
-    "name": "ESX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers joining in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_LIMIT": {
-    "name": "ESX_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers applying LIMIT in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_PARTITION_HASH_JOIN_BUCKETS": {
-    "name": "ESX_PARTITION_HASH_JOIN_BUCKETS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the number of buckets an ESX disk-based hash join splits its data into.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)",
-    "syntax": [
-      "ESX_PARTITION_HASH_JOIN_BUCKETS(<bucket_size>)"
-    ]
-  },
-  "ESX_SORT": {
-    "name": "ESX_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers sorting in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_TOPK_SORT": {
-    "name": "ESX_TOPK_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the top-k sort of the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_UNION_ALL": {
-    "name": "ESX_UNION_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers running UNION ALL in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "ESX_WINDOW": {
-    "name": "ESX_WINDOW",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers window functions in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "EXACT": {
-    "name": "EXACT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Exact search in `CONTAINS`, or a join cardinality that promises one match for every row.",
-    "forms": [
-      {
-        "syntax": "CONTAINS(<columns>, '<search string>', EXACT)",
-        "description": "Exact search: a value has to contain the search terms as they are written.",
-        "when": [
-          "CONTAINS ( ... EXACT"
-        ]
-      },
-      {
-        "syntax": "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>",
-        "description": "Join cardinality that promises one match for every row.",
-        "when": [
-          "EXACT ONE"
-        ]
-      }
-    ]
-  },
-  "EXCEPT": {
-    "name": "EXCEPT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns the distinct rows of the first query that the second one does not return.",
-    "syntax": [
-      "<query> EXCEPT [DISTINCT] <query>"
-    ]
-  },
-  "EXCEPTION": {
-    "name": "EXCEPTION",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reserved, but the SAP HANA guides document no syntax for it. Errors are caught with `DECLARE EXIT HANDLER FOR SQLEXCEPTION`."
-  },
-  "EXCHANGER": {
-    "name": "EXCHANGER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Token exchanger: gets OAuth tokens for access to other services.",
-    "syntax": [
-      "CREATE TOKEN EXCHANGER <name> WITH URL '<url>' CLIENT ID '<id>'"
-    ]
-  },
-  "EXCLUDED": {
-    "name": "EXCLUDED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Leaves the end value out of the validity interval of a temporal hierarchy.",
-    "syntax": [
-      "VALID FROM <column> EXCLUDED UNTIL <column>"
-    ]
-  },
-  "EXEC": {
-    "name": "EXEC",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs a SQL statement given as a string and returns no result set; `EXECUTE IMMEDIATE` returns it. Bind values with `USING` instead of concatenating them, to avoid SQL injection.",
-    "syntax": [
-      "EXEC '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
-    ]
-  },
-  "EXECUTE": {
-    "name": "EXECUTE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs a SQL statement given as a string and returns its result sets. Bind values with `USING` instead of concatenating them, to avoid SQL injection. Also the privilege to run a routine.",
-    "syntax": [
-      "EXECUTE IMMEDIATE '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
-    ]
-  },
-  "EXECUTION": {
-    "name": "EXECUTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says how the statements of a block or loop run.",
-    "syntax": [
-      "BEGIN { SEQUENTIAL | PARALLEL } EXECUTION"
-    ]
-  },
-  "EXISTS": {
-    "name": "EXISTS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "True when the subquery returns at least one row.",
-    "syntax": [
-      "[NOT] EXISTS (<subquery>)"
-    ]
-  },
-  "EXIT": {
-    "name": "EXIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Handler kind that leaves the block after handling the error.",
-    "syntax": [
-      "DECLARE EXIT HANDLER FOR <condition> <statement>"
-    ]
-  },
-  "EXPLAIN": {
-    "name": "EXPLAIN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Writes the execution plan of a statement to `EXPLAIN_PLAN_TABLE`.",
-    "syntax": [
-      "EXPLAIN PLAN [SET STATEMENT_NAME = '<name>'] FOR <statement>"
-    ]
-  },
-  "FALSE": {
-    "name": "FALSE",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "constant.language.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Boolean value false."
-  },
-  "FETCH": {
-    "name": "FETCH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reads the next row of an open cursor into variables. `<cursor>::NOTFOUND` is true when there was none.",
-    "syntax": [
-      "FETCH <cursor> INTO <variable>[, <variable> ...]"
-    ]
-  },
-  "FILE": {
-    "name": "FILE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "File on the server that a statement writes or reads.",
-    "syntax": [
-      "ALTER SYSTEM CREATE RUNTIMEDUMP INTO FILE '<file>'"
-    ]
-  },
-  "FILTER": {
-    "name": "FILTER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Condition that limits rows, kept as an object of its own or added to another one.",
-    "syntax": [
-      "CREATE STRUCTURED FILTER <name> FOR SELECT ON <objects> WHERE <condition>"
-    ]
-  },
-  "FILTER_RULE": {
-    "name": "FILTER_RULE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the filter rewrite rule.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "FILTER_THRU_AGGR": {
-    "name": "FILTER_THRU_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing filters down below aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "FILTER_THRU_JOIN": {
-    "name": "FILTER_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing filters down below joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "FILTER_THRU_UNION": {
-    "name": "FILTER_THRU_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing filters down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "FIRST": {
-    "name": "FIRST",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Puts NULL values before all others.",
-    "syntax": [
-      "NULLS FIRST"
-    ]
-  },
-  "FLEXIBILITY": {
-    "name": "FLEXIBILITY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Flexible table: an insert that names an unknown column adds it.",
-    "syntax": [
-      "WITH SCHEMA FLEXIBILITY [(<options>)]"
-    ]
-  },
-  "FLOAT": {
-    "name": "FLOAT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Binary floating-point number with `<n>` significant bits, stored as `REAL` or `DOUBLE`.",
-    "syntax": [
-      "FLOAT[(<n>)]"
-    ]
-  },
-  "FOLLOWING": {
-    "name": "FOLLOWING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Frame bound after the current row.",
-    "syntax": [
-      "ROWS BETWEEN CURRENT ROW AND { <n> | UNBOUNDED } FOLLOWING"
-    ]
-  },
-  "FOR": {
-    "name": "FOR",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Loops over a range of numbers or the rows of a cursor. Elsewhere it introduces the target of a clause, such as `FOR UPDATE` or `FOR EACH ROW`.",
-    "forms": [
-      {
-        "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
-        "description": "Runs the statements once for each number of the range.",
-        "when": [
-          "FOR <name> IN",
-          "END FOR"
-        ]
-      },
-      {
-        "syntax": "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR",
-        "description": "Runs the statements once for each row of the cursor.",
-        "when": [
-          "FOR <name> AS",
-          "END FOR"
-        ]
-      },
-      {
-        "syntax": "SELECT ... FOR UPDATE [OF <columns>]",
-        "description": "Locks the rows that the query reads until the transaction ends.",
-        "when": [
-          "FOR UPDATE"
-        ]
-      },
-      {
-        "syntax": "DECLARE CURSOR <cursor>[(<parameters>)] FOR <query>",
-        "description": "Gives the query of the cursor.",
-        "when": [
-          "CURSOR <name> FOR",
-          "CURSOR <name> () FOR"
-        ]
-      },
-      {
-        "syntax": "DECLARE { EXIT | CONTINUE } HANDLER FOR <condition>[, ...] <statement>",
-        "description": "Gives the errors that the handler takes care of.",
-        "when": [
-          "HANDLER FOR"
-        ]
-      },
-      {
-        "syntax": "FOR EACH { ROW | STATEMENT }",
-        "description": "Runs the trigger once for each changed row, or once for the whole statement.",
-        "when": [
-          "FOR EACH ROW/STATEMENT"
-        ]
-      }
-    ]
-  },
-  "FORCE": {
-    "name": "FORCE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Carries out the action even where it would normally be refused or skipped.",
-    "forms": [
-      {
-        "syntax": "CACHE FORCE",
-        "description": "Adds a static result cache to a calculation view without checking that its results can be cached.",
-        "when": [
-          "CACHE FORCE"
-        ]
-      },
-      {
-        "syntax": "ALTER USER <user> FORCE PASSWORD CHANGE",
-        "description": "Makes the user choose a new password at the next logon.",
-        "when": [
-          "FORCE PASSWORD"
-        ]
-      }
-    ]
-  },
-  "FOREACH": {
-    "name": "FOREACH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "GraphScript loop over the vertices, edges or values of a container; the order is not defined.",
-    "syntax": [
-      "FOREACH <element> IN <container> { <statements> }"
-    ]
-  },
-  "FOREIGN": {
-    "name": "FOREIGN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Rule that the values of the columns must exist as a key of another table.",
-    "syntax": [
-      "FOREIGN KEY (<columns>) REFERENCES <table> [(<columns>)]\n  [ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }]"
-    ]
-  },
-  "FROM": {
-    "name": "FROM",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names the tables, views, functions or subqueries that are read. `DUMMY` is the built-in table with one row.",
-    "syntax": [
-      "FROM <table> [[AS] <alias>][, ...]"
-    ]
-  },
-  "FULL": {
-    "name": "FULL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Join that keeps every row of both tables and fills the missing side with NULL.",
-    "syntax": [
-      "<table> FULL [OUTER] JOIN <table> ON <condition>"
-    ]
-  },
-  "FUNCTION": {
-    "name": "FUNCTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Read-only routine that returns scalar values or a table and is used inside SQL statements.",
-    "syntax": [
-      "CREATE FUNCTION <name>(<parameters>)\n  RETURNS { <name> <type> | TABLE (<columns>) }\nAS BEGIN <statements> END"
-    ]
-  },
-  "FUZZY": {
-    "name": "FUZZY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Search that also finds similar strings, such as names with typing errors.",
-    "forms": [
-      {
-        "syntax": "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
-        "description": "Also finds similar strings, such as names with typing errors. The number says how similar they have to be.",
-        "when": [
-          "CONTAINS ( ... FUZZY"
-        ]
-      },
-      {
-        "syntax": "FUZZY SEARCH INDEX { ON | OFF }",
-        "description": "Turns the index that speeds up fuzzy searches on the column on or off.",
-        "when": [
-          "FUZZY SEARCH INDEX ON/OFF"
-        ]
-      }
-    ]
-  },
-  "GENERATED": {
-    "name": "GENERATED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Column whose value comes from an expression or an identity sequence.",
-    "forms": [
-      {
-        "syntax": "<column> <type> GENERATED ALWAYS AS <expression>",
-        "description": "Column whose value is computed from an expression.",
-        "when": [
-          "GENERATED ALWAYS AS",
-          "!GENERATED ALWAYS AS IDENTITY",
-          "!GENERATED ALWAYS AS ROW"
-        ]
-      },
-      {
-        "syntax": "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY",
-        "description": "Column that takes its values from an identity sequence.",
-        "when": [
-          "GENERATED ... AS IDENTITY"
-        ]
-      }
-    ]
-  },
-  "GEOCODE": {
-    "name": "GEOCODE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Index that turns address columns into coordinates.",
-    "syntax": [
-      "CREATE GEOCODE INDEX <index> ON <table> (...)"
-    ]
-  },
-  "GLOBAL": {
-    "name": "GLOBAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "`GLOBAL TEMPORARY` table: every session sees the definition, but only its own rows.",
-    "syntax": [
-      "CREATE GLOBAL TEMPORARY [COLUMN | ROW] TABLE <table> (<columns>)"
-    ]
-  },
-  "GRANT": {
-    "name": "GRANT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives a privilege or role to a user or role.",
-    "syntax": [
-      "GRANT <privilege>[, ...] [ON <object>] TO <grantee> [WITH { GRANT | ADMIN } OPTION]"
-    ]
-  },
-  "GRAPH": {
-    "name": "GRAPH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Graph workspace: vertex and edge tables that are read as one graph.",
-    "syntax": [
-      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
-    ]
-  },
-  "GRID": {
-    "name": "GRID",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spatial clustering into rectangular cells.",
-    "syntax": [
-      "USING GRID X CELLS <n> Y CELLS <n>"
-    ]
-  },
-  "GROUP": {
-    "name": "GROUP",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Forms one result row per distinct combination of the grouping expressions.",
-    "syntax": [
-      "GROUP BY <expression>[, <expression> ...]"
-    ]
-  },
-  "GROUPING_REMOVAL": {
-    "name": "GROUPING_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers removing GROUP BY operations that are not needed.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "GROUPING_SIMPLIFICATION": {
-    "name": "GROUPING_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers simplifying GROUP BY operations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "HALF_VECTOR": {
-    "name": "HALF_VECTOR",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "Vector of 16-bit floating-point elements, for embeddings that should take half the memory of `REAL_VECTOR`. Without `<n>`, any dimension fits. Not supported in row tables.",
-    "syntax": [
-      "HALF_VECTOR[(<n>)]"
-    ]
-  },
-  "HANDLER": {
-    "name": "HANDLER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Statement that runs when the block raises one of the listed errors.",
-    "syntax": [
-      "DECLARE { EXIT | CONTINUE } HANDLER\n  FOR { SQLEXCEPTION | SQL_ERROR_CODE <code> | <condition> } <statement>"
-    ]
-  },
-  "HASH": {
-    "name": "HASH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spreads rows evenly over partitions by a hash of the columns, or indexes them by that hash.",
-    "syntax": [
-      "PARTITION BY HASH (<columns>) PARTITIONS <n>"
-    ]
-  },
-  "HASH_JOIN": {
-    "name": "HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers joining the inputs by probing a hash table.",
-    "hintCategory": "Controlling Join Operations"
-  },
-  "HASHED_RANGE_JOIN": {
-    "name": "HASHED_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the hashed range join of the row engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "HAVING": {
-    "name": "HAVING",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Filters groups after aggregation; `WHERE` filters rows before it.",
-    "syntax": [
-      "HAVING <condition>"
-    ]
-  },
-  "HEX_COLLECTION_SEARCH_SEMI_JOIN": {
-    "name": "HEX_COLLECTION_SEARCH_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers a HEX semi-join that filters a JSON Document Store collection early.",
-    "hintCategory": "JSON Document Store"
-  },
-  "HEX_DISK": {
-    "name": "HEX_DISK",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX operators spill to disk wherever they can, trading speed for memory.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_AGGR": {
-    "name": "HEX_DISK_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX aggregations spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_ALL": {
-    "name": "HEX_DISK_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets every operator of the HEX plan spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_DISTINCT": {
-    "name": "HEX_DISK_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX DISTINCT operators spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_HASH_JOIN": {
-    "name": "HEX_DISK_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX hash joins spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_NESTED_LOOP_JOIN": {
-    "name": "HEX_DISK_NESTED_LOOP_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX nested loop joins spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_PROJECT": {
-    "name": "HEX_DISK_PROJECT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX projections spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_SHARED_SUBPLAN": {
-    "name": "HEX_DISK_SHARED_SUBPLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX shared subplans spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_SORT": {
-    "name": "HEX_DISK_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX sorts (ORDER BY) spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_DISK_WINDOW": {
-    "name": "HEX_DISK_WINDOW",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets HEX window functions spill to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "HEX_HASH_JOIN": {
-    "name": "HEX_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the HEX hash join over other joins.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_HASHED_RANGE_JOIN": {
-    "name": "HEX_HASHED_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers the HEX hashed range join over other joins.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_INDEX_JOIN": {
-    "name": "HEX_INDEX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the HEX index join over other joins.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_LIMIT": {
-    "name": "HEX_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers a HEX limit over a top-k sort.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_NESTED_LOOP_JOIN": {
-    "name": "HEX_NESTED_LOOP_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the HEX nested loop join over other joins.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_RANGE_JOIN": {
-    "name": "HEX_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers the HEX range join over other joins.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_TABLE_SCAN": {
-    "name": "HEX_TABLE_SCAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers a HEX table scan over a unique index search.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_TABLE_SCAN_DATA_VECTOR_SCAN": {
-    "name": "HEX_TABLE_SCAN_DATA_VECTOR_SCAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Evaluates filters on the column-store columns named in the hint with a data vector scan.",
-    "hintCategory": "HEX Table Scan Enumeration Decisions"
-  },
-  "HEX_TABLE_SCAN_INDEX_LOOKUP": {
-    "name": "HEX_TABLE_SCAN_INDEX_LOOKUP",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Evaluates filters on the column-store columns named in the hint with an index lookup, where an index exists.",
-    "hintCategory": "HEX Table Scan Enumeration Decisions"
-  },
-  "HEX_TABLE_SCAN_POST_FILTER": {
-    "name": "HEX_TABLE_SCAN_POST_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Evaluates filters on the column-store columns named in the hint as a post-filter after the scan.",
-    "hintCategory": "HEX Table Scan Enumeration Decisions"
-  },
-  "HEX_TABLE_SCAN_PRE_FILTER": {
-    "name": "HEX_TABLE_SCAN_PRE_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Evaluates filters on the column-store columns named in the hint before the scan, by a data vector scan or an index lookup.",
-    "hintCategory": "HEX Table Scan Enumeration Decisions"
-  },
-  "HEX_TOPK_SORT": {
-    "name": "HEX_TOPK_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers a HEX top-k sort over a HEX limit.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEX_UNIQUE_INDEX_SEARCH": {
-    "name": "HEX_UNIQUE_INDEX_SEARCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers a HEX unique index search over a table scan.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "HEXAGON": {
-    "name": "HEXAGON",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spatial clustering into hexagonal cells.",
-    "syntax": [
-      "USING HEXAGON X CELLS <n>"
-    ]
-  },
-  "HINT": {
-    "name": "HINT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Asks the optimizer for a certain plan or execution option for one statement.",
-    "syntax": [
-      "WITH HINT (<hint>[, <hint> ...])"
-    ]
-  },
-  "HISTORY": {
-    "name": "HISTORY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Earlier states: the change log of configuration files, or the past versions of rows.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
-    ]
-  },
-  "HNSW": {
-    "name": "HNSW",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "Approximate nearest neighbor index on a vector column: searches get faster but can miss a neighbor.",
-    "syntax": [
-      "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>)\n  SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
-    ]
-  },
-  "HOLD": {
-    "name": "HOLD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Decides if a cursor stays open when the transaction ends: `WITH HOLD` keeps it open after a commit and a rollback, `WITHOUT HOLD` after neither. Without this clause, only a commit keeps it open.",
-    "syntax": [
-      "DECLARE CURSOR <name>[(<param> <type>, ...)] { WITH | WITHOUT } HOLD FOR <query>"
-    ]
-  },
-  "HOST_PORT_JOIN_COLOCATION": {
-    "name": "HOST_PORT_JOIN_COLOCATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers colocated joins per host and port through a union.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "IDENTITY": {
-    "name": "IDENTITY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Numbers the rows with a sequence that belongs to the column. For a user, gives the name an identity provider knows it by.",
-    "syntax": [
-      "GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [(START WITH <n> INCREMENT BY <n>)]"
-    ]
-  },
-  "IF": {
-    "name": "IF",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs statements only when the condition is true; unknown counts as not true.",
-    "syntax": [
-      "IF <condition> THEN <statements>\n  [ELSEIF <condition> THEN <statements>]\n  [ELSE <statements>]\nEND IF"
-    ]
-  },
-  "IGNORE_PLAN_CACHE": {
-    "name": "IGNORE_PLAN_CACHE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Compiles the statement again instead of using its plan cache entry, and adds no new entry.",
-    "hintCategory": "Controlling Cache Behaviors"
-  },
-  "IMMEDIATE": {
-    "name": "IMMEDIATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.",
-    "forms": [
-      {
-        "syntax": "EXECUTE IMMEDIATE '<statement>'",
-        "description": "Runs the SQL statement in the string.",
-        "when": [
-          "EXECUTE IMMEDIATE"
-        ]
-      },
-      {
-        "syntax": "INITIALLY IMMEDIATE",
-        "description": "Checks the foreign key during each statement, not at the end of the transaction.",
-        "when": [
-          "INITIALLY IMMEDIATE"
-        ]
-      }
-    ]
-  },
-  "IN": {
-    "name": "IN",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Tests whether a value is in a list or subquery. Before a parameter, marks it as input.",
-    "forms": [
-      {
-        "syntax": "<expression> [NOT] IN (<list or subquery>)",
-        "description": "Tests whether a value is in a list or in the result of a subquery.",
-        "when": [
-          "IN (",
-          "!FOR <name> IN"
-        ]
-      },
-      {
-        "syntax": "IN <param> <type>",
-        "description": "Marks an input parameter: the caller gives its value.",
-        "when": [
-          "( IN <name> *",
-          ", IN <name> *",
-          "!LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
-        ]
-      },
-      {
-        "syntax": "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
-        "description": "Gives the range of numbers that the loop goes through, both ends included.",
-        "when": [
-          "FOR <name> IN"
-        ]
-      },
-      {
-        "syntax": "SUBSTRING_REGEXPR(<pattern> IN <string>)",
-        "description": "Separates the pattern of a regular expression function from the string it searches.",
-        "when": [
-          "LOCATE_REGEXPR/OCCURRENCES_REGEXPR/REPLACE_REGEXPR/SUBSTR_REGEXPR/SUBSTRING_REGEXPR ( ... IN"
-        ]
-      }
-    ]
-  },
-  "INCREMENT": {
-    "name": "INCREMENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Step between two numbers of a sequence or two points of a series.",
-    "syntax": [
-      "INCREMENT BY <n>"
-    ]
-  },
-  "INCREMENTAL": {
-    "name": "INCREMENTAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Loads only the hierarchy rows that the start nodes lead to. In `BACKUP DATA`, saves only what changed since the last data backup.",
-    "syntax": [
-      "LOAD INCREMENTAL"
-    ]
-  },
-  "INDEX": {
-    "name": "INDEX",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Speeds up searches on the indexed columns, at the cost of memory and slower writes.",
-    "syntax": [
-      "CREATE [UNIQUE] [<index type>] INDEX <index> ON <table> (<columns>)"
-    ]
-  },
-  "INDEX_JOIN": {
-    "name": "INDEX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers joining the inputs through index searches.",
-    "hintCategory": "Controlling Join Operations"
-  },
-  "INDEX_SEARCH": {
-    "name": "INDEX_SEARCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers reading the table through an available index.",
-    "hintCategory": "Controlling Access Path"
-  },
-  "INIFILE": {
-    "name": "INIFILE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Configuration file (`.ini`).",
-    "syntax": [
-      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
-    ]
-  },
-  "INITIALLY": {
-    "name": "INITIALLY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says when a foreign key is checked.",
-    "syntax": [
-      "INITIALLY { IMMEDIATE | DEFERRED }"
-    ]
-  },
-  "INLINE": {
-    "name": "INLINE",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "keyword.control.directive.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets SQLScript inline the statement into the statements that use its result, the default.",
-    "hintCategory": "SQLScript"
-  },
-  "INNER": {
-    "name": "INNER",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Join that keeps only the rows with a match on both sides; the default kind of `JOIN`.",
-    "syntax": [
-      "<table> [INNER] JOIN <table> ON <condition>"
-    ]
-  },
-  "INOUT": {
-    "name": "INOUT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Parameter that passes a value in and returns the changed value.",
-    "syntax": [
-      "INOUT <param> <type>"
-    ]
-  },
-  "INSERT": {
-    "name": "INSERT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Adds rows to a table.",
-    "forms": [
-      {
-        "syntax": "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }",
-        "description": "Adds rows to a table.",
-        "when": [
-          "^ INSERT",
-          "INSERT INTO",
-          "!MATCHED ... THEN INSERT"
-        ]
-      },
-      {
-        "syntax": "WHEN NOT MATCHED THEN INSERT [(<columns>)] VALUES (<values>)",
-        "description": "Adds the source row that has no match to the merge target.",
-        "when": [
-          "MATCHED ... THEN INSERT"
-        ]
-      },
-      {
-        "syntax": "GRANT INSERT ON <object> TO <grantee>",
-        "description": "Privilege to add rows to the object.",
-        "when": [
-          "GRANT/REVOKE INSERT",
-          "GRANT/REVOKE ... , INSERT",
-          "OPTION FOR INSERT"
-        ]
-      },
-      {
-        "syntax": "{ BEFORE | AFTER | INSTEAD OF } INSERT ON <table>",
-        "description": "Trigger event: the trigger runs for each `INSERT` on the table.",
-        "when": [
-          "TRIGGER ... INSERT"
-        ]
-      }
-    ]
-  },
-  "INSTEAD": {
-    "name": "INSTEAD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the trigger in place of the change on a view.",
-    "syntax": [
-      "CREATE TRIGGER <name> INSTEAD OF { INSERT | UPDATE | DELETE } ON <view> ..."
-    ]
-  },
-  "INT": {
-    "name": "INT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "32-bit signed integer."
-  },
-  "INTEGER": {
-    "name": "INTEGER",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "32-bit signed integer."
-  },
-  "INTERSECT": {
-    "name": "INTERSECT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns the distinct rows that both queries have in common.",
-    "syntax": [
-      "<query> INTERSECT [DISTINCT] <query>"
-    ]
-  },
-  "INTO": {
-    "name": "INTO",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names the target of an insert or merge, or the variables that receive a query result.",
-    "forms": [
-      {
-        "syntax": "INSERT INTO <table> ...",
-        "description": "Names the table that receives the rows.",
-        "when": [
-          "INSERT INTO"
-        ]
-      },
-      {
-        "syntax": "SELECT <columns> INTO <variables> FROM ...",
-        "description": "Names the variables that receive the row of the query.",
-        "when": [
-          "SELECT ... INTO",
-          "!INSERT/MERGE INTO",
-          "!FETCH <name> INTO"
-        ]
-      },
-      {
-        "syntax": "MERGE INTO <target> USING <source> ON <condition> ...",
-        "description": "Names the table whose rows the merge changes.",
-        "when": [
-          "MERGE INTO"
-        ]
-      },
-      {
-        "syntax": "FETCH <cursor> INTO <variables>",
-        "description": "Names the variables that receive the next row of the cursor.",
-        "when": [
-          "FETCH <name> INTO"
-        ]
-      }
-    ]
-  },
-  "INVERTED": {
-    "name": "INVERTED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Index of a column table: by value (the default), by hash, or on each column alone.",
-    "syntax": [
-      "CREATE INVERTED { VALUE | HASH | INDIVIDUAL } INDEX <index> ON <table> (<columns>)"
-    ]
-  },
-  "INVOKER": {
-    "name": "INVOKER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The routine has only the privileges of the user who calls it.",
-    "syntax": [
-      "SQL SECURITY INVOKER"
-    ]
-  },
-  "IS": {
-    "name": "IS",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Tests for NULL; unlike `=`, the test never gives unknown.",
-    "syntax": [
-      "<expression> IS [NOT] NULL"
-    ]
-  },
-  "JOB": {
-    "name": "JOB",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Scheduler job: runs a procedure at the times of a cron expression.",
-    "syntax": [
-      "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
-    ]
-  },
-  "JOIN": {
-    "name": "JOIN",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Combines the rows of two tables that meet the condition. Without a kind in front, it is an inner join.",
-    "syntax": [
-      "<table> [INNER | { LEFT | RIGHT | FULL } [OUTER]] JOIN <table> ON <condition>"
-    ]
-  },
-  "JOIN_FILTER_REORDERING": {
-    "name": "JOIN_FILTER_REORDERING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets the optimizer reorder join predicates within AND and OR conditions.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "JOIN_REMOVAL": {
-    "name": "JOIN_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers removing joins that are not needed.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "JOIN_REMOVAL_USING_CARDINALITY": {
-    "name": "JOIN_REMOVAL_USING_CARDINALITY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers removing joins on the basis of their cardinality.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "JOIN_RULE": {
-    "name": "JOIN_RULE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the join rewrite rule.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "JOIN_SIMPLIFICATION": {
-    "name": "JOIN_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers simplifying joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "JOIN_THRU_AGGR": {
-    "name": "JOIN_THRU_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing joins down below aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "JOIN_THRU_FILTER": {
-    "name": "JOIN_THRU_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing joins down below filters.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "JOIN_THRU_JOIN": {
-    "name": "JOIN_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing joins down below other joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "JOIN_THRU_UNION": {
-    "name": "JOIN_THRU_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing joins down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "JSON": {
-    "name": "JSON",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "JSON value returned by Document Store collections. Usable as a scalar SQLScript variable, but not as a column type of row tables, column tables or table types."
-  },
-  "JWT": {
-    "name": "JWT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Identity provider whose JSON Web Tokens the database accepts for logon.",
-    "syntax": [
-      "CREATE JWT PROVIDER <name> WITH ISSUER '<issuer>' CLAIM '<claim>' AS EXTERNAL IDENTITY"
-    ]
-  },
-  "KERNEL": {
-    "name": "KERNEL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Profiler that samples where the server spends its time.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER"
-    ]
-  },
-  "KEY": {
-    "name": "KEY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Part of `PRIMARY KEY`, `FOREIGN KEY` and the statements for encryption keys.",
-    "syntax": [
-      "PRIMARY KEY (<columns>)"
-    ]
-  },
-  "KEYPAIR": {
-    "name": "KEYPAIR",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Public and private key of a user for client-side encryption.",
-    "syntax": [
-      "CREATE CLIENTSIDE ENCRYPTION KEYPAIR <name>"
-    ]
-  },
-  "KMEANS": {
-    "name": "KMEANS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spatial clustering into a fixed number of clusters around their centers.",
-    "syntax": [
-      "USING KMEANS CLUSTERS <n>"
-    ]
-  },
-  "LABEL": {
-    "name": "LABEL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names the kind of vertices or edges that a table of a graph workspace holds.",
-    "syntax": [
-      "LABEL '<label>'"
-    ]
-  },
-  "LANGUAGE": {
-    "name": "LANGUAGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Language a routine is written in, or the text language of a full-text index.",
-    "syntax": [
-      "LANGUAGE { SQLSCRIPT | R | GRAPH }"
-    ]
-  },
-  "LAST": {
-    "name": "LAST",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Puts NULL values after all others.",
-    "syntax": [
-      "NULLS LAST"
-    ]
-  },
-  "LATERAL": {
-    "name": "LATERAL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reserved, but the SAP HANA guides document no syntax for it."
-  },
-  "LDAP": {
-    "name": "LDAP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Directory server that the database uses to authenticate or authorize users.",
-    "syntax": [
-      "CREATE LDAP PROVIDER <name> ..."
-    ]
-  },
-  "LEADING": {
-    "name": "LEADING",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Trims only at the start of the string.",
-    "syntax": [
-      "TRIM(LEADING '<character>' FROM <string>)"
-    ]
-  },
-  "LEAVES": {
-    "name": "LEAVES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Allows a hierarchy node several parents only if it has no children of its own.",
-    "syntax": [
-      "MULTIPARENT LEAVES"
-    ]
-  },
-  "LEFT": {
-    "name": "LEFT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Join that keeps every row of the left table; columns of the right table are NULL where nothing matches.",
-    "syntax": [
-      "<table> LEFT [OUTER] JOIN <table> ON <condition>"
-    ]
-  },
-  "LEVELS": {
-    "name": "LEVELS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Columns of a leveled source that form the levels of the hierarchy.",
-    "syntax": [
-      "LEVELS (<columns>)"
-    ]
-  },
-  "LIBRARY": {
-    "name": "LIBRARY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "SQLScript library: variables, procedures and functions in one object, used through `USING ... AS` and `<alias>:<member>`.",
-    "syntax": [
-      "CREATE LIBRARY <name> LANGUAGE SQLSCRIPT AS BEGIN <members> END"
-    ]
-  },
-  "LIKE": {
-    "name": "LIKE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Matches a string pattern: `%` stands for any number of characters, `_` for exactly one. In DDL, `LIKE` copies the definition of another table.",
-    "syntax": [
-      "<string> [NOT] LIKE <pattern> [ESCAPE <character>]"
-    ]
-  },
-  "LIKE_REGEXPR": {
-    "name": "LIKE_REGEXPR",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Matches a string against a Perl-compatible regular expression.",
-    "syntax": [
-      "<string> LIKE_REGEXPR <pattern> [FLAG <flag>]"
-    ]
-  },
-  "LIMIT": {
-    "name": "LIMIT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns at most `<n>` rows. Which ones is only defined together with `ORDER BY`.",
-    "syntax": [
-      "LIMIT <n> [OFFSET <n>]"
-    ]
-  },
-  "LIMIT_THRU_JOIN": {
-    "name": "LIMIT_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing LIMIT down below joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "LINGUISTIC": {
-    "name": "LINGUISTIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "description": "Search that also finds other forms of the same word.",
-    "syntax": [
-      "CONTAINS(<columns>, '<search string>', LINGUISTIC)"
-    ]
-  },
-  "LOAD": {
-    "name": "LOAD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Loads a column table into memory ahead of its first use.",
-    "syntax": [
-      "LOAD <table> { DELTA | ALL | (<columns>) }"
-    ]
-  },
-  "LOADABLE": {
-    "name": "LOADABLE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether data is loaded into memory by page, as needed, or by whole column.",
-    "syntax": [
-      "{ PAGE | COLUMN | DEFAULT } LOADABLE"
-    ]
-  },
-  "LOB": {
-    "name": "LOB",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Large object: a `BLOB`, `CLOB` or `NCLOB` value.",
-    "syntax": [
-      "ALTER SYSTEM RECLAIM LOB SPACE"
-    ]
-  },
-  "LOCAL": {
-    "name": "LOCAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "`LOCAL TEMPORARY` table: its definition and rows exist only in the session that made it, and its name starts with `#`.",
-    "syntax": [
-      "CREATE LOCAL TEMPORARY [COLUMN | ROW] TABLE #<table> (<columns>)"
-    ]
-  },
-  "LOCATION": {
-    "name": "LOCATION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Host and port of the service to use.",
-    "syntax": [
-      "AT LOCATION '<host>:<port>'"
-    ]
-  },
-  "LOG": {
-    "name": "LOG",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Audit log, or the redo log that recovery replays.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM CLEAR AUDIT LOG ...",
-        "description": "Audit log: the recorded actions of the audit policies.",
-        "when": [
-          "AUDIT LOG"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM RECLAIM LOG",
-        "description": "Frees space of redo log files that are no longer needed.",
-        "when": [
-          "RECLAIM LOG"
-        ]
-      }
-    ]
-  },
-  "LOGIN": {
-    "name": "LOGIN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The SAP HANA guides document no syntax for this word."
-  },
-  "LONGDATE": {
-    "name": "LONGDATE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Date and time with fractional seconds."
-  },
-  "LOOP": {
-    "name": "LOOP",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Repeats statements until `BREAK` leaves the loop.",
-    "syntax": [
-      "LOOP <statements> END LOOP"
-    ]
-  },
-  "MACROS": {
-    "name": "MACROS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Named aggregate expressions stored with a view and called with `EXPRESSION_MACRO`.",
-    "syntax": [
-      "WITH EXPRESSION MACROS (<expression> AS <name>[, ...])"
-    ]
-  },
-  "MANY": {
-    "name": "MANY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Join cardinality: any number of matching rows on this side.",
-    "forms": [
-      {
-        "syntax": "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
-        "description": "Join cardinality: any number of matching rows on this side.",
-        "when": [
-          "MANY TO",
-          "TO MANY",
-          "!ASSOCIATIONS ( ... MANY"
-        ]
-      },
-      {
-        "syntax": "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)",
-        "description": "Cardinality of an association: any number of matching rows on this side.",
-        "when": [
-          "ASSOCIATIONS ( ... MANY"
-        ]
-      }
-    ]
-  },
-  "MAP_MERGE_CONCURRENCY": {
-    "name": "MAP_MERGE_CONCURRENCY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets how many threads a MAP_MERGE operation uses, up to the system maximum.",
-    "hintCategory": "SQLScript",
-    "syntax": [
-      "MAP_MERGE_CONCURRENCY(<number_of_threads>)"
-    ]
-  },
-  "MAP_REDUCE_CONCURRENCY": {
-    "name": "MAP_REDUCE_CONCURRENCY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets how many threads a MAP_REDUCE operation uses, up to the system maximum.",
-    "hintCategory": "SQLScript",
-    "syntax": [
-      "MAP_REDUCE_CONCURRENCY(<number_of_threads>)"
-    ]
-  },
-  "MAPPING": {
-    "name": "MAPPING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Assigns sessions to a workload class by user, application or other properties.",
-    "syntax": [
-      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> SET '<property>' = '<value>'"
-    ]
-  },
-  "MASK": {
-    "name": "MASK",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Replaces the values of a column with an expression for users without the `UNMASKED` privilege.",
-    "syntax": [
-      "WITH MASK (<column> USING <expression>)"
-    ]
-  },
-  "MATCHED": {
-    "name": "MATCHED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Branch of `MERGE` for source rows with a match in the target, or with `NOT` for those without.",
-    "syntax": [
-      "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }"
-    ]
-  },
-  "MATERIALIZED": {
-    "name": "MATERIALIZED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The SAP HANA guides document no statement with this word."
-  },
-  "MATERIALIZED_COLUMN_REMOVAL": {
-    "name": "MATERIALIZED_COLUMN_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers removing columns the query does not need.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "MAX_COMPUTE_SERVERS": {
-    "name": "MAX_COMPUTE_SERVERS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Limits how many elastic compute nodes run a SQL on Files query in parallel.",
-    "hintCategory": "SQL on Files Queries",
-    "syntax": [
-      "MAX_COMPUTE_SERVERS(<value>)"
-    ]
-  },
-  "MAX_CONCURRENCY": {
-    "name": "MAX_CONCURRENCY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs the join engine plan in a single thread; 1 is the only value accepted.",
-    "hintCategory": "Join Engine Optimization",
-    "syntax": [
-      "MAX_CONCURRENCY(1)"
-    ]
-  },
-  "MAXVALUE": {
-    "name": "MAXVALUE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Largest number of a sequence, or last point of a series.",
-    "syntax": [
-      "{ MAXVALUE <n> | NO MAXVALUE }"
-    ]
-  },
-  "MEASURE": {
-    "name": "MEASURE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Unit in which spatial distances or angles are given.",
-    "syntax": [
-      "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
-    ]
-  },
-  "MEASURES": {
-    "name": "MEASURES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Aggregates that a hierarchy function computes for each node.",
-    "syntax": [
-      "MEASURES (<aggregate> AS <name>[, ...])"
-    ]
-  },
-  "MERGE": {
-    "name": "MERGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches. `MERGE DELTA OF` moves the delta store of a column table into its main store.",
-    "forms": [
-      {
-        "syntax": "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
-        "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches.",
-        "when": [
-          "MERGE INTO"
-        ]
-      },
-      {
-        "syntax": "MERGE DELTA OF <table>",
-        "description": "Moves the delta store of a column table into its main store.",
-        "when": [
-          "MERGE DELTA"
-        ]
-      }
-    ]
-  },
-  "MIME": {
-    "name": "MIME",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Format of the documents in a full-text index, such as `text/xml`.",
-    "forms": [
-      {
-        "syntax": "MIME TYPE '<type>'",
-        "description": "Format of all documents in the full-text index, such as `text/xml`.",
-        "when": [
-          "MIME TYPE <string>"
-        ]
-      },
-      {
-        "syntax": "MIME TYPE COLUMN <column>",
-        "description": "Column that holds the format of each document in the full-text index.",
-        "when": [
-          "MIME TYPE COLUMN"
-        ]
-      }
-    ]
-  },
-  "MINPTS": {
-    "name": "MINPTS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Number of points, including itself, that a point needs around it to be a core point of a DBSCAN cluster.",
-    "syntax": [
-      "USING DBSCAN EPS <distance> MINPTS <n>"
-    ]
-  },
-  "MINUS": {
-    "name": "MINUS",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Synonym of `EXCEPT`: the distinct rows of the first query that the second one does not return.",
-    "syntax": [
-      "<query> MINUS <query>"
-    ]
-  },
-  "MINVALUE": {
-    "name": "MINVALUE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Smallest number of a sequence, or first point of a series.",
-    "syntax": [
-      "{ MINVALUE <n> | NO MINVALUE }"
-    ]
-  },
-  "MIXED_INVERTED_INDEX_JOIN": {
-    "name": "MIXED_INVERTED_INDEX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Joins row-store inputs with a column table through the inverted index of the column table, without converting formats.",
-    "hintCategory": "Controlling Join Operations"
-  },
-  "MODEL": {
-    "name": "MODEL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Analytic model, created from an XML definition.",
-    "syntax": [
-      "CREATE ANALYTIC MODEL <name> USING '<definition>'"
-    ]
-  },
-  "MODIFIES": {
-    "name": "MODIFIES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The SAP HANA guides document no syntax for this word. A routine that does not say `READS SQL DATA` may change data."
-  },
-  "MONITORING": {
-    "name": "MONITORING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Monitoring view whose counters start again from zero.",
-    "syntax": [
-      "ALTER SYSTEM RESET MONITORING VIEW <view>"
-    ]
-  },
-  "MULTIPARENT": {
-    "name": "MULTIPARENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether a hierarchy node may have more than one parent.",
-    "syntax": [
-      "MULTIPARENT [ERROR | LEAVES]"
-    ]
-  },
-  "NATURAL": {
-    "name": "NATURAL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reserved, but the SAP HANA guides document no syntax for it. Write the join condition with `ON`."
-  },
-  "NCHAR": {
-    "name": "NCHAR",
-    "kind": "type",
-    "category": "reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Unicode string kept for old code; SAP does not guarantee the same behavior in row and column tables. Use `NVARCHAR` instead.",
-    "syntax": [
-      "NCHAR[(<n>)]"
-    ]
-  },
-  "NCLOB": {
-    "name": "NCLOB",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Large Unicode text. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
-  },
-  "NEXTVAL": {
-    "name": "NEXTVAL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Takes the next number of a sequence.",
-    "syntax": [
-      "<sequence>.NEXTVAL"
-    ]
-  },
-  "NO": {
-    "name": "NO",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Turns an option off, as in `NO CYCLE`, `NO MAXVALUE` or `NO CACHE`."
-  },
-  "NO_AGGR_INTO_AGGR": {
-    "name": "NO_AGGR_INTO_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids merging two stacked aggregations into one.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_AGGR_INTO_TABLE": {
-    "name": "NO_AGGR_INTO_TABLE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids folding an aggregation into the table scan below it.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_AGGR_SIMPLIFICATION": {
-    "name": "NO_AGGR_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids simplifying aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_AGGR_THRU_FILTER": {
-    "name": "NO_AGGR_THRU_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing aggregations down below filters.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_AGGR_THRU_JOIN": {
-    "name": "NO_AGGR_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing aggregations down below joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_CALC_VIEW_UNFOLDING": {
-    "name": "NO_CALC_VIEW_UNFOLDING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps calculation views as they are instead of unfolding them; given view names, only those views.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "NO_COLUMN_VIEW_ESTIMATION": {
-    "name": "NO_COLUMN_VIEW_ESTIMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Estimates a column view by the record count of its largest base table, the earlier method.",
-    "hintCategory": "Column View Cardinality Estimation"
-  },
-  "NO_COLUMN_VIEW_LARGE_PREDICATE_SAMPLING": {
-    "name": "NO_COLUMN_VIEW_LARGE_PREDICATE_SAMPLING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Does not sample large predicates (more than 200 terms) inside column views.",
-    "hintCategory": "Column View Cardinality Estimation"
-  },
-  "NO_CONCAT_FILTER": {
-    "name": "NO_CONCAT_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids concat attribute replacements in the HEX engine.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_CONST_PREEVALUATION": {
-    "name": "NO_CONST_PREEVALUATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Turns off the evaluation of constant expressions at compile time.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "NO_CONST_VIEW_UNFOLDING": {
-    "name": "NO_CONST_VIEW_UNFOLDING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids unfolding constant views into the query.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_CS_AGGR": {
-    "name": "NO_CS_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids aggregating in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_DISTINCT": {
-    "name": "NO_CS_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids running DISTINCT in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_ESTIMATION": {
-    "name": "NO_CS_ESTIMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Skips the estimation of column-store table queries entirely.",
-    "hintCategory": "Access Path Optimization on Column Store Tables"
-  },
-  "NO_CS_EXPR_JOIN": {
-    "name": "NO_CS_EXPR_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids expression joins in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_FILTER": {
-    "name": "NO_CS_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids filtering in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_ITAB_IN_PREDICATE": {
-    "name": "NO_CS_ITAB_IN_PREDICATE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids column engine internal tables (ITAB) for multi-column predicates.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_ITAB_IN_SUBQUERY": {
-    "name": "NO_CS_ITAB_IN_SUBQUERY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids column engine internal tables (ITAB) for subqueries.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_JOIN": {
-    "name": "NO_CS_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids joining in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_LIMIT": {
-    "name": "NO_CS_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids applying LIMIT in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_OUTER_JOIN_WITH_FILTER": {
-    "name": "NO_CS_OUTER_JOIN_WITH_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids outer joins whose filter is pushed into the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_PRIMARY_KEY": {
-    "name": "NO_CS_PRIMARY_KEY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Does not use the primary key of a column-store table even where the optimizer estimates it as cheaper; only when the query does not give the whole key.",
-    "hintCategory": "Access Path Optimization on Column Store Tables"
-  },
-  "NO_CS_SCALAR_SUBQUERY": {
-    "name": "NO_CS_SCALAR_SUBQUERY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids evaluating scalar subqueries in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_SEMI_JOIN": {
-    "name": "NO_CS_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids semi-joins in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_SORT": {
-    "name": "NO_CS_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids sorting (ORDER BY) in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_UNION_ALL": {
-    "name": "NO_CS_UNION_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids running UNION ALL in the column engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CS_WINDOW": {
-    "name": "NO_CS_WINDOW",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids column engine window functions for row numbers.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_CYCLIC_JOIN": {
-    "name": "NO_CYCLIC_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids cyclic joins within one column search.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_DISJ_FILTER_TRANSFORMATION": {
-    "name": "NO_DISJ_FILTER_TRANSFORMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids splitting an OR filter into branches of a UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_DISJ_JOIN_INTO_UNION": {
-    "name": "NO_DISJ_JOIN_INTO_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids splitting OR join predicates into filters combined by UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_DISJUNCTIVE_HASH_JOIN": {
-    "name": "NO_DISJUNCTIVE_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the disjunctive hash join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_DISTINCT_INTO_DISTINCT": {
-    "name": "NO_DISTINCT_INTO_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids merging two stacked DISTINCT operations into one.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_DISTINCT_INTO_SEMI_JOIN": {
-    "name": "NO_DISTINCT_INTO_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids merging a DISTINCT into a join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_DISTINCT_THRU_UNION": {
-    "name": "NO_DISTINCT_THRU_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing DISTINCT down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_DOUBLE_JOIN_THRU_UNION_ALL": {
-    "name": "NO_DOUBLE_JOIN_THRU_UNION_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing a join down through two UNION ALL inputs.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_DOUBLE_PREAGGR_BEFORE_JOIN": {
-    "name": "NO_DOUBLE_PREAGGR_BEFORE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pre-aggregating both inputs of a join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_DYNAMIC_RESULT_CACHE": {
-    "name": "NO_DYNAMIC_RESULT_CACHE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Does not use the dynamic result cache, whatever the server configuration says.",
-    "hintCategory": "Dynamic Result Cache"
-  },
-  "NO_DYNAMIC_RESULT_CACHE_IMPLICIT_MATCH": {
-    "name": "NO_DYNAMIC_RESULT_CACHE_IMPLICIT_MATCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Does not match the query against dynamic result caches automatically, the default.",
-    "hintCategory": "Dynamic Result Cache"
-  },
-  "NO_ESX_AGGR": {
-    "name": "NO_ESX_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids aggregating in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_DISK_HASH_JOIN": {
-    "name": "NO_ESX_DISK_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids the disk-based hash join of the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_DISTINCT": {
-    "name": "NO_ESX_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids running DISTINCT in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_FILTER": {
-    "name": "NO_ESX_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids filtering in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_JOIN": {
-    "name": "NO_ESX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids joining in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_LIMIT": {
-    "name": "NO_ESX_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids applying LIMIT in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_SORT": {
-    "name": "NO_ESX_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids sorting in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_TOPK_SORT": {
-    "name": "NO_ESX_TOPK_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the top-k sort of the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_UNION_ALL": {
-    "name": "NO_ESX_UNION_ALL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids running UNION ALL in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_ESX_WINDOW": {
-    "name": "NO_ESX_WINDOW",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids window functions in the ESX engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_FILTER_RULE": {
-    "name": "NO_FILTER_RULE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the filter rewrite rule.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_FILTER_THRU_AGGR": {
-    "name": "NO_FILTER_THRU_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing filters down below aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_FILTER_THRU_JOIN": {
-    "name": "NO_FILTER_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing filters down below joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_FILTER_THRU_UNION": {
-    "name": "NO_FILTER_THRU_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing filters down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_GROUPING_REMOVAL": {
-    "name": "NO_GROUPING_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids removing GROUP BY operations that are not needed.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_GROUPING_SIMPLIFICATION": {
-    "name": "NO_GROUPING_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids simplifying GROUP BY operations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_HASH_JOIN": {
-    "name": "NO_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids joining the inputs by probing a hash table.",
-    "hintCategory": "Controlling Join Operations"
-  },
-  "NO_HASHED_RANGE_JOIN": {
-    "name": "NO_HASHED_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the hashed range join of the row engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_HEX_DISK": {
-    "name": "NO_HEX_DISK",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps HEX operators from spilling to disk.",
-    "hintCategory": "Disk Based Operators (HEX)"
-  },
-  "NO_HEX_HASH_JOIN": {
-    "name": "NO_HEX_HASH_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the HEX hash join.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_HASHED_RANGE_JOIN": {
-    "name": "NO_HEX_HASHED_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids the HEX hashed range join.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_INDEX_JOIN": {
-    "name": "NO_HEX_INDEX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the HEX index join.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_LIMIT": {
-    "name": "NO_HEX_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids HEX limits.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_NESTED_LOOP_JOIN": {
-    "name": "NO_HEX_NESTED_LOOP_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the HEX nested loop join.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_RANGE_JOIN": {
-    "name": "NO_HEX_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids the HEX range join.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_TABLE_SCAN": {
-    "name": "NO_HEX_TABLE_SCAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids HEX table scans.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_TOPK_SORT": {
-    "name": "NO_HEX_TOPK_SORT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids HEX top-k sorts.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HEX_UNIQUE_INDEX_SEARCH": {
-    "name": "NO_HEX_UNIQUE_INDEX_SEARCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids HEX unique index searches.",
-    "hintCategory": "HEX Enumeration Decisions"
-  },
-  "NO_HOST_PORT_JOIN_COLOCATION": {
-    "name": "NO_HOST_PORT_JOIN_COLOCATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids colocated joins per host and port through a union.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_INDEX_JOIN": {
-    "name": "NO_INDEX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids joining the inputs through index searches.",
-    "hintCategory": "Controlling Join Operations"
-  },
-  "NO_INDEX_SEARCH": {
-    "name": "NO_INDEX_SEARCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids reading the table through an index.",
-    "hintCategory": "Controlling Access Path"
-  },
-  "NO_INLINE": {
-    "name": "NO_INLINE",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "keyword.control.directive.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps SQLScript from inlining the statement into the statements that use its result.",
-    "hintCategory": "SQLScript"
-  },
-  "NO_JOIN_CARDINALITY": {
-    "name": "NO_JOIN_CARDINALITY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Ignores join cardinality information: ALL of it, the EXPLICIT one of the model, or the IMPLICIT one the optimizer derives.",
-    "hintCategory": "SQL Optimizer Plan Generation",
-    "syntax": [
-      "NO_JOIN_CARDINALITY(ALL | EXPLICIT | IMPLICIT)"
-    ]
-  },
-  "NO_JOIN_FILTER_REORDERING": {
-    "name": "NO_JOIN_FILTER_REORDERING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids reordering join predicates.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_JOIN_REMOVAL": {
-    "name": "NO_JOIN_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids removing joins that are not needed.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_JOIN_REMOVAL_USING_CARDINALITY": {
-    "name": "NO_JOIN_REMOVAL_USING_CARDINALITY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids removing joins on the basis of their cardinality.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_JOIN_RULE": {
-    "name": "NO_JOIN_RULE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the join rewrite rule.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_JOIN_SIMPLIFICATION": {
-    "name": "NO_JOIN_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids simplifying joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_JOIN_THRU_AGGR": {
-    "name": "NO_JOIN_THRU_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing joins down below aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_JOIN_THRU_FILTER": {
-    "name": "NO_JOIN_THRU_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing joins down below filters.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_JOIN_THRU_JOIN": {
-    "name": "NO_JOIN_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing joins down below other joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_JOIN_THRU_UNION": {
-    "name": "NO_JOIN_THRU_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing joins down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_LARGE_EXPR_MATERIALIZATION": {
-    "name": "NO_LARGE_EXPR_MATERIALIZATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Turns off the early materialization of large expressions that the optimizer creates.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "NO_LIMIT_THRU_JOIN": {
-    "name": "NO_LIMIT_THRU_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing LIMIT down below joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_MATERIALIZED_COLUMN_REMOVAL": {
-    "name": "NO_MATERIALIZED_COLUMN_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids removing columns the query does not need.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_MIXED_INVERTED_INDEX_JOIN": {
-    "name": "NO_MIXED_INVERTED_INDEX_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Avoids joins through the inverted index of a column table.",
-    "hintCategory": "Controlling Join Operations"
-  },
-  "NO_OLAP_FEMS": {
-    "name": "NO_OLAP_FEMS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the FEMS operation of the OLAP engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_OLAP_GUIDED_NAVIGATION": {
-    "name": "NO_OLAP_GUIDED_NAVIGATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids guided navigation in the OLAP engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_OPTIMIZE_METAMODEL": {
-    "name": "NO_OPTIMIZE_METAMODEL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Joins multiple columns with the native hash-based implementation instead of concat attributes.",
-    "hintCategory": "Join Engine Optimization"
-  },
-  "NO_PARALLEL_COLUMN_SEARCH": {
-    "name": "NO_PARALLEL_COLUMN_SEARCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps the parallelism of column search operators to a minimum.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "NO_PARTITION_PRUNING": {
-    "name": "NO_PARTITION_PRUNING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pruning partitions at compile time.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_PREAGGR_BEFORE_CASE_AGGR": {
-    "name": "NO_PREAGGR_BEFORE_CASE_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pre-aggregating before an aggregation over a CASE expression.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_PREAGGR_BEFORE_JOIN": {
-    "name": "NO_PREAGGR_BEFORE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pre-aggregating before a join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_PREAGGR_BEFORE_UNION": {
-    "name": "NO_PREAGGR_BEFORE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pre-aggregating before UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_PREDICATE_SIMPLIFICATION": {
-    "name": "NO_PREDICATE_SIMPLIFICATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Turns off the simplification of predicates.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "NO_PREDISTINCT_BEFORE_SEMI_JOIN": {
-    "name": "NO_PREDISTINCT_BEFORE_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids a DISTINCT on the right input of a semi-join or anti semi-join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_PRELIMIT_BEFORE_JOIN": {
-    "name": "NO_PRELIMIT_BEFORE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids a LIMIT or sort on the left input of a LEFT OUTER JOIN.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_PRELIMIT_BEFORE_UNION": {
-    "name": "NO_PRELIMIT_BEFORE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing LIMIT down before UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_RANGE_JOIN": {
-    "name": "NO_RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the range join of the row engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "NO_REMOTE_AGGR": {
-    "name": "NO_REMOTE_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Aggregates in SAP HANA where possible.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_COLUMN_SCAN": {
-    "name": "NO_REMOTE_COLUMN_SCAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the remote row scan.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_DISTINCT": {
-    "name": "NO_REMOTE_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs DISTINCT in SAP HANA where possible.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_EXPR_MATERIALIZATION": {
-    "name": "NO_REMOTE_EXPR_MATERIALIZATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Evaluates expressions in SAP HANA where possible.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_JOIN": {
-    "name": "NO_REMOTE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Joins in SAP HANA, even tables of one remote source.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_JOIN_RELOCATION": {
-    "name": "NO_REMOTE_JOIN_RELOCATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps a join between SAP HANA and remote tables in SAP HANA.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_PREAGGR": {
-    "name": "NO_REMOTE_PREAGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Does not pre-aggregate at the remote source.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_REMOTE_UNION": {
-    "name": "NO_REMOTE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs UNION in SAP HANA where possible.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "NO_RESULT_CACHE": {
-    "name": "NO_RESULT_CACHE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Does not use the result cache, even where one is available.",
-    "hintCategory": "Result Cache"
-  },
-  "NO_ROUTE_TO": {
-    "name": "NO_ROUTE_TO",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps the query away from the given volume IDs or service type.",
-    "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "NO_ROUTE_TO(<route_target_string>)"
-    ]
-  },
-  "NO_SEMI_JOIN_BEFORE_UNION": {
-    "name": "NO_SEMI_JOIN_BEFORE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids pushing semi-joins down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_SUBPLAN_SHARING": {
-    "name": "NO_SUBPLAN_SHARING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Unfolds shared subplans into separate copies.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "NO_TRANSACTIONAL_ESTIMATION_SAMPLING": {
-    "name": "NO_TRANSACTIONAL_ESTIMATION_SAMPLING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Turns off transactional estimation sampling to save compile time; meant for large tables with many updates.",
-    "hintCategory": "Reduced Compile Time"
-  },
-  "NO_TYPE_CAST_REMOVAL": {
-    "name": "NO_TYPE_CAST_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids removing redundant type casts.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_UNFOLD_SCALAR_UDF": {
-    "name": "NO_UNFOLD_SCALAR_UDF",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids unfolding scalar user-defined functions into the query.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NO_UNION_INTO_UNION": {
-    "name": "NO_UNION_INTO_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids merging stacked UNION ALL operations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_UNION_INTO_UNION_THRU_AGGR": {
-    "name": "NO_UNION_INTO_UNION_THRU_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids merging UNION ALL operations across an aggregation.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "NO_USE_ESX_PLAN": {
-    "name": "NO_USE_ESX_PLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the ESX engine.",
-    "hintCategory": "ESX Engine Selection"
-  },
-  "NO_USE_HEX_PLAN": {
-    "name": "NO_USE_HEX_PLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the HEX engine.",
-    "hintCategory": "HEX Engine Selection"
-  },
-  "NO_USE_OLAP_PLAN": {
-    "name": "NO_USE_OLAP_PLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids the OLAP engine.",
-    "hintCategory": "OLAP Engine"
-  },
-  "NO_VECTOR_INDEX": {
-    "name": "NO_VECTOR_INDEX",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Searches the given column without its vector index.",
-    "hintCategory": "Vector Indexes",
-    "syntax": [
-      "NO_VECTOR_INDEX([<schema_name>.]<table_name>.<column_name>)"
-    ]
-  },
-  "NO_VIRTUAL_TABLE_REPLICA": {
-    "name": "NO_VIRTUAL_TABLE_REPLICA",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Reads a virtual table from its remote source instead of its replica, for this statement.",
-    "hintCategory": "Smart Data Access"
-  },
-  "NO_WINDOW_REMOVAL": {
-    "name": "NO_WINDOW_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Avoids removing window function aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "NOT": {
-    "name": "NOT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Negates a condition. A negated unknown stays unknown.",
-    "syntax": [
-      "NOT <condition>"
-    ]
-  },
-  "NOWAIT": {
-    "name": "NOWAIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Fails at once when a lock is not free, instead of waiting for it.",
-    "syntax": [
-      "SELECT ... FOR UPDATE NOWAIT"
-    ]
-  },
-  "NULL": {
-    "name": "NULL",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "constant.language.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Missing value. A comparison with NULL gives unknown, so test it with `IS NULL`.",
-    "syntax": [
-      "<expression> IS [NOT] NULL"
-    ]
-  },
-  "NULLS": {
-    "name": "NULLS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says where NULL values go in the sort order, or whether a function skips them.",
-    "forms": [
-      {
-        "syntax": "NULLS { FIRST | LAST }",
-        "description": "Puts the NULL values at the start or the end of the sort order.",
-        "when": [
-          "NULLS FIRST/LAST"
-        ]
-      },
-      {
-        "syntax": "{ RESPECT | IGNORE } NULLS",
-        "description": "Says whether the function takes NULL values into account or skips them.",
-        "when": [
-          "RESPECT/IGNORE NULLS"
-        ]
-      }
-    ]
-  },
-  "NVARCHAR": {
-    "name": "NVARCHAR",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Unicode string of at most `<n>` characters.",
-    "syntax": [
-      "NVARCHAR[(<n>)]"
-    ]
-  },
-  "OCCURRENCE": {
-    "name": "OCCURRENCE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Picks which match of a regular expression is used: the `<n>`th one or, when replacing, all of them.",
-    "syntax": [
-      "SUBSTR_REGEXPR(<pattern> IN <string> OCCURRENCE <n>)"
-    ]
-  },
-  "OF": {
-    "name": "OF",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.preposition.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Connects the words of a clause, as in `AFTER UPDATE OF <column>` or `WHERE CURRENT OF <cursor>`."
-  },
-  "OFFSET": {
-    "name": "OFFSET",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Skips the first rows of the result.",
-    "syntax": [
-      "LIMIT <n> OFFSET <rows to skip>"
-    ]
-  },
-  "OLAP_FACT_TABLE": {
-    "name": "OLAP_FACT_TABLE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Names the table the OLAP engine uses as fact table.",
-    "hintCategory": "SQL Optimizer Plan Generation",
-    "syntax": [
-      "OLAP_FACT_TABLE(\"<table_name>\")"
-    ]
-  },
-  "OLAP_FEMS": {
-    "name": "OLAP_FEMS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the FEMS operation of the OLAP engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "OLAP_GUIDED_NAVIGATION": {
-    "name": "OLAP_GUIDED_NAVIGATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers guided navigation in the OLAP engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "OLAP_PARALLEL_AGGREGATION": {
-    "name": "OLAP_PARALLEL_AGGREGATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers the OLAP engine for column searches.",
-    "hintCategory": "OLAP Engine",
-    "deprecated": true
-  },
-  "ON": {
-    "name": "ON",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives the condition of a join, or the object a statement works on.",
-    "forms": [
-      {
-        "syntax": "JOIN <table> ON <condition>",
-        "description": "Gives the condition that joined rows have to meet.",
-        "when": [
-          "JOIN .. ON",
-          "!COMMENT ON",
-          "!TRIGGER .. ON"
-        ]
-      },
-      {
-        "syntax": "MERGE INTO <target> USING <source> ON <condition>",
-        "description": "Gives the condition under which a source row matches a row of the target.",
-        "when": [
-          "MERGE ... USING .. ON",
-          "!JOIN .. ON"
-        ]
-      },
-      {
-        "syntax": "CREATE INDEX <index> ON <table> (<columns>)",
-        "description": "Names the table and the columns of the index.",
-        "when": [
-          "INDEX <name> ON"
-        ]
-      },
-      {
-        "syntax": "GRANT <privilege>[, ...] ON <object> TO <grantee>",
-        "description": "Names the object that the privilege is for.",
-        "when": [
-          "GRANT/REVOKE .. ON",
-          "!JOIN .. ON"
-        ]
-      },
-      {
-        "syntax": "CREATE TRIGGER <name> { BEFORE | AFTER } <event> ON <table> ...",
-        "description": "Names the table whose changes run the trigger.",
-        "when": [
-          "TRIGGER .. ON"
-        ]
-      },
-      {
-        "syntax": "ON { DELETE | UPDATE } { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
-        "description": "Says what happens to the referring rows when the key they refer to is deleted or changed.",
-        "when": [
-          "ON DELETE/UPDATE"
-        ]
-      },
-      {
-        "syntax": "COMMENT ON <object kind> <object> IS '<text>'",
-        "description": "Names the object that the comment describes.",
-        "when": [
-          "COMMENT ON"
-        ]
-      }
-    ]
-  },
-  "ONE": {
-    "name": "ONE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
-    "forms": [
-      {
-        "syntax": "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
-        "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
-        "when": [
-          "ONE TO",
-          "TO ONE",
-          "EXACT ONE",
-          "!ASSOCIATIONS ( ... ONE"
-        ]
-      },
-      {
-        "syntax": "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)",
-        "description": "Cardinality of an association: at most one matching row on this side; `EXACT ONE` promises one.",
-        "when": [
-          "ASSOCIATIONS ( ... ONE"
-        ]
-      }
-    ]
-  },
-  "ONLINE": {
-    "name": "ONLINE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Changes the table or index without locking out concurrent writes.",
-    "syntax": [
-      "ONLINE [PREFERRED]"
-    ]
-  },
-  "ONLY": {
-    "name": "ONLY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "With `DDL ONLY`, a view serves only as a base for other definitions; users cannot query it.",
-    "syntax": [
-      "WITH [NO] DDL ONLY"
-    ]
-  },
-  "OPEN": {
-    "name": "OPEN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the query of a cursor so that its rows can be fetched.",
-    "syntax": [
-      "OPEN <cursor>[(<argument>, ...)]"
-    ]
-  },
-  "OPTIMIZATION_LEVEL": {
-    "name": "OPTIMIZATION_LEVEL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Limits the optimizer: MINIMAL keeps only mandatory rules, RULE_BASED adds every rewrite rule, MINIMAL_COST_BASED adds heuristic join reordering, COST_BASED adds the cost-based optimizations.",
-    "hintCategory": "SQL Optimizer Plan Generation",
-    "syntax": [
-      "OPTIMIZATION_LEVEL(MINIMAL | RULE_BASED | MINIMAL_COST_BASED | COST_BASED)"
-    ]
-  },
-  "OPTIMIZATION_TRANSFORMATION_LIMIT": {
-    "name": "OPTIMIZATION_TRANSFORMATION_LIMIT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Caps how many transformation rules the optimizer applies while it enumerates plans.",
-    "hintCategory": "SQL Optimizer Plan Generation",
-    "syntax": [
-      "OPTIMIZATION_TRANSFORMATION_LIMIT(<integer>)"
-    ]
-  },
-  "OPTIMIZE_METAMODEL": {
-    "name": "OPTIMIZE_METAMODEL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Creates concat attributes for multi-column joins where they are missing, and joins on them.",
-    "hintCategory": "Join Engine Optimization"
-  },
-  "OR": {
-    "name": "OR",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "True when at least one of the conditions is true. It binds weaker than `AND`.",
-    "syntax": [
-      "<condition> OR <condition>"
-    ]
-  },
-  "ORDER": {
-    "name": "ORDER",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Sorts the result. Without it, the order of the rows is not defined.",
-    "syntax": [
-      "ORDER BY <expression> [ASC | DESC] [NULLS { FIRST | LAST }][, ...]"
-    ]
-  },
-  "ORDINALITY": {
-    "name": "ORDINALITY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Adds a column that numbers the rows.",
-    "forms": [
-      {
-        "syntax": "<name> FOR ORDINALITY",
-        "description": "Column that numbers the rows of the table function.",
-        "when": [
-          "FOR ORDINALITY"
-        ]
-      },
-      {
-        "syntax": "UNNEST(<arrays>) WITH ORDINALITY",
-        "description": "Adds a column with the position of each element in its array.",
-        "when": [
-          "WITH ORDINALITY"
-        ]
-      }
-    ]
-  },
-  "ORPHAN": {
-    "name": "ORPHAN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says what to do with hierarchy nodes that no root node leads to.",
-    "syntax": [
-      "ORPHAN { IGNORE | ERROR | ADOPT | ROOT }"
-    ]
-  },
-  "OUT": {
-    "name": "OUT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Parameter that returns a value or table to the caller.",
-    "syntax": [
-      "OUT <param> { <type> | TABLE (<columns>) | <table type> }"
-    ]
-  },
-  "OUTER": {
-    "name": "OUTER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Optional word of a left, right or full join.",
-    "syntax": [
-      "{ LEFT | RIGHT | FULL } [OUTER] JOIN"
-    ]
-  },
-  "OVER": {
-    "name": "OVER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Computes the function over a window of rows and keeps each row, instead of grouping them.",
-    "syntax": [
-      "<function>(...) OVER ([PARTITION BY <expressions>] [ORDER BY <expressions>] [<frame>])"
-    ]
-  },
-  "OVERRIDING": {
-    "name": "OVERRIDING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether the inserted value or the generated one wins in an identity column.",
-    "syntax": [
-      "OVERRIDING { SYSTEM | USER } VALUE"
-    ]
-  },
-  "OVERVIEW": {
-    "name": "OVERVIEW",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns one extra result that lists the table each output of the `CALL` was written to.",
-    "syntax": [
-      "CALL <procedure>(...) WITH OVERVIEW"
-    ]
-  },
-  "PACKAGE": {
-    "name": "PACKAGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Virtual package: code that virtual functions and procedures run on a remote source.",
-    "syntax": [
-      "CREATE VIRTUAL PACKAGE <name> ..."
-    ]
-  },
-  "PAGE": {
-    "name": "PAGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Loads data page by page instead of whole columns, which saves memory.",
-    "syntax": [
-      "PAGE LOADABLE"
-    ]
-  },
-  "PARALLEL": {
-    "name": "PARALLEL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the independent statements of the block at the same time.",
-    "syntax": [
-      "BEGIN PARALLEL EXECUTION <statements> END"
-    ]
-  },
-  "PARALLEL_BY_PARAMETER_PARTITIONS": {
-    "name": "PARALLEL_BY_PARAMETER_PARTITIONS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Runs a PAL procedure in parallel over the partitions of its data table parameter.",
-    "hintCategory": "Predictive Analysis Library",
-    "syntax": [
-      "PARALLEL_BY_PARAMETER_PARTITIONS(<data_table_parameter>)"
-    ]
-  },
-  "PARALLEL_BY_PARAMETER_VALUES": {
-    "name": "PARALLEL_BY_PARAMETER_VALUES",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Runs a PAL procedure in parallel per group, the groups given by columns of its input parameters.",
-    "hintCategory": "Predictive Analysis Library",
-    "syntax": [
-      "PARALLEL_BY_PARAMETER_VALUES(<parameter>.<group_column> [, ...])"
-    ]
-  },
-  "PARALLEL_COLUMN_SEARCH": {
-    "name": "PARALLEL_COLUMN_SEARCH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Forces parallel column search operators.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "PARAMETERS": {
-    "name": "PARAMETERS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Introduces name-value pairs, such as the input parameters of a calculation view or the arguments of a scheduler job.",
-    "syntax": [
-      "FROM <view> WITH PARAMETERS ('PLACEHOLDER' = ('$$<param>$$', '<value>'))"
-    ]
-  },
-  "PARTITION": {
-    "name": "PARTITION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Splits the rows of a window function into groups, or the data of a table into partitions.",
-    "forms": [
-      {
-        "syntax": "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
-        "description": "Splits the rows of a window function into groups. The function starts anew for each group.",
-        "when": [
-          "OVER ( PARTITION BY",
-          "AS ( PARTITION BY"
-        ]
-      },
-      {
-        "syntax": "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }",
-        "description": "Splits the data of the table into partitions.",
-        "when": [
-          "PARTITION BY HASH/RANGE/ROUNDROBIN",
-          "!( PARTITION BY"
-        ]
-      }
-    ]
-  },
-  "PARTITION_PRUNING": {
-    "name": "PARTITION_PRUNING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pruning partitions at compile time.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "PATH": {
-    "name": "PATH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Place of a column's value in the JSON or XML source.",
-    "syntax": [
-      "<name> <type> PATH '<path>'"
-    ]
-  },
-  "PERFTRACE": {
-    "name": "PERFTRACE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Performance trace of the server.",
-    "syntax": [
-      "ALTER SYSTEM { START | STOP } PERFTRACE"
-    ]
-  },
-  "PERIOD": {
-    "name": "PERIOD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Columns that hold the point in time or the validity of a row in series and temporal tables.",
-    "syntax": [
-      "PERIOD FOR { SERIES | SYSTEM_TIME | APPLICATION_TIME } (<columns>)"
-    ]
-  },
-  "PHRASE": {
-    "name": "PHRASE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Part of a full-text index that speeds up searches for phrases.",
-    "syntax": [
-      "PHRASE INDEX RATIO <ratio>"
-    ]
-  },
-  "PIECEWISE": {
-    "name": "PIECEWISE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Series that is equidistant within sections, while the step may differ from one section to the next.",
-    "syntax": [
-      "EQUIDISTANT PIECEWISE"
-    ]
-  },
-  "PLACEMENT": {
-    "name": "PLACEMENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Rules for which hosts tables are placed on.",
-    "syntax": [
-      "ALTER SYSTEM ALTER TABLE PLACEMENT (...) SET (LOCATION => '<location>')"
-    ]
-  },
-  "PLAN": {
-    "name": "PLAN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Execution plan of a SQL statement.",
-    "forms": [
-      {
-        "syntax": "EXPLAIN PLAN FOR <statement>",
-        "description": "Writes the execution plan of the statement to `EXPLAIN_PLAN_TABLE`, without running it.",
-        "when": [
-          "EXPLAIN PLAN"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM CLEAR SQL PLAN CACHE",
-        "description": "The plan cache keeps compiled SQL statements for reuse.",
-        "when": [
-          "PLAN CACHE"
-        ]
-      }
-    ]
-  },
-  "PLAN_VARIANT": {
-    "name": "PLAN_VARIANT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers filters on the given column as the variant filters of a plan variant.",
-    "hintCategory": "Plan Variant"
-  },
-  "PLAN_VARIANT_FILTER_COUNT": {
-    "name": "PLAN_VARIANT_FILTER_COUNT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the maximum number of variant filters, 3 by default.",
-    "hintCategory": "Plan Variant"
-  },
-  "PLAN_VARIANT_PLAN_COUNT": {
-    "name": "PLAN_VARIANT_PLAN_COUNT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets how many plans the plan variant cache keeps, 10 by default.",
-    "hintCategory": "Plan Variant"
-  },
-  "POLICY": {
-    "name": "POLICY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Audit policy: the actions, users and objects that are written to the audit trail.",
-    "syntax": [
-      "CREATE AUDIT POLICY <name> AUDITING { SUCCESSFUL | UNSUCCESSFUL | ALL } <actions> LEVEL <level>"
-    ]
-  },
-  "POPSCOPE": {
-    "name": "POPSCOPE",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Ends the pragmas of the last `@PushScope(...)`.",
-    "syntax": [
-      "@PopScope()"
-    ]
-  },
-  "PREAGGR_BEFORE_CASE_AGGR": {
-    "name": "PREAGGR_BEFORE_CASE_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pre-aggregating before an aggregation over a CASE expression.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "PREAGGR_BEFORE_JOIN": {
-    "name": "PREAGGR_BEFORE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pre-aggregating before a join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "PREAGGR_BEFORE_UNION": {
-    "name": "PREAGGR_BEFORE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pre-aggregating before UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "PRECEDING": {
-    "name": "PRECEDING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Frame bound before the current row.",
-    "syntax": [
-      "ROWS BETWEEN { <n> | UNBOUNDED } PRECEDING AND CURRENT ROW"
-    ]
-  },
-  "PREDEFINED": {
-    "name": "PREDEFINED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Installs a spatial reference system that comes with SAP HANA.",
-    "syntax": [
-      "CREATE PREDEFINED SPATIAL REFERENCE SYSTEM IDENTIFIED BY <srid>"
-    ]
-  },
-  "PREDISTINCT_BEFORE_SEMI_JOIN": {
-    "name": "PREDISTINCT_BEFORE_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers a DISTINCT on the right input of a semi-join or anti semi-join.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "PRELIMIT_BEFORE_JOIN": {
-    "name": "PRELIMIT_BEFORE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers a LIMIT or sort on the left input of a LEFT OUTER JOIN.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "PRELIMIT_BEFORE_UNION": {
-    "name": "PRELIMIT_BEFORE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing LIMIT down before UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "PRELOAD": {
-    "name": "PRELOAD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Flags columns to be loaded into memory ahead of their first use.",
-    "syntax": [
-      "PRELOAD { ALL | NONE | (<columns>) }"
-    ]
-  },
-  "PREPROCESS": {
-    "name": "PREPROCESS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "`ON` skips the linguistic analysis of a full-text index, so linguistic search is not possible.",
-    "syntax": [
-      "FAST PREPROCESS { ON | OFF }"
-    ]
-  },
-  "PRESERVE_GROUPBY": {
-    "name": "PRESERVE_GROUPBY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Keeps every GROUP BY of the statement, redundant ones included.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "PRIMARY": {
-    "name": "PRIMARY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Columns that identify each row: unique and never NULL.",
-    "syntax": [
-      "PRIMARY KEY (<columns>)"
-    ]
-  },
-  "PRIOR": {
-    "name": "PRIOR",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reserved word. In data lake Relational Engine, `FETCH PRIOR` reads the previous row of a cursor."
-  },
-  "PRIORITY": {
-    "name": "PRIORITY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Rank of an object. For `UNLOAD PRIORITY`, 0 never unloads the table and 9 unloads it first.",
-    "syntax": [
-      "UNLOAD PRIORITY <0 to 9>"
-    ]
-  },
-  "PRIVATE": {
-    "name": "PRIVATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Library member that only the library itself can use.",
-    "syntax": [
-      "PRIVATE { VARIABLE | FUNCTION | PROCEDURE } ..."
-    ]
-  },
-  "PRIVILEGE": {
-    "name": "PRIVILEGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Structured privilege: limits which rows of a view a user sees.",
-    "syntax": [
-      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
-    ]
-  },
-  "PROCEDURE": {
-    "name": "PROCEDURE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Routine that is run with `CALL` and returns data through `OUT` parameters or result sets.",
-    "syntax": [
-      "CREATE PROCEDURE <name>(<parameters>)\n  [LANGUAGE SQLSCRIPT]\n  [SQL SECURITY { DEFINER | INVOKER }]\n  [READS SQL DATA]\nAS BEGIN <statements> END"
-    ]
-  },
-  "PROFILE": {
-    "name": "PROFILE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Named set of options, such as what goes into a runtime dump.",
-    "syntax": [
-      "ALTER SYSTEM CREATE RUNTIMEDUMP PROFILE '<profile>'"
-    ]
-  },
-  "PROFILER": {
-    "name": "PROFILER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Records where time is spent, in the server or in SQLScript plans.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
-        "description": "Records where the server processes spend their time.",
-        "when": [
-          "KERNEL PROFILER"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER",
-        "description": "Records where SQLScript procedures and functions spend their time.",
-        "when": [
-          "PLAN PROFILER"
-        ]
-      }
-    ]
-  },
-  "PROJECTION": {
-    "name": "PROJECTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "View that only selects and renames columns of one table and can be written to.",
-    "syntax": [
-      "CREATE PROJECTION VIEW <name> AS SELECT <columns> FROM <table>"
-    ]
-  },
-  "PROP_PUSH_DOWN_HINTS": {
-    "name": "PROP_PUSH_DOWN_HINTS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Passes hints meant for the optimizer and engine of the remote source on to it.",
-    "hintCategory": "Remote Sources"
-  },
-  "PROVIDER": {
-    "name": "PROVIDER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Trusted source of user identities.",
-    "syntax": [
-      "CREATE { JWT | LDAP | SAML | X509 } PROVIDER <name> ..."
-    ]
-  },
-  "PRUNE": {
-    "name": "PRUNE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The SAP HANA guides document no syntax for this word; `END TRAVERSE` stops a GraphScript traversal."
-  },
-  "PSE": {
-    "name": "PSE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Certificate collection for authentication and secure connections.",
-    "syntax": [
-      "CREATE PSE <name>"
-    ]
-  },
-  "PUBLIC": {
-    "name": "PUBLIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Library member that callers can use. Also the role every user has, and the schema-independent kind of synonym.",
-    "syntax": [
-      "PUBLIC { VARIABLE | FUNCTION | PROCEDURE } ..."
-    ]
-  },
-  "PUBLICATION": {
-    "name": "PUBLICATION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Set of remote tables whose changes are captured for subscriptions."
-  },
-  "PUSHSCOPE": {
-    "name": "PUSHSCOPE",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Applies the given pragmas to every statement and declaration up to the matching `@PopScope()`.",
-    "syntax": [
-      "@PushScope(<pragma>[, <pragma> ...])"
-    ]
-  },
-  "RANGE": {
-    "name": "RANGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Assigns rows to partitions by ranges of values.",
-    "syntax": [
-      "PARTITION BY RANGE (<column>) (PARTITION <low> <= VALUES < <high>[, ...])"
-    ]
-  },
-  "RANGE_JOIN": {
-    "name": "RANGE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the range join of the row engine.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)"
-  },
-  "RATIO": {
-    "name": "RATIO",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Size of the phrase index as a share of the full-text index.",
-    "syntax": [
-      "PHRASE INDEX RATIO <ratio>"
-    ]
-  },
-  "RDF": {
-    "name": "RDF",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "Knowledge graph data, stored as triples of subject, predicate and object and queried with SPARQL."
-  },
-  "READ": {
-    "name": "READ",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reads data, as in `AUDIT READ` or the isolation level `READ COMMITTED`.",
-    "syntax": [
-      "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
-    ]
-  },
-  "READS": {
-    "name": "READS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Marks the routine or dynamic statement as read-only.",
-    "syntax": [
-      "READS SQL DATA"
-    ]
-  },
-  "REAL": {
-    "name": "REAL",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "32-bit binary floating-point number. Most decimal fractions, such as 0.1, are only approximated."
-  },
-  "REAL_VECTOR": {
-    "name": "REAL_VECTOR",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "Vector of 32-bit floating-point elements, such as a text embedding. Without `<n>`, any dimension fits. Not supported in row tables.",
-    "syntax": [
-      "REAL_VECTOR[(<n>)]"
-    ]
-  },
-  "RECLAIM": {
-    "name": "RECLAIM",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives back space that is no longer used.",
-    "syntax": [
-      "ALTER SYSTEM RECLAIM { DATA SPACE | DATAVOLUME | LOB SPACE | LOG | VERSION SPACE } ..."
-    ]
-  },
-  "RECOMPILE": {
-    "name": "RECOMPILE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Compiles a cached plan or a routine again.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
-        "description": "Makes a cached plan invalid, so that it is compiled again when it is next used.",
-        "when": [
-          "SYSTEM RECOMPILE"
-        ]
-      },
-      {
-        "syntax": "ALTER PROCEDURE <procedure> RECOMPILE",
-        "description": "Compiles the procedure again.",
-        "when": [
-          "PROCEDURE <name> RECOMPILE"
-        ]
-      }
-    ]
-  },
-  "RECOMPILED": {
-    "name": "RECOMPILED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Shows the plan that the statement would get if it were compiled now.",
-    "syntax": [
-      "EXPLAIN RECOMPILED PLAN FOR <statement>"
-    ]
-  },
-  "RECONFIGURE": {
-    "name": "RECONFIGURE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Applies changed configuration parameters to the running system.",
-    "syntax": [
-      "ALTER SYSTEM ALTER CONFIGURATION (...) SET ... WITH RECONFIGURE"
-    ]
-  },
-  "REFERENCE": {
-    "name": "REFERENCE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spatial reference system: says which places the coordinates of a geometry stand for.",
-    "syntax": [
-      "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
-    ]
-  },
-  "REFERENCES": {
-    "name": "REFERENCES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names the table and key that a foreign key points to. Also the privilege to create such a key.",
-    "syntax": [
-      "REFERENCES <table> [(<columns>)]"
-    ]
-  },
-  "REFRESH": {
-    "name": "REFRESH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Brings derived data up to date, such as statistics or an anonymized view.",
-    "forms": [
-      {
-        "syntax": "REFRESH STATISTICS ON <table>",
-        "description": "Collects the statistics that the optimizer uses again.",
-        "when": [
-          "REFRESH STATISTICS"
-        ]
-      },
-      {
-        "syntax": "REFRESH VIEW <view> ANONYMIZATION",
-        "description": "Computes the anonymized data of the view, which can be read only after that.",
-        "when": [
-          "REFRESH VIEW"
-        ]
-      }
-    ]
-  },
-  "REMOTE": {
-    "name": "REMOTE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Object of another system, such as a remote source or subscription.",
-    "syntax": [
-      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
-    ]
-  },
-  "REMOTE_AGGR": {
-    "name": "REMOTE_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Aggregates at the remote source where possible, the default.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_COLUMN_SCAN": {
-    "name": "REMOTE_COLUMN_SCAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the remote column scan, which returns an internal table from the remote source.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_DISTINCT": {
-    "name": "REMOTE_DISTINCT",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs DISTINCT at the remote source where possible, the default.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_EXPR_MATERIALIZATION": {
-    "name": "REMOTE_EXPR_MATERIALIZATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Evaluates expressions at the remote source where possible, the default.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_JOIN": {
-    "name": "REMOTE_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Joins at the remote source where possible.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_JOIN_RELOCATION": {
-    "name": "REMOTE_JOIN_RELOCATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Moves a join between SAP HANA and remote tables to the remote source where possible, the default.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_PREAGGR": {
-    "name": "REMOTE_PREAGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Pre-aggregates at the remote source, the default.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOTE_SEMI_JOIN": {
-    "name": "REMOTE_SEMI_JOIN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Evaluates the join with a remote table as a semi-join, so that the remote source sends only matching rows.",
-    "hintCategory": "Smart Data Access"
-  },
-  "REMOTE_UNION": {
-    "name": "REMOTE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs UNION at the remote source where possible, the default.",
-    "hintCategory": "Smart Data Access/Dynamic Tiering"
-  },
-  "REMOVE": {
-    "name": "REMOVE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Deletes cache entries, traces or plans.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
-        "description": "Deletes one plan from the cache.",
-        "when": [
-          "REMOVE SQL PLAN CACHE"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM REMOVE TRACES (...)",
-        "description": "Deletes trace files.",
-        "when": [
-          "REMOVE TRACES"
-        ]
-      }
-    ]
-  },
-  "RENAME": {
-    "name": "RENAME",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives an object another name.",
-    "forms": [
-      {
-        "syntax": "RENAME TABLE <old name> TO <new name>",
-        "description": "Gives a table another name.",
-        "when": [
-          "RENAME TABLE"
-        ]
-      },
-      {
-        "syntax": "RENAME COLUMN <table>.<old name> TO <new name>",
-        "description": "Gives a column another name.",
-        "when": [
-          "RENAME COLUMN"
-        ]
-      }
-    ]
-  },
-  "REPLACE": {
-    "name": "REPLACE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "As a statement, synonym of `UPSERT`: updates the matching rows or inserts a new one. In `CREATE OR REPLACE`, redefines an existing object.",
-    "forms": [
-      {
-        "syntax": "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
-        "description": "Synonym of `UPSERT`: updates the matching rows or inserts a new one.",
-        "when": [
-          "^ REPLACE"
-        ]
-      },
-      {
-        "syntax": "CREATE OR REPLACE ...",
-        "description": "Redefines the object when it already exists.",
-        "when": [
-          "OR REPLACE"
-        ]
-      }
-    ]
-  },
-  "REPLICA": {
-    "name": "REPLICA",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Copy of a table that the database keeps up to date, for faster local reads.",
-    "forms": [
-      {
-        "syntax": "ALTER TABLE <table> ADD REPLICA",
-        "description": "Copy of the table that the database keeps up to date, for faster local reads.",
-        "when": [
-          "ALTER TABLE ... REPLICA"
-        ]
-      },
-      {
-        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA",
-        "description": "Local copy of the data of the virtual table, for faster reads.",
-        "when": [
-          "VIRTUAL TABLE ... REPLICA"
-        ]
-      }
-    ]
-  },
-  "RESET": {
-    "name": "RESET",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Sets counters or a setting back.",
-    "syntax": [
-      "ALTER SYSTEM RESET MONITORING VIEW <view>"
-    ]
-  },
-  "RESIGNAL": {
-    "name": "RESIGNAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Raises the handled error again from inside an exit handler, with another code or message if given.",
-    "syntax": [
-      "RESIGNAL [{ <condition> | SQL_ERROR_CODE <code> }] [SET MESSAGE_TEXT = '<text>']"
-    ]
-  },
-  "RESULT": {
-    "name": "RESULT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Result cache: query results kept for reuse.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR RESULT CACHE"
-    ]
-  },
-  "RESULT_CACHE": {
-    "name": "RESULT_CACHE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Uses the result cache where one is available, whatever the server configuration says.",
-    "hintCategory": "Result Cache"
-  },
-  "RESULT_CACHE_AFTER_ANALYTIC_PRIVILEGE": {
-    "name": "RESULT_CACHE_AFTER_ANALYTIC_PRIVILEGE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Caches results separately after analytic privileges filter them; does not turn the cache on by itself.",
-    "hintCategory": "Result Cache"
-  },
-  "RESULT_CACHE_AFTER_STRUCTURED_COLUMN_MASK": {
-    "name": "RESULT_CACHE_AFTER_STRUCTURED_COLUMN_MASK",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Caches results separately after structured column masks apply.",
-    "hintCategory": "Structured Column Mask"
-  },
-  "RESULT_CACHE_AFTER_STRUCTURED_FILTER": {
-    "name": "RESULT_CACHE_AFTER_STRUCTURED_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Caches results separately after structured filters apply.",
-    "hintCategory": "Structured Column Filter"
-  },
-  "RESULT_CACHE_BEFORE_ANALYTIC_PRIVILEGE": {
-    "name": "RESULT_CACHE_BEFORE_ANALYTIC_PRIVILEGE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Shares one cached result built before analytic privileges filter it; does not turn the cache on by itself.",
-    "hintCategory": "Result Cache"
-  },
-  "RESULT_CACHE_BEFORE_STRUCTURED_COLUMN_MASK": {
-    "name": "RESULT_CACHE_BEFORE_STRUCTURED_COLUMN_MASK",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Builds the result cache before structured column masks apply.",
-    "hintCategory": "Structured Column Mask"
-  },
-  "RESULT_CACHE_BEFORE_STRUCTURED_FILTER": {
-    "name": "RESULT_CACHE_BEFORE_STRUCTURED_FILTER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Builds the result cache before structured filters apply.",
-    "hintCategory": "Structured Column Filter"
-  },
-  "RESULT_CACHE_MAX_LAG": {
-    "name": "RESULT_CACHE_MAX_LAG",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the retention of the result cache to the smaller of this value, in seconds, and the retention of the cache definition.",
-    "hintCategory": "Result Cache",
-    "syntax": [
-      "RESULT_CACHE_MAX_LAG(<seconds>)"
-    ]
-  },
-  "RESULT_CACHE_NO_REFRESH": {
-    "name": "RESULT_CACHE_NO_REFRESH",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Reads cached data without refreshing it, even after its retention period has passed.",
-    "hintCategory": "Result Cache"
-  },
-  "RESULT_CACHE_NON_TRANSACTIONAL": {
-    "name": "RESULT_CACHE_NON_TRANSACTIONAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets joins and unions use result cache entries even if their transactional states differ.",
-    "hintCategory": "Result Cache"
-  },
-  "RESULT_LAG": {
-    "name": "RESULT_LAG",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Lets the named engine, such as hana_sr for the secondary system, answer if its data lags by no more than the given seconds.",
-    "hintCategory": "Result Cache",
-    "syntax": [
-      "RESULT_LAG('<name>'[, <seconds>])"
-    ]
-  },
-  "RESULTSETS": {
-    "name": "RESULTSETS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns each grouping set as a result set of its own.",
-    "syntax": [
-      "MULTIPLE RESULTSETS"
-    ]
-  },
-  "RETAIN": {
-    "name": "RETAIN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Keeps something that would otherwise be dropped, such as persistent memory on `UNLOAD`.",
-    "syntax": [
-      "UNLOAD <table> RETAIN PERSISTENT MEMORY"
-    ]
-  },
-  "RETENTION": {
-    "name": "RETENTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "How long data is kept, or how long a cached result is used.",
-    "syntax": [
-      "ADD STATIC CACHE RETENTION <minutes>"
-    ]
-  },
-  "RETURN": {
-    "name": "RETURN",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns the result of a table function, or leaves the routine.",
-    "syntax": [
-      "RETURN [<query or table variable>]"
-    ]
-  },
-  "RETURNS": {
-    "name": "RETURNS",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Declares what a function returns: a table type or named scalar values.",
-    "syntax": [
-      "RETURNS { TABLE (<columns>) | <table type> | <name> <type>[, ...] }"
-    ]
-  },
-  "REVERSE": {
-    "name": "REVERSE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Counts a numeric `FOR` loop down instead of up.",
-    "syntax": [
-      "FOR <i> IN REVERSE <from>..<to> DO"
-    ]
-  },
-  "REVOKE": {
-    "name": "REVOKE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Takes a privilege or role away again.",
-    "syntax": [
-      "REVOKE <privilege>[, ...] [ON <object>] FROM <grantee>"
-    ]
-  },
-  "RIGHT": {
-    "name": "RIGHT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Join that keeps every row of the right table; columns of the left table are NULL where nothing matches.",
-    "syntax": [
-      "<table> RIGHT [OUTER] JOIN <table> ON <condition>"
-    ]
-  },
-  "ROLE": {
-    "name": "ROLE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Privileges collected under one name, granted to users or other roles together.",
-    "syntax": [
-      "CREATE ROLE <name>"
-    ]
-  },
-  "ROLEGROUP": {
-    "name": "ROLEGROUP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "description": "Group of roles that is administered separately from all others.",
-    "syntax": [
-      "CREATE ROLEGROUP <name>"
-    ]
-  },
-  "ROLLBACK": {
-    "name": "ROLLBACK",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Undoes the changes of the transaction, or only those made after a savepoint.",
-    "syntax": [
-      "ROLLBACK [TO SAVEPOINT <name>]"
-    ]
-  },
-  "ROLLUP": {
-    "name": "ROLLUP",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Aggregates by the full column list, then by one column less each time, down to the grand total.",
-    "syntax": [
-      "GROUP BY ROLLUP (<columns>)"
-    ]
-  },
-  "ROOT": {
-    "name": "ROOT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Turns orphaned hierarchy nodes into root nodes.",
-    "syntax": [
-      "ORPHAN ROOT"
-    ]
-  },
-  "ROUTE_BY": {
-    "name": "ROUTE_BY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Routes the query to the hosts of the base tables of the given tables or projection views.",
-    "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "ROUTE_BY(<route_by_value>)"
-    ]
-  },
-  "ROUTE_BY_CARDINALITY": {
-    "name": "ROUTE_BY_CARDINALITY",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Routes the query to the hosts of the base tables of the given table or projection view with the highest cardinality.",
-    "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "ROUTE_BY_CARDINALITY(<route_by_value>)"
-    ]
-  },
-  "ROUTE_OPTIMIZATION_LEVEL": {
-    "name": "ROUTE_OPTIMIZATION_LEVEL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Selects the statement routing optimization: MINIMAL compiles for minimal routing; ALL is the default.",
-    "hintCategory": "Scale-out Environment",
-    "syntax": [
-      "ROUTE_OPTIMIZATION_LEVEL(MINIMAL | ALL)"
-    ]
-  },
-  "ROUTE_TO": {
-    "name": "ROUTE_TO",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Routes the query to the given volume IDs or service type.",
-    "hintCategory": "Scale-out Environment",
-    "forms": [
-      {
-        "syntax": "ROUTE_TO(<volume_id> [, ...])",
-        "description": "Routes the query to the given volume IDs.",
-        "when": [
-          "ROUTE_TO ( <number>"
-        ]
-      },
-      {
-        "syntax": "ROUTE_TO(<route_target_string>)",
-        "description": "Routes the query to the given service type.",
-        "when": [
-          "ROUTE_TO ( <string>"
-        ]
-      }
-    ]
-  },
-  "ROW": {
-    "name": "ROW",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "`ROW TABLE` stores the data row by row. In SQLScript, `ROW` declares a variable that holds one row; in a trigger, `FOR EACH ROW` runs it once per changed row.",
-    "forms": [
-      {
-        "syntax": "CREATE ROW TABLE <table> (<columns>)",
-        "description": "A row table stores its data row by row, which suits reads and writes of whole rows.",
-        "when": [
-          "ROW TABLE"
-        ]
-      },
-      {
-        "syntax": "DECLARE <name> ROW LIKE <table>",
-        "description": "Variable that holds one row.",
-        "when": [
-          "DECLARE ... ROW"
-        ]
-      },
-      {
-        "syntax": "FOR EACH ROW",
-        "description": "Runs the trigger once for each changed row.",
-        "when": [
-          "FOR EACH ROW"
-        ]
-      },
-      {
-        "syntax": "ROWS BETWEEN <start> AND CURRENT ROW",
-        "description": "The row for which the window function is computed.",
-        "when": [
-          "CURRENT ROW"
-        ]
-      }
-    ]
-  },
-  "ROWCOUNT": {
-    "name": "ROWCOUNT",
-    "kind": "sysvar",
-    "category": "non-reserved",
-    "scope": "support.variable.system.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
-    "forms": [
-      {
-        "syntax": "::ROWCOUNT",
-        "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for.",
-        "when": [
-          "!<name> ::ROWCOUNT"
-        ]
-      },
-      {
-        "syntax": "<cursor>::ROWCOUNT",
-        "description": "Number of rows fetched from the cursor so far.",
-        "when": [
-          "<name> ::ROWCOUNT"
-        ]
-      }
-    ]
-  },
-  "ROWID": {
-    "name": "ROWID",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reserved, but the SAP HANA guides document no syntax for it."
-  },
-  "ROWS": {
-    "name": "ROWS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Window frame counted in rows.",
-    "syntax": [
-      "ROWS { <start> | BETWEEN <start> AND <end> }"
-    ]
-  },
-  "RUNTIMEDUMP": {
-    "name": "RUNTIMEDUMP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Writes the current state of a service to a file, for support cases.",
-    "syntax": [
-      "ALTER SYSTEM CREATE RUNTIMEDUMP [AT LOCATION '<host>:<port>'] [INTO FILE '<file>']"
-    ]
-  },
-  "SAML": {
-    "name": "SAML",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Identity provider whose SAML assertions the database accepts for logon.",
-    "syntax": [
-      "CREATE SAML PROVIDER <name> WITH SUBJECT '<subject>' ISSUER '<issuer>'"
-    ]
-  },
-  "SATISFIES": {
-    "name": "SATISFIES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Condition that the elements of a JSON array must meet.",
-    "syntax": [
-      "FOR { ANY | EVERY } \"<item>\" IN <array> SATISFIES <condition> END"
-    ]
-  },
-  "SAVE": {
-    "name": "SAVE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Writes recorded data to a file.",
-    "syntax": [
-      "ALTER SYSTEM SAVE PERFTRACE [INTO FILE '<file>']"
-    ]
-  },
-  "SAVEPOINT": {
-    "name": "SAVEPOINT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Marks a point in the transaction that a later rollback can return to.",
-    "forms": [
-      {
-        "syntax": "SAVEPOINT <name>",
-        "description": "Marks a point in the transaction that a later rollback can return to.",
-        "when": [
-          "^ SAVEPOINT"
-        ]
-      },
-      {
-        "syntax": "ROLLBACK TO SAVEPOINT <name>",
-        "description": "Undoes the changes made since the savepoint. The transaction stays open.",
-        "when": [
-          "ROLLBACK TO SAVEPOINT"
-        ]
-      },
-      {
-        "syntax": "RELEASE SAVEPOINT <name>",
-        "description": "Removes the savepoint and keeps the changes made since.",
-        "when": [
-          "RELEASE SAVEPOINT"
-        ]
-      }
-    ]
-  },
-  "SCHEDULER": {
-    "name": "SCHEDULER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs procedures at set times.",
-    "syntax": [
-      "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
-    ]
-  },
-  "SCHEMA": {
-    "name": "SCHEMA",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Container that holds tables, views, routines and other objects.",
-    "forms": [
-      {
-        "syntax": "CREATE SCHEMA <name> [OWNED BY <user>]",
-        "description": "Creates a container for tables, views, routines and other objects.",
-        "when": [
-          "CREATE SCHEMA"
-        ]
-      },
-      {
-        "syntax": "SET SCHEMA <name>",
-        "description": "Sets the schema of the session, where names without a schema are looked up.",
-        "when": [
-          "SET SCHEMA"
-        ]
-      }
-    ]
-  },
-  "SEARCH": {
-    "name": "SEARCH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Text search on a column.",
-    "syntax": [
-      "FUZZY SEARCH INDEX { ON | OFF }"
-    ]
-  },
-  "SECONDDATE": {
-    "name": "SECONDDATE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Date and time to the second, by default written `YYYY-MM-DD HH24:MI:SS`."
-  },
-  "SECTIONS": {
-    "name": "SECTIONS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Parts to include in a runtime dump.",
-    "syntax": [
-      "SECTIONS ('<section>'[, ...])"
-    ]
-  },
-  "SECURITY": {
-    "name": "SECURITY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whose privileges a routine runs with.",
-    "syntax": [
-      "SQL SECURITY { DEFINER | INVOKER }"
-    ]
-  },
-  "SELECT": {
-    "name": "SELECT",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reads rows from tables, views, functions and subqueries.",
-    "forms": [
-      {
-        "syntax": "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]",
-        "description": "Reads rows from tables, views, functions and subqueries.",
-        "when": [
-          "^ SELECT",
-          "( SELECT",
-          "() SELECT",
-          "AS SELECT",
-          "= SELECT",
-          "RETURN SELECT",
-          "UNION/ALL/DISTINCT/EXCEPT/INTERSECT/MINUS SELECT",
-          "INSERT/UPSERT/REPLACE INTO <name> SELECT",
-          "UPSERT/REPLACE <name> SELECT",
-          "PLAN ... FOR SELECT",
-          "CURSOR ... FOR SELECT",
-          "HINT ... FOR SELECT",
-          "DEFAULT SELECT",
-          "RESET BY SELECT",
-          "!GRANT/REVOKE ... SELECT"
-        ]
-      },
-      {
-        "syntax": "GRANT SELECT ON <object> TO <grantee>",
-        "description": "Privilege to read the rows of the object.",
-        "when": [
-          "GRANT/REVOKE SELECT",
-          "GRANT/REVOKE ... , SELECT",
-          "OPTION FOR SELECT"
-        ]
-      }
-    ]
-  },
-  "SELF_JOIN_REMOVAL": {
-    "name": "SELF_JOIN_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "hint": true,
-    "description": "Prefers removing self-joins.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "SEMI_JOIN_BEFORE_UNION": {
-    "name": "SEMI_JOIN_BEFORE_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers pushing semi-joins down below UNION ALL.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "SEMI_JOIN_REDUCTION": {
-    "name": "SEMI_JOIN_REDUCTION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers an early semi-join reduction; with COLLECTION, only for JSON Document Store collections.",
-    "hintCategory": "JSON Document Store",
-    "syntax": [
-      "SEMI_JOIN_REDUCTION(COLLECTION)"
-    ]
-  },
-  "SEQUENCE": {
-    "name": "SEQUENCE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Object that generates unique numbers.",
-    "syntax": [
-      "CREATE SEQUENCE <name> [START WITH <n>] [INCREMENT BY <n>] [CYCLE | NO CYCLE]"
-    ]
-  },
-  "SEQUENTIAL": {
-    "name": "SEQUENTIAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the statements one after another, without implicit parallel execution.",
-    "syntax": [
-      "BEGIN SEQUENTIAL EXECUTION"
-    ]
-  },
-  "SERIES": {
-    "name": "SERIES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Series data, such as measurements over time: the key, step and period of a table or window.",
-    "syntax": [
-      "SERIES (SERIES KEY (<columns>) [EQUIDISTANT INCREMENT BY <step>] PERIOD FOR SERIES (<column>))"
-    ]
-  },
-  "SERVICE": {
-    "name": "SERVICE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Server process, such as the index server.",
-    "syntax": [
-      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
-    ]
-  },
-  "SESSION": {
-    "name": "SESSION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Connection of a user, with its own variables and temporary data.",
-    "syntax": [
-      "SET SESSION '<variable>' = '<value>'"
-    ]
-  },
-  "SESSION_USER": {
-    "name": "SESSION_USER",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "SET": {
-    "name": "SET",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Assigns columns in an `UPDATE`, or sets a session variable, the current schema or an option.",
-    "forms": [
-      {
-        "syntax": "UPDATE <table> SET <column> = <expression>",
-        "description": "Gives columns new values.",
-        "when": [
-          "UPDATE ... SET",
-          "!^ SET",
-          "!UPDATE ... ON DELETE/UPDATE SET"
-        ]
-      },
-      {
-        "syntax": "SET SCHEMA <schema>",
-        "description": "Sets the schema of the session, where names without a schema are looked up.",
-        "when": [
-          "SET SCHEMA"
-        ]
-      },
-      {
-        "syntax": "SET '<variable>' = '<value>'",
-        "description": "Sets a session variable, which `SESSION_CONTEXT` reads.",
-        "when": [
-          "^ SET <string>",
-          "SET SESSION <string>"
-        ]
-      }
-    ]
-  },
-  "SETS": {
-    "name": "SETS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Aggregates by several lists of columns in one query.",
-    "syntax": [
-      "GROUP BY GROUPING SETS ((<columns>), (<columns>)[, ...])"
-    ]
-  },
-  "SHARED": {
-    "name": "SHARED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Replica that several virtual tables on the same remote object can use.",
-    "syntax": [
-      "ALTER VIRTUAL TABLE <table> ADD SHARED [SNAPSHOT] REPLICA"
-    ]
-  },
-  "SHORTTEXT": {
-    "name": "SHORTTEXT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "description": "String indexed for text search. Column tables only; selecting the column returns `NVARCHAR(<n>)`.",
-    "syntax": [
-      "SHORTTEXT(<n>)"
-    ]
-  },
-  "SIBLING": {
-    "name": "SIBLING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Sorts the children of each hierarchy node.",
-    "syntax": [
-      "SIBLING ORDER BY <columns>"
-    ]
-  },
-  "SIBLINGS": {
-    "name": "SIBLINGS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The SAP HANA guides document no syntax for this word; the clause of hierarchy functions is `SIBLING ORDER BY`."
-  },
-  "SIGNAL": {
-    "name": "SIGNAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Raises a user-defined error; the code must lie between 10000 and 19999.",
-    "syntax": [
-      "SIGNAL { <condition> | SQL_ERROR_CODE <code> } [SET MESSAGE_TEXT = '<text>']"
-    ]
-  },
-  "SIMILARITY": {
-    "name": "SIMILARITY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Measure that a vector index ranks neighbors by.",
-    "syntax": [
-      "SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
-    ]
-  },
-  "SMALLDECIMAL": {
-    "name": "SMALLDECIMAL",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Decimal floating-point number whose precision and scale follow the stored value."
-  },
-  "SMALLINT": {
-    "name": "SMALLINT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "16-bit signed integer."
-  },
-  "SNAPSHOT": {
-    "name": "SNAPSHOT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "State of the data at one point in time: a replica that is refreshed on request, or a data snapshot for recovery.",
-    "forms": [
-      {
-        "syntax": "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
-        "description": "Replica that is refreshed on request and does not follow each change.",
-        "when": [
-          "SNAPSHOT REPLICA"
-        ]
-      },
-      {
-        "syntax": "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT",
-        "description": "Keeps the state of the database at one point in time, for recovery.",
-        "when": [
-          "CREATE SNAPSHOT"
-        ]
-      }
-    ]
-  },
-  "SOME": {
-    "name": "SOME",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.logical.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Same as `ANY`: true when the comparison holds for at least one value of the list or subquery.",
-    "syntax": [
-      "<expression> <operator> SOME (<list or subquery>)"
-    ]
-  },
-  "SOURCE": {
-    "name": "SOURCE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Origin of data: a remote source, the start vertex column of graph edges, or the input of a hierarchy.",
-    "forms": [
-      {
-        "syntax": "CREATE REMOTE SOURCE <name> ...",
-        "description": "Connection to another database or system, whose tables become virtual tables.",
-        "when": [
-          "REMOTE SOURCE"
-        ]
-      },
-      {
-        "syntax": "SOURCE COLUMN <column>",
-        "description": "Column of the edge table with the vertex where the edge starts.",
-        "when": [
-          "SOURCE COLUMN"
-        ]
-      },
-      {
-        "syntax": "HIERARCHY(SOURCE <query or table> ...)",
-        "description": "Gives the rows from which the hierarchy is built.",
-        "when": [
-          "HIERARCHY ( SOURCE"
-        ]
-      }
-    ]
-  },
-  "SPACE": {
-    "name": "SPACE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Disk or memory space that is given back.",
-    "syntax": [
-      "ALTER SYSTEM RECLAIM DATA SPACE"
-    ]
-  },
-  "SPATIAL": {
-    "name": "SPATIAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Spatial reference system or unit of measure.",
-    "syntax": [
-      "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
-    ]
-  },
-  "SQL": {
-    "name": "SQL",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Part of `SQL SECURITY` and `READS SQL DATA`.",
-    "forms": [
-      {
-        "syntax": "SQL SECURITY { DEFINER | INVOKER }",
-        "description": "Says whose privileges the routine uses: those of its owner or those of the caller.",
-        "when": [
-          "SQL SECURITY"
-        ]
-      },
-      {
-        "syntax": "READS SQL DATA",
-        "description": "Declares that the routine only reads data and changes nothing.",
-        "when": [
-          "SQL DATA"
-        ]
-      }
-    ]
-  },
-  "SQL_ERROR_CODE": {
-    "name": "SQL_ERROR_CODE",
-    "kind": "sysvar",
-    "category": "non-reserved",
-    "scope": "support.variable.system.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
-    "forms": [
-      {
-        "syntax": "::SQL_ERROR_CODE",
-        "description": "Code of the error being handled, read in an exit or continue handler.",
-        "when": [
-          "::SQL_ERROR_CODE"
-        ]
-      },
-      {
-        "syntax": "FOR SQL_ERROR_CODE <code>",
-        "description": "Names an error by its code. User-defined codes go from 10000 to 19999.",
-        "when": [
-          "SQL_ERROR_CODE <number>"
-        ]
-      }
-    ]
-  },
-  "SQL_ERROR_MESSAGE": {
-    "name": "SQL_ERROR_MESSAGE",
-    "kind": "sysvar",
-    "category": "non-reserved",
-    "scope": "support.variable.system.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Message of the error being handled, read in an exit or continue handler. Empty for a `SIGNAL` without `MESSAGE_TEXT`.",
-    "syntax": [
-      "::SQL_ERROR_MESSAGE"
-    ]
-  },
-  "SQLEXCEPTION": {
-    "name": "SQLEXCEPTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "In a handler, stands for any SQL error.",
-    "syntax": [
-      "DECLARE EXIT HANDLER FOR SQLEXCEPTION <statement>"
-    ]
-  },
-  "SQLSCRIPT": {
-    "name": "SQLSCRIPT",
-    "kind": "constant",
-    "category": "non-reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Language of a routine or library written in SQLScript.",
-    "syntax": [
-      "LANGUAGE SQLSCRIPT"
-    ]
-  },
-  "SQLSCRIPT_LOGGING_TABLE_TYPE": {
-    "name": "SQLSCRIPT_LOGGING_TABLE_TYPE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Built-in table type of the tables that `SQLSCRIPT_LOGGING:LOG` writes to: timestamp, level, topic, calling object and line, and message.",
-    "syntax": [
-      "CREATE TABLE <table> LIKE SYS.SQLSCRIPT_LOGGING_TABLE_TYPE"
-    ]
-  },
-  "SQLSCRIPT_PLAN_PROFILER": {
-    "name": "SQLSCRIPT_PLAN_PROFILER",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Profiles the SQLScript call and returns the profile as an additional result set.",
-    "hintCategory": "SQLScript"
-  },
-  "SQLSCRIPT_STATEMENT_STATISTICS_TYPE": {
-    "name": "SQLSCRIPT_STATEMENT_STATISTICS_TYPE",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Built-in table type for the statistics of one statement run under `WITH SQL STATISTICS INTO`: status, text, times (in microseconds) and memory (in bytes).",
-    "syntax": [
-      "DECLARE <var> ROW LIKE SQLSCRIPT_STATEMENT_STATISTICS_TYPE"
-    ]
-  },
-  "SQLSCRIPT_VERSION": {
-    "name": "SQLSCRIPT_VERSION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the SQLScript version for the statement.",
-    "hintCategory": "SQLScript",
-    "syntax": [
-      "SQLSCRIPT_VERSION(<version>)"
-    ]
-  },
-  "SQLWARNING": {
-    "name": "SQLWARNING",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "In a handler, stands for any SQL warning."
-  },
-  "ST_CIRCULARSTRING": {
-    "name": "ST_CIRCULARSTRING",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Geometry of connected circular arcs, each given by a start, middle and end point. Stored in an `ST_GEOMETRY` column."
-  },
-  "ST_GEOMETRY": {
-    "name": "ST_GEOMETRY",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Any geometry: point, line, polygon or collection. `<srid>` names the spatial reference system. Column tables only.",
-    "syntax": [
-      "ST_GEOMETRY[(<srid>)]"
-    ]
-  },
-  "ST_GEOMETRYCOLLECTION": {
-    "name": "ST_GEOMETRYCOLLECTION",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Collection of geometries of any type. Stored in an `ST_GEOMETRY` column."
-  },
-  "ST_LINESTRING": {
-    "name": "ST_LINESTRING",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Line of two or more points joined by straight segments. Stored in an `ST_GEOMETRY` column."
-  },
-  "ST_MULTILINESTRING": {
-    "name": "ST_MULTILINESTRING",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Collection of line strings. Stored in an `ST_GEOMETRY` column."
-  },
-  "ST_MULTIPOINT": {
-    "name": "ST_MULTIPOINT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Collection of points. Stored in an `ST_GEOMETRY` column."
-  },
-  "ST_MULTIPOLYGON": {
-    "name": "ST_MULTIPOLYGON",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Collection of polygons. Stored in an `ST_GEOMETRY` column."
-  },
-  "ST_POINT": {
-    "name": "ST_POINT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Two-dimensional point with X and Y coordinates. `<srid>` names the spatial reference system. Column tables only.",
-    "syntax": [
-      "ST_POINT[(<srid>)]"
-    ]
-  },
-  "ST_POINTM": {
-    "name": "ST_POINTM",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Point with X and Y coordinates plus a measure value (M)."
-  },
-  "ST_POINTZ": {
-    "name": "ST_POINTZ",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Point with X, Y and Z coordinates."
-  },
-  "ST_POINTZM": {
-    "name": "ST_POINTZM",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Point with X, Y and Z coordinates and a measure (M)."
-  },
-  "ST_POLYGON": {
-    "name": "ST_POLYGON",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Area bounded by a closed outer ring, with optional inner rings as holes. Stored in an `ST_GEOMETRY` column."
-  },
-  "START": {
-    "name": "START",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "First word of clauses such as `START WITH` (first number of a sequence) and `START WHERE` (start nodes of a hierarchy), and the action that starts a trace or service.",
-    "forms": [
-      {
-        "syntax": "START WITH <n>",
-        "description": "Gives the first number of the sequence.",
-        "when": [
-          "START WITH"
-        ]
-      },
-      {
-        "syntax": "START WHERE <condition>",
-        "description": "Selects the start nodes of the hierarchy.",
-        "when": [
-          "START WHERE"
-        ]
-      }
-    ]
-  },
-  "STATEMENT": {
-    "name": "STATEMENT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Runs the trigger once for the whole statement, however many rows it changes.",
-    "syntax": [
-      "FOR EACH STATEMENT"
-    ]
-  },
-  "STATIC": {
-    "name": "STATIC",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Result cache that is refreshed only after its retention time, so queries can return older data.",
-    "syntax": [
-      "ADD STATIC CACHE [RETENTION <minutes>]"
-    ]
-  },
-  "STATISTICS": {
-    "name": "STATISTICS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Data statistics that the optimizer uses to estimate row counts.",
-    "syntax": [
-      "CREATE STATISTICS ON <table> (<columns>) [TYPE <type>]"
-    ]
-  },
-  "STOP": {
-    "name": "STOP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Ends a service, database, trace or recording.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM STOP DATABASE <database>",
-        "description": "Stops a tenant database.",
-        "when": [
-          "STOP DATABASE"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM STOP SERVICE '<host>:<port>'",
-        "description": "Stops one service of the database.",
-        "when": [
-          "STOP SERVICE"
-        ]
-      }
-    ]
-  },
-  "STORAGE": {
-    "name": "STORAGE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Where the rows of a partition are kept, such as extended storage on disk.",
-    "syntax": [
-      "USING { DEFAULT | EXTENDED } STORAGE"
-    ]
-  },
-  "STRUCTURED": {
-    "name": "STRUCTURED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Privilege or filter that limits the rows a user sees by a SQL condition.",
-    "syntax": [
-      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
-    ]
-  },
-  "SUBPLAN_SHARING": {
-    "name": "SUBPLAN_SHARING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers one shared subplan for repeated parts of the query.",
-    "hintCategory": "SQL Optimizer Plan Generation"
-  },
-  "SUBSCRIPTION": {
-    "name": "SUBSCRIPTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Sends the changes of a remote table or query to a local table, task or procedure.",
-    "syntax": [
-      "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> TARGET TABLE <table>"
-    ]
-  },
-  "SUBTOTAL": {
-    "name": "SUBTOTAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Adds a row that aggregates the values that are returned.",
-    "syntax": [
-      "WITH SUBTOTAL"
-    ]
-  },
-  "SYNONYM": {
-    "name": "SYNONYM",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Second name for an object, which can be in another schema.",
-    "syntax": [
-      "CREATE [PUBLIC] SYNONYM <name> FOR <object>"
-    ]
-  },
-  "SYSTEM": {
-    "name": "SYSTEM",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "The database as a whole, or a value that the system sets.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM ...",
-        "description": "Changes the configuration or the state of the whole database.",
-        "when": [
-          "ALTER SYSTEM"
-        ]
-      },
-      {
-        "syntax": "OVERRIDING SYSTEM VALUE",
-        "description": "The identity column takes the value that the query gives, not a generated one.",
-        "when": [
-          "OVERRIDING SYSTEM VALUE"
-        ]
-      }
-    ]
-  },
-  "SYSTEMS": {
-    "name": "SYSTEMS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Acts on all predefined spatial reference systems at once.",
-    "syntax": [
-      "CREATE PREDEFINED SPATIAL REFERENCE SYSTEMS"
-    ]
-  },
-  "SYSUUID": {
-    "name": "SYSUUID",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ]
-  },
-  "TABLE": {
-    "name": "TABLE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Table that stores rows, or a table-typed parameter or variable.",
-    "forms": [
-      {
-        "syntax": "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
-        "description": "Creates a table that stores rows.",
-        "when": [
-          "CREATE TABLE",
-          "CREATE ... COLUMN/ROW/TEMPORARY TABLE",
-          "^ TABLE",
-          "^ COLUMN/ROW TABLE",
-          "!RETURNS ... TABLE"
-        ]
-      },
-      {
-        "syntax": "DECLARE <name> TABLE (<column> <type>[, ...])",
-        "description": "Variable or parameter that holds rows with the given columns.",
-        "when": [
-          "DECLARE ... TABLE",
-          "IN/OUT/INOUT <name> TABLE"
-        ]
-      },
-      {
-        "syntax": "RETURNS TABLE (<column> <type>[, ...])",
-        "description": "Gives the columns of the rows that the function returns.",
-        "when": [
-          "RETURNS TABLE"
-        ]
-      }
-    ]
-  },
-  "TABLE_FILTER_ESTIMATION": {
-    "name": "TABLE_FILTER_ESTIMATION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Selects how table filter selectivity is estimated: MINIMAL uses base statistics only, SAMPLING adds basic sampling, ALL (the default) uses every technique.",
-    "hintCategory": "Size Estimation",
-    "syntax": [
-      "TABLE_FILTER_ESTIMATION(MINIMAL | SAMPLING | ALL)"
-    ]
-  },
-  "TABLESAMPLE": {
-    "name": "TABLESAMPLE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reads a random sample of a column table instead of all its rows; `<percent>` is above 0 and at most 100.",
-    "syntax": [
-      "FROM <table> TABLESAMPLE [BERNOULLI | SYSTEM] (<percent>)"
-    ]
-  },
-  "TARGET": {
-    "name": "TARGET",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "End point: the vertex a graph edge leads to, or the table that receives the changes of a remote subscription.",
-    "forms": [
-      {
-        "syntax": "TARGET COLUMN <column>",
-        "description": "Column of the edge table with the vertex where the edge ends.",
-        "when": [
-          "TARGET COLUMN"
-        ]
-      },
-      {
-        "syntax": "TARGET TABLE <table>",
-        "description": "Table that receives the changes of the remote subscription.",
-        "when": [
-          "TARGET TABLE"
-        ]
-      }
-    ]
-  },
-  "TEMPORARY": {
-    "name": "TEMPORARY",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Table whose rows are visible only to the session that wrote them.",
-    "syntax": [
-      "CREATE { GLOBAL | LOCAL } TEMPORARY TABLE <table> (<columns>)"
-    ]
-  },
-  "TEST": {
-    "name": "TEST",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Marks a procedure without parameters in a `LANGUAGE SQLSCRIPT TEST` library as a test.",
-    "syntax": [
-      "@Test()"
-    ]
-  },
-  "TESTCLASSIFICATION": {
-    "name": "TESTCLASSIFICATION",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Tags a test or configuration with names used to select which tests run.",
-    "syntax": [
-      "@TestClassification('<tag>'[, '<tag>' ...])"
-    ]
-  },
-  "TESTSETUP": {
-    "name": "TESTSETUP",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure run before each test of the library.",
-    "syntax": [
-      "@TestSetUp()"
-    ]
-  },
-  "TESTSETUPCONFIG": {
-    "name": "TESTSETUPCONFIG",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure that prepares a named configuration; the tests of the library run once for each configuration.",
-    "syntax": [
-      "@TestSetUpConfig('<config>')"
-    ]
-  },
-  "TESTSETUPLIBRARY": {
-    "name": "TESTSETUPLIBRARY",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure run once, before everything else in the test library.",
-    "syntax": [
-      "@TestSetUpLibrary()"
-    ]
-  },
-  "TESTSETUPTEST": {
-    "name": "TESTSETUPTEST",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure run before each test of the library.",
-    "syntax": [
-      "@TestSetUpTest()"
-    ]
-  },
-  "TESTTEARDOWN": {
-    "name": "TESTTEARDOWN",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure run after each test of the library.",
-    "syntax": [
-      "@TestTearDown()"
-    ]
-  },
-  "TESTTEARDOWNCONFIG": {
-    "name": "TESTTEARDOWNCONFIG",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure that cleans up after the tests of the named configurations.",
-    "syntax": [
-      "@TestTearDownConfig('<config>'[, '<config>' ...])"
-    ]
-  },
-  "TESTTEARDOWNLIBRARY": {
-    "name": "TESTTEARDOWNLIBRARY",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure run once, after everything else in the test library.",
-    "syntax": [
-      "@TestTearDownLibrary()"
-    ]
-  },
-  "TESTTEARDOWNTEST": {
-    "name": "TESTTEARDOWNTEST",
-    "kind": "pragma",
-    "category": "non-reserved",
-    "scope": "storage.type.annotation.pragma.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Procedure run after each test of the library.",
-    "syntax": [
-      "@TestTearDownTest()"
-    ]
-  },
-  "TEXT": {
-    "name": "TEXT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI"
-    ],
-    "description": "Large text indexed for text search. Column tables only; selecting the column returns `NCLOB`. `LIKE` does not work on it, and string functions need an explicit conversion first."
-  },
-  "THEN": {
-    "name": "THEN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Introduces the result or the statements of a branch.",
-    "forms": [
-      {
-        "syntax": "IF <condition> THEN <statements>",
-        "description": "Introduces the statements that run when the condition is true.",
-        "when": [
-          "IF/ELSEIF ... THEN",
-          "!WHEN ... THEN"
-        ]
-      },
-      {
-        "syntax": "WHEN <condition> THEN <result>",
-        "description": "Introduces the result or the statements of a branch of `CASE`.",
-        "when": [
-          "WHEN ... THEN",
-          "!WHEN MATCHED ... THEN",
-          "!WHEN NOT MATCHED ... THEN"
-        ]
-      },
-      {
-        "syntax": "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }",
-        "description": "Introduces what `MERGE` does with the rows of the branch.",
-        "when": [
-          "WHEN MATCHED ... THEN",
-          "WHEN NOT MATCHED ... THEN"
-        ]
-      }
-    ]
-  },
-  "THREADS": {
-    "name": "THREADS",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Includes every thread in a wait graph.",
-    "syntax": [
-      "ALTER SYSTEM CREATE WAITGRAPH ALL THREADS"
-    ]
-  },
-  "THRESHOLD": {
-    "name": "THRESHOLD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Limit at which something happens: the size up to which a LOB value stays in memory, or the row count at which a partition is split.",
-    "syntax": [
-      "MEMORY THRESHOLD <bytes>"
-    ]
-  },
-  "THROW_ERROR": {
-    "name": "THROW_ERROR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Makes the statement fail instead of running; pinned to a statement, it blocks that statement.",
-    "hintCategory": "Controlling Request Processing"
-  },
-  "TIME": {
-    "name": "TIME",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Time of day to the second, by default written `HH24:MI:SS`.",
-    "forms": [
-      {
-        "syntax": "TIME",
-        "description": "Time of day to the second, by default written `HH24:MI:SS`.",
-        "when": [
-          "!TIME <string>"
-        ]
-      },
-      {
-        "syntax": "TIME '<HH24:MI:SS>'",
-        "description": "Time literal: a fixed value of the type `TIME`.",
-        "when": [
-          "TIME <string>"
-        ]
-      }
-    ]
-  },
-  "TIMESTAMP": {
-    "name": "TIMESTAMP",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
-    "forms": [
-      {
-        "syntax": "TIMESTAMP",
-        "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
-        "when": [
-          "!TIMESTAMP <string>"
-        ]
-      },
-      {
-        "syntax": "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'",
-        "description": "Timestamp literal: a fixed value of the type `TIMESTAMP`.",
-        "when": [
-          "TIMESTAMP <string>"
-        ]
-      }
-    ]
-  },
-  "TIMEZONE": {
-    "name": "TIMEZONE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Time zone data kept in memory.",
-    "syntax": [
-      "ALTER SYSTEM CLEAR TIMEZONE CACHE"
-    ]
-  },
-  "TINYINT": {
-    "name": "TINYINT",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "8-bit unsigned integer; it holds no negative values."
-  },
-  "TO": {
-    "name": "TO",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.preposition.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives a target or an upper limit, as in `GRANT ... TO`, `RENAME ... TO` or `YEAR TO MONTH`."
-  },
-  "TOKEN": {
-    "name": "TOKEN",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Characters that separate words in a full-text index, or the OAuth token of a token exchanger.",
-    "syntax": [
-      "TOKEN SEPARATORS '<characters>'"
-    ]
-  },
-  "TOP": {
-    "name": "TOP",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Returns only the first `<n>` rows. Which ones is only defined together with `ORDER BY`.",
-    "syntax": [
-      "SELECT TOP <n> <columns> FROM <table>"
-    ]
-  },
-  "TRACEPROFILE": {
-    "name": "TRACEPROFILE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Limits a trace to sessions with the named trace profile.",
-    "syntax": [
-      "ALTER SYSTEM START KERNEL PROFILER TRACEPROFILE '<profile>'"
-    ]
-  },
-  "TRACES": {
-    "name": "TRACES",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Trace files of the services.",
-    "forms": [
-      {
-        "syntax": "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
-        "description": "Clears the trace files of the given types.",
-        "when": [
-          "CLEAR TRACES"
-        ]
-      },
-      {
-        "syntax": "ALTER SYSTEM REMOVE TRACES (...)",
-        "description": "Deletes trace files.",
-        "when": [
-          "REMOVE TRACES"
-        ]
-      }
-    ]
-  },
-  "TRAILING": {
-    "name": "TRAILING",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Trims only at the end of the string.",
-    "syntax": [
-      "TRIM(TRAILING '<character>' FROM <string>)"
-    ]
-  },
-  "TRANSACTION": {
-    "name": "TRANSACTION",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Transaction: changes that are committed or rolled back together.",
-    "forms": [
-      {
-        "syntax": "BEGIN AUTONOMOUS TRANSACTION ... END",
-        "description": "The block commits or rolls back its own changes, apart from those of the caller.",
-        "when": [
-          "AUTONOMOUS TRANSACTION"
-        ]
-      },
-      {
-        "syntax": "SET TRANSACTION ISOLATION LEVEL <level>",
-        "description": "Sets how the transaction sees the changes of others.",
-        "when": [
-          "SET TRANSACTION ISOLATION"
-        ]
-      }
-    ]
-  },
-  "TRAVERSE": {
-    "name": "TRAVERSE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "GraphScript statement that walks a graph and runs code at every vertex or edge it visits.",
-    "syntax": [
-      "TRAVERSE { BFS | DFS } <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
-    ]
-  },
-  "TRIGGER": {
-    "name": "TRIGGER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "SQLScript block that runs when rows of a table are inserted, updated or deleted.",
-    "syntax": [
-      "CREATE TRIGGER <name>\n  { BEFORE | AFTER } { INSERT | UPDATE | DELETE } ON <table>\n  [REFERENCING ...] [FOR EACH { ROW | STATEMENT }]\nBEGIN <statements> END"
-    ]
-  },
-  "TRUE": {
-    "name": "TRUE",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "constant.language.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Boolean value true."
-  },
-  "TRUNCATE": {
-    "name": "TRUNCATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Deletes all rows of a table. Faster than `DELETE`, but it commits the transaction and cannot be rolled back.",
-    "syntax": [
-      "TRUNCATE TABLE <table> [PARTITION (<partition IDs>)]"
-    ]
-  },
-  "TYPE": {
-    "name": "TYPE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Table type: a named list of columns for parameters and variables.",
-    "syntax": [
-      "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])"
-    ]
-  },
-  "TYPE_CAST_REMOVAL": {
-    "name": "TYPE_CAST_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers removing redundant type casts.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "UNBOUNDED": {
-    "name": "UNBOUNDED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Frame bound at the first or last row of the partition.",
-    "syntax": [
-      "UNBOUNDED { PRECEDING | FOLLOWING }"
-    ]
-  },
-  "UNFOLD_SCALAR_UDF": {
-    "name": "UNFOLD_SCALAR_UDF",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers unfolding scalar user-defined functions into the query.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "UNION": {
-    "name": "UNION",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Combines the rows of two queries and removes duplicates. `UNION ALL` keeps them and saves that step.",
-    "syntax": [
-      "<query> UNION [ALL | DISTINCT] <query>"
-    ]
-  },
-  "UNION_INTO_UNION": {
-    "name": "UNION_INTO_UNION",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers merging stacked UNION ALL operations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "UNION_INTO_UNION_THRU_AGGR": {
-    "name": "UNION_INTO_UNION_THRU_AGGR",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers merging UNION ALL operations across an aggregation.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
-  },
-  "UNIQUE": {
-    "name": "UNIQUE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Rejects rows with the same values in the columns.",
-    "forms": [
-      {
-        "syntax": "UNIQUE (<columns>)",
-        "description": "Rejects rows with the same values in the columns.",
-        "when": [
-          "UNIQUE ("
-        ]
-      },
-      {
-        "syntax": "CREATE UNIQUE INDEX <index> ON <table> (<columns>)",
-        "description": "The index also rejects rows with the same values in its columns.",
-        "when": [
-          "UNIQUE INDEX",
-          "UNIQUE <name> INDEX",
-          "UNIQUE INVERTED * INDEX"
-        ]
-      }
-    ]
-  },
-  "UNIT": {
-    "name": "UNIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Unit in which spatial distances or angles are given.",
-    "syntax": [
-      "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
-    ]
-  },
-  "UNKNOWN": {
-    "name": "UNKNOWN",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "constant.language.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Third truth value, the same as NULL in a `BOOLEAN`."
-  },
-  "UNLOAD": {
-    "name": "UNLOAD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Removes a column table from memory; the next access loads it again.",
-    "syntax": [
-      "UNLOAD <table>"
-    ]
-  },
-  "UNSET": {
-    "name": "UNSET",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Removes a session variable or another setting.",
-    "syntax": [
-      "UNSET '<variable>'"
-    ]
-  },
-  "UNTIL": {
-    "name": "UNTIL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Upper end of a validity interval, or the time up to which traces are cleared.",
-    "syntax": [
-      "VALID FROM <column> UNTIL <column>"
-    ]
-  },
-  "UNUSED": {
-    "name": "UNUSED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Time without use after which data may be unloaded, or predefined spatial reference systems that nothing uses.",
-    "forms": [
-      {
-        "syntax": "UNUSED RETENTION PERIOD <period>",
-        "description": "Time without use after which the data of the table may be unloaded.",
-        "when": [
-          "UNUSED RETENTION PERIOD"
-        ]
-      },
-      {
-        "syntax": "DROP UNUSED SPATIAL REFERENCE SYSTEMS",
-        "description": "Deletes the predefined spatial reference systems that nothing uses.",
-        "when": [
-          "DROP UNUSED"
-        ]
-      }
-    ]
-  },
-  "UPDATE": {
-    "name": "UPDATE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
-    "forms": [
-      {
-        "syntax": "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]",
-        "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
-        "when": [
-          "^ UPDATE",
-          "UPDATE <name> SET",
-          "!MATCHED ... THEN UPDATE"
-        ]
-      },
-      {
-        "syntax": "SELECT ... FOR UPDATE [OF <columns>] [WAIT <seconds> | NOWAIT | IGNORE LOCKED]",
-        "description": "Locks the rows that the query reads until the transaction ends, so that others cannot change them.",
-        "when": [
-          "FOR UPDATE",
-          "!OPTION FOR UPDATE"
-        ]
-      },
-      {
-        "syntax": "WHEN MATCHED [AND <condition>] THEN UPDATE SET <column> = <expression>[, ...]",
-        "description": "Changes the matched row of the merge target.",
-        "when": [
-          "MATCHED ... THEN UPDATE"
-        ]
-      },
-      {
-        "syntax": "ON UPDATE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }",
-        "description": "Says what happens to the referring rows when the key they refer to changes.",
-        "when": [
-          "ON UPDATE"
-        ]
-      },
-      {
-        "syntax": "GRANT UPDATE ON <object> TO <grantee>",
-        "description": "Privilege to change the rows of the object.",
-        "when": [
-          "GRANT/REVOKE UPDATE",
-          "GRANT/REVOKE ... , UPDATE",
-          "OPTION FOR UPDATE"
-        ]
-      },
-      {
-        "syntax": "{ BEFORE | AFTER | INSTEAD OF } UPDATE [OF <columns>] ON <table>",
-        "description": "Trigger event: the trigger runs for each `UPDATE` on the table.",
-        "when": [
-          "TRIGGER ... UPDATE"
-        ]
-      }
-    ]
-  },
-  "UPSERT": {
-    "name": "UPSERT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Updates the rows that match the condition or the primary key, and inserts a new row when none does. Synonym of `REPLACE`.",
-    "syntax": [
-      "UPSERT <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }"
-    ]
-  },
-  "USE_ESX_PLAN": {
-    "name": "USE_ESX_PLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the ESX engine over other engines.",
-    "hintCategory": "ESX Engine Selection"
-  },
-  "USE_HEX_PLAN": {
-    "name": "USE_HEX_PLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the HEX engine over other engines.",
-    "hintCategory": "HEX Engine Selection"
-  },
-  "USE_OLAP_PLAN": {
-    "name": "USE_OLAP_PLAN",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers the OLAP engine over other engines.",
-    "hintCategory": "OLAP Engine"
-  },
-  "USE_REMOTE_CACHE": {
-    "name": "USE_REMOTE_CACHE",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Materializes the result of virtual table queries on Hadoop and serves later queries from it.",
-    "hintCategory": "Controlling Cache Behaviors"
-  },
-  "USE_TRANSACTIONAL_ESTIMATION_SAMPLING": {
-    "name": "USE_TRANSACTIONAL_ESTIMATION_SAMPLING",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Uses transactional estimation sampling, the default; meant for small tables or tables with few updates.",
-    "hintCategory": "Reduced Compile Time"
-  },
-  "USER": {
-    "name": "USER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Database user.",
-    "syntax": [
-      "CREATE USER <name> PASSWORD <password>"
-    ]
-  },
-  "USERGROUP": {
-    "name": "USERGROUP",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Set of users with their own administrators and parameters, such as password rules.",
-    "syntax": [
-      "CREATE USERGROUP <name> [SET PARAMETER '<parameter>' = '<value>']"
-    ]
-  },
-  "USING": {
-    "name": "USING",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives the source of `MERGE`, the parameters of dynamic SQL, or the alias of a SQLScript library.",
-    "forms": [
-      {
-        "syntax": "MERGE INTO <target> USING <source> ON <condition>",
-        "description": "Gives the rows that are merged into the target.",
-        "when": [
-          "MERGE ... USING"
-        ]
-      },
-      {
-        "syntax": "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
-        "description": "Gives the values of the `?` placeholders in the statement.",
-        "when": [
-          "IMMEDIATE .. USING"
-        ]
-      },
-      {
-        "syntax": "USING <library> AS <alias>",
-        "description": "Makes the members of a SQLScript library available under a short name.",
-        "when": [
-          "USING <name> AS",
-          "!MERGE ... USING",
-          "!IMMEDIATE .. USING"
-        ]
-      }
-    ]
-  },
-  "UTCTIMESTAMP": {
-    "name": "UTCTIMESTAMP",
-    "kind": "constant",
-    "category": "reserved",
-    "scope": "support.constant.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names the UTC time at which a history table is read; for the current time, use `CURRENT_UTCTIMESTAMP`.",
-    "forms": [
-      {
-        "syntax": "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
-        "description": "Reads the history table as it was at this UTC time.",
-        "when": [
-          "OF UTCTIMESTAMP"
-        ]
-      },
-      {
-        "syntax": "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'",
-        "description": "Makes the session read history tables as they were at this UTC time.",
-        "when": [
-          "TO UTCTIMESTAMP"
-        ]
-      }
-    ]
-  },
-  "VALID": {
-    "name": "VALID",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Columns with the start and end of the validity of a node in a temporal hierarchy.",
-    "syntax": [
-      "VALID FROM <column> [EXCLUDED] UNTIL <column>"
-    ]
-  },
-  "VALIDATED": {
-    "name": "VALIDATED",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether the existing rows are checked when the constraint is added or changed.",
-    "syntax": [
-      "[NOT] VALIDATED"
-    ]
-  },
-  "VALUES": {
-    "name": "VALUES",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Gives the values of the row to insert.",
-    "syntax": [
-      "INSERT INTO <table> [(<columns>)] VALUES (<value>[, <value> ...])"
-    ]
-  },
-  "VARBINARY": {
-    "name": "VARBINARY",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Binary string of at most `<n>` bytes.",
-    "syntax": [
-      "VARBINARY[(<n>)]"
-    ]
-  },
-  "VARCHAR": {
-    "name": "VARCHAR",
-    "kind": "type",
-    "category": "non-reserved",
-    "scope": "storage.type.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "String of variable length. On SAP HANA Platform, `<n>` counts bytes and the type is meant for 7-bit ASCII text; use `NVARCHAR` for any other character.",
-    "syntax": [
-      "VARCHAR[(<n>)]"
-    ]
-  },
-  "VECTOR": {
-    "name": "VECTOR",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Index on a vector column for similarity search.",
-    "syntax": [
-      "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>) ..."
-    ]
-  },
-  "VECTOR_INDEX": {
-    "name": "VECTOR_INDEX",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Sets the search options, as JSON, for the vector index on the given column.",
-    "hintCategory": "Vector Indexes",
-    "syntax": [
-      "VECTOR_INDEX([<schema_name>.]<table_name>.<column_name> OPTIONS '<search_options>')"
-    ]
-  },
-  "VERTEX": {
-    "name": "VERTEX",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Vertex of a graph workspace: a row of the vertex table.",
-    "syntax": [
-      "VERTEX TABLE <table> KEY COLUMN <column>"
-    ]
-  },
-  "VIEW": {
-    "name": "VIEW",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Stored query that is read like a table.",
-    "syntax": [
-      "CREATE VIEW <name> [(<columns>)] AS <query>"
-    ]
-  },
-  "VIRTUAL": {
-    "name": "VIRTUAL",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.ddl.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Table, function or procedure that stands for an object of a remote source.",
-    "syntax": [
-      "CREATE VIRTUAL TABLE <table> AT \"<remote source>\".\"<database>\".\"<schema>\".\"<object>\""
-    ]
-  },
-  "VISIT": {
-    "name": "VISIT",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.control.sqlscript.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Introduces the code that runs for each visited vertex or edge of a GraphScript traversal.",
-    "syntax": [
-      "ON VISIT { VERTEX | EDGE } (<parameters>) { <statements> }"
-    ]
-  },
-  "WAITGRAPH": {
-    "name": "WAITGRAPH",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Writes which threads wait for which others to a file.",
-    "syntax": [
-      "ALTER SYSTEM CREATE WAITGRAPH [ALL THREADS] [INTO FILE '<file>']"
-    ]
-  },
-  "WHEN": {
-    "name": "WHEN",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Starts a branch of `CASE`, or of `MERGE` as `WHEN [NOT] MATCHED`.",
-    "syntax": [
-      "WHEN <condition> THEN <result>"
-    ]
-  },
-  "WHERE": {
-    "name": "WHERE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Keeps only the rows for which the condition is true; rows where it is unknown are dropped.",
-    "syntax": [
-      "WHERE <condition>"
-    ]
-  },
-  "WHILE": {
-    "name": "WHILE",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.control.flow.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Repeats statements as long as the condition is true.",
-    "syntax": [
-      "WHILE <condition> DO <statements> END WHILE"
-    ]
-  },
-  "WINDOW": {
-    "name": "WINDOW",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Reserved, but the SAP HANA guides document no syntax for it. Window functions are written with `OVER (...)`."
-  },
-  "WINDOW_REMOVAL": {
-    "name": "WINDOW_REMOVAL",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Prefers removing window function aggregations.",
-    "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)"
-  },
-  "WITH": {
-    "name": "WITH",
-    "kind": "keyword",
-    "category": "reserved",
-    "scope": "keyword.other.dml.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Names subqueries for the statement that follows, or adds options and hints to a statement.",
-    "forms": [
-      {
-        "syntax": "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
-        "description": "Names subqueries, which the statement that follows reads like tables.",
-        "when": [
-          "WITH <name> AS (",
-          "WITH <name> () AS ("
-        ]
-      },
-      {
-        "syntax": "WITH HINT (<hint>[, ...])",
-        "description": "Gives the optimizer hints for this statement.",
-        "when": [
-          "WITH HINT ("
-        ]
-      },
-      {
-        "syntax": "CREATE VIEW <view> AS <query> WITH READ ONLY",
-        "description": "The view can only be read: `INSERT`, `UPDATE` and `DELETE` on it are rejected.",
-        "when": [
-          "WITH READ ONLY"
-        ]
-      },
-      {
-        "syntax": "CREATE VIEW <view> AS <query> WITH CHECK OPTION",
-        "description": "Rejects rows written through the view that its `WHERE` condition leaves out.",
-        "when": [
-          "WITH CHECK OPTION"
-        ]
-      },
-      {
-        "syntax": "GRANT ... TO <grantee> WITH { GRANT | ADMIN } OPTION",
-        "description": "Lets the grantee pass the privilege or role on to others.",
-        "when": [
-          "WITH GRANT/ADMIN OPTION"
-        ]
-      },
-      {
-        "syntax": "WITH [NO] DATA",
-        "description": "Fills the new table with the rows of its source. With `NO`, the table starts empty.",
-        "when": [
-          "WITH DATA",
-          "WITH NO DATA"
-        ]
-      },
-      {
-        "syntax": "UPSERT <table> VALUES (<values>) WITH PRIMARY KEY",
-        "description": "Finds the row to update by the primary key.",
-        "when": [
-          "WITH PRIMARY KEY"
-        ]
-      }
-    ]
-  },
-  "WORKLOAD": {
-    "name": "WORKLOAD",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Work of the sessions on the system, limited through workload classes.",
-    "forms": [
-      {
-        "syntax": "CREATE WORKLOAD CLASS <name> ...",
-        "description": "Sets the limits and the priority of the sessions that belong to the class.",
-        "when": [
-          "CREATE/ALTER/DROP WORKLOAD CLASS"
-        ]
-      },
-      {
-        "syntax": "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ...",
-        "description": "Says which sessions belong to a workload class, by user or application for example.",
-        "when": [
-          "WORKLOAD MAPPING",
-          "MAPPING ... WORKLOAD CLASS"
-        ]
-      }
-    ]
-  },
-  "WORKLOAD_CLASS": {
-    "name": "WORKLOAD_CLASS",
-    "kind": "hint",
-    "category": "non-reserved",
-    "scope": "support.constant.hint.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "hint": true,
-    "description": "Runs the statement in the named workload class.",
-    "hintCategory": "Workload Management",
-    "syntax": [
-      "WORKLOAD_CLASS(<workload_class_name>)"
-    ]
-  },
-  "WORKSPACE": {
-    "name": "WORKSPACE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Graph workspace: vertex and edge tables that are read as one graph.",
-    "syntax": [
-      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
-    ]
-  },
-  "WRAPPER": {
-    "name": "WRAPPER",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Says whether `JSON_QUERY` puts its result into an array.",
-    "syntax": [
-      "{ WITHOUT | WITH [CONDITIONAL | UNCONDITIONAL] } [ARRAY] WRAPPER"
-    ]
-  },
-  "X509": {
-    "name": "X509",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.statement.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Issuer whose client certificates the database accepts for logon.",
-    "syntax": [
-      "CREATE X509 PROVIDER <name> WITH ISSUER '<issuer>'"
-    ]
-  },
-  "XMLNAMESPACE": {
-    "name": "XMLNAMESPACE",
-    "kind": "keyword",
-    "category": "non-reserved",
-    "scope": "keyword.other.clause.hanasql",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "description": "Declares the namespaces used in the paths of `XMLTABLE`.",
-    "syntax": [
-      "XMLTABLE(XMLNAMESPACE('<uri>' AS '<prefix>'), '<path>' PASSING <xml> COLUMNS ...)"
-    ]
-  }
-};
+export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = Object.fromEntries(SQL_KEYWORD_ENTRIES.map((k) => [k.name, k]));
 
 export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
   {
@@ -27165,10 +20306,25 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
         ]
       },
       {
-        "syntax": "FOR SQL_ERROR_CODE <code>",
-        "description": "Names an error by its code. User-defined codes go from 10000 to 19999.",
+        "syntax": "DECLARE <name> CONDITION FOR SQL_ERROR_CODE <code>",
+        "description": "Error code that the condition stands for.",
         "when": [
-          "SQL_ERROR_CODE <number>"
+          "CONDITION FOR SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "DECLARE { EXIT | CONTINUE } HANDLER FOR SQL_ERROR_CODE <code>[, ...] <statement>",
+        "description": "Error code that the handler catches.",
+        "when": [
+          "HANDLER FOR SQL_ERROR_CODE",
+          "HANDLER FOR ... , SQL_ERROR_CODE"
+        ]
+      },
+      {
+        "syntax": "{ SIGNAL | RESIGNAL } SQL_ERROR_CODE <code> [SET MESSAGE_TEXT = '<text>']",
+        "description": "Error code that is raised. User-defined codes go from 10000 to 19999.",
+        "when": [
+          "SIGNAL/RESIGNAL SQL_ERROR_CODE"
         ]
       }
     ]
@@ -27187,6 +20343,77 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
     "description": "Message of the error being handled, read in an exit or continue handler. Empty for a `SIGNAL` without `MESSAGE_TEXT`.",
     "syntax": [
       "::SQL_ERROR_MESSAGE"
+    ]
+  }
+];
+
+/** The words after `<cursor>::`. */
+export const SQL_CURSOR_ATTRIBUTES: readonly SqlKeywordEntry[] = [
+  {
+    "name": "ISCLOSED",
+    "kind": "sysvar",
+    "category": "non-reserved",
+    "scope": "support.variable.system.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "True as long as the cursor is not open.",
+    "syntax": [
+      "<cursor>::ISCLOSED"
+    ],
+    "when": [
+      "<name> ::ISCLOSED"
+    ]
+  },
+  {
+    "name": "NOTFOUND",
+    "kind": "sysvar",
+    "category": "non-reserved",
+    "scope": "support.variable.system.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "True when the last `FETCH` found no row, and as long as the cursor is not open.",
+    "syntax": [
+      "<cursor>::NOTFOUND"
+    ],
+    "when": [
+      "<name> ::NOTFOUND"
+    ]
+  },
+  {
+    "name": "ROWCOUNT",
+    "kind": "sysvar",
+    "category": "non-reserved",
+    "scope": "support.variable.system.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
+    "forms": [
+      {
+        "syntax": "::ROWCOUNT",
+        "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for.",
+        "when": [
+          "!<name> ::ROWCOUNT"
+        ]
+      },
+      {
+        "syntax": "<cursor>::ROWCOUNT",
+        "description": "Number of rows fetched from the cursor so far.",
+        "when": [
+          "<name> ::ROWCOUNT"
+        ]
+      }
     ]
   }
 ];

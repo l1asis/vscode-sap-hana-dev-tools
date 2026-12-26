@@ -30,8 +30,8 @@ const EMIT_MODULES = {
 const WORD_RE = /^[A-Z_][A-Z0-9_]*$/;
 const ROLE_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const CONST_RE = /^[A-Z][A-Z0-9_]*$/;
-/** Grammar regions a function category can be limited to (spec: grammars/sql-sqlscript.md §3.4.1). */
-const FUNCTION_REGIONS = ['graph-body'];
+/** Regions that a function category or a use of a word can be limited to (spec: grammars/sql-sqlscript.md §3.4.1). */
+const REGIONS = ['graph-body'];
 
 const BARE_TAG_MESSAGE = 'a <name> in a text needs a code span, VS Code drops it as an HTML tag otherwise';
 
@@ -41,26 +41,34 @@ function hasBareTag(text) {
 }
 
 /** An element of a `when` pattern (spec: SPEC_RULES.md §C.1). */
-const PATTERN_ELEMENT = /^(?:\.\.\.?|\*|\^|\(\)|[(),;=]|<(?:name|string|number|operator)>|(?:::)?[A-Z_][A-Z0-9_]*(?:\/[A-Z_][A-Z0-9_]*)*)$/;
+const PATTERN_ELEMENT = /^(?:\.\.\.?|\*|\^|\(\)|[(),;.]|=>?|<=|<(?:name|string|number|operator)>|(?:::)?[A-Z_][A-Z0-9_]*(?:\/[A-Z_][A-Z0-9_]*)*)$/;
+
+/** What is wrong with the `when` patterns of the word `name`, or null. */
+function whenProblem(name, when) {
+  if (!Array.isArray(when) || !when.length) return 'when must be a non-empty array of patterns';
+  for (const pattern of when) {
+    const elements = String(pattern).replace(/^!/, '').split(' ');
+    const bad = elements.find((e) => !PATTERN_ELEMENT.test(e));
+    if (bad !== undefined) return `'${pattern}': '${bad}' is no pattern element`;
+    if (elements.lastIndexOf('^') > 0) return `'${pattern}': '^' comes first`;
+    if (!elements.includes(name) && !elements.includes(`::${name}`)) return `'${pattern}' must name the word`;
+  }
+  return null;
+}
 
 /** What is wrong with the `forms` of the word `name`, or null. */
 function formsProblem(name, forms) {
   if (!Array.isArray(forms) || forms.length < 2) return 'forms must be an array of two or more forms';
   for (const [i, form] of forms.entries()) {
     const at = `forms[${i}]`;
-    const { syntax, description, when, ...rest } = form || {};
+    const { syntax, description, region, when, ...rest } = form || {};
     if (Object.keys(rest).length) return `${at}: unknown key '${Object.keys(rest)[0]}'`;
     if (typeof syntax !== 'string' || !syntax) return `${at}: syntax must be a non-empty string`;
     if (typeof description !== 'string' || !description) return `${at}: description must be a non-empty string`;
     if (hasBareTag(description)) return `${at}: ${BARE_TAG_MESSAGE}`;
-    if (!Array.isArray(when) || !when.length) return `${at}: when must be a non-empty array of patterns`;
-    for (const pattern of when) {
-      const elements = String(pattern).replace(/^!/, '').split(' ');
-      const bad = elements.find((e) => !PATTERN_ELEMENT.test(e));
-      if (bad !== undefined) return `${at}: '${pattern}': '${bad}' is no pattern element`;
-      if (elements.lastIndexOf('^') > 0) return `${at}: '${pattern}': '^' comes first`;
-      if (elements.filter((e) => e === name || e === `::${name}`).length !== 1) return `${at}: '${pattern}' must name the word once`;
-    }
+    if (region !== undefined && !REGIONS.includes(region)) return `${at}: unknown region '${region}'`;
+    const problem = whenProblem(name, when);
+    if (problem) return `${at}: ${problem}`;
   }
   return null;
 }
@@ -126,6 +134,10 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
       const problem = w.syntax ? "has 'forms' or 'syntax', not both" : formsProblem(w.name, w.forms);
       if (problem) fail(`word '${w.name}': ${problem}`);
     }
+    if (w.when !== undefined) {
+      const problem = w.syntax ? whenProblem(w.name, w.when) : "'when' goes with 'syntax'";
+      if (problem) fail(`word '${w.name}': ${problem}`);
+    }
     if (w.deprecated !== undefined && w.deprecated !== true) fail(`word '${w.name}': deprecated is either true or absent`);
     if (w.hintCategory !== undefined && !(w.roles || []).includes('hint')) fail(`word '${w.name}': hintCategory needs the role 'hint'`);
     words.set(w.name, {
@@ -135,6 +147,7 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
       ...(w.description ? { description: w.description } : {}),
       ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
       ...(w.syntax ? { syntax: [...w.syntax] } : {}),
+      ...(w.when ? { when: [...w.when] } : {}),
       ...(w.forms ? { forms: w.forms } : {}),
       ...(w.deprecated ? { deprecated: true } : {}),
       ...(w.source ? { source: w.source } : {}),
@@ -164,7 +177,7 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
   for (const [id, c] of categories) {
     if (!ROLE_ID_RE.test(id)) fail(`function category '${id}' must be kebab-case`);
     if (!c.description) fail(`function category '${id}': description is required`);
-    if (c.region !== undefined && !FUNCTION_REGIONS.includes(c.region)) fail(`function category '${id}': unknown region '${c.region}'`);
+    if (c.region !== undefined && !REGIONS.includes(c.region)) fail(`function category '${id}': unknown region '${c.region}'`);
     if (c.region !== undefined && !c.scope) fail(`function category '${id}': a region needs a scope`);
   }
   const functions = [];
@@ -299,7 +312,7 @@ function primaryScopedRole(model, word) {
 // ---- canonical serialization ------------------------------------------------------------------------------------
 
 const ROLE_KEY_ORDER = ['group', 'const', 'emit', 'scope', 'format', 'description', 'context', 'source', 'order'];
-const WORD_KEY_ORDER = ['name', 'roles', 'platforms', 'description', 'hintCategory', 'syntax', 'forms', 'deprecated', 'source', 'note'];
+const WORD_KEY_ORDER = ['name', 'roles', 'platforms', 'description', 'hintCategory', 'syntax', 'when', 'forms', 'deprecated', 'source', 'note'];
 
 function orderKeys(obj, order) {
   const out = {};
@@ -345,6 +358,7 @@ function formatKeywordCatalog(model) {
         ...(w.description ? { description: w.description } : {}),
         ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
         ...(w.syntax ? { syntax: w.syntax } : {}),
+        ...(w.when ? { when: w.when } : {}),
         ...(w.forms ? { forms: w.forms } : {}),
         ...(w.deprecated ? { deprecated: true } : {}),
         ...(w.source ? { source: w.source } : {}),
@@ -505,7 +519,7 @@ module.exports = {
   KEYWORDS_PATH,
   FUNCTIONS_PATH,
   PLATFORMS,
-  FUNCTION_REGIONS,
+  REGIONS,
   EMIT_MODULES,
   CatalogError,
   loadCatalog,
