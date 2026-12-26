@@ -1,11 +1,11 @@
 /**
- * The README and the user guide (docs/guide/) stay true to the repository:
+ * The README, the roadmap and the user guide (docs/guide/) stay true to the repository:
  *
  * - every relative link leads to an existing file, and to a heading of it when it has an anchor;
  * - every link to the website of the guide leads to a page that is built from a file of the guide, and to a heading of it;
  * - every setting, command and rule ID that they name exists;
- * - the guide has every setting that the README names, its index links every page, and so does the README on the website;
- * - the number of built-in functions that they and the roadmap give is the number of names in the catalog.
+ * - the guide has every setting that the README names, its index links every page, and so do the README and the roadmap on the website;
+ * - the number of built-in functions that they give is the number of names in the catalog.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,10 +16,11 @@ import { headingAnchors, linesOutsideFences } from './helpers/markdown';
 
 const GUIDE = path.join(REPO_ROOT, 'docs', 'guide');
 const README = path.join(REPO_ROOT, 'README.md');
+const ROADMAP = path.join(REPO_ROOT, 'ROADMAP.md');
 /** The website of the guide (site/): its start page is the index of the guide, and `guide/<page>` the file `<page>.md`. */
 const WEBSITE = 'https://l1asis.github.io/vscode-sap-hana-dev-tools';
 const guidePages = (): string[] => fs.readdirSync(GUIDE).filter((f) => f.endsWith('.md')).map((f) => path.join(GUIDE, f));
-const documents = (): string[] => [README, ...guidePages()];
+const documents = (): string[] => [README, ROADMAP, ...guidePages()];
 const read = (file: string): string => fs.readFileSync(file, 'utf8');
 const shown = (file: string): string => path.relative(REPO_ROOT, file).replace(/\\/g, '/');
 
@@ -140,22 +141,24 @@ test('guide: the helpers report missing pages and headings of the website', () =
   ]);
 });
 
-test('guide: links of the README and the guide to the website lead to pages and headings', () => {
+test('guide: links of the README, the roadmap and the guide to the website lead to pages and headings', () => {
   assert.deepEqual(documents().flatMap((f) => brokenWebsiteLinks(read(f)).map((b) => `${shown(f)}, ${b}`)), []);
 });
 
-test('guide: relative links of the README and the guide lead to files and headings', () => {
+test('guide: relative links of the README, the roadmap and the guide lead to files and headings', () => {
   assert.deepEqual(documents().flatMap((f) => brokenLinks(read(f), path.dirname(f)).map((b) => `${shown(f)}, ${b}`)), []);
 });
 
-test('guide: the index and the README link every page', () => {
+test('guide: the index, the README and the roadmap link every page', () => {
   const linked = new Set(relativeLinks(read(path.join(GUIDE, 'README.md'))).map((l) => l.target));
   assert.deepEqual(guidePages().map((f) => path.basename(f)).filter((f) => f !== 'README.md' && !linked.has(f)), []);
-  const onWebsite = new Set(websiteLinks(read(README)).map((l) => pageFile(l.target.split('#')[0])));
-  assert.deepEqual(guidePages().filter((f) => !onWebsite.has(f)).map(shown), []);
+  for (const document of [README, ROADMAP]) {
+    const onWebsite = new Set(websiteLinks(read(document)).map((l) => pageFile(l.target.split('#')[0])));
+    assert.deepEqual(guidePages().filter((f) => !onWebsite.has(f)).map(shown), [], shown(document));
+  }
 });
 
-test('guide: every setting that the README and the guide name exists', () => {
+test('guide: every setting that the README, the roadmap and the guide name exists', () => {
   assert.ok(!isSettingOrGroup('hanasql.format.none') && isSettingOrGroup('hanasql.format') && isSettingOrGroup('hanasql.targetPlatforms'));
   assert.deepEqual(documents().flatMap((f) => settingsIn(read(f)).filter((s) => !isSettingOrGroup(s)).map((s) => `${shown(f)}: ${s}`)), []);
 });
@@ -168,20 +171,20 @@ test('guide: every setting that the README names is in the guide', () => {
 test('guide: the number of built-in functions is that of the catalog', () => {
   const catalog = JSON.parse(read(path.join(REPO_ROOT, 'docs', 'specs', 'catalogs', 'builtin-functions.json'))) as { functions: { name: string }[] };
   const names = new Set(catalog.functions.map((f) => f.name)).size;
-  const given = [...documents(), path.join(REPO_ROOT, 'ROADMAP.md')].flatMap((f) =>
+  const given = documents().flatMap((f) =>
     [...read(f).matchAll(/(\d+) built-in (?:SQL )?functions/g)].map((m) => ({ file: shown(f), number: Number(m[1]) })));
-  assert.deepEqual([...new Set(given.map((g) => g.file))], ['README.md', 'docs/guide/intellisense.md', 'ROADMAP.md']);
+  assert.deepEqual([...new Set(given.map((g) => g.file))], ['README.md', 'docs/guide/intellisense.md']);
   assert.deepEqual(given.filter((g) => g.number !== names), [], `the catalog has ${names} names`);
 });
 
-test('guide: every command that the README and the guide name exists', () => {
+test('guide: every command that the README, the roadmap and the guide name exists', () => {
   const titles = new Set(contributes.commands.map((c) => c.title));
   const named = documents().flatMap((f) => [...read(f).matchAll(/\*\*(SAP HANA(?: [A-Z]+)?: [^*]+)\*\*/g)].map((m) => ({ f, title: m[1] })));
   assert.ok(named.length > 0);
   assert.deepEqual(named.filter((n) => !titles.has(n.title)).map((n) => `${shown(n.f)}: ${n.title}`), []);
 });
 
-test('guide: every rule ID that the README and the guide name exists', () => {
+test('guide: every rule ID that the README, the roadmap and the guide name exists', () => {
   const ids = /HANA-[A-Z]+-\d{3}/g;
   const known = new Set<string>();
   const collect = (dir: string): void => {
