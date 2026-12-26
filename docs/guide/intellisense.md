@@ -6,6 +6,8 @@ Press `Ctrl+Space` for completion, `Ctrl+Shift+Space` for the parameters of a ca
 
 For Go to Definition, references and renames, see [Navigation and renames](navigation-and-rename.md). For JavaScript files, see [XSJS](xsjs.md).
 
+![Completing a JOIN with its whole condition, then a column of the joined table, and opening the card of the function ADD_DAYS](../media/completion.gif)
+
 ## Completion
 
 ### Keywords, types and functions
@@ -197,6 +199,8 @@ SELECT
     c."NAME"
 FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
 ```
+
+![Using the QuickFix Expand * into columns on a view that joins two tables: the * becomes the list of their columns](../media/expand-columns.gif)
 
 - **Sources:** tables, views, CDS entities and table functions of the workspace, `WITH` queries and subqueries, and SQLScript table variables and table parameters.
 - **Names:** with several tables, every column takes its table's alias. A name gets quotes when it needs them or when the statement quotes its names.

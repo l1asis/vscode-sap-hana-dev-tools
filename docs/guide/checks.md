@@ -453,6 +453,8 @@ These hints point out mixed spellings:
 
 The checks cover SQL files, the SQL in classic views (`query`) and sequences (`reset_by`), and each section of a `.hdbmigrationtable`. Every hint has a fix for the spot and one for the whole file, so files stay tidy without format on save.
 
+![Changing every keyword of a script to upper case with the QuickFix of one style hint](../media/fix-style.gif)
+
 ## Naming conventions
 
 `HANA-STYLE-101` – `103` · off by default · `hanasql.analyze.namingConventions`

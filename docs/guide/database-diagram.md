@@ -2,6 +2,8 @@
 
 The database diagram draws the tables, views, table types and CDS entities of your workspace, with calculation, attribute and analytic views, as an entity-relationship diagram. It reads the [workspace index](intellisense.md#workspace-objects) and needs no database connection.
 
+![Database diagram of a shop: five tables with their keys and column types, joined by foreign keys with crow's foot marks, and a view with lines to the tables that it reads](../media/database-diagram.png)
+
 ## Open a diagram
 
 | Goal | How |

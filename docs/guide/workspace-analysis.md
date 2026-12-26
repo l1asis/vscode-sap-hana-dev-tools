@@ -7,6 +7,8 @@ The [checks](checks.md) run on open files. To see the state of a whole project, 
 - **Every open folder:** run **SAP HANA: Analyze Workspace** from the Command Palette.
 - **One folder:** right-click it in the Explorer and choose **SAP HANA: Analyze Folder**.
 
+![Running Analyze Workspace with no file open: a summary counts the problems per rule and file, and the Problems panel lists them for a procedure, an XSJS file, a view and a table](../media/analyze-workspace.gif)
+
 Every SAP HANA file is checked with your current settings and [target platforms](checks.md#target-platforms). The run waits until the [workspace index](intellisense.md#workspace-objects) is complete, so checks that need other files see all of them.
 
 You can cancel a run from its notification. The results so far stay.

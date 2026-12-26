@@ -103,6 +103,8 @@ The extension reads the database objects of your files in the background, withou
 * **Database diagram:** **SAP HANA: Open Database Diagram** draws the workspace or a folder. Arrange, save and export it.
 * **Calculation view graph:** **SAP HANA: Open Calculation View Graph** draws a view beside its XML and follows a column to its sources.
 
+![Database diagram of a shop: five tables with their keys and column types, joined by foreign keys with crow's foot marks, and a view with lines to the tables that it reads](docs/media/database-diagram.png)
+
 More in the guide: [IntelliSense for SQL and SQLScript](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense), [Navigation and renames](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/navigation-and-rename), [XSJS](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xsjs), [Database diagram](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram), [Calculation view graph](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/calculation-view-graph)
 
 ## Migrating Between XS Classic and HDI

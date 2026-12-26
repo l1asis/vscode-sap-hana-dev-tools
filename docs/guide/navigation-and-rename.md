@@ -78,6 +78,8 @@ These places wait in the Refactor Preview:
 
 Rename Symbol and Find All References work on tables, views, calculation views, table types, procedures, functions, libraries, synonyms, sequences and CDS entities. XS Classic attribute and analytic views can't be renamed yet.
 
+![Renaming the table ORDERS to SALES_ORDERS in a procedure: the procedure, a view and the file of the table all get the new name](../media/rename.gif)
+
 ### Where names are found
 
 | Files | Places |
