@@ -26,6 +26,8 @@ jobs:
   release:
     name: Package & Publish Release
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
 
     steps:
       - name: Checkout repository
@@ -125,3 +127,18 @@ jobs:
       # https://open-vsx.org/user-settings/trusted-publishers; no stored token.
       - name: Publish to Open VSX
         run: npx ovsx publish --trusted-publishing --skip-duplicate --packagePath "${{ steps.meta.outputs.vsix }}"
+
+  website:
+    name: Publish User Guide Website
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+
+    steps:
+      # Runs on main, since the github-pages environment accepts no deployments from tags, and builds the tag.
+      - name: Start the website workflow for the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release.outputs.tag }}
+        run: gh workflow run site.yml --repo "${GITHUB_REPOSITORY}" --ref main -f ref="${TAG_NAME}"
