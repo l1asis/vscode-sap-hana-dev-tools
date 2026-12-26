@@ -168,7 +168,7 @@ A binding hovered on its own declaration counts that declaration; a name on the 
 A word with the `routine-language` role of `sql-keywords.json` that directly follows `LANGUAGE` (any case, whitespace and comments between) is the language of a routine header. Hovering it shows a language card, before the library, function and keyword lookups. `RLANG` and `AFLLANG` have no keyword of their own, so this is their only card; `SQLSCRIPT` and `GRAPH` get it instead of their constant and keyword cards. `SQL` has no documented routine language meaning and keeps its keyword card.
 
 ````text
-```sql
+```hanasql
 LANGUAGE <WORD>
 ```
 
@@ -200,7 +200,7 @@ The words with the role `hint` of `sql-keywords.json` (SPEC_RULES.md §C.1) are 
 - **Completion:** in a hint list, completion offers the hint names and nothing else, deprecated hints last. Elsewhere it never offers a word whose only scoped role is `hint`.
 
 ````text
-```sql
+```hanasql-syntax
 <syntax lines of the hint, or its name>
 ```
 
@@ -218,7 +218,7 @@ The description is our own text (SPEC_RULES.md §1 rule 9); the syntax lines and
 Every word with a scoped role in `sql-keywords.json` has a card that says what it does. The same card is the documentation of its completion item.
 
 ````text
-```sql
+```hanasql-syntax
 <syntax lines of the word, or its name>
 ```
 
@@ -227,6 +227,8 @@ Every word with a scoped role in `sql-keywords.json` has a card that says what i
 <description>
 
 <facts of a data type>
+
+<link to all uses of the word, or their list, §2.11>
 
 SAP HANA <kind> (<platform badges>).
 
@@ -271,6 +273,10 @@ A card shows a syntax line only where it applies. So the catalog says for every 
 - **No guesses.** When no form fits, the card does not present another use as if it were this one. Its first block is the word alone, followed by the sentence *No known use of this word fits here. Its uses:* and a block with all syntax lines. This is the case in unfinished code (`SELECT * FROM t ON`), in invalid code, and in uses that the catalog does not have yet.
 - **GraphScript bodies** have statements of their own, such as `IF (<condition>) { <statements> }`. Forms with the region `graph-body` give them and come first there. The other forms stand for what both languages share (`AND`, `IS NULL`). A word without a fitting form has no card there, since the guides describe it for SQL. SQL code, completion and the list of uses leave the forms of the region out. The body of an R routine has no keyword cards.
 - **After a dot** a word is a keyword only in the few forms that are written so: `<sequence>.NEXTVAL`, `:<table variable>.INSERT(...)`. After `<cursor>::`, the words of role `cursor-attribute` have a card with the label *cursor attribute*.
+- **All uses:** when the card shows some of the uses of a word, the link *Show all &lt;n&gt; uses* stands before the last line. It shows the card again with the syntax lines of all uses under *All &lt;n&gt; uses*, in the order of the catalog. In a GraphScript body the list has the forms of the region, too. A word with one use and a place without a known use have no link. The list stays until the document changes or the pointer rests on another word with several uses.
+  - The link runs `hanasql.showKeywordUses` (`src/sql/vscode-keyword-uses.ts`), the only command that the card trusts. VS Code shows the hover at the cursor only, so the command puts the cursor on the word, asks for the card again and puts the cursor back. A document that has changed since then gets no card.
+  - An HTML element that opens (`<details>`) is no replacement: VS Code sets the height and the scroll range of a card when it draws it, so an opened list would be cut off and could not be scrolled. The API for a `+` button on a card is a proposal, which a published extension cannot use.
+  - VS Code 1.75 to 1.77 drop a card that trusts only some commands, and up to 1.85 the hover command moves the focus to an open card instead of asking for a new one. In these versions the list is on the card from the start.
 - The marker line of a `.hdbmigrationtable` section (`== version = 2`) ends a statement: a statement starts after it.
 - **Completion** documentation always has all forms and the description of the word.
 
@@ -291,7 +297,7 @@ A card shows a syntax line only where it applies. So the catalog says for every 
 | `:lt.DELETE(1..3)`, `c::NOTFOUND` | `:<table variable>.DELETE([<index> \| <from>..<to> \| <array>])`, `<cursor>::NOTFOUND` |
 | `WHILE (:i < 5) { ... }` in a GraphScript body `[XSA]` `[HDI]` `[CLOUD]` | `WHILE (<condition>) { <statements> }`, not `WHILE <condition> DO <statements> END WHILE` |
 
-**Tests** (`test/keyword-forms.test.ts`): one place for every form of every word, which shows that form alone; places with no form; the reviewed list of words without patterns. **Drill** (`test/hover-drill.test.ts`): every word with a card in the valid samples and the conformance fixtures is hovered. None may get the card of an unknown use or of two uses at once, no name (§2.13) the card of a keyword or function, and every other keyword has a card.
+**Tests** (`test/keyword-forms.test.ts`): one place for every form of every word, which shows that form alone; places with no form; the reviewed list of words without patterns. **Drill** (`test/hover-drill.test.ts`): every word with a card in the valid samples and the conformance fixtures is hovered. None may get the card of an unknown use or of two uses at once, no name (§2.13) the card of a keyword or function, and every other keyword has a card. **All uses** (`test/keyword-uses.test.ts`): which cards have the link, the list, GraphScript bodies, and code that looks like a link; `test/host/keyword-hover.test.ts`: the command, the cursor and a changed document.
 
 ### 2.12 The Block of `END`, `ELSE` and `THEN` `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -342,6 +348,19 @@ Most keywords are not reserved, so `TYPE`, `UNIT`, `KEY` or `LOCATION` is often 
 
 The name reader does not read GraphScript bodies. In R bodies no word has a card.
 
+### 2.14 Code Blocks of the Cards `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+The code blocks of hover, completion documentation and signature help name one of two languages. VS Code finds the language of a block by its aliases in `package.json`.
+
+| Block | Language | Function in `src/sql/card-text.ts` |
+| :--- | :--- | :--- |
+| SQL or SQLScript code: objects, columns, variables, calls, block snippets | `hanasql` | `sqlBlock` |
+| Syntax lines with the notation of §2.10: keywords, functions, libraries, AFL procedures | `hanasql-syntax` (`grammars/sql-sqlscript.md` §3.5) | `syntaxBlock` |
+
+A block never names the language `sql`: the grammar of VS Code for it reads `[name]` as a quoted name and `]]` as an escaped bracket, so words in optional parts lose their color.
+
+**Tests** (`test/syntax-notation.test.ts`): the source has no `sql` block; the languages of both blocks have a grammar and the alias; every syntax line and signature of the catalogs is tokenized with the notation grammar, and each upper-case word of it that is no name has a color.
+
 ---
 
 ## 6. Built-in SQL Function Documentation `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
@@ -378,7 +397,7 @@ Functions not documented by any SAP HANA reference are not cataloged. GraphScrip
 ````text
 <types of the call, §6.6>
 
-```sql
+```hanasql-syntax
 <signature 1> -> <returnType>
 <signature 2> -> <returnType>
 ```
@@ -535,7 +554,7 @@ A workspace object hides the system view also when the index does not know its c
 The card shows on the name part of `<schema>.<name>` (either part may be quoted):
 
 ````text
-```sql
+```hanasql
 _SYS_STATISTICS.<VIEW> (
   <COLUMN> <TYPE>,  -- <unit>
   ...
@@ -571,7 +590,7 @@ The database reads a bare name in the current schema first and uses the public s
 **Columns.** A column that §7.3 finds for a name, with or without a qualifier (`workspace-index.md` §6.4), also one that a query, a derived table or a table variable passes on:
 
 ````text
-```sql
+```hanasql
 <COLUMN> <TYPE>  -- <unit>
 ```
 
@@ -772,7 +791,7 @@ END;
 
 Hover over any occurrence of §8.3 (the declaration, a `:name` reference, a bare name, an assignment target) shows its symbol, for every language of §8.1. It comes before the keyword, function and library hovers of §2, which never apply to an occurrence. Only the alias of a table comes before an ambiguous occurrence (`workspace-index.md` §6.4). A string placeholder (row 11) gets no hover. Where the resolver finds no occurrence, a `:name` falls back to `extractSqlLocalVariables`, so a routine it cannot read still gets the old card.
 
-**Code block** (`sql`), one line. Each `<...>` part is the source text with runs of whitespace collapsed to one space, cut to 80 characters with `…`:
+**Code block** (`hanasql`), one line. Each `<...>` part is the source text with runs of whitespace collapsed to one space, cut to 80 characters with `…`:
 
 | Kind | Line |
 | :--- | :--- |
@@ -1383,7 +1402,7 @@ The position comes from a walk over the code tokens before the typed word. It fo
 - **Filter text:** the cased trigger, so every `IF` form appears with the `IF` keyword when `if` is typed.
 - **Order:** sort prefix `1~NN`, with `NN` the position in §9.1. In the sort text `<prefix>_<label>`, `1~` sorts after every keyword (`1_…`) and before functions and data types (`2_…`).
 - **Detail:** `SQLScript block`, `SQLScript declaration`, `SQLScript handler`, `SQL statement`, `SQLScript anonymous block` or `SQL expression`, by context.
-- **Documentation:** the body with its placeholders at their default text, as a `sql` code block, then one sentence of our own on what the block does.
+- **Documentation:** the body with its placeholders at their default text, as a `hanasql` code block, then one sentence of our own on what the block does.
 - **Setting:** `hanasql.sql.blockSnippets` (default `true`) turns block snippets off. Keyword completion is unchanged. `hanasql.sql.enableIntelliSense` turns off both.
 - **Layout:** each body is laid out the way the SQL formatter writes it. With its tab stops filled, formatting the inserted code changes nothing.
 

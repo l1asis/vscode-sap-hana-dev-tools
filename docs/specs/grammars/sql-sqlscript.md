@@ -281,7 +281,7 @@ If the first such point lies inside the span, the grammar and the formatter disa
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § Syntax Elements; "INSERT Statement (Data Manipulation)"; "UPSERT Statement (Data Manipulation)"; "REPLACE Statement (Data Manipulation)"; "MERGE INTO Statement (Data Manipulation)"; "UPDATE Statement (Data Manipulation)"; "DELETE Statement (Data Manipulation)"; "TRUNCATE TABLE Statement (Data Manipulation)"; "CREATE TABLE Statement (Data Definition)" § Syntax Elements; "CALL Statement (Procedural)"; "REVOKE Statement (Access Control)"; "IMPORT FROM Statement (Data Import Export)" § Syntax Elements
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE FUNCTION" § Syntax Elements; "Procedure Parameters"; "Table Variable Type Definition" § Signature; "Table Types"
 
-`#entity-definitions` gives the name a statement defines the scope `entity.name.type.hanasql`: `CREATE [OR REPLACE] [COLUMN | ROW | ...] TABLE | VIEW | PROCEDURE | FUNCTION | ... <name>`, and the HDI artifact headers without `CREATE` (`COLUMN TABLE "app::orders"`, `PROCEDURE "app::book"`). `#object-references` scopes the names that a statement refers to, so a table looks the same whether it is written `orders`, `s.orders` or `"S"."app::orders"`:
+`#entity-definitions` gives the name a statement defines the scope `entity.name.type.hanasql`: `CREATE [OR REPLACE] [COLUMN | ROW | ...] TABLE | VIEW | PROCEDURE | FUNCTION | ... <name>`, and the HDI artifact headers without `CREATE` (`COLUMN TABLE "app::orders"`, `PROCEDURE "app::book"`). `TO` before a word is no name: `GRANT CREATE SCHEMA TO u`. `#object-references` scopes the names that a statement refers to, so a table looks the same whether it is written `orders`, `s.orders` or `"S"."app::orders"`:
 
 | Position | Example | Scope |
 | :--- | :--- | :--- |
@@ -475,6 +475,22 @@ Each scope extends the scope of the grammar, so the default colours stay the sam
 - A name before `(` in a table reference may also be a view with input parameters (`FROM cv ('PLACEHOLDER' = ...)`): the index decides.
 - `sqlObject` is no finding. The object may live in another container, schema or the catalog, the index may be off (`hanasql.sql.workspaceIndex`), and the name of a `WITH` query is never looked up.
 - A built-in object keeps the grammar's scope: a procedure of `builtin-functions.json` after `CALL`, a function of it after `FROM`, and the `SQLSCRIPT_*` libraries, types and views (§3.4.4). `CALL` calls no function, so the name of a built-in function after it is a procedure of the user (`CALL log(1)`), which the grammar scopes as a function. So do a library member (`lib:member(...)`) and the table types in the header of an R or GraphScript routine, which the resolver does not read.
+
+### 3.5 Syntax Notation (`source.hanasql-syntax`) `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+The syntax lines of the catalogs (`sql-intellisense.md` §2.10) are SQL with a notation of their own. The language `hanasql-syntax` has no files; it colors these lines on the cards (`sql-intellisense.md` §2.14). It has to be in `package.json` with its ID as an alias, so *Change Language Mode* lists it, too.
+
+| Notation | Scope | Where |
+| :--- | :--- | :--- |
+| `<name>`: `<`, a letter or digit, then anything but `<`, `>` and a line end, up to `>` | `variable.parameter.placeholder.hanasql-syntax` | everywhere except in comments, also in strings and quoted names (`'<value>'`, `"<schema>"`) |
+| `[ ]`, `{ }`, `...`, a single `\|` | `punctuation.definition.notation.hanasql-syntax` | outside comments, strings and quoted names; `\|\|` stays the operator |
+| a lower-case word: the name of a parameter, or a word of a return type (`-> type of <expression>`) | none | as for `[ ]` |
+| any other text | the scopes of `source.hanasql` | |
+| an upper-case word to which `source.hanasql` gives no scope | `keyword.other.clause.hanasql`; `support.function.hanasql` for a function: directly before `(`, at the start of a line or after `.` | outside comments, strings, quoted names and placeholders |
+
+The last rule is needed because `source.hanasql` colors a word that can also be a name only in its phrases (§3.4.1), and the notation splits them: `AFTER INSERT` is `{ BEFORE | AFTER } <event>` here. In a syntax line an upper-case word is a part of the syntax, with two exceptions that stay without a scope: a word before or after `.` (`SYS.<table>`), and a parameter or column name before its type (`IN VALUE NVARCHAR(5000)`, `TABLE (RESULT NVARCHAR(5000))`).
+
+All rules are injections of the grammar, so that they also hold inside the regions of `source.hanasql`, such as parentheses. The rule for the words has the lowest priority: where a rule of `source.hanasql` matches at the same place, that one wins.
 
 ---
 
