@@ -106,6 +106,13 @@ npm run perf -- fuzz
 
 * `.vscodeignore` is an allow list: the VSIX holds only the files it names (`out/src/`, `syntaxes/`, `resources/`, `snippets/`, `images/`, the language configurations and the TypeScript server plugin). A new runtime file ships only once it is listed there.
 
+## README, Roadmap and User Guide
+
+* The README says what the extension does, and `docs/guide/` how it behaves in detail. A change that users notice updates the guide in the same pull request.
+* The README changes only for a new capability that a user would look for, or when its text becomes wrong. The roadmap changes only when a plan is added, dropped or shipped.
+* Change the sentence that covers the topic instead of adding one after it.
+* `npm test` fails when the README or the roadmap gets too long (`test/document-length.test.ts`). Move details to the guide instead of raising the limit.
+
 ## User Guide Website
 
 The [website of the user guide](https://l1asis.github.io/vscode-sap-hana-dev-tools/) is built from `docs/guide/` with VitePress. Its setup and dependencies are in `site/` and are not part of the extension. To preview it:

@@ -72,3 +72,12 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 
 1. **Hands Off on Feature Branches:** Never modify `CHANGELOG.md` or bump `"version"` in `package.json` during feature, fix, or spec tasks.
 2. **Release Prep Only:** Update `CHANGELOG.md` and `package.json` version exclusively when explicitly asked to prepare a release (synthesizing `git log <last-tag>..HEAD` into domain-grouped `Added` / `Changed` / `Fixed` sections). Release notes describe features and fixes, never issue numbers or how the facts were gathered.
+
+## 8. README, Roadmap and User Guide
+
+1. **README or Guide:** The README says what the extension does. `docs/guide/` says how it behaves in detail: conditions, limits, exceptions and settings.
+2. **When the README Changes:** Only for a new capability that a user would look for, or when its text becomes wrong. An extended feature, or a new rule in an existing family, changes the guide.
+3. **When the Roadmap Changes:** Only when a plan is added, dropped or shipped. A shipped plan leaves "Plans" and becomes part of its area's line under "Shipped". Refinements of shipped features are not added.
+4. **Edit, Don't Append:** Change the sentence that covers the topic instead of adding one after it. A list item or table cell has one or two short sentences, and each fact stands in one place.
+5. **Same Pull Request:** A change that users notice updates the guide in the same pull request.
+6. **Length Limits:** `test/document-length.test.ts` limits the words of the README and `ROADMAP.md`, per file and per line. When it fails, move text to the guide or shorten it. Never raise a limit or split a line to pass.
