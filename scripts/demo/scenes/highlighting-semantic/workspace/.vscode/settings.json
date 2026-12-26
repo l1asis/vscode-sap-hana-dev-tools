@@ -1,0 +1,5 @@
+{
+  "files.associations": { "**/before/*.hdbprocedure": "hanasql" },
+  "[hanasql]": { "editor.semanticHighlighting.enabled": false },
+  "hanasql.analyze.enable": false
+}

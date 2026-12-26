@@ -129,18 +129,21 @@ npm run dev
 * Code blocks take the colors of the grammars in `syntaxes/`. Use `sql` for SQL and SQLScript, and the language of the file type for other artifacts, such as `hdbtable`.
 * A pull request that changes the guide or the site builds it (`.github/workflows/site.yml`). A release publishes it. To publish corrections in between, run the workflow **User Guide Website** on `main`.
 
-## README Demo GIF
+## Pictures of the README and the Guide
 
-`docs/media/demo.gif` is recorded by a script, so record it again when a change alters what it shows. The script needs x64 Linux or WSL and a packaged extension:
+The recordings and images in `docs/media` are made by a script, so make one again when a change alters what it shows. The script needs x64 Linux or WSL and a packaged extension:
 
 ```bash
 npx @vscode/vsce package -o demo.vsix
-bash scripts/demo/record.sh demo.vsix
+bash scripts/demo/record.sh demo.vsix rename          # one scene, or several names
+bash scripts/demo/record.sh demo.vsix                 # all scenes
 ```
 
-* `scripts/demo/record.mjs` holds the scenes. It drives VS Code in a headless browser (code-server and Playwright) and takes one screenshot per settled state, so the speed of your machine does not change the timing.
-* `scripts/demo/workspace/` holds the files shown, and `settings.json` the editor settings.
+* Each folder in `scripts/demo/scenes/` is a scene, and `docs/media` has its result under the same name. `scene.mjs` says what happens, `workspace/` holds the files shown, with the settings of the scene in `.vscode/settings.json`. A scene with one frame becomes a PNG, any other a GIF.
+* `scripts/demo/record.mjs` has the tools for the scenes. It drives VS Code in a headless browser (code-server and Playwright) and takes one screenshot per settled state, so the speed of your machine does not change the timing. `settings.json` holds the editor settings of all scenes.
+* A new recording shows one feature in 5 to 10 seconds and stays under 1 MB. It stands in the section of its feature in the guide, with an alt text that says what happens. `test/media.test.ts` checks the files.
 * Pinned tools are downloaded into `~/.cache/sap-hana-demo` (`DEMO_CACHE` picks another folder). Delete the folder to remove them.
+* `DEMO_OUT=<folder>` writes the results there instead of `docs/media`, and `DEMO_JOBS` says how many scenes run at a time (default 3).
 * `DEMO_DEBUG=<existing folder>` keeps every distinct frame there, and a screenshot of the window when a scene fails.
 
 ## Specs, Facts and Citations

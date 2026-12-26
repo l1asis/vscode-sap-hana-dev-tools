@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Records docs/media/demo.gif on x64 Linux or WSL. Usage: scripts/demo/record.sh <extension.vsix> [output.gif]
+# Records the pictures of the README and the user guide in docs/media, on x64 Linux or WSL.
+# Usage: scripts/demo/record.sh <extension.vsix> [scene...]
+# A scene is a folder of scripts/demo/scenes. Without a name, all of them are recorded, $DEMO_JOBS at a time.
 # Tools are downloaded once into $DEMO_CACHE, with pinned versions and checksums. Nothing is installed system-wide.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CACHE=${DEMO_CACHE:-$HOME/.cache/sap-hana-demo}
-VSIX=$(realpath "${1:?usage: record.sh <extension.vsix> [output.gif]}")
-OUT=$(realpath -m "${2:-$HERE/../../docs/media/demo.gif}")
+VSIX=$(realpath "${1:?usage: record.sh <extension.vsix> [scene...]}")
+shift
+OUT=$(realpath -m "${DEMO_OUT:-$HERE/../../docs/media}")
 FPS=12
 WIDTH=${DEMO_WIDTH:-1200}
+
+SCENES=("$@")
+[ $# -gt 0 ] || SCENES=($(ls "$HERE/scenes"))
+for scene in "${SCENES[@]}"; do
+  [ -f "$HERE/scenes/$scene/scene.mjs" ] || { echo "No scene $scene. There are:" $(ls "$HERE/scenes") >&2; exit 1; }
+done
 
 NODE_VERSION=26.15.0
 NODE_SHA=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
@@ -41,37 +50,57 @@ fetch "gifski-$GIFSKI_VERSION" "https://github.com/ImageOptim/gifski/releases/do
 export PATH=$CACHE/tools/node-$NODE_VERSION/bin:$PATH
 export PLAYWRIGHT_BROWSERS_PATH=$CACHE/browsers
 
-# The npm packages live in the cache too, so the checkout stays clean.
+RUN=$(mktemp -d)
+trap 'rm -rf "$RUN"' EXIT
+
+# The npm packages live in the cache, so the checkout stays clean. They are installed again when the lock file changes.
 APP=$CACHE/app
 mkdir -p "$APP"
-cp "$HERE/package.json" "$HERE/package-lock.json" "$HERE/record.mjs" "$APP/"
-(cd "$APP" && npm ci --no-audit --no-fund --silent && npx playwright install chromium-headless-shell)
+if ! cmp -s "$HERE/package-lock.json" "$APP/installed.json"; then
+  cp "$HERE/package.json" "$HERE/package-lock.json" "$APP/"
+  (cd "$APP" && npm ci --no-audit --no-fund --silent && npx playwright install chromium-headless-shell)
+  cp "$HERE/package-lock.json" "$APP/installed.json"
+fi
+cp -r "$HERE/record.mjs" "$HERE/scenes" "$RUN/"
+ln -s "$APP/node_modules" "$RUN/node_modules"
 
-# A fresh profile and workspace for every run
-RUN=$(mktemp -d)
-SERVER=
-cleanup() {
-  [ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null && wait "$SERVER" 2>/dev/null
-  rm -rf "$RUN"
-}
-trap cleanup EXIT
-mkdir -p "$RUN/user/User" "$RUN/extensions" "$RUN/frames" "$RUN/home"
-cp "$HERE/settings.json" "$HERE/keybindings.json" "$RUN/user/User/"
-cp -r "$HERE/workspace" "$RUN/shop"
-printf 'auth: none\ncert: false\n' > "$RUN/config.yaml"
-
-PORT=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
 CODE_SERVER=$CACHE/tools/code-server-$CODE_SERVER_VERSION/bin/code-server
-ARGS=(--config "$RUN/config.yaml" --user-data-dir "$RUN/user" --extensions-dir "$RUN/extensions")
-HOME=$RUN/home "$CODE_SERVER" "${ARGS[@]}" --install-extension "$VSIX"
-HOME=$RUN/home "$CODE_SERVER" "${ARGS[@]}" --bind-addr "127.0.0.1:$PORT" --disable-telemetry --disable-update-check \
-  --disable-workspace-trust --disable-getting-started-override "$RUN/shop" > "$RUN/server.log" 2>&1 &
-SERVER=$!
+GIFSKI=$CACHE/tools/gifski-$GIFSKI_VERSION/gifski
+mkdir -p "$RUN/home" "$OUT"
+printf 'auth: none\ncert: false\n' > "$RUN/config.yaml"
+HOME=$RUN/home "$CODE_SERVER" --config "$RUN/config.yaml" --user-data-dir "$RUN/install" \
+  --extensions-dir "$RUN/extensions" --install-extension "$VSIX" > /dev/null
 
-DEMO_DEBUG=${DEMO_DEBUG:-} node "$APP/record.mjs" "http://127.0.0.1:$PORT/?folder=$RUN/shop" "$RUN/frames" "$FPS" \
-  || { tail -20 "$RUN/server.log"; exit 1; }
+# record <scene>: a server, a profile and a workspace of its own for every scene
+record() (
+  scene=$1 dir=$RUN/run/$1 server=
+  trap '[ -z "$server" ] || { kill "$server" && wait "$server"; } 2>/dev/null || true' EXIT
+  mkdir -p "$dir/user/User" "$dir/home" "$dir/frames"
+  cp "$HERE/settings.json" "$HERE/keybindings.json" "$dir/user/User/"
+  cp -r "$RUN/extensions" "$dir/extensions"
+  cp -r "$HERE/scenes/$scene/workspace" "$dir/shop"
+  port=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+  HOME=$dir/home "$CODE_SERVER" --config "$RUN/config.yaml" --user-data-dir "$dir/user" --extensions-dir "$dir/extensions" \
+    --bind-addr "127.0.0.1:$port" --disable-telemetry --disable-update-check --disable-workspace-trust \
+    --disable-getting-started-override "$dir/shop" > "$dir/server.log" 2>&1 &
+  server=$!
+  node "$RUN/record.mjs" "$scene" "http://127.0.0.1:$port/?folder=$dir/shop" "$dir/frames" "$FPS" \
+    || { tail -20 "$dir/server.log"; exit 1; }
+  frames=("$dir"/frames/*.png)
+  if [ ${#frames[@]} -eq 1 ]; then
+    out=$OUT/$scene.png
+    cp "${frames[0]}" "$out"
+  else
+    out=$OUT/$scene.gif
+    "$GIFSKI" --quiet --fps "$FPS" --width "$WIDTH" --quality "${DEMO_QUALITY:-90}" -o "$out" "${frames[@]}"
+  fi
+  echo "$scene: $(du -h --apparent-size "$out" | cut -f1) $out"
+)
 
-mkdir -p "$(dirname "$OUT")"
-"$CACHE/tools/gifski-$GIFSKI_VERSION/gifski" --quiet --fps "$FPS" --width "$WIDTH" --quality "${DEMO_QUALITY:-90}" \
-  -o "$OUT" "$RUN"/frames/*.png
-ls -lh "$OUT"
+failed=0
+for scene in "${SCENES[@]}"; do
+  while [ "$(jobs -rp | wc -l)" -ge "${DEMO_JOBS:-3}" ]; do wait -n || failed=1; done
+  record "$scene" &
+done
+while [ -n "$(jobs -p)" ]; do wait -n || failed=1; done
+exit $failed

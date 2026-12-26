@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+    schemaVersion="3.0" id="CV_REVENUE" applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"
+    dataCategory="CUBE" outputViewType="Aggregation">
+  <descriptions defaultDescription="Revenue by country"/>
+  <dataSources>
+    <DataSource id="ORDER_ITEMS" type="DATA_BASE_TABLE">
+      <resourceUri>ORDER_ITEMS</resourceUri>
+    </DataSource>
+    <DataSource id="ORDERS" type="DATA_BASE_TABLE">
+      <resourceUri>ORDERS</resourceUri>
+    </DataSource>
+    <DataSource id="CUSTOMERS" type="DATA_BASE_TABLE">
+      <resourceUri>CUSTOMERS</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="item_amounts">
+      <viewAttributes>
+        <viewAttribute id="ORDER_ID"/>
+        <viewAttribute id="QUANTITY"/>
+        <viewAttribute id="PRICE"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="AMOUNT" datatype="DECIMAL" length="15" scale="2" expressionLanguage="SQL">
+          <formula>"QUANTITY" * "PRICE"</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="#ORDER_ITEMS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="ORDER_ID" source="ORDER_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="QUANTITY" source="QUANTITY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PRICE" source="PRICE"/>
+      </input>
+    </calculationView>
+    <calculationView xsi:type="Calculation:JoinView" id="customer_orders" joinType="inner" cardinality="CN_1">
+      <viewAttributes>
+        <viewAttribute id="ORDER_ID"/>
+        <viewAttribute id="CUSTOMER_ID"/>
+        <viewAttribute id="COUNTRY"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="#ORDERS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="ORDER_ID" source="ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="CUSTOMER_ID" source="CUSTOMER_ID"/>
+      </input>
+      <input node="#CUSTOMERS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="CUSTOMER_ID" source="ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COUNTRY" source="COUNTRY"/>
+      </input>
+      <joinAttribute name="CUSTOMER_ID"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:JoinView" id="sales" joinType="inner" cardinality="CN_1">
+      <viewAttributes>
+        <viewAttribute id="ORDER_ID"/>
+        <viewAttribute id="AMOUNT"/>
+        <viewAttribute id="COUNTRY"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="#item_amounts">
+        <mapping xsi:type="Calculation:AttributeMapping" target="ORDER_ID" source="ORDER_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="AMOUNT" source="AMOUNT"/>
+      </input>
+      <input node="#customer_orders">
+        <mapping xsi:type="Calculation:AttributeMapping" target="ORDER_ID" source="ORDER_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="COUNTRY" source="COUNTRY"/>
+      </input>
+      <joinAttribute name="ORDER_ID"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:AggregationView" id="by_country">
+      <viewAttributes>
+        <viewAttribute id="COUNTRY"/>
+        <viewAttribute id="REVENUE" aggregationType="sum"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="#sales">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COUNTRY" source="COUNTRY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="REVENUE" source="AMOUNT"/>
+      </input>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="by_country">
+    <attributes>
+      <attribute id="COUNTRY">
+        <keyMapping columnObjectName="by_country" columnName="COUNTRY"/>
+      </attribute>
+    </attributes>
+    <baseMeasures>
+      <measure id="REVENUE" aggregationType="sum">
+        <measureMapping columnObjectName="by_country" columnName="REVENUE"/>
+      </measure>
+    </baseMeasures>
+  </logicalModel>
+</Calculation:scenario>

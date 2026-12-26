@@ -1,0 +1,7 @@
+schema = "SHOP";
+public = false;
+query = "SELECT o.ID, c.NAME, COUNT(*) AS ITEMS
+    FROM ORDERS AS o
+    JOIN CUSTOMERS AS c ON c.ID = o.CUSTOMER_ID
+    WHERE o.STATUS = 'OPEN'
+    GROUP BY o.ID, c.NAME";

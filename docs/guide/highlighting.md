@@ -23,6 +23,8 @@ Besides standard SQL, these parts of SAP HANA SQL have their own colors:
 
 Classic files keep SQL in strings. The text of `query = "..."` in a `.hdbview` and of `reset_by = "..."` in a `.hdbsequence` is colored as SQL.
 
+![The same classic view as plain text and with the extension, which colors the SQL in its query string](../media/highlighting-strings.png)
+
 ### R and GraphScript bodies
 
 The body of a `LANGUAGE R` or `LANGUAGE RLANG` procedure is colored as R. The body of a `LANGUAGE GRAPH` routine shows the types and built-in functions of GraphScript.
@@ -41,6 +43,8 @@ In SQL and SQLScript, colors follow the meaning of a name, not only its spelling
 - A column named `type`, `date` or `key` looks like a column.
 - A keyword that is split over two lines, such as `NULLS` and `LAST`, still looks like a keyword.
 - Tables, views, table types, functions, procedures, libraries and sequences of your workspace each have a type of their own.
+
+![The same procedure without and with semantic highlighting: with it, variables have a color of their own, and the columns KEY, TYPE and DATE no longer look like keywords](../media/highlighting-semantic.png)
 
 ### Turn semantic highlighting on
 

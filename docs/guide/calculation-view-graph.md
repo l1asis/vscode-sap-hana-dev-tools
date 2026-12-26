@@ -2,6 +2,8 @@
 
 The graph draws a calculation view beside its XML: the data sources at the bottom, every node above what it reads, and the semantics node at the top. It reads the file and the [workspace index](intellisense.md#workspace-objects), needs no database connection and changes nothing.
 
+![A calculation view with its XML on the left and its graph on the right. The path of the column REVENUE is highlighted from the aggregation down to the columns QUANTITY and PRICE of the table ORDER_ITEMS](../media/calculation-view-graph.png)
+
 It works for `.calculationview` and `.hdbcalculationview` files. Attribute and analytic views have no graph.
 
 ## Open the graph
