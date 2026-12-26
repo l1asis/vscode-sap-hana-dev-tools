@@ -1,0 +1,47 @@
+# User Guide
+
+This guide explains what Developer Tools for SAP HANA does and how to use it: what each feature covers, when it stays silent, and which settings change it. For a short overview, see the [README](../../README.md).
+
+Everything works offline, on the files of your workspace. No feature needs a database connection.
+
+## Write and format code
+
+| Page | What it covers |
+| :--- | :--- |
+| [Highlighting](highlighting.md) | Colors for tables, views and variables, SQL inside strings, R and GraphScript bodies, file icons |
+| [Formatting](formatting.md) | Which files are formatted, the settings, and how to keep your own layout |
+| [IntelliSense for SQL and SQLScript](intellisense.md) | Completion, hover, parameter hints and light bulb actions |
+| [Navigation and renames](navigation-and-rename.md) | Go to Definition, finding objects by name, references, renames across files, call hierarchy |
+| [XSJS](xsjs.md) | JavaScript features, dialects, libraries, XSDS entities and `jsconfig.json` |
+| [New artifacts and snippets](new-artifacts.md) | Create files from templates, snippets and SQLScript blocks |
+
+## Find problems
+
+| Page | What it covers |
+| :--- | :--- |
+| [Checks and QuickFixes](checks.md) | Every family of rules, target platforms, turning rules off and suppressing findings |
+| [Analyze a whole workspace](workspace-analysis.md) | Check every file of a project or folder at once |
+
+## See the whole model
+
+| Page | What it covers |
+| :--- | :--- |
+| [Database diagram](database-diagram.md) | Tables, views and code as a diagram that you can arrange, save and export |
+| [Calculation view graph](calculation-view-graph.md) | The nodes of a calculation view and the lineage of its columns |
+
+## Migrate
+
+| Page | What it covers |
+| :--- | :--- |
+| [Migration between XS Classic and HDI](migration.md) | Conversions in both directions and hints for code that HDI or SAP HANA Cloud rejects |
+
+## Words used in this guide
+
+- **XS Classic**, **XS Advanced**, **HDI** and **SAP HANA Cloud** are the platforms that the extension knows. XS Advanced deploys its database modules through HDI, so what the guide says about HDI holds for both.
+- **Classic files** are XS Classic files with key-value syntax, such as a `.hdbtable` with `table.columns = [...]`. A `.hdbtable`, `.hdbview` or `.hdbsequence` can also hold HDI syntax. The extension detects which one a file has.
+- The **workspace index** is the list of database objects that the extension reads from your files in the background. See [Workspace objects](intellisense.md#workspace-objects).
+- The **light bulb** is the menu of QuickFixes and refactorings at the cursor. Open it with `Ctrl+.` (`Cmd+.` on macOS).
+
+## Specifications
+
+The guide is written for users. The exact rules behind each feature, with their sources, are in the [specifications](../specs/) for contributors.

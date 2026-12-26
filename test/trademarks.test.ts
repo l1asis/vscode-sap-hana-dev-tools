@@ -1,9 +1,9 @@
 /**
  * Every product or brand name in shipped text is listed in TRADEMARKS.md.
  *
- * Shipped text: README, package.json, CHANGELOG, snippets, resources (`.d.ts`, schemas), the catalog texts in
- * docs/specs/catalogs/ and src/ (messages, hover texts). Checked: every `SAP <Name>` (other than the SAP HANA
- * family, whose names all start with a listed mark) and a fixed list of third-party names.
+ * Shipped text: README, the user guide in docs/guide/, package.json, CHANGELOG, snippets, resources (`.d.ts`,
+ * schemas), the catalog texts in docs/specs/catalogs/ and src/ (messages, hover texts). Checked: every `SAP <Name>`
+ * (other than the SAP HANA family, whose names all start with a listed mark) and a fixed list of third-party names.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,6 +35,7 @@ const listFiles = (dir: string, keep: RegExp, out: string[] = []): string[] => {
 
 const shippedFiles = (): string[] => [
   ...['README.md', 'package.json', 'CHANGELOG.md'].map((f) => path.join(REPO_ROOT, f)),
+  ...listFiles(path.join(REPO_ROOT, 'docs', 'guide'), /\.md$/),
   ...listFiles(path.join(REPO_ROOT, 'snippets'), /\.code-snippets$/),
   ...listFiles(path.join(REPO_ROOT, 'resources'), /\.(d\.ts|json)$/),
   ...listFiles(path.join(REPO_ROOT, 'docs', 'specs', 'catalogs'), /\.json$/),
