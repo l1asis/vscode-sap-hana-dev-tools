@@ -2,6 +2,29 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.45.1] - 2026-12-26
+
+Hover cards for keywords show the syntax that fits the place of the word, no longer that of another statement, and the syntax on all cards is fully colored. A link on the card leads to all other uses of the word.
+
+### Added
+
+- **All Uses of a Keyword on Hover:** when a word has several uses, its card has a link such as "Show all 22 uses", which adds the syntax of all of them to the card. Before VS Code 1.86, the card shows the list from the start.
+- **More Hover Cards:** `INSERT`, `UPDATE`, `DELETE` and `SEARCH` of table variables, as in `:lt.INSERT(...)`, `NEXTVAL` and `CURRVAL` of sequences, and cursor attributes such as `cur::NOTFOUND`.
+
+### Changed
+
+- **GraphScript on Hover:** in the body of a GraphScript procedure or function, keywords such as `IF` and `WHILE` show their GraphScript syntax instead of the SQLScript one. Keywords in the body of an R procedure no longer have a card.
+- **Places Without a Known Use:** when no known use of a keyword fits, as in unfinished code, the card says so and lists the uses of the word.
+
+### Fixed
+
+- **Syntax of Another Statement on Hover:** `UNLOAD` and `AUTO` in a table definition, `RESET` in a sequence and `SQL_ERROR_CODE` after `SIGNAL` are examples of words that showed the syntax of a different statement.
+- **Names on Hover:** a column, alias or user named like a keyword, as in `SELECT type FROM t`, no longer shows the card of the keyword, data type or function.
+- **Colors on Hover Cards:** optional parts such as `[WHERE <condition>]` and placeholders such as `<table>` were colored wrongly or not at all. The colors also apply to completion and signature help. For this, *Change Language Mode* has a new entry, "SAP HANA SQL Syntax Notation".
+- **Function Signatures:** the signatures of 18 functions had misplaced brackets, a duplicate or descriptive text in them.
+- **Colors in the Editor:** `ALTER SYSTEM STOP DATABASE` is colored to its end, `TO` in `GRANT CREATE SCHEMA TO u` no longer has the color of a name, and `TARGET TABLE` after a graph workspace has the color of a keyword.
+- **Format Document:** `DATABASE` in `ALTER SYSTEM` statements gets the same letter case as the other keywords.
+
 ## [0.45.0] - 2026-12-26
 
 Correct code gets far fewer false errors and warnings: valid clauses that were reported as syntax errors are now accepted, and many lint and performance rules leave alone code that they were wrong about. Hover cards say more: the types of a function call, the comments of tables and columns, the block that an `END` closes. New checks find data types that SAP HANA does not have, `NULL` for required columns, unfinished joins, and queries and loops that run slower than they need to. Files that have not changed can therefore get new errors and warnings.
