@@ -6,6 +6,10 @@ The extension colors 115 file extensions, from XS Classic repository files to HD
 
 A `.hdbtable`, `.hdbview` or `.hdbsequence` file can hold classic key-value syntax (`table.columns = [...]`) or HDI SQL. The extension looks at the content and picks the right colors. You don't have to set anything.
 
+## File icons
+
+The file types of SAP HANA have icons of their own, for light and dark themes. They show in the Explorer and on the tabs where your file icon theme has none for the file type.
+
 ## SQL
 
 Besides standard SQL, these parts of SAP HANA SQL have their own colors:

@@ -8,10 +8,10 @@ Everything works offline, on the files of your workspace. No feature needs a dat
 
 | Page | What it covers |
 | :--- | :--- |
-| [Highlighting](highlighting.md) | Colors for tables, views and variables, SQL inside strings, R and GraphScript bodies |
+| [Highlighting](highlighting.md) | Colors for tables, views and variables, SQL inside strings, R and GraphScript bodies, file icons |
 | [Formatting](formatting.md) | Which files are formatted, the settings, and how to keep your own layout |
 | [IntelliSense for SQL and SQLScript](intellisense.md) | Completion, hover, parameter hints and light bulb actions |
-| [Navigation and renames](navigation-and-rename.md) | Go to Definition, references, renames across files, call hierarchy |
+| [Navigation and renames](navigation-and-rename.md) | Go to Definition, finding objects by name, references, renames across files, call hierarchy |
 | [XSJS](xsjs.md) | JavaScript features, dialects, libraries, XSDS entities and `jsconfig.json` |
 | [New artifacts and snippets](new-artifacts.md) | Create files from templates, snippets and SQLScript blocks |
 

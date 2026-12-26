@@ -55,12 +55,14 @@ Rest the pointer on a word to see its card.
 
 | Word | What the card shows |
 | :--- | :--- |
-| Built-in function | Syntax, parameters and description |
+| Built-in function | Syntax, parameters and description, for all 594 built-in functions, those of the `SQLSCRIPT_*` libraries and GraphScript included |
 | Function call | Also the types of its arguments and its result, such as `ADD_DAYS(ORDER_DATE DATE, 5) -> DATE`, as far as the files tell them |
 | Data type | Range, length or precision, and synonyms |
 | Keyword, system variable | What it does and its usual syntax, in the form that fits the place: `ON` of a join, an index or a `GRANT`. A link shows the other uses of the word |
 | `END`, `ELSE`, `THEN`, `WHEN` | The block that it belongs to and its line, such as `IF :lv_count > 0`, line 12 |
 | Variable, parameter, cursor, condition | Type, `CONSTANT`, default or initial value, and the last assignment above. Works anywhere in the body and on the declaration |
+| Word after `LANGUAGE`, such as `GRAPH` | The language of the routine and the platforms that support it |
+| Table alias | The table, query or table variable that it stands for |
 | Table, view, procedure and other workspace objects | Columns or parameters, with the comments of the object and its columns |
 | Column | Type and comment |
 | Calculation view | Its input parameters. On a parameter: type, default, and whether a value is mandatory |
@@ -156,6 +158,8 @@ Completion offers the keys and values, and hover explains them, in:
 - roles, grants and synonyms
 - `.xsaccess`, `.xsjob`, `.xsprivileges` and `.xssqlcc`
 - the OAuth files and the `*config` files
+
+The `undeploy.json` of the HDI Deployer is checked against a schema, and `.hdiignore` opens as an ignore file.
 
 ### Table data
 

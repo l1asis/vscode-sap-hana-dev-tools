@@ -8,6 +8,7 @@ Jump between the objects of your workspace, see what uses them, and rename them 
 | Find All References | `Shift+F12` |
 | Rename Symbol | `F2` |
 | Show Call Hierarchy | `Shift+Alt+H` |
+| Go to Symbol in Workspace | `Ctrl+T` |
 | Go to Symbol in Editor | `Ctrl+Shift+O` |
 
 ## Go to Definition
@@ -17,10 +18,17 @@ Jump between the objects of your workspace, see what uses them, and rename them 
 - tables, views, routines, library members, synonyms and the other workspace objects, also on a sequence in `<sequence>.NEXTVAL`
 - columns, and the input parameters of a calculation view, which open in its XML
 - variables and parameters inside a routine
+- table aliases: from a use to the declaration, and from there to the table
 - object names in CDS models, calculation views, synonyms and their configurations, grants, roles, OData services, `.hdbtabledata` and table imports, analytic privileges and flowgraphs
 - object names in the SQL strings of XSJS code
 
 **Go to Type Definition**, in the context menu, leads from a parameter, a variable or a `RETURNS` to the table type, table or view that it is declared with, in the same file or in the workspace.
+
+## Find an object by name
+
+**Go to Symbol in Workspace** (`Ctrl+T`) finds the objects of all files, also of those that are not open: tables, views, table types, procedures, functions, libraries and their members, synonyms, sequences, and CDS entities, views and types.
+
+Each object is listed with its full name, such as `SALES.ORDERS` or `acme.sales::ORDERS`. A part of the name is enough. A second word narrows the list by kind, such as `ORDERS view`.
 
 ## Outline
 
