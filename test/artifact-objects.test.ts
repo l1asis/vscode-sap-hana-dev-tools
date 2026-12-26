@@ -545,9 +545,28 @@ test('completion: CDS offers the names of the file and of using; the full name o
   const using = complete({ ...files, 'db/use.hdbcds': 'namespace app;\nusing app::|;\ncontext use { entity Line { key id : Integer; }; };' }, 'db/use.hdbcds');
   assert.deepEqual(using.labels, ['app::db."Order Line"', 'app::db.Open', 'app::db.Order']);
   assert.equal(using.apply('app::db.Open'), 'namespace app;\nusing app::db.Open;\ncontext use { entity Line { key id : Integer; }; };');
-  // element types and the elements of a view are no places of completion
-  assert.deepEqual(complete(use('entity Head { key id : |; };'), 'db/use.hdbcds').labels, []);
+  // the elements of a view are no place of completion
   assert.deepEqual(complete(use('view W as select from Order { | };'), 'db/use.hdbcds').labels, []);
+});
+
+test('completion: the type of a CDS element offers the types of the file and of using', () => {
+  const files: Files = {
+    'db/model.hdbcds': 'namespace app;\ncontext db {\n  entity Order { key id : Integer; };\n  type Amount : Decimal(10, 2);\n  type Address { street : String(9); };\n  context deep { type Code : String(3); };\n};\n',
+    'db/other.hdbcds': 'namespace app;\ntype Hidden : Integer;\n',
+    'db/T.hdbtabletype': 'TYPE "app::TT" AS TABLE (ID INTEGER)',
+  };
+  const use = (body: string, header = 'using app::db as d;\nusing app::db.Amount as Price;\n'): Files => ({ ...files, 'db/use.hdbcds': `namespace app;\n${header}context use {\n  type Own : String(1);\n  ${body}\n};` });
+  const names = (body: string, header?: string): string[] => complete(use(body, header), 'db/use.hdbcds').labels;
+  const all = ['Price', 'd.Address', 'd.Amount', 'd.deep.Code', 'use.Own'];
+  for (const body of ['entity E { key id : |; };', 'entity E { key id : | };', 'type T { a : |; };', 'type T : |;', 'view V with parameters p : | as select from E { id };'])
+    assert.deepEqual(names(body), all, body);
+  // only what a `using` brings in
+  assert.deepEqual(names('entity E { key id : |; };', ''), ['use.Own']);
+  const typed = complete(use('entity E { key id : d.A|; };'), 'db/use.hdbcds');
+  assert.match(typed.apply('d.Amount'), /key id : d\.Amount; \};/);
+  // a new name, an association target, and after the type
+  for (const body of ['entity E { key | };', 'entity E { key id : Integer |; };', 'entity |']) assert.deepEqual(names(body), [], body);
+  assert.deepEqual(names('entity E { key id : Integer; a : Association to |; };'), ['d.Order', 'use.E']);
 });
 
 test('completion: objects of the workspace folder of the file come first, and a name is offered once', () => {
