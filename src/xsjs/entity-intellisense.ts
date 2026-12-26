@@ -16,6 +16,7 @@ import {
 import { readSqlNames } from '../analyzer/sql-names';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
+import { sqlBlock } from '../sql/card-text';
 import {
   columnCard,
   columnLine,
@@ -172,7 +173,7 @@ class Entities {
       const target = this.targetOf(added);
       return [`_Association added in \`<fields>\` of ${place}`, ...(target ? [objectCard(index, target.object)] : [])].join('\n\n');
     }
-    return [`\`\`\`sql\n${columns!.map((c, i) => columnLine(c, i === columns!.length - 1, index.commentOf(object, c))).join('\n')}\n\`\`\``, `_Structure of ${place}`].join('\n\n');
+    return [sqlBlock(columns!.map((c, i) => columnLine(c, i === columns!.length - 1, index.commentOf(object, c))).join('\n')), `_Structure of ${place}`].join('\n\n');
   }
 
   fieldDetail(field: EntityField): string {

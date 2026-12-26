@@ -1550,6 +1550,17 @@
         }
       },
       {
+        "id": "hanasql-syntax",
+        "aliases": [
+          "SAP HANA SQL Syntax Notation",
+          "hanasql-syntax"
+        ],
+        "icon": {
+          "light": "./images/icons/sql.svg",
+          "dark": "./images/icons/dark/sql.svg"
+        }
+      },
+      {
         "id": "ignore",
         "filenames": [
           ".hdiignore"
@@ -1561,6 +1572,11 @@
         "language": "hanasql",
         "scopeName": "source.hanasql",
         "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hanasql-syntax",
+        "scopeName": "source.hanasql-syntax",
+        "path": "./syntaxes/hanasql-syntax.tmLanguage.json"
       },
       {
         "language": "hdbprocedure",

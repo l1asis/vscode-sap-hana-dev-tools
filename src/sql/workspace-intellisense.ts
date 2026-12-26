@@ -38,7 +38,7 @@ import {
   visibleSources,
   type VisibleSource,
 } from './column-scope';
-import { plainText, shortComment } from './card-text';
+import { plainText, shortComment, sqlBlock } from './card-text';
 import { inputParameterAt, inputParameterBlock, inputParameterHover } from './input-parameters';
 import { conditionsBetween, joinAt, relatedObjects, type JoinCondition, type JoinPlace } from './join-conditions';
 
@@ -373,7 +373,7 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
 export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: SystemViewReader): string {
   const parameters = inputParameterBlock(o);
   const comment = index.commentOf(o);
-  const parts = [...(comment === undefined ? [] : [plainText(comment)]), `\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, ...(parameters ? [parameters] : []), `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
+  const parts = [...(comment === undefined ? [] : [plainText(comment)]), sqlBlock(codeOfObject(index, o)), ...(parameters ? [parameters] : []), `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
   if (o.kind === 'synonym') {
     const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
     if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object, systemView));
@@ -391,7 +391,7 @@ export function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColum
   const sqlType = sqlTypeOf(c);
   const comment = index.commentOf(o, c);
   return [
-    `\`\`\`sql\n${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}${sqlType ? `  -- ${sqlType}` : ''}\n\`\`\``,
+    sqlBlock(`${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}${sqlType ? `  -- ${sqlType}` : ''}`),
     ...(comment === undefined ? [] : [plainText(comment)]),
     `${flags ? `${flags} · ` : ''}_Column of ${referenceText(index, o)}_ · \`${o.path}\``,
   ].join('\n\n');
@@ -401,7 +401,7 @@ export function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColum
 function resultCard(index: SchemaIndex, c: ResultColumn, source: string): string {
   if (c.card) return c.card();
   if (c.origin) return columnCard(index, c.origin.object, c.origin.column);
-  return `\`\`\`sql\n${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}\n\`\`\`\n\n_Column of ${source}_`;
+  return `${sqlBlock(`${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}`)}\n\n_Column of ${source}_`;
 }
 
 /** A list of columns after `head`, as a code block. */
@@ -410,7 +410,7 @@ function resultBlock(head: string, { columns, complete }: ResultColumns): string
   const all = complete && named.length === columns.length;
   const lines = named.map((c, i) => columnLine({ name: c.name, type: c.sqlType || c.type, key: false, notNull: false }, all && i === named.length - 1));
   if (!all) lines.push('  -- more columns not listed');
-  return `\`\`\`sql\n${head} (\n${lines.join('\n')}\n)\n\`\`\``;
+  return sqlBlock(`${head} (\n${lines.join('\n')}\n)`);
 }
 
 // ---- completion (§6.2) ---------------------------------------------------------------------------------------------
@@ -751,7 +751,7 @@ function conditionItem(
     filterText,
     kind: 'relation',
     detail: `${relationLabel(first)} · ${relationPath(first)}`,
-    documentation: [`\`\`\`sql\n${condition.text}\n\`\`\``, ...new Set(lines), ...(joined ? [objectCard(index, joined)] : [])].join('\n\n'),
+    documentation: [sqlBlock(condition.text), ...new Set(lines), ...(joined ? [objectCard(index, joined)] : [])].join('\n\n'),
     replaceStart: frag.start,
     replaceEnd,
   };

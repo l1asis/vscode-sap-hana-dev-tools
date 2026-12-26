@@ -24,6 +24,7 @@ import {
 import { KNOWN_LANGUAGES } from '../analyzer/keyword-sets';
 import { type CaseMode } from '../formatter/options';
 import { isLabeledWord } from '../formatter/tokenizer';
+import { sqlBlock, syntaxBlock } from './card-text';
 import { getConfigCompletions, getConfigHover } from './config-intellisense';
 import {
   getBareSystemObjectCompletions,
@@ -482,8 +483,7 @@ const paramMeta = (p: SqlFunctionParamDoc): string => [paramType(p), p.optional 
 
 function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseOptions): string {
   const returns = returnDetails(fn);
-  const sigLines = fn.signatures.map((s) => `${s} -> ${returns.type}`).join('\n');
-  const lines = [`\`\`\`sql\n${sigLines}\n\`\`\``, functionHeadline(fn)];
+  const lines = [syntaxBlock(fn.signatures.map((s) => `${s} -> ${returns.type}`)), functionHeadline(fn)];
   const note = unavailableNote(fn.platforms, options?.targetPlatforms);
   if (note) lines.push(note);
   if (fn.deprecatedInCloud && targetsPlatform(options?.targetPlatforms, 'cloud')) {
@@ -510,7 +510,7 @@ function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseO
 function libraryMarkdown(lib: SqlBuiltinLibraryInfo, platforms: TargetPlatforms): string {
   const note = unavailableNote(lib.platforms, platforms);
   return [
-    `\`\`\`sql\nUSING ${lib.fullName} AS <alias>;\n\`\`\``,
+    syntaxBlock([`USING ${lib.fullName} AS <alias>;`]),
     `_Built-in SQLScript library_ · ${platformBadges(lib.platforms)}`,
     ...(note ? [note] : []),
     lib.description,
@@ -555,7 +555,7 @@ function formatRoutineLanguageMarkdown(
   const platforms = card.platforms.map((p) => `\`[${p}]\``).join(' ');
   const note = unavailableNote(card.platforms, options?.targetPlatforms);
   return (
-    `\`\`\`sql\nLANGUAGE ${name}\n\`\`\`\n\nSAP HANA routine language (${platforms}).\n\n${card.description}` +
+    `${sqlBlock(`LANGUAGE ${name}`)}\n\nSAP HANA routine language (${platforms}).\n\n${card.description}` +
     (note ? `\n\n${note}` : '')
   );
 }
@@ -600,13 +600,12 @@ function formatKeywordMarkdown(
                 ? 'built-in function'
                 : `${entry.category} keyword`;
   const displayName = entry.kind === 'sysvar' ? `::${entry.name}` : entry.name;
-  const block = (lines: readonly string[]): string => `\`\`\`sql\n${lines.join('\n')}\n\`\`\``;
   const syntaxOf = (forms: readonly SqlKeywordForm[]): string[] => forms.map((f) => f.syntax);
   const forms = entry.forms ?? [];
   const unknownUse = fitting?.length === 0;
-  const parts = [block(unknownUse ? [displayName] : fitting ? syntaxOf(fitting) : forms.length > 0 ? syntaxOf(listedForms(entry)) : (entry.syntax ?? [displayName]))];
+  const parts = [syntaxBlock(unknownUse ? [displayName] : fitting ? syntaxOf(fitting) : forms.length > 0 ? syntaxOf(listedForms(entry)) : (entry.syntax ?? [displayName]))];
   if (blockLine) parts.push(blockLine);
-  if (unknownUse) parts.push('No known use of this word fits here. Its uses:', block(syntaxOf(listedForms(entry))));
+  if (unknownUse) parts.push('No known use of this word fits here. Its uses:', syntaxBlock(syntaxOf(listedForms(entry))));
   else if (fitting && fitting.length > 0 && (fitting.length < forms.length || forms.length === 0)) parts.push(...new Set(fitting.map((f) => f.description)));
   else if (entry.description) parts.push(entry.description);
   const facts = entry.kind === 'type' ? typeFactsMarkdown(entry.name, options?.targetPlatforms) : undefined;
@@ -846,7 +845,7 @@ export function getSqlCompletions(
         filterText: v.name,
         kind: 'variable' as const,
         detail: `${v.declarationKind} ${v.dataType}`,
-        documentation: `\`\`\`sql\n(${v.declarationKind}) :${v.name} ${v.dataType}\n\`\`\``,
+        documentation: sqlBlock(`(${v.declarationKind}) :${v.name} ${v.dataType}`),
         sortPrefix: '0',
         replaceStart: wordStart,
         replaceEnd: offset,
@@ -1007,7 +1006,7 @@ function getBlockSnippetCompletions(
       filterText: applyCase(s.trigger, keywordCase),
       kind: 'snippet',
       detail: BLOCK_SNIPPET_DETAIL[s.context],
-      documentation: `\`\`\`sql\n${previewBlockSnippet(body)}\n\`\`\`\n\n${s.note}`,
+      documentation: `${sqlBlock(previewBlockSnippet(body))}\n\n${s.note}`,
       sortPrefix: `1~${String(BLOCK_SNIPPETS.indexOf(s)).padStart(2, '0')}`,
     });
   }
@@ -1031,7 +1030,7 @@ function withCallTypes(markdown: string, text: string, nameEnd: number, options:
   const { schemaIndex: index, schemaIndexFile: file } = options;
   const source = index ? { index, ...(file !== undefined ? { file } : {}) } : undefined;
   const call = callTypesAt(text, nameEnd, { platforms: platformSet(options.targetPlatforms), ...(source ? { source } : {}), ...(builtIn ? { builtIn } : {}) });
-  return call === null ? markdown : `\`\`\`sql\n${call}\n\`\`\`\n\n${markdown}`;
+  return call === null ? markdown : `${sqlBlock(call)}\n\n${markdown}`;
 }
 
 /**
@@ -1130,7 +1129,7 @@ export function getSqlHover(
     const localVar = locals.find((v) => v.name.toUpperCase() === identUpper);
     if (!localVar) return null;
     return {
-      markdown: `\`\`\`sql\n(${localVar.declarationKind}) :${localVar.name} ${localVar.dataType}\n\`\`\``,
+      markdown: sqlBlock(`(${localVar.declarationKind}) :${localVar.name} ${localVar.dataType}`),
       start: colonPos,
       end,
     };

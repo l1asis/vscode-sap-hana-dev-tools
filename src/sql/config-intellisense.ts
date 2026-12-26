@@ -17,6 +17,7 @@ import {
   type ConfigStatement,
   type ConfigStringRole,
 } from './configuration';
+import { sqlBlock } from './card-text';
 import { type ConfigParameterEntry } from './config-parameters';
 
 export interface ConfigCompletion {
@@ -126,7 +127,7 @@ export function getConfigHover(
   const file = statement.file?.value;
   if (s.role === 'layer') {
     const doc = LAYER_DOCS[s.value.toUpperCase()];
-    return doc ? { markdown: `\`\`\`sql\n'${s.value}'\n\`\`\`\n\n_Configuration layer_\n\n${doc}`, ...range } : null;
+    return doc ? { markdown: `${sqlBlock(`'${s.value}'`)}\n\n_Configuration layer_\n\n${doc}`, ...range } : null;
   }
   if (s.role === 'file') {
     const n = parametersOf(s.value, target).length;

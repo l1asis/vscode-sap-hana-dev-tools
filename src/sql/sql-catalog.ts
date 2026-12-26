@@ -23569,10 +23569,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CLOUD"
     ],
     "signatures": [
-      "EDGE(<graph>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
-      "EDGE(<weightedpath>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
-      "EDGE(<graph>, <scalar_key_type[>, <scalar_key_type]>)",
-      "EDGE(<weightedpath>, <scalar_key_type[>, <scalar_key_type]>)",
+      "EDGE(<graph>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
+      "EDGE(<weightedpath>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
+      "EDGE(<graph>, <scalar_key_type>[, <scalar_key_type>])",
+      "EDGE(<weightedpath>, <scalar_key_type>[, <scalar_key_type>])",
       "EDGE(<graph>, <edge>)",
       "EDGE(<weightedpath>, <edge>)"
     ],
@@ -23589,11 +23589,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "EDGE_EXISTS(<graph>, <edge>)",
-      "EDGE_EXISTS(<graph>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
+      "EDGE_EXISTS(<graph>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
       "EDGE_EXISTS(<weightedpath>, <edge>)",
-      "EDGE_EXISTS(<weightedpath>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
-      "EDGE_EXISTS(<graph>, <scalar_key_type[>, <scalar_key_type]>)",
-      "EDGE_EXISTS(<weightedpath>, <scalar_key_type[>, <scalar_key_type]>)"
+      "EDGE_EXISTS(<weightedpath>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
+      "EDGE_EXISTS(<graph>, <scalar_key_type>[, <scalar_key_type>])",
+      "EDGE_EXISTS(<weightedpath>, <scalar_key_type>[, <scalar_key_type>])"
     ],
     "returnType": "BOOL",
     "description": "True when the edge, or an edge with the given key, belongs to the graph or weighted path."
@@ -30971,8 +30971,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CLOUD"
     ],
     "signatures": [
-      "<geometry>.ST_Difference(<geometry2>)",
-      "B.ST_Difference(A)."
+      "<geometry>.ST_Difference(<geometry2>)"
     ],
     "params": [
       {
@@ -33593,7 +33592,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "<geometry>.ST_WithinDistance(<geometry2>,<distance>[,<unit_name>])",
-      "<geometry>.ST_WithinDistance(<geometry2>, <distance>) evaluates to 1 if <d> <= <distance>."
+      "<geometry>.ST_WithinDistance(<geometry2>, <distance>)"
     ],
     "params": [
       {
@@ -36312,10 +36311,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CLOUD"
     ],
     "signatures": [
-      "VERTEX(<graph>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
-      "VERTEX(<weightedpath>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
-      "VERTEX(<graph>, <scalar_key_type[>, <scalar_key_type]>)",
-      "VERTEX(<weightedpath>, <scalar_key_type[>, <scalar_key_type]>)",
+      "VERTEX(<graph>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
+      "VERTEX(<weightedpath>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
+      "VERTEX(<graph>, <scalar_key_type>[, <scalar_key_type>])",
+      "VERTEX(<weightedpath>, <scalar_key_type>[, <scalar_key_type>])",
       "VERTEX(<graph>, <vertex>)",
       "VERTEX(<weightedpath>, <vertex>)"
     ],
@@ -36334,11 +36333,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "VERTEX_EXISTS(<graph>, <vertex>)",
-      "VERTEX_EXISTS(<graph>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
+      "VERTEX_EXISTS(<graph>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
       "VERTEX_EXISTS(<weightedpath>, <vertex>)",
-      "VERTEX_EXISTS(<weightedpath>, <nvarchar>, <scalar_key_type[>, <scalar_key_type]>)",
-      "VERTEX_EXISTS(<graph>, <scalar_key_type[>, <scalar_key_type]>)",
-      "VERTEX_EXISTS(<weightedpath>, <scalar_key_type[>, <scalar_key_type]>)"
+      "VERTEX_EXISTS(<weightedpath>, <nvarchar>, <scalar_key_type>[, <scalar_key_type>])",
+      "VERTEX_EXISTS(<graph>, <scalar_key_type>[, <scalar_key_type>])",
+      "VERTEX_EXISTS(<weightedpath>, <scalar_key_type>[, <scalar_key_type>])"
     ],
     "returnType": "BOOL",
     "description": "True when the vertex, or a vertex with the given key, belongs to the graph or weighted path."

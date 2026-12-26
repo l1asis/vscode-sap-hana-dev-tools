@@ -5,6 +5,7 @@
  *
  * Spec: `docs/specs/diagnostics/sql-intellisense.md` §8.8. Pure, no `vscode` import.
  */
+import { sqlBlock } from '../sql/card-text';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
   isInResolvedRoutine,
@@ -96,7 +97,7 @@ function signature(text: string, symbol: SqlScriptSymbol): string {
 
 /** The code block of the card, and where a `CALL` binds the table variable (§8.8). */
 function declarationLines(text: string, symbol: SqlScriptSymbol): string[] {
-  const lines = [`\`\`\`sql\n${signature(text, symbol)}\n\`\`\``];
+  const lines = [sqlBlock(signature(text, symbol))];
   if (symbol.kind === 'table-variable' && symbol.detail.boundByCall && symbol.detail.definition) {
     lines.push(`Bound by \`${part(text, symbol.detail.definition)}\` at line ${lineOf(text, symbol.detail.definition.start)}.`);
   }
