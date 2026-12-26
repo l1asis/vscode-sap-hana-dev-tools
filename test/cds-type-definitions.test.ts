@@ -367,7 +367,7 @@ test('completion, hover and definition: the nested columns, with the types as th
     ['"at.geo.lon"', 'Decimal(9, 6) · "app::crm.Customer"'],
   ]);
   const onColumn = sql.indexOf('"at.city"') + 3;
-  assert.match(getWorkspaceHover(sql, onColumn, index)?.markdown ?? '', /"at\.city" Label\n/);
+  assert.match(getWorkspaceHover(sql, onColumn, index)?.markdown ?? '', /"at\.city" Label  -- NVARCHAR\(40\)\n/);
   assert.match(getWorkspaceHover(sql, sql.indexOf('Customer"'), index)?.markdown ?? '', /"at\.zip" String\(5\),\n {2}"at\.city" Label NOT NULL,/);
   const [place] = findWorkspaceDefinitions(sql, onColumn, index);
   assert.equal(place.file, `${ROOT}/src/crm.hdbcds`);

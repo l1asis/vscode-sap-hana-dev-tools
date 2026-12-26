@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
 import { tokenize, has } from './helpers/tm';
-import { getSqlCompletions, getSqlHover, getSqlSignatureHelp, isInGraphBody } from '../src/sql/intellisense-core';
+import { getSqlCompletions, getSqlHover, getSqlSignatureHelp, isInGraphBody, returnDetails } from '../src/sql/intellisense-core';
 import { SQL_FUNCTIONS, SQL_GRAPH_BODY_FUNCTIONS, SQL_LIBRARY_MEMBERS } from '../src/sql/sql-catalog';
 
 interface FnJson {
@@ -171,7 +171,7 @@ test('hover: aggregate function shows signature, return mapping, category and pa
   const md = hoverAt('SELECT SUM(price) FROM t', 'SUM')!;
   assert.match(md, /SUM\(\[ALL \| DISTINCT\] <expression>\) -> numeric \(by input type\)/);
   assert.match(md, /_Aggregate function_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
-  assert.match(md, /\*\*Parameters\*\*[\s\S]*`<expression>`/);
+  assert.match(md, /\*\*Parameters\*\*\n\n- `<window_specification>`: OVER clause\.\n\n\*\*Returns/, 'no line for a parameter without a type and a text');
   assert.match(md, /\*\*Returns\*\* `numeric \(by input type\)`: By input type: TINYINT -> INTEGER/);
   assert.match(md, /DOUBLE -> DOUBLE\. The precision p' is the smallest of 18, 28 and 38 that holds p\.$/);
   assert.ok(!md.includes('SUM(...)'));
@@ -417,6 +417,45 @@ test('functions: no card loses a placeholder that VS Code takes for an HTML tag'
   collect(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/xsjs-api.json'), 'utf8')));
   assert.ok(xsjs.length > 100);
   assert.deepEqual(xsjs.filter((t) => bare(t).length), []);
+});
+
+test('catalog: a parameter text says what the argument is, and a result text repeats no list of types', () => {
+  const texts = catalog.functions.flatMap((f) => (f.params ?? []).map((p) => `${f.name}.${p.name}: ${p.description}`));
+  assert.ok(texts.length > 1000);
+  assert.deepEqual(texts.filter((t) => /: Specifies\b/.test(t)), []);
+  assert.deepEqual(catalog.functions.filter((f) => /by input type|->/i.test(f.returnDescription ?? '')).map((f) => f.name), []);
+  for (const f of catalog.functions) {
+    const named = (f.params ?? []).map((p) => `${p.keyword ?? ''} ${p.name}`);
+    assert.deepEqual(named.filter((n, i) => named.indexOf(n) !== i), [], `${f.name} has a parameter twice`);
+  }
+});
+
+test('hover: the type of a parameter comes from what it accepts, and a bare name has no line', () => {
+  const locate = hoverAt('SELECT LOCATE(a, b) FROM t', 'LOCATE')!;
+  assert.match(locate, /- `<needle>` _\(character\)_: String to search for\./);
+  assert.match(hoverAt('SELECT SUBSTRING(a, 1) FROM t', 'SUBSTRING')!, /- `<string>` _\(character, binary or lob\)_\n/);
+  assert.match(hoverAt('SELECT SIN(a) FROM t', 'SIN')!, /- `<number>` _\(numeric\)_\n/, 'a type without a text keeps its line');
+  assert.match(hoverAt('SELECT L2NORM(a) FROM t', 'L2NORM')!, /- `<vector>` _\(REAL_VECTOR or HALF_VECTOR\)_\n/, 'the type of the catalog comes first');
+  const bigint = hoverAt('SELECT TO_BIGINT(a) FROM t', 'TO_BIGINT')!;
+  assert.ok(!/\*\*Parameters|\(any\)/.test(bigint), bigint);
+  const cards = getSqlCompletions('SELECT ', 7).map((c) => c.documentation ?? '');
+  assert.deepEqual(cards.filter((c) => /^- `<?[^`]*>?`$/m.test(c)), []);
+  assert.deepEqual(cards.filter((c) => /\*\*Parameters\*\*\n\n(?!- )/.test(c)), []);
+  const code = 'SELECT LOCATE(';
+  assert.deepEqual(getSqlSignatureHelp(code, code.length)!.signatures[0].parameters.map((p) => p.documentation).slice(0, 2), ['(character) String to search in.', '(character) String to search for.']);
+});
+
+test('hover: a result type that is the same for every input type is shown once', () => {
+  const count = hoverAt('SELECT COUNT(a) FROM t', 'COUNT')!;
+  assert.ok(count.endsWith('**Returns** `BIGINT`'), count);
+  assert.match(count, /- `<expression>`: Rows where it is NULL are not counted\./);
+  const fn = { returnType: 'numeric (by input type)', returnDescription: 'Never NULL.' };
+  assert.deepEqual(returnDetails({ ...fn, returnTypes: { INTEGER: 'BIGINT', DOUBLE: 'BIGINT' } }), { type: 'BIGINT', text: 'Never NULL.' });
+  assert.deepEqual(returnDetails({ ...fn, returnTypes: { INTEGER: 'BIGINT', DOUBLE: 'DOUBLE' } }), {
+    type: 'numeric (by input type)',
+    text: 'By input type: INTEGER -> BIGINT, DOUBLE -> DOUBLE. Never NULL.',
+  });
+  assert.deepEqual(returnDetails(fn), { type: 'numeric (by input type)', text: 'Never NULL.' });
 });
 
 test('functions: SCORE and GROUP_SCORE describe their parameters in words', () => {

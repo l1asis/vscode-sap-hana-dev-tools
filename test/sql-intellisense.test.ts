@@ -296,6 +296,62 @@ test('Design-Time Config & Classic KV IntelliSense: .xsaccess, .hdiconfig, .hdbg
   assert.deepEqual(getArtifactCompletions('hdbview', 'query = "SELECT *', 'query = "SELECT *'.length), []);
 });
 
+/** The card at the `|` of `code`, without the fences. */
+const artifactCard = (language: string, code: string): string | null =>
+  getArtifactHover(language, code.replace('|', ''), code.indexOf('|'))?.markdown.replace(/```\w*\n?/g, '') ?? null;
+
+test('artifact hover: the place of a key decides which card it has', () => {
+  const role = (item: string): string => `{ "role": { "name": "r", "object_privileges": [{ ${item} }] } }`;
+  assert.match(artifactCard('hdbrole', role('"|name": "T"'))!, /Object name or synonym/);
+  assert.match(artifactCard('hdbrole', '{ "role": { "|name": "r" } }')!, /Run-time role name/);
+  assert.match(artifactCard('hdbrole', role('"name": "T", "privileges": ["INSERT", "|SELECT"]'))!, /^"SELECT"\n/);
+  assert.match(artifactCard('xsaccess', '{ "headers": { "|enabled": true } }')!, /custom headers/);
+  assert.match(artifactCard('xsaccess', '{ "cors": { "|enabled": true } }')!, /CORS/);
+  assert.match(artifactCard('hdbgrants', '{ "svc": { "object_owner": { "|roles": ["R"] } } }')!, /@deprecated/);
+  assert.doesNotMatch(artifactCard('hdbgrants', '{ "svc": { "object_owner": { "global_roles": [{ "|roles": ["R"] }] } } }')!, /@deprecated/);
+  assert.match(artifactCard('hdiconfig', '{ "|plugin_version": "2.0.30.0" }')!, /build plug-ins/);
+  assert.match(artifactCard('hdiconfig', '{ "file_suffixes": { "hdbtable": { "plugin_name": "x", "|plugin_version": "2.0.30.0" } } }')!, /this plug-in/);
+
+  const table = 'table.columns = [ // the { columns\n  { |name = "A }"; unique = true; }\n];\ntable.indexes = [\n  { name = "I"; order = DSC; indexType = CPBTREE; }\n];';
+  assert.match(artifactCard('hdbtable', table)!, /Name of the column/);
+  const index = (text: string, marked: string): string => artifactCard('hdbtable', table.replace('|', '').replace(text, marked))!;
+  assert.match(index('name = "I"', '|name = "I"'), /Name of the index/);
+  assert.match(index('DSC', '|DSC'), /^DSC\n\n\n?Descending/);
+  assert.match(index('CPBTREE', '|CPBTREE'), /^CPBTREE\n[^]*Compressed prefix/);
+  assert.match(index('unique', '|unique'), /Whether every row/);
+  assert.match(artifactCard('hdbtable', 'table.primaryKey = { |pkcolumns = ["A"]; indexType = B_TREE; };')!, /Columns of the primary key/);
+  assert.match(artifactCard('hdbtable', 'table.|SchemaName = "S";')!, /^table\.SchemaName: string/);
+  assert.match(artifactCard('hdbti', 'import = [{ |hdbtable = "a::T"; }];')!, /`\.hdbtable` file/);
+
+  // no card: a value that is spelled like a key, a key of another place, a value of another key, text and comments
+  for (const [language, code] of [
+    ['hdbrole', '{ "role": { "name": "|roles" } }'],
+    ['hdbrole', '{ "role": { "name": "|SELECT" } }'],
+    ['xsaccess', '{ "|allowOrigin": ["*"] }'],
+    ['hdiconfig', '{ "|plugin_name": "com.sap.hana.di.table" }'],
+    ['hdbtable', 'table.columns = [{ |indexColumns = ["A"]; }];'],
+    ['hdbtable', 'table.temporary = |ROWSTORE;'],
+    ['hdbtable', 'table.description = "|name";'],
+    ['hdbtable', '// |table.columns'],
+    ['xshttpdest', 'host = |http;'],
+  ]) assert.equal(artifactCard(language, code), null, code);
+});
+
+test('artifact hover: a sqlType shows what the type holds, with the limits of XS Classic', () => {
+  const type = (name: string): string | null => artifactCard('hdbtable', `table.columns = [{ name = "A"; sqlType = |${name}; }];`);
+  assert.match(type('NVARCHAR')!, /^NVARCHAR\n[^]*Unicode string[^]*\*\*Length:\*\* `1` to `5000`/);
+  assert.match(type('INTEGER')!, /32-bit signed integer[^]*\*\*Range:\*\*/);
+  assert.ok(type('SMALLDECIMAL'), 'also a type that completion does not offer');
+  assert.equal(type('REAL_VECTOR'), null, 'no type of XS Classic');
+  assert.equal(type('SELECT'), null);
+  const code = 'table.columns = [{ sqlType = ';
+  const items = getArtifactCompletions('hdbtable', code, code.length);
+  assert.match(items.find((i) => i.label === 'INTEGER')!.documentation!, /32-bit signed integer/);
+  assert.ok(items.every((i) => i.documentation && !/column SQL type/.test(i.documentation)));
+  const top = getArtifactCompletions('hdbtable', 'table.', 6).map((i) => i.label);
+  assert.ok(top.includes('table.description') && top.includes('table.public') && !top.includes('table.SchemaName'));
+});
+
 test('package.json snippets: all snippet files exist, parse as JSON, and contain valid scoped templates', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const snippetRefs = pkg.contributes?.snippets as Array<{ path: string }>;
