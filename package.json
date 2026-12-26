@@ -3519,7 +3519,8 @@
     "build:ts-plugin": "node scripts/build-ts-plugin.js",
     "build:dom-globals": "node scripts/build-dom-globals.js",
     "build:icons": "node scripts/build-icons.js",
-    "build:snippets": "npm run compile && node scripts/build-snippets.js"
+    "build:snippets": "npm run compile && node scripts/build-snippets.js",
+    "build:settings-guide": "node scripts/build-settings-guide.js"
   },
   "keywords": [
     "SAP HANA",
