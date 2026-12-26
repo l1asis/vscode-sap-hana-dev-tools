@@ -2,13 +2,13 @@
 
 The goal is a complete, modern replacement for SAP HANA Studio (Eclipse) inside VS Code, for **XS Classic** as well as **XS Advanced / HDI** and **SAP HANA Cloud**.
 
-This page shows what comes next. The [user guide](https://l1asis.github.io/vscode-sap-hana-dev-tools/) explains what the extension does today, the [changelog](./CHANGELOG.md) lists what each release brought, and the [open issues](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) hold the details of the plans.
+This page shows what comes next. The [user guide](https://l1asis.github.io/vscode-sap-hana-dev-tools/) explains what the extension does today and [every setting](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings), the [changelog](./CHANGELOG.md) lists what each release brought, and the [open issues](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) hold the details of the plans.
 
 ## Plans
 
 ### Documentation (in progress)
 
-* **User guide:** a getting started page, every setting and rule explained, troubleshooting, and the migration of an example project from XS Classic to HDI.
+* **User guide:** a getting started page, every rule explained, troubleshooting, and the migration of an example project from XS Classic to HDI.
 * **Tutorial:** learn SQLScript and SAP HANA in chapters with exercises and solutions. It starts once the extension can run SQL.
 
 ### Phase 4: Live Connection to SAP HANA (next)

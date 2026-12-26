@@ -54,6 +54,12 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | :--- | :--- |
 | [Migration between XS Classic and HDI](migration.md) | Conversions in both directions and hints for code that HDI or SAP HANA Cloud rejects |
 
+## Look up a setting
+
+| Page | What it covers |
+| :--- | :--- |
+| [Settings](settings.md) | Every setting with its values and examples, and how to share settings in a team |
+
 ## Words used in this guide
 
 - **XS Classic**, **XS Advanced**, **HDI** and **SAP HANA Cloud** are the platforms that the extension knows. XS Advanced deploys its database modules through HDI, so what the guide says about HDI holds for both.
