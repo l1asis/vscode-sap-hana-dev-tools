@@ -348,6 +348,9 @@ The table lists the rules with VS Code's TypeScript service off or unavailable (
 | [`injection.xsjs`](xsjs/injection.xsjs) | `HANA-SEC-011` | warning | `Migrate $.db.getConnection() to $.hdb.getConnection()` |
 | [`injection.xsjs`](xsjs/injection.xsjs) | `HANA-SEC-012` | warning | — |
 | [`module-syntax.xsjslib`](xsjs/module-syntax.xsjslib) | `HANA-SYN-035` | error | — |
+| [`row-by-row.xsjs`](xsjs/row-by-row.xsjs) | `HANA-PERF-201` | information | — |
+| [`row-by-row.xsjs`](xsjs/row-by-row.xsjs) | `HANA-PERF-202` | warning | — |
+| [`row-by-row.xsjs`](xsjs/row-by-row.xsjs) | `HANA-PERF-203` | information | — |
 | [`syntax-errors.xsjs`](xsjs/syntax-errors.xsjs) | `HANA-SYN-031` | error | — |
 | [`syntax-errors.xsjs`](xsjs/syntax-errors.xsjs) | `HANA-SYN-032` | error | `Replace 'FUNC' with 'function'` |
 | [`syntax-errors.xsjs`](xsjs/syntax-errors.xsjs) | `HANA-SYN-033` | error | `Insert ','` |
