@@ -111,7 +111,7 @@ npm run perf -- fuzz
 * The README says what the extension does, and `docs/guide/` how it behaves in detail. A change that users notice updates the guide in the same pull request.
 * The README changes only for a new capability that a user would look for, or when its text becomes wrong. The roadmap changes only when a plan is added, dropped or shipped.
 * Change the sentence that covers the topic instead of adding one after it.
-* `npm test` fails when the README or the roadmap gets too long (`test/document-length.test.ts`). Move details to the guide instead of raising the limit.
+* `npm test` fails when the README or the roadmap gets too long (`test/document-length.test.ts`). Move details to the guide first. If a new capability or plan still doesn't fit, propose a higher limit for the file in your pull request and say why.
 
 ## User Guide Website
 
