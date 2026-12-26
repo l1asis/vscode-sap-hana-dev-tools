@@ -59,7 +59,37 @@ test('the link of a document that has changed does nothing', async () => {
   assert.match((await card(doc, 'SELECT')).value, LINK);
 });
 
+test('keywords of CDS, OData services and Classic roles, and keys of JSON artifacts, have a card', async () => {
+  const hoverAt = async (language: string, content: string, word: string): Promise<string[]> => {
+    const doc = await vscode.workspace.openTextDocument({ language, content });
+    const hovers = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', doc.uri, doc.positionAt(content.indexOf(word)));
+    return hovers.flatMap((h) => (h.contents as vscode.MarkdownString[]).map((c) => c.value));
+  };
+  const cases: [string, string, string, RegExp][] = [
+    ['hdbcds', 'entity E { key id : String(10); };', 'key', /^`{3}hana-artifact-syntax\n/],
+    ['hdbdd', 'entity E { key id : String(10); };', 'String', /SQL type: `NVARCHAR\(10\)`/],
+    ['xsodata', 'service { "S"."T" as "T" key generate local "ID"; }', 'generate', /^`{3}hana-artifact-syntax\n/],
+    ['hdbrole', 'role a::R { catalog schema "S": SELECT; }', 'catalog', /^`{3}hana-artifact-syntax\n/],
+    ['xsjob', '{ "action": "a:b.xsjs::c", "schedules": [{ "xscron": "* * * * * 0 0" }] }', 'xscron', /xscron/],
+  ];
+  for (const [language, content, word, expected] of cases) {
+    await eventually(async () => {
+      const cards = await hoverAt(language, content, word);
+      assert.equal(cards.filter((c) => expected.test(c)).length, 1, `${language}: ${JSON.stringify(cards)}`);
+    });
+  }
+  // a name has the card of the column alone
+  await eventually(async () => {
+    const cards = await hoverAt('hdbcds', 'entity E { key order : Integer; };', 'order');
+    assert.equal(cards.length, 1, JSON.stringify(cards));
+    assert.match(cards[0], /_Column of E_/);
+  });
+  const job = await vscode.workspace.openTextDocument({ language: 'xsjob', content: '{ "" }' });
+  const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', job.uri, new vscode.Position(0, 3));
+  assert.ok(list.items.some((i) => (typeof i.label === 'string' ? i.label : i.label.label) === 'schedules'));
+});
+
 test('the languages of the code blocks are registered', async () => {
   const languages = await vscode.languages.getLanguages();
-  for (const language of ['hanasql', 'hanasql-syntax']) assert.ok(languages.includes(language), language);
+  for (const language of ['hanasql', 'hanasql-syntax', 'hana-artifact-syntax']) assert.ok(languages.includes(language), language);
 });

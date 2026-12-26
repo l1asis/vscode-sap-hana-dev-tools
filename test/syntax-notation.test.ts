@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { keywordForms } from '../src/sql/keyword-forms';
-import { sqlBlock, syntaxBlock } from '../src/sql/card-text';
+import { artifactSyntaxBlock, sqlBlock, syntaxBlock } from '../src/sql/card-text';
 import { SQL_CURSOR_ATTRIBUTES, SQL_FUNCTIONS, SQL_GRAPH_BODY_FUNCTIONS, SQL_KEYWORD_ENTRIES, SQL_LIBRARY_MEMBERS, SQL_SYSTEM_VARIABLES } from '../src/sql/sql-catalog';
 import { REPO_ROOT } from './helpers/samples';
 import { tokenize } from './helpers/tm';
@@ -37,7 +37,7 @@ test('cards: VS Code finds the languages of the code blocks by an alias, and the
   const { contributes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
     contributes: { languages: { id: string; aliases?: string[] }[]; grammars: { language?: string; scopeName: string; path: string }[] };
   };
-  for (const [block, scope] of [[sqlBlock('SELECT 1'), 'source.hanasql'], [syntaxBlock(['SELECT 1']), 'source.hanasql-syntax']]) {
+  for (const [block, scope] of [[sqlBlock('SELECT 1'), 'source.hanasql'], [syntaxBlock(['SELECT 1']), 'source.hanasql-syntax'], [artifactSyntaxBlock(['SELECT 1']), 'source.hana-artifact-syntax']]) {
     const language = /^`{3}(\S+)\nSELECT 1\n`{3}$/.exec(block)![1];
     assert.ok(contributes.languages.some((l) => l.id === language && l.aliases?.includes(language)), language);
     const grammar = contributes.grammars.find((g) => g.language === language);
