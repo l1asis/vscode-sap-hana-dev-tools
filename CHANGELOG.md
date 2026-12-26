@@ -2,6 +2,68 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.45.0] - 2026-12-26
+
+Correct code gets far fewer false errors and warnings: valid clauses that were reported as syntax errors are now accepted, and many lint and performance rules leave alone code that they were wrong about. Hover cards say more: the types of a function call, the comments of tables and columns, the block that an `END` closes. New checks find data types that SAP HANA does not have, `NULL` for required columns, unfinished joins, and queries and loops that run slower than they need to. Files that have not changed can therefore get new errors and warnings.
+
+### Added
+
+- **Unknown Data Types (`HANA-SYN-046`):** an error for a data type that SAP HANA does not have, such as `MONEY` or `UUID` in a table definition or a `CAST`. For types with one clear counterpart, such as `INT8`, a QuickFix writes it. In a script for the data lake Relational Engine, which has some of these types, turn the rule off with `-- hanasql-analyze-disable-file HANA-SYN-046`.
+- **`NULL` for Required Columns (`HANA-LINT-427`):** a warning for a literal `NULL` that `INSERT`, `UPSERT`, `REPLACE` or `UPDATE` writes to a `NOT NULL` column or a column of the primary key.
+- **Slow Joins and Conversions:** new hints and information messages for queries, part of `hanasql.analyze.performance`:
+  - **`HANA-PERF-024`:** a string column that is compared with a number, a date or a time, so that SAP HANA converts it for every row.
+  - **`HANA-PERF-025`, `026`:** an outer join over a subquery with constants or calculated values, and an outer join that closes a cycle of join conditions.
+  - **`HANA-PERF-027`:** tables that only a range or inequality comparison relates.
+  - **`HANA-PERF-028`:** a `DISTINCT` without effect in the subquery of `EXISTS` or `IN`, with a QuickFix that removes it.
+- **Row-by-Row SQLScript (`HANA-PERF-029`, `030`):** information about a row of a table variable that is written cell by cell, with a QuickFix that writes it in one step, and about a query that reads a table on every iteration of a loop.
+- **Row-by-Row XSJS (`HANA-PERF-201` – `203`):** findings for loops that prepare the same statement again, change one row at a time or run a query on every iteration. The message for changes names the batch form of the API that the code uses.
+- **Types of a Function Call on Hover:** the card of a function starts with the types of the call under the cursor, such as `ADD_DAYS(ORDER_DATE DATE, 5) -> DATE` or `SUM(AMOUNT DECIMAL(15, 2)) -> DECIMAL(18, 2)`. Types that the files do not tell are left out.
+- **Comments of Tables and Columns on Hover:** cards show the comment of a table, view or column. It comes from `COMMENT` and `COMMENT ON`, descriptions in XS Classic files and modeled views, and `@Comment` or `@EndUserText.label` in CDS.
+- **Your Own Functions in Expressions:** hover and Go to Definition work on a call such as `NET_PRICE(AMOUNT)` in a query. Before, the name needed a `::`.
+- **Blocks on Hover:** on `END`, `ELSE`, `THEN` and `WHEN`, the card names the block that the word belongs to and its line, such as `IF :lv_count > 0`, line 12.
+
+### Changed
+
+- **Hover Cards:**
+  - **Keywords:** a word with several uses shows the one at the cursor. `ON` in a `GRANT` no longer shows the syntax of a join.
+  - **Functions:** the parameters say which types they accept.
+  - **Columns with a CDS type:** the card adds the SQL type, as in `UnitT,  -- NVARCHAR(3)`.
+  - **Artifact files:** the place of a key decides which text it shows, and more keys and values have a card.
+  - **XSJS:** more variables have a type, such as the result of `$.request.parameters.get('id')` and every name in `var a = 1, b = 2;`.
+- **`UPDATE` and `MERGE INTO`:** the values that they write are checked like those of `INSERT`: literals that do not fit the column (`HANA-LINT-408`, `409`), and types and numbers of values that do not match (`HANA-LINT-412`). A column that one `SET` sets twice is a warning. An aggregate function in the `SET` of an `UPDATE` is an error (`HANA-LINT-420`).
+- **More Syntax Errors Found:**
+  - **Joins:** a missing table, `JOIN` or part of a cardinality, as in `a LEFT OUTER MANY TO`, and a missing condition before a cardinality.
+  - **`MERGE INTO`:** mistakes in the source, the `ON` condition and the branches. Before, the check stopped at `USING`.
+  - **Missing `;`:** before `BREAK`, `CONTINUE`, a nested `BEGIN` or a library call such as `lib:print_line('x')`.
+  - **Cursors:** a misspelled `SELECT`, and mistakes in a query after `WITH HOLD` or `WITHOUT HOLD`.
+- **Cursors Without a Query (`HANA-LINT-425`):** the rule also reports a cursor for another statement, such as `FOR DELETE FROM orders`, or for a name alone.
+- **Fewer False and Repeated Findings:** the most visible changes are:
+  - **`SELECT *` (`HANA-PERF-004`):** table variables, subqueries and `WITH` queries are no longer reported, since their columns are already listed.
+  - **Missing `:` (`HANA-LINT-008`):** a column of a known table is no longer reported, except when it is compared with itself, as in `status = status`.
+  - **`SELECT ... INTO` (`HANA-LINT-003`):** aggregates inside an expression, as in `IFNULL(MAX(id), 0) + 1`, and `CONTINUE` handlers are accepted.
+  - **Exception handlers (`HANA-LINT-001`):** handlers for certain errors are no longer reported. A handler that returns the error to the caller is only information.
+  - **Cursor loops (`HANA-PERF-003`):** one finding for each loop, and none for a cursor without a loop.
+  - **Analytic privileges (`HANA-LINT-106`):** a calculation view that sets them to `NONE` gets only information.
+  - **Conversions in filters (`HANA-PERF-013`):** LOB columns are no longer reported, because they have to be converted.
+  - **Joins and filters (`HANA-PERF-011`, `012`):** a subquery no longer counts as part of the comparison around it.
+
+### Fixed
+
+- **False Syntax Errors:** valid code that was reported as an error, among others:
+  - **Queries:** `CASE JOIN`, `ORDER BY` after a `UNION` that ends with a query in parentheses, `FOR UPDATE` after a `CASE`, and numbers such as `1.`.
+  - **Names:** tables, columns and aliases called `offset`, `window`, `one`, `many` or `exact`.
+  - **SQLScript:** labeled loops and blocks, a loop or `IF` right after `SEQUENTIAL EXECUTION`, `MAP_REDUCE` as a statement, and code after a `SIGNAL` that a `CONTINUE` handler catches.
+  - **Administration and DDL:** `EXPORT` with a `WHERE` clause, the options of `RECOVER DATABASE`, `WITH ANNOTATIONS`, and table constraints with a quoted name.
+  - **Other files:** CDS elements named `type` or `entity`, `\'` in the query of a classic `.hdbview`, and `++i` and jump labels in XSJS.
+- **`HANA_CLOUD` Macro:** code with `##ifdef HANA_CLOUD` is checked once for each platform instead of being reported as an error. Format Document keeps the lines of the macro. Before, it joined them with the code around them.
+- **Format Document:**
+  - **Classic `.hdbview` files:** `\'` in a query became `\\'`, which broke the query. It is now written as `'`.
+  - **Joins:** a cardinality stays on the line of its `JOIN`, and `CASE JOIN` has a layout of its own.
+  - **Labels:** `l: LOOP` and `l: BEGIN` stay on one line, with their body indented below.
+  - **Spaces:** `lib:"f"(1)` and the hint placeholder `$$?$$` no longer get spaces inside.
+- **Holes in Hover Cards:** placeholders such as `<json_path>` were missing from the descriptions of many functions, and from completion and signature help.
+- **Colors of Names:** a role, user group, provider or table named like a keyword, as in `GRANT type TO report_user`, has the color of a name in administration and DDL statements.
+
 ## [0.44.0] - 2026-12-25
 
 More mistakes that SAP HANA reports only when an object is created or a procedure runs now show up in the editor: objects that two files define, tables and names over a limit, and cursors that are misspelled, not open or read into the wrong number of variables. Files that have not changed can therefore get new errors and warnings. A hint for `UPDATE` and `DELETE` without `WHERE` can be turned on. The extension also keeps up when whole folders are created, moved or deleted, as by `git checkout`.
