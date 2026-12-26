@@ -3,7 +3,8 @@
  *
  * - every relative link leads to an existing file, and to a heading of it when it has an anchor;
  * - every setting, command and rule ID that they name exists;
- * - the guide has every setting that the README names, and its index links every page.
+ * - the guide has every setting that the README names, and its index links every page;
+ * - the number of built-in functions that they and the roadmap give is the number of names in the catalog.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -144,6 +145,15 @@ test('guide: every setting that the README and the guide name exists', () => {
 test('guide: every setting that the README names is in the guide', () => {
   const guide = new Set(guidePages().flatMap((f) => settingsIn(read(f))));
   assert.deepEqual(settingsIn(read(README)).filter((s) => SETTINGS.includes(s) && !guide.has(s)), []);
+});
+
+test('guide: the number of built-in functions is that of the catalog', () => {
+  const catalog = JSON.parse(read(path.join(REPO_ROOT, 'docs', 'specs', 'catalogs', 'builtin-functions.json'))) as { functions: { name: string }[] };
+  const names = new Set(catalog.functions.map((f) => f.name)).size;
+  const given = [...documents(), path.join(REPO_ROOT, 'ROADMAP.md')].flatMap((f) =>
+    [...read(f).matchAll(/(\d+) built-in (?:SQL )?functions/g)].map((m) => ({ file: shown(f), number: Number(m[1]) })));
+  assert.deepEqual([...new Set(given.map((g) => g.file))], ['README.md', 'docs/guide/intellisense.md', 'ROADMAP.md']);
+  assert.deepEqual(given.filter((g) => g.number !== names), [], `the catalog has ${names} names`);
 });
 
 test('guide: every command that the README and the guide name exists', () => {
