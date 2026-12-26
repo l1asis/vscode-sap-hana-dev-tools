@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vitepress';
-import { DOCS, REPO_ROOT, REPO_URL, REWRITES, SECTIONS, deadLinks, githubSlug, grammars, guideGroups, siteLinks } from './guide.mjs';
+import { DOCS, REPO_ROOT, REPO_URL, REWRITES, SECTIONS, deadLinks, githubSlug, grammars, guideGroups, imageSizes, siteLinks } from './guide.mjs';
 
 const BASE = '/vscode-sap-hana-dev-tools/';
-const DESCRIPTION = 'User guide of Developer Tools for SAP HANA, an extension for Visual Studio Code.';
+const DESCRIPTION = 'A free, open-source extension for Visual Studio Code: highlighting, formatting, error checking, completion, diagrams and migration help for SAP HANA files.';
 
 const git = (...args) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
 /** What the site describes: the release whose tag is checked out, otherwise a commit. */
@@ -45,7 +45,10 @@ export default defineConfig({
     anchor: { slugify: githubSlug },
     // JavaScript and R are embedded in the grammars of XSJS and SQL.
     languages: ['javascript', 'r', ...grammars()],
-    config: (md) => siteLinks(md, ref),
+    config: (md) => {
+      siteLinks(md, ref);
+      imageSizes(md);
+    },
   },
 
   transformPageData: (page) => ({ description: descriptions.get(page.filePath) ?? DESCRIPTION }),
@@ -78,9 +81,9 @@ export default defineConfig({
     },
     outline: [2, 3],
     // Text links, since the project uses no logos of other owners.
-    nav: [version, { text: 'GitHub', link: REPO_URL }],
+    nav: [{ text: 'Install', link: '/#install' }, version, { text: 'GitHub', link: REPO_URL }],
     sidebar: [
-      { text: 'User Guide', link: '/' },
+      { text: 'Introduction', link: '/' },
       ...groups.map(({ text, pages }) => ({ text, items: pages.map((p) => ({ text: p.text, link: `/${p.file.replace(/\.md$/, '')}` })) })),
     ],
     editLink: { pattern: `${REPO_URL}/edit/main/docs/:path`, text: 'Suggest a change to this page' },

@@ -49,6 +49,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 | Trino | Trino Software Foundation |
 | Jasmine | the Jasmine project |
 | codbex | codbex |
+| VSCodium | the VSCodium project |
 | Mermaid | the Mermaid project |
 | VitePress | the VitePress project |
 

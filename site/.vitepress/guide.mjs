@@ -59,6 +59,23 @@ export const siteLinks = (md, ref) => {
   });
 };
 
+/**
+ * markdown-it plugin: gives every GIF its width and height, so that the page keeps its place while it loads.
+ * Without them, a link to a heading below the image ends at the wrong place.
+ */
+export const imageSizes = (md) => {
+  md.core.ruler.push('image-sizes', (state) => {
+    const file = state.env.realPath ?? state.env.path;
+    for (const token of state.tokens.flatMap((t) => t.children ?? [])) {
+      const src = token.type === 'image' ? token.attrGet('src') : '';
+      if (!/^(?![a-z][a-z0-9+.-]*:|\/).+\.gif$/i.test(src)) continue;
+      const header = fs.readFileSync(path.resolve(path.dirname(file), decodeURIComponent(src)));
+      token.attrSet('width', String(header.readUInt16LE(6)));
+      token.attrSet('height', String(header.readUInt16LE(8)));
+    }
+  });
+};
+
 /** The grammars of the extension for Shiki, under the names of their languages. `hanasql` also colors `sql`. */
 export const grammars = () => {
   const languages = new Map();
