@@ -190,10 +190,17 @@ test('catalog: the validator accepts the shipped catalog and rejects inconsisten
   assert.match(forms((f) => (f[1].description = '')), /word 'MIME': forms\[1\]: description must be a non-empty string/);
   assert.match(forms((f) => (f[1].description = 'The <type>')), /word 'MIME': forms\[1\]: a <name> in a text needs a code span/);
   assert.match(forms((f) => (f[0].when = [])), /word 'MIME': forms\[0\]: when must be a non-empty array of patterns/);
-  assert.match(forms((f) => (f[0].when = ['TYPE COLUMN'])), /'TYPE COLUMN' must name the word once/);
+  assert.match(forms((f) => (f[0].when = ['TYPE COLUMN'])), /'TYPE COLUMN' must name the word/);
   assert.match(forms((f) => (f[0].when = ['MIME <column>'])), /'<column>' is no pattern element/);
   assert.match(forms((f) => (f[0].when = ['MIME ^ TYPE'])), /'\^' comes first/);
+  assert.match(forms((f) => (f[0].region = 'r-body')), /word 'MIME': forms\[0\]: unknown region 'r-body'/);
   assert.match(forms((f) => (f[0].place = 'x')), /word 'MIME': forms\[0\]: unknown key 'place'/);
+  // the places of a word with one use
+  assert.match(broken((r) => (loose(r, 'RECLAIM').when = ['SYSTEM RECLAIM'])), /word 'RECLAIM': 'when' goes with 'syntax'/);
+  assert.match(broken((r) => (loose(r, 'KERNEL').when = [])), /word 'KERNEL': when must be a non-empty array of patterns/);
+  assert.match(broken((r) => (loose(r, 'KERNEL').when = ['START STOP'])), /word 'KERNEL': 'START STOP' must name the word/);
+  assert.match(broken((r) => (loose(r, 'KERNEL').when = ['KERNEL >= <number>'])), /'>=' is no pattern element/);
+  assert.equal(broken((r) => (loose(r, 'KERNEL').when = ['<number> <= KERNEL => <name>', '!KERNEL ='])), '(accepted)');
 });
 
 test('catalog: every hint has a description, a category and a source', () => {

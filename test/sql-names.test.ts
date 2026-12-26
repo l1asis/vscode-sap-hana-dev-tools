@@ -163,6 +163,14 @@ test('sql names: column lists of JSON_TABLE, ROW, periods, masks and macros', ()
     'a:column', 'type:column', 'key:column', 'date:column',
   ]);
   assert.deepEqual(names('DECLARE r ROW (key INT, date DATE)'), ['key:column', 'date:column']);
+  assert.deepEqual(names('CREATE PROCEDURE p () DEFAULT SCHEMA test AS BEGIN END').slice(-1), ['test:object']);
+  assert.deepEqual(names('DO BEGIN #[NO_INLINE] SELECT 1 FROM t; END').filter((x) => x.startsWith('NO_INLINE')), []);
+  // a variable named like a kind of object: its type is no name
+  assert.deepEqual(names('DECLARE user VARCHAR(20)').filter((x) => x.startsWith('VARCHAR')), []);
+  assert.deepEqual(names('DECLARE type DATE').filter((x) => x.startsWith('DATE')), []);
+  // a keyword stands before each path of an adjacency index, but not before the columns of another index
+  for (const create of ['CREATE ', '']) assert.deepEqual(names(`${create}ADJACENCY INDEX i ON c (ID "id", SOURCE "a", TARGET "b", TYPE "t")`).filter((x) => /^(?:ID|SOURCE|TARGET|TYPE):/.test(x)), []);
+  assert.deepEqual(names('CREATE INDEX i ON c (source, type)').filter((x) => x.endsWith(':column')), ['source:column', 'type:column']);
   assert.deepEqual(names('CREATE TABLE t (PERIOD FOR SYSTEM_TIME (date, time))'), ['t:definition', 'date:column', 'time:column']);
   assert.deepEqual(names("ALTER VIEW v ADD MASK (key USING '*')").slice(-1), ['key:column']);
   assert.deepEqual(names('CREATE VIEW v AS SELECT a FROM t WITH EXPRESSION MACROS (SUM(type) AS key)').slice(-2), ['type:column', 'key:alias']);
