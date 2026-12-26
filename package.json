@@ -2921,7 +2921,7 @@
         "hanasql.analyze.performance": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable SQLScript performance and error-handling checks (`CE_*` operators, cursors, `SELECT *`, `DECLARE EXIT HANDLER`)."
+          "markdownDescription": "Enable performance and error-handling checks for SQLScript (`CE_*` operators, cursors, `SELECT *`, `DECLARE EXIT HANDLER`) and XSJS (statements prepared or run for every row)."
         },
         "hanasql.analyze.migration": {
           "type": "boolean",
