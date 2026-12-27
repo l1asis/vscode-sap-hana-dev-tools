@@ -1130,7 +1130,7 @@ Reads the tables, views, procedures and other [objects of your files](intellisen
 
 **Type:** string · **Default:** `""`
 
-The folder where the packages of the XS Classic repository start, relative to the workspace folder. Completion, hover and [new artifacts](new-artifacts.md#namespace) use it for the package of a file that doesn't name its own.
+The folder where the packages of the XS Classic repository start, relative to the workspace folder. Completion, hover and [new artifacts](new-artifacts.md#namespace) use it for the package of a file that doesn't name its own. The commands for the [XS Classic repository](xs-classic-repository.md) find the package of every file with it.
 
 | Value | Package of `src/demo/sales/ORDERS.hdbtable` |
 | :--- | :--- |
@@ -1284,7 +1284,7 @@ The databases, without their passwords. **SAP HANA: Add Connection…** and **SA
 | `schema` | The schema for names without one |
 | `tls` | `enabled` and `validateCertificate`, both `true` by default, `caFile` and `certificateHost`. See [Encryption](connections.md#encryption) |
 | `proxy` | `type` (`"http"` or `"socks5"`), `host`, `port` and `user` |
-| `xsClassic` | `url` and `user`, both optional. `{}` takes the defaults. See [XS Classic](connections.md#xs-classic) |
+| `xsClassic` | `url`, `user` and `activateOnSave`, all optional. `{}` takes the defaults. See [XS Classic](connections.md#xs-classic) and [Activate on save](xs-classic-repository.md#activate-on-save) |
 
 An entry with a mistake is not used. The lists of the commands show it with the reason.
 

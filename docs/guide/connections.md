@@ -1,6 +1,6 @@
 # Connections to SAP HANA
 
-Save the SAP HANA databases that you work with, test them, and select one for each file. The live features of the coming releases use the selected connection.
+Save the SAP HANA databases that you work with, test them, and select one for each file. The commands for the [XS Classic repository](xs-classic-repository.md) use the selected connection, and so will the live features of the coming releases.
 
 Everything else works without a connection, as before: highlighting, formatting, checks, completion, diagrams and migration only read your files.
 
@@ -55,12 +55,13 @@ Under **Proxy**, choose an HTTP or SOCKS5 proxy, with a user if it asks for a lo
 
 ## XS Classic
 
-A connection can also lead to the XS Classic repository of the system. Choose **XS Classic** in the list of the connection, and then the address. **Test Connection** then tries both logins. The coming features for XS Classic files use it.
+A connection can also lead to the XS Classic repository of the system. Choose **XS Classic** in the list of the connection, and then the address. **Test Connection** then tries both logins. The guide to the [XS Classic repository](xs-classic-repository.md) explains what you can do with it.
 
 - **Address:** the default is `https://<host>:43<instance>`, such as `https://hana-dev.example.com:4300`. A tenant database usually has a host name of its own for XS Classic. The host name of the system leads to the system database, where the login fails. Ask an administrator for the address of your tenant.
 - **User:** the user and the password of the connection, or another user under **User for XS Classic**.
 - **Encryption:** HTTPS, with the same certificate options as the database. An address with `http://` is possible after a confirmation, and the status bar then shows an open lock.
 - **Proxy:** the proxy settings of VS Code, not the ones of the connection.
+- **Activate on save:** off by default. See [Activate on save](xs-classic-repository.md#activate-on-save).
 
 The system needs the SAP HANA REST API, which comes with SAP HANA Platform as the delivery unit `HANA_DT_BASE`. To read and change packages, your user also needs privileges for them, such as `REPO.READ`. The test doesn't check these.
 
@@ -88,7 +89,7 @@ VS Code turns the extension off in Restricted Mode. No connection is opened in a
 
 ## What the database sees
 
-The extension opens a session only when you test a connection, and closes it at once. A session of XS Classic ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
+The extension opens a session of the database only when you test a connection, and closes it at once. For XS Classic, the first command logs in, and the next ones use the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
 
 ## Limits
 

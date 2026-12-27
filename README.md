@@ -132,6 +132,12 @@ More in the guide: [Migration between XS Classic and HDI](https://l1asis.github.
 
 More in the guide: [New artifacts and snippets](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/new-artifacts)
 
+## Activating XS Classic Files
+
+Save a [connection to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections), then right-click a file or folder and open **SAP HANA Repository** to check, activate, save or delete it in the XS Classic repository. The errors of the system appear on their lines. A newer version of a colleague is never overwritten without asking, and a productive system asks before every change.
+
+More in the guide: [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository)
+
 ## Supported File Types
 
 The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud.
@@ -194,7 +200,7 @@ Renamed or HDI-unsupported XS Classic suffixes (`.searchruleset`, `.hdbtablefunc
 
 ## Roadmap & Feedback
 
-You can already save and test [connections to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections). Coming next: activate XS Classic files and deploy to HDI from the editor, browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
+Coming next: download packages of the XS Classic repository, deploy to HDI from the editor, browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 
