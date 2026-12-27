@@ -8,7 +8,7 @@
 import { type CaseMode } from '../formatter/options';
 import { type Token } from '../formatter/tokenizer';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import { sqlScriptSymbolsAt } from '../analyzer/sqlscript-symbols';
+import { isInResolvedRoutine, sqlScriptSymbolBefore, sqlScriptSymbolsAt } from '../analyzer/sqlscript-symbols';
 import { endsBlockModifier, isLabelAt } from '../analyzer/sql-statements';
 import { COMPOUND_BOUNDARY_PREV_WORDS, END_SUFFIXES } from '../analyzer/keyword-sets';
 
@@ -241,8 +241,12 @@ const BLOCK_FRAMES: ReadonlySet<FrameKind> = new Set<FrameKind>(['begin', 'if', 
 export function blockSnippetBody(snippet: BlockSnippet, pos: BlockSnippetPosition, text: string, wordStart: number, wordEnd: number): string {
   const { declares } = snippet;
   if (!declares) return snippet.body;
-  const visible = sqlScriptSymbolsAt(text, wordStart, wordEnd)?.symbols ?? [];
-  if (visible.some((s) => s.name === declares.name && /^(?:variable|parameter|header-declaration)$/.test(s.kind))) return snippet.body;
+  // the table that `blockSnippetPosition` has read; a routine still being typed ends with its last token, before the cursor
+  const table = sqlScriptSymbolsOf(text);
+  const symbol = isInResolvedRoutine(table, wordStart)
+    ? sqlScriptSymbolBefore(table, declares.name, wordStart)
+    : sqlScriptSymbolsAt(text, wordStart, wordEnd)?.symbols.find((s) => s.name === declares.name);
+  if (symbol && /^(?:variable|parameter|header-declaration)$/.test(symbol.kind)) return snippet.body;
   return pos.part === 'declarations' ? declares.inDeclarations : declares.inStatements;
 }
 
