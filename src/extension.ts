@@ -21,6 +21,7 @@ import { registerSqlIntelliSense, sessionObjectReferences, sessionSchemaIndex } 
 import { registerSqlSemanticTokens } from './sql/semantic-tokens';
 import { registerNewArtifact } from './artifacts/vscode-new-artifact';
 import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-graph';
+import { ConnectionView } from './connectivity/vscode-connection-view';
 import { Connections } from './connectivity/vscode-connections';
 import { RepositoryCommands } from './connectivity/vscode-repository';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
@@ -254,6 +255,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(registerXsjsModeTracker());
   context.subscriptions.push(registerNewFolderWatch(log));
   const connections = new Connections(context, languageIds, log);
+  const connectionView = new ConnectionView(connections);
   context.subscriptions.push(
     output,
     xsjsVirtual,
@@ -278,6 +280,8 @@ export function activate(context: vscode.ExtensionContext): void {
     ...registerCalculationViewGraph(context.extensionUri, sessionSchemaIndex),
     ...registerNewArtifact(sessionSchemaIndex),
     connections,
+    connectionView,
+    connectionView.register(),
     new RepositoryCommands(context.storageUri, connections, languageIds, sessionSchemaIndex, log),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')

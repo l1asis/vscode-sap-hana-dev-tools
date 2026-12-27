@@ -235,11 +235,11 @@ export function updatedSetting(before: unknown, connection: Connection): Record<
 export const portOf = ({ port, instanceNumber, database }: Pick<Connection, 'port' | 'instanceNumber' | 'database'>): number =>
   port ?? Number(`3${instanceNumber}${database ? '13' : '15'}`);
 
+/** `<host>:<port>`. */
+export const serverOf = (connection: Connection): string => `${connection.host.includes(':') ? `[${connection.host}]` : connection.host}:${portOf(connection)}`;
+
 /** `<host>:<port>`, with the database when there is one. */
-export const addressOf = (connection: Connection): string => {
-  const host = connection.host.includes(':') ? `[${connection.host}]` : connection.host;
-  return `${host}:${portOf(connection)}${connection.database ? ` / ${connection.database}` : ''}`;
-};
+export const addressOf = (connection: Connection): string => `${serverOf(connection)}${connection.database ? ` / ${connection.database}` : ''}`;
 
 /** The address of XS Classic when the settings have none (§1.2); `undefined` when the port does not show the instance number. */
 export function defaultXsClassicUrl({ host, port, instanceNumber }: Pick<Connection, 'host' | 'port' | 'instanceNumber'>): string | undefined {

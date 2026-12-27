@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { activeConnection, statusOf } from '../src/connectivity/connection-choice';
+import { groupsOf, nodeText } from '../src/connectivity/connection-node';
 import { ConnectionError, failureOf, LoginTimeoutError, toConnectionError, type ConnectionFailure } from '../src/connectivity/connection-error';
 import {
   addressOf,
@@ -14,6 +15,7 @@ import {
   parsePort,
   portOf,
   readConnections,
+  serverOf,
   tlsWarning,
   toSetting,
   updatedSetting,
@@ -361,4 +363,73 @@ test('status: a productive connection and weak TLS are marked', () => {
   assert.match(productive.tooltip, /Warning: the certificate is not checked/);
   assert.match(productive.tooltip, /XS Classic: XSC at https:\/\/t1\.test:4307/);
   assert.match(status({ ...DEV, tls: { enabled: false } }).tooltip, /Warning: not encrypted/);
+});
+
+// ---- view (§6)
+
+const textOf = (raw: unknown): ReturnType<typeof nodeText> => nodeText(readConnections({ user: [raw], workspace: undefined }, true)[0]);
+
+test('view: a connection shows its role and address, and a productive one and weak TLS are told apart in words', () => {
+  const shown = (raw: unknown): unknown[] => {
+    const { label, description, icon, color } = textOf(raw);
+    return [label, description, icon, color];
+  };
+  assert.deepEqual(shown(DEV), ['DEV', 'development · dev.test:30015', 'database', undefined]);
+  assert.deepEqual(shown({ ...DEV, role: 'productive', database: 'T1' }), ['DEV', 'productive · dev.test:30015 / T1', 'database', 'errorForeground']);
+  assert.deepEqual(shown({ ...DEV, tls: { enabled: false } }), ['DEV', 'development · not encrypted · dev.test:30015', 'unlock', 'list.warningForeground']);
+  assert.deepEqual(shown({ ...DEV, role: 'productive', tls: { validateCertificate: false } }),
+    ['DEV', 'productive · the certificate is not checked · dev.test:30015', 'unlock', 'errorForeground']);
+  assert.deepEqual(shown({ name: 'BAD' }), ['BAD', 'not valid: "host" is missing', 'warning', 'list.warningForeground']);
+});
+
+test('view: tooltips and labels for screen readers name everything that an icon shows', () => {
+  const weak = textOf({ ...DEV, role: 'productive', tls: { enabled: false } });
+  assert.equal(weak.spoken, 'DEV, productive, warning: not encrypted, TESTER at dev.test:30015');
+  assert.equal(weak.tooltip, 'SAP HANA connection DEV (productive)\nTESTER at dev.test:30015\nWarning: not encrypted');
+  assert.equal(textOf(DEV).spoken, 'DEV, development, TESTER at dev.test:30015');
+  assert.equal(textOf(5).spoken, 'Entry 1, not valid: it is not an object');
+});
+
+test('view: the ID follows the login and not the role, and is unique in the list', () => {
+  const { id } = textOf(DEV);
+  assert.equal(textOf({ ...DEV, role: 'productive', schema: 'S' }).id, id);
+  for (const change of [{ host: 'other.test' }, { user: 'OTHER' }, { name: 'DEV2' }, { tls: { enabled: false } }]) assert.notEqual(textOf({ ...DEV, ...change }).id, id);
+  const entries = readConnections({ user: [DEV, DEV, 5, 5], workspace: [{ ...DEV, name: 'W' }, DEV] }, true);
+  assert.equal(new Set(entries.map((entry) => nodeText(entry).id)).size, entries.length);
+  assert.equal(entries.length, 5);
+});
+
+test('view: the places are told apart once the workspace has an entry, in the order of the settings', () => {
+  const [a, b, c] = ['B', 'A', 'C'].map((name) => ({ ...DEV, name }));
+  const groups = (user: unknown, workspace: unknown, trusted = true): unknown[] =>
+    groupsOf(readConnections({ user, workspace }, trusted)).map(({ place, entries }) => [place, entries.map(({ label }) => label).join()]);
+  assert.deepEqual(groups([a, b], undefined), [[undefined, 'B,A']]);
+  assert.deepEqual(groups([a, b], [c]), [['workspace', 'C'], ['user', 'B,A']]);
+  assert.deepEqual(groups(undefined, [c, a]), [['workspace', 'C,B']]);
+  // the commands do not see the list of an untrusted workspace either
+  assert.deepEqual(groups([a, b], [c], false), [[undefined, 'B,A']]);
+});
+
+test('view: the address to copy has no tenant database, and works in the prompt for the host', () => {
+  const address = serverOf(connection({ ...DEV, port: undefined, instanceNumber: '00', database: 'T1' }));
+  assert.equal(address, 'dev.test:30013');
+  assert.deepEqual(parseHost(address), { host: 'dev.test', port: 30013 });
+  assert.deepEqual(parseHost(serverOf(connection({ ...DEV, host: '::1' }))), { host: '::1', port: 30015 });
+});
+
+test('view: every action on a row is in the context menu too, and every action is a command', () => {
+  interface Item { readonly command: string; readonly when: string; readonly group: string }
+  const { contributes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    contributes: { commands: { command: string; icon?: string }[]; menus: Record<string, Item[]>; viewsWelcome: { contents: string }[] };
+  };
+  const { commands, menus } = contributes;
+  const items = menus['view/item/context'];
+  const inline = items.filter(({ group }) => group.startsWith('inline'));
+  assert.ok(inline.length > 0);
+  for (const { command, when } of inline) {
+    assert.ok(items.some((item) => item.command === command && item.when === when && !item.group.startsWith('inline')), command);
+    assert.ok(commands.find((c) => c.command === command)?.icon, `${command} has no icon`);
+  }
+  const linked = contributes.viewsWelcome.flatMap(({ contents }) => [...contents.matchAll(/\(command:([^)]+)\)/g)].map((m) => m[1]));
+  for (const command of [...items, ...menus['view/title']].map((item) => item.command).concat(linked)) assert.ok(commands.some((c) => c.command === command), command);
 });

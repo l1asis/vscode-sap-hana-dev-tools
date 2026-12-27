@@ -23,22 +23,27 @@ export interface StatusText {
   readonly productive: boolean;
 }
 
+/** What a tooltip says about a connection, line by line. */
+export function detailsOf(connection: Connection): string[] {
+  const warning = tlsWarning(connection);
+  const xsClassic = xsClassicOf(connection);
+  return [
+    `SAP HANA connection ${connection.name} (${connection.role})`,
+    `${connection.user} at ${addressOf(connection)}`,
+    ...(xsClassic ? [`XS Classic: ${xsClassic.user} at ${xsClassic.url}`] : []),
+    warning ? `Warning: ${warning}` : 'Encrypted, with a checked certificate',
+  ];
+}
+
 /** The status bar item for the connection of an editor. */
 export function statusOf(active: ActiveConnection | undefined): StatusText {
   if (!active) return { text: '$(database) Select Connection', tooltip: 'SAP HANA: no connection is selected for this file.', productive: false };
   const { connection, from } = active;
   const productive = connection.role === 'productive';
   const warning = tlsWarning(connection);
-  const xsClassic = xsClassicOf(connection);
   return {
     text: `$(database) ${escapeIcons(connection.name)}${productive ? ' (productive)' : ''}${warning ? ' $(unlock)' : ''}`,
-    tooltip: [
-      `SAP HANA connection ${connection.name} (${connection.role})`,
-      `${connection.user} at ${addressOf(connection)}`,
-      ...(xsClassic ? [`XS Classic: ${xsClassic.user} at ${xsClassic.url}`] : []),
-      warning ? `Warning: ${warning}` : 'Encrypted, with a checked certificate',
-      from === 'file' ? 'Selected for this file' : 'The default connection',
-    ].join('\n'),
+    tooltip: [...detailsOf(connection), from === 'file' ? 'Selected for this file' : 'The default connection'].join('\n'),
     productive,
   };
 }

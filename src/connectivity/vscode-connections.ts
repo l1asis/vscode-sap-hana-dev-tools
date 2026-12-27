@@ -10,6 +10,7 @@ import {
   credentialKey,
   loginOf,
   readConnections,
+  serverOf,
   tlsWarning,
   updatedSetting,
   usedKeys,
@@ -24,6 +25,7 @@ import { readDatabaseInfo } from './database-info';
 import { openConnection } from './open-connection';
 import { openRepository, type OpenRepository } from './open-repository';
 import type { SqlConnection } from './sql';
+import { ConnectionNode } from './vscode-connection-view';
 import { askNewConnection, showConnectionForm, type Draft, type FormActions } from './vscode-connection-form';
 
 const SECTION = 'hanasql';
@@ -72,7 +74,10 @@ export class Connections implements vscode.Disposable {
   private readonly repositories = new Map<string, OpenRepository>();
   /** The choices for unsaved documents, which end with them. */
   private readonly untitled = new Map<string, string>();
+  private readonly changed = new vscode.EventEmitter<void>();
   private readonly disposables: vscode.Disposable[];
+  /** The entries may be others now. */
+  readonly onDidChange = this.changed.event;
 
   constructor(
     private readonly context: Pick<vscode.ExtensionContext, 'secrets' | 'workspaceState' | 'globalState'>,
@@ -84,22 +89,35 @@ export class Connections implements vscode.Disposable {
     this.status.command = 'hanasql.selectConnection';
     const refresh = (): void => this.showStatus();
     const command = (name: string, run: () => Promise<void>): vscode.Disposable => vscode.commands.registerCommand(`hanasql.${name}`, () => this.report(run));
+    /** A command for one connection: the one of the node in the view, or the one that the user picks. */
+    const forEntry = (name: string, title: string, run: (entry: PickedConnection) => Promise<void>): vscode.Disposable =>
+      vscode.commands.registerCommand(`hanasql.${name}`, (node?: unknown) =>
+        this.report(() => (node instanceof ConnectionNode ? this.runOrOpenSettings(node.entry, run) : this.withPicked(title, run))),
+      );
     this.disposables = [
       this.status,
+      this.changed,
       command('addConnection', async () => void (await this.add())),
-      command('editConnection', () => this.withPicked('Edit Connection', (entry) => this.edit(entry))),
-      command('removeConnection', () => this.withPicked('Remove Connection', (entry) => this.remove(entry))),
-      command('testConnection', () => this.withPicked('Test Connection', (entry) => this.test(entry))),
+      forEntry('editConnection', 'Edit Connection', (entry) => this.edit(entry)),
+      forEntry('removeConnection', 'Remove Connection', (entry) => this.remove(entry)),
+      forEntry('testConnection', 'Test Connection', (entry) => this.test(entry)),
+      forEntry('useConnection', 'Use Connection for Active File', (entry) => this.useForActiveFile(entry)),
+      forEntry('copyConnectionAddress', 'Copy Connection Address', async ({ connection }) => vscode.env.clipboard.writeText(serverOf(connection))),
       command('selectConnection', () => this.select()),
       vscode.window.onDidChangeActiveTextEditor(refresh),
       // also after a change of the language of a document
       vscode.workspace.onDidOpenTextDocument(refresh),
       vscode.workspace.onDidCloseTextDocument((document) => this.untitled.delete(document.uri.toString())),
-      vscode.workspace.onDidGrantWorkspaceTrust(refresh),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
+        refresh();
+        this.changed.fire();
+      }),
       vscode.workspace.onDidChangeConfiguration((event) => {
         // changes in the settings by hand as well
-        if (event.affectsConfiguration(`${SECTION}.${LIST}`)) for (const key of this.repositories.keys()) if (!usedKeys(this.lists()).has(key)) this.repositories.delete(key);
-        if (event.affectsConfiguration(`${SECTION}.${LIST}`) || event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) refresh();
+        const list = event.affectsConfiguration(`${SECTION}.${LIST}`);
+        if (list) for (const key of this.repositories.keys()) if (!usedKeys(this.lists()).has(key)) this.repositories.delete(key);
+        if (list || event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) refresh();
+        if (list) this.changed.fire();
       }),
     ];
     this.showStatus();
@@ -517,12 +535,23 @@ export class Connections implements vscode.Disposable {
     await this.tryOut(entry.connection, this.stored(entry.connection, entry.place), () => this.edit(entry));
   }
 
-  private async select(): Promise<void> {
+  /** The file that a connection is selected for. Without one, a message says so. */
+  private activeFile(): vscode.Uri | undefined {
     const uri = vscode.window.activeTextEditor?.document.uri;
-    if (!uri) {
-      void vscode.window.showInformationMessage('SAP HANA: open a file first. A connection is selected for the file in the active editor.');
-      return;
-    }
+    if (!uri) void vscode.window.showInformationMessage('SAP HANA: open a file first. A connection is selected for the file in the active editor.');
+    return uri;
+  }
+
+  private async useForActiveFile({ connection }: PickedConnection): Promise<void> {
+    const uri = this.activeFile();
+    if (!uri) return;
+    await this.choose(uri, connection.name);
+    this.showStatus();
+  }
+
+  private async select(): Promise<void> {
+    const uri = this.activeFile();
+    if (!uri) return;
     const entries = this.entries();
     const byDefault = this.defaultFor(uri);
     const add = { label: '$(add) Add Connection…', entry: undefined };

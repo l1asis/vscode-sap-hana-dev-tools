@@ -64,7 +64,7 @@ export const brokenLinks = (markdown: string, dir: string): string[] => {
 };
 
 interface Contributes {
-  commands: { title: string }[];
+  commands: { title: string; category?: string }[];
   configuration: { properties: Record<string, unknown> } | { properties: Record<string, unknown> }[];
 }
 const contributes = (JSON.parse(read(path.join(REPO_ROOT, 'package.json'))) as { contributes: Contributes }).contributes;
@@ -155,7 +155,7 @@ test('guide: the number of built-in functions is that of the catalog', () => {
 });
 
 test('guide: every command that the README, the roadmap and the guide name exists', () => {
-  const titles = new Set(contributes.commands.map((c) => c.title));
+  const titles = new Set(contributes.commands.map(({ title, category }) => (category ? `${category}: ${title}` : title)));
   const named = documents().flatMap((f) => [...read(f).matchAll(/\*\*(SAP HANA(?: [A-Z]+)?: [^*]+)\*\*/g)].map((m) => ({ f, title: m[1] })));
   assert.ok(named.length > 0);
   assert.deepEqual(named.filter((n) => !titles.has(n.title)).map((n) => `${shown(n.f)}: ${n.title}`), []);

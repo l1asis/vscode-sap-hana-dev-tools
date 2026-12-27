@@ -6,7 +6,7 @@ Everything else works without a connection, as before: highlighting, formatting,
 
 ## Add a connection
 
-1. Run **SAP HANA: Add Connection…** from the Command Palette.
+1. Open **SAP HANA** in the activity bar and choose **Add Connection**, or run **SAP HANA: Add Connection…** from the Command Palette.
 2. Enter the host, the port, the user, the password, the role and a name. The table below helps with the port.
 3. A list shows all values. Choose **Test Connection**, change what doesn't fit, and choose **Save**.
 
@@ -19,6 +19,24 @@ Everything else works without a connection, as before: highlighting, formatting,
 The user needs no special privileges.
 
 **SAP HANA: Edit Connection…** shows the same list for a saved connection. **SAP HANA: Remove Connection…** deletes a connection with its password.
+
+## The Connections view
+
+**SAP HANA** in the activity bar lists your connections in the order of the settings, with their role and address. Opening it doesn't log in anywhere.
+
+| Icon | Meaning |
+| :--- | :--- |
+| A database in red | The role of the connection is `productive` |
+| An open lock | The connection is not encrypted, or any certificate is accepted |
+| A warning triangle | The entry in the settings is not valid. The text says why, and a click opens the settings |
+
+The buttons of a connection test and edit it. Its context menu, also with `Shift+F10`, has every action:
+
+- **Use Connection for Active File** selects it for the file in the active editor.
+- **Test Connection…**, **Edit Connection…** and **Remove Connection…** do the same as in the Command Palette.
+- **Copy Connection Address** copies the host and the port.
+
+Once the workspace has [connections of its own](#connections-in-the-settings), the view shows them under **Workspace Settings** and yours under **User Settings**.
 
 ## Passwords
 
