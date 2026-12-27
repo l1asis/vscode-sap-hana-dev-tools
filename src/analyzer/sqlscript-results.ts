@@ -346,7 +346,7 @@ class ResultChecker {
   private order(span: SqlScriptSpan, what: string, names: readonly string[], declared: Declared): void {
     const { who } = declared;
     const message = `${what} the declared columns in another order: ${list(names)}. ${who[0].toUpperCase()}${who.slice(1)} ${list(declared.names)}.`;
-    this.push(span, message, [], 'warning');
+    this.push(span, message);
   }
 
   private fixes(r: Returned, i: number, declared: Declared): CodeFixSuggestion[] {
@@ -364,8 +364,8 @@ class ResultChecker {
     ];
   }
 
-  private push(span: SqlScriptSpan, message: string, fixes: CodeFixSuggestion[] = [], severity: 'error' | 'warning' = 'error'): void {
-    this.out.push({ ruleId: RULE, category: 'lint', severity, message, start: span.start, end: span.end, fixes });
+  private push(span: SqlScriptSpan, message: string, fixes: CodeFixSuggestion[] = []): void {
+    this.out.push({ ruleId: RULE, category: 'lint', severity: 'error', message, start: span.start, end: span.end, fixes });
   }
 }
 

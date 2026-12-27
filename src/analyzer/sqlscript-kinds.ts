@@ -91,6 +91,9 @@ const CONDITION_END = /^(?:THEN|DO|AND|OR)$/;
 const PREDICATE_CONTEXT = /^(?:IF|ELSEIF|WHILE|WHEN|WHERE|ON|HAVING|AND|OR|NOT)$/;
 /** Words that end the search for such a word: the comparison is a value of a statement or clause. */
 const VALUE_CONTEXT = /^(?:SET|SELECT|VALUES|INTO|THEN|ELSE|BEGIN|DO|RETURN|DEFAULT|USING)$/;
+/** Words that start a SQL statement or query, and those before which no such word can belong to an expression (§9.4 row 1). */
+const SQL_START = /^(?:SELECT|INSERT|UPSERT|REPLACE|UPDATE|DELETE|MERGE)$/;
+const SQL_STOP = /^(?:BEGIN|IF|ELSEIF|WHILE|DO|LOOP|DECLARE|RETURN)$/;
 /** Scalar families that certainly take no index (§9.2). */
 const NO_INDEX_FAMILIES = /^(?:numeric|character|binary|datetime|boolean)$/;
 
@@ -313,6 +316,37 @@ class KindChecker extends SymbolKinds {
     return false;
   }
 
+  /** `true` when the token at `k` belongs to a SQL statement or query, and to no expression of SQLScript itself. */
+  private inSql(k: number): boolean {
+    const { code } = this;
+    let depth = 0;
+    for (let j = k; j >= 0; j--) {
+      const x = punct(code[j]);
+      if (x === ')' || x === ']') depth++;
+      else if (x === '(' || x === '[') depth = Math.max(0, depth - 1);
+      else if (depth === 0) {
+        if (x === ';') return false;
+        const w = up(code[j]);
+        if (SQL_START.test(w) && punct(code[j + 1]) !== '(') return true;
+        if (SQL_STOP.test(w)) return false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * `true` when the comparison of an array with the operand that starts or ends at `k` fails (§9.4 row 1): always in
+   * SQLScript, in a SQL statement only with a value that is certainly a scalar.
+   */
+  private failsWithArray(k: number, step: 1 | -1): boolean {
+    const { code } = this;
+    if (!this.inSql(k)) return true;
+    let last = k;
+    while (punct(code[last + step]) === '.' && code[last + 2 * step]) last += 2 * step;
+    const [a, b] = step > 0 ? [k, last] : [last, k];
+    return code[a] !== undefined && this.valueOf({ start: code[a].start, end: code[b].end })?.kind === 'scalar';
+  }
+
   /** The built-in function whose whole argument the reference `[first, last]` is, and the argument's position. */
   private callSite(first: number, last: number): { name: string; entries: readonly SqlFunctionEntry[]; index: number } | undefined {
     const { code } = this;
@@ -444,8 +478,8 @@ class KindChecker extends SymbolKinds {
       if (before === '||' || after === '||' || COMPARISON.test(before) || COMPARISON.test(after)) return true;
     } else {
       // `=` also passes an array as a value (`SET ids = :la`): a comparison only in a condition.
-      if (COMPARISON.test(after) && (after !== '=' || this.inCondition(first - 1))) return true;
-      if (COMPARISON.test(before) && (before !== '=' || this.inCondition(first - 2))) return true;
+      if (COMPARISON.test(after) && (after !== '=' || this.inCondition(first - 1)) && this.failsWithArray(last + 2, 1)) return true;
+      if (COMPARISON.test(before) && (before !== '=' || this.inCondition(first - 2)) && this.failsWithArray(first - 2, -1)) return true;
     }
     return CONDITION_START.test(up(prev)) && CONDITION_END.test(up(next));
   }

@@ -121,7 +121,7 @@ export class TableInsertChecker {
     const seen = new Set<string>();
     for (const { column, a, b } of assignments) {
       const name = normalizeNamePart(column.text);
-      if (seen.has(name)) this.out.push({ ...insertFinding(column.start, column.end, `Column ${column.text} is set twice in this SET clause: only one of the values can count.`), severity: 'warning' });
+      if (seen.has(name)) this.out.push(insertFinding(column.start, column.end, `Column ${column.text} is set twice in this SET clause.`));
       seen.add(name);
       const type = types?.find((c) => c.name === name);
       if (type && a < b) this.value(table, type, column.text, { start: code[a].start, end: code[b - 1].end }, true);

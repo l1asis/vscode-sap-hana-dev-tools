@@ -168,7 +168,7 @@ A QuickFix adds the `:`.
 
 `HANA-LINT-407` reports:
 
-- a table variable, array or cursor where a single value is expected: next to an operator, as a condition, as the value of a scalar variable, or as an argument of a scalar function
+- a table variable, array or cursor where a single value is expected: next to an operator, as a condition, as the value of a scalar variable, or as an argument of a scalar function. A SQL statement may compare two arrays
 - a single value where a table is expected: after `FROM` or `JOIN`, in a table assignment, or as an argument of a function that takes a table or an array
 - an index on a scalar variable
 - a query that is assigned to a scalar variable
@@ -235,7 +235,7 @@ A function of the same file comes before one of another file. Functions are also
 - a column with another name or letter case, such as `title AS ItemName` for a declared `"ItemName"`
 - an expression without an alias
 - more or fewer columns
-- the declared names in another order, as a warning
+- the declared names in another order
 
 A QuickFix writes the declared name as the alias. The check stays silent when a named table type or the columns of a `SELECT *` are not known.
 
@@ -287,10 +287,10 @@ It checks every clause of a query, and the `ON` condition of `MERGE INTO`. There
 `HANA-LINT-412` compares the values of `INSERT`, `UPSERT` and `REPLACE` with the columns of the table. It reports:
 
 - more or fewer values than columns, or a query with another number of columns
-- a column list that names a column twice
+- a column list or a `SET` that names a column twice
 - a value whose type SAP HANA doesn't convert to that of the column
 
-It also checks the types of the values in `UPDATE ... SET` and in both branches of `MERGE INTO`. A column that one `SET` sets twice is a warning. A literal that a column cannot hold is reported as [for a variable](#literals) (`HANA-LINT-408`).
+It also checks the types of the values in `UPDATE ... SET` and in both branches of `MERGE INTO`. A literal that a column cannot hold is reported as [for a variable](#literals) (`HANA-LINT-408`).
 
 - **Where the columns come from:** a statement with a column list is checked against the list, even when the table is not in the workspace. Without a list, the columns come from the workspace index or the script. Identity and other generated columns may be left out. A CDS entity is checked only with a column list.
 - **Table variables:** rows that are added with `INSERT INTO :lt ... VALUES (...)` or `:lt.INSERT((...))` are checked too, also for a column that the variable doesn't have. The columns must be known, from a declaration or from the query, table variable or `CALL` that fills the variable. A variable that gets different columns in different places is not checked.
@@ -311,7 +311,7 @@ These rules cover scripts, HDI files and classic `.hdbtable` files. CDS files ar
 
 `HANA-LINT-418` reports two equal names in one statement: two aliases in a `FROM` clause, two columns of a table, table type or view (`SELECT a.id, b.id` without aliases), two constraints, or two associations. It also reads `TABLE (...)` types in SQLScript. Names are compared as SAP HANA stores them, so `id` and `"ID"` are the same.
 
-A table that a `FROM` clause names twice without an alias is a warning. Columns behind a `SELECT *` are not checked.
+Two tables of a `FROM` clause with the same name or alias are a warning, and an error when a column is read with that name. Columns behind a `SELECT *` are not checked.
 
 ### Foreign keys
 
@@ -327,7 +327,7 @@ It reads `CREATE TABLE`, `ALTER TABLE`, `.hdbtable`, `.hdbdropcreatetable`, `.hd
 - a `UNIQUE` constraint on a local temporary table, or on a global temporary column table
 - more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table
 
-`HANA-LINT-424` reports a name longer than 127 characters and an alias longer than 128. A name with up to 127 characters but more than 127 bytes is a warning, unless SAP HANA Cloud is your only target platform.
+`HANA-LINT-424` reports a name longer than 127 characters. An alias longer than 128 characters, a longer variable, and a name with up to 127 characters but more than 127 bytes are warnings. Bytes are not counted when SAP HANA Cloud is your only target platform.
 
 ## Cursors
 
@@ -339,7 +339,7 @@ It reads `CREATE TABLE`, `ALTER TABLE`, `.hdbtable`, `.hdbdropcreatetable`, `.hd
 - a `FETCH` into more or fewer variables than the query has columns
 - a cursor that is declared for something other than a query, such as `FOR DELETE ...` or a name alone
 
-`HANA-LINT-426` reports a `FETCH` from a cursor that is not open, and an `OPEN` of one that is open already. A `FOR` loop over an open cursor is a warning. The rule follows the branches of the routine and reports only what holds on every path. A loop or handler that opens or closes the cursor, or a test of `::ISCLOSED`, keeps it silent.
+`HANA-LINT-426` reports a `FETCH` from a cursor that is not open. An `OPEN` of one that is open already is a warning: depending on the release, SAP HANA raises an error or starts again at the first row. The rule follows the branches of the routine and reports only what holds on every path. A loop or handler that opens or closes the cursor, or a test of `::ISCLOSED`, keeps it silent.
 
 The columns of a query with `*` are not counted, and a `CLOSE` of a closed cursor is not reported.
 
