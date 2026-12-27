@@ -394,7 +394,7 @@ Files without a `.hdiconfig` at or above their folder, such as XS Classic packag
 
 ## OData services
 
-`HANA-LINT-701` – `704`, `HANA-SYN-047` · `hanasql.analyze.syntax`
+`HANA-LINT-701` – `704`, `HANA-SYN-021`, `HANA-SYN-047` · `hanasql.analyze.syntax`
 
 In an `.xsodata` service, these rules report:
 
@@ -402,7 +402,8 @@ In an `.xsodata` service, these rules report:
 - association ends with a different number of columns (`HANA-LINT-702`)
 - a key column that the property list leaves out (`HANA-LINT-703`, a warning with a QuickFix)
 - a second `with` or `without` list (`HANA-LINT-704`)
-- a `settings` or `annotations` block inside of the service, `annotations` after `settings`, or a `;` after one of the blocks (`HANA-SYN-047`). QuickFixes move the block to its place and remove the `;`
+- a `settings` or `annotations` block in the wrong place or given twice, and a `;` after a block or without an entry (`HANA-SYN-047`). QuickFixes move the block to its place and remove the `;`
+- a keyword in the wrong letter case, such as `SERVICE` (`HANA-SYN-021`), with a QuickFix
 
 Tables, views and CDS entities are found through synonyms too. An object that is not in the workspace, or whose columns are not certain, such as a calculation view, is not checked.
 
