@@ -2,6 +2,45 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.47.0] - 2026-12-27
+
+The extension can now connect to SAP HANA. Save your databases as connections, then browse, download and compare the packages of the XS Classic repository, and check and activate files from the editor. A connection is optional: everything else still works offline. Many checks were also compared with a running SAP HANA 2.0 SPS 08 system and corrected, so files that have not changed can get new errors.
+
+This version needs VS Code 1.82 or later. Before, it was 1.75.
+
+### Added
+
+- **Connections to SAP HANA:** add, test and edit [connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA Platform and SAP HANA Cloud, and select one for each file. So far, they were tried on SAP HANA Platform only.
+  - **SAP HANA view:** a new view in the activity bar lists the connections. The status bar shows the one of the active file, in red when the system is productive.
+  - **Passwords:** they are kept in the secret storage of VS Code, never in the settings. A refused login is not repeated by itself, because SAP HANA locks a user after several failures.
+  - **Encryption:** TLS with a check of the certificate is on by default.
+  - **Settings:** `hanasql.connections` holds the connections, and `hanasql.defaultConnection` names the one for files without a choice of their own.
+- **XS Classic Repository:** work with the [repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository) of a system that has the SAP HANA REST API (`HANA_DT_BASE`).
+  - **Browse and download:** the packages appear below their connection. A download lists the local files that it would overwrite and asks first.
+  - **Compare and update:** a view shows which files changed in the workspace, in the repository or on both sides. **Update from Repository…** gets those that changed only in the repository.
+  - **Check, activate, save and delete:** in the menu **SAP HANA Repository** of files and folders. The errors of the system appear on their lines, and when one file has an error, none is activated.
+  - **Safety:** a newer version of someone else is not overwritten without asking, and a productive system asks before every change. Activate on save is off by default.
+  - **Change lists:** when the system tracks changes, you choose the change list.
+- **Folder of the Packages:** the setting `hanasql.repositoryRoot` names the folder where the packages of XS Classic start. New artifacts, completion and hover use it, too. Set it when the extension writes wrong package names.
+- **Blocks in CDS, OData Services and Classic Roles:** completion offers whole blocks in these files, as it does in SQL. Examples are an association with both of its ends, a CDS view and a `catalog sql object` with its privileges. `hanasql.sql.blockSnippets` turns them off.
+- **Structure of OData Services (`HANA-SYN-047`):** an error for a `settings` or `annotations` block in the wrong place, a second block of the same name, and a `;` where none can stand, such as after the `service` block. QuickFixes move the block or remove the `;`. A keyword in the wrong letter case, such as `SERVICE`, is an error, too (`HANA-SYN-021`).
+- **Labels of Blocks and Loops (`HANA-SYN-020`):** an error for `l: LOOP ... END LOOP l;` and for a name after the last `END`, as in `END my_proc;`. SAP HANA rejects both. A QuickFix removes the label.
+- **Undeclared Loop Variables (`HANA-LINT-405`):** an error for `FOR i IN 1..3 DO` when `i` is not declared, with a QuickFix that adds the declaration.
+
+### Changed
+
+- **Severity of Checks:** some findings now match what SAP HANA does:
+  - **Errors instead of warnings:** a query that returns the declared columns in another order (`HANA-LINT-414`), and a column that one `SET` sets twice (`HANA-LINT-412`).
+  - **Warnings instead of errors:** `OPEN` of a cursor that is open already (`HANA-LINT-426`), and an alias or variable that is too long (`HANA-LINT-424`).
+  - **The same table or alias twice in `FROM` (`HANA-LINT-418`):** an error when a column is read with that name, otherwise usually a warning.
+- **Loop Block in Completion:** the block for `FOR` over a range adds the declaration of its variable when it is missing.
+
+### Fixed
+
+- **Decimal Numbers:** numbers that start with the point, as in `SELECT .5` or `BETWEEN .5 AND .7`, were reported as an error, and Format Document wrote `THEN.5`. A word right after a decimal number, as in `1.5AS price`, is valid and now only a warning.
+- **False Errors and Warnings in SQLScript:** two arrays compared in a SQL statement (`HANA-LINT-407`) and a `FOR` loop over an open cursor (`HANA-LINT-426`) are no longer reported.
+- **Objects of Moved Folders:** when a folder was created and moved away at once, completion could go on offering the objects of a file that was open in the editor.
+
 ## [0.46.0] - 2026-12-26
 
 Completion and hover cards now cover the keywords of CDS models, OData services and XS Classic roles, and the keys of many more JSON files. The extension also has a user guide, published as a website, and its settings are grouped by topic.
