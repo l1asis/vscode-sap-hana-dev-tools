@@ -1,7 +1,7 @@
 /** The XS Classic repository through the File API (`docs/specs/connectivity/xsc-repository.md` §3, §4). */
 import { randomBytes } from 'node:crypto';
 import type { HttpRequest, HttpResponse } from './http';
-import { changePath, fileKey, filePath, massTransferEntry, packagePath, type RepositoryFile } from './repository-names';
+import { changePath, fileKey, filePath, massTransferEntry, packagePath, pathOf, type RepositoryFile } from './repository-names';
 import { isRecord, jsonOf, RestError, restErrorOf } from './rest-error';
 import { REST_API } from './rest-info';
 import type { RestSession } from './rest-session';
@@ -287,7 +287,7 @@ export class Repository {
     const response = await this.send({ method: 'GET', path: `${REST_API}/change`, headers: sapBackPack({ MassTransfer: true, MassTransferData: files.map((file) => ({ Path: changePath(file) })) }) });
     const json = jsonOf(response.body);
     if (!isRecord(json)) throw unexpected(response);
-    const keys = new Map(files.map((file) => [changePath(file), fileKey(file)]));
+    const keys = new Map(files.map((file) => [pathOf(file), fileKey(file)]));
     for (const own of [true, false]) {
       const assigned = own ? json.AssignedContributor : json.AssignedNotContributor;
       for (const { Path, ChangeId } of Array.isArray(assigned) ? assigned.map(record) : []) {

@@ -75,6 +75,8 @@ A file is `/sap/hana/xs/dt/base/file/<package>/<name>`. `<package>` has a `/` be
 
 The header holds a JSON object with what is specific to SAP HANA. Characters outside of ASCII are written as `\uXXXX`, since a header cannot hold them.
 
+**A `%` in the name of a file is written as `%25`** in `MassTransferData` and `ChangeIdList`. 2.0 SPS 08 decodes these names like those in a path: `p%41q.txt` would mean the file `pAq.txt`, and a `%` without two digits after it gives error 556.
+
 | Key | Type | Meaning |
 | :--- | :--- | :--- |
 | `Activate` | `Boolean` | Activates the change. **`true` by default**, so every change says it |

@@ -250,6 +250,18 @@ test('activation: one answer has the errors of several files, each once', async 
   });
 });
 
+test('activation: a name with a percent sign means no other file', async () => {
+  const [encoded, letter, single] = ['p%41q.txt', 'pAq.txt', '100%.txt'].map((name) => ({ package: 'unit', name }));
+  await withRepository({ changeTracking: true }, async ({ server, repository }) => {
+    for (const file of [encoded, letter, single]) await repository.write(file, file.name);
+    const id = await repository.createChangeList('made up');
+    const byFile = new Map([encoded, single].map((file) => [`unit/${file.name}`, id]));
+    assert.equal((await repository.activate([encoded, single], { change: { byFile } })).ok, true);
+    assert.deepEqual(server.inactive(), ['TESTER||unit/pAq.txt']);
+    assert.deepEqual([...(await repository.changeListsOf([encoded, single, letter])).keys()], ['unit/p%41q.txt', 'unit/100%.txt']);
+  });
+});
+
 test('activation: a result without single findings is the finding, also with status 202', async () => {
   const session = { request: async () => ({ status: 202, headers: {}, body: Buffer.from('{"CheckResult":{"error_code":7,"error_msg":"made up","severity":3}}') }) };
   assert.deepEqual(await new Repository(session).activate([FILE]), { ok: false, findings: [{ code: 7, message: 'made up', location: '', severity: 3 }] });

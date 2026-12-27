@@ -187,7 +187,13 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
 
   const answer = (request: http.IncomingMessage, body: Buffer, user: string): [number, object | Buffer | undefined, Record<string, string>?] => {
     const url = new URL(request.url ?? '', 'http://stand-in');
-    const pack = JSON.parse(String(request.headers.sapbackpack ?? '{}')) as Record<string, any>;
+    let pack: Record<string, any>;
+    try {
+      // as the real server does: the names in this header are decoded
+      pack = JSON.parse(String(request.headers.sapbackpack ?? '{}'), (key, value: unknown) => (typeof value === 'string' && (key === 'Name' || key === 'Path') ? decodeURIComponent(value) : value)) as Record<string, any>;
+    } catch {
+      return [556, failure(556, 'made up: malformed name')];
+    }
     if (options.missing || !url.pathname.startsWith(BASE)) return [404, Buffer.from('<html>made up</html>')];
     const path = url.pathname.slice(BASE.length);
     if (path === '/info') return [200, { DeliveryUnit: { name: 'HANA_DT_BASE', version: '1', version_sp: '2', version_patch: '3' }, Commands: [] }];
