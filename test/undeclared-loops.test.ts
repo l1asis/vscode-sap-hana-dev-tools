@@ -115,6 +115,18 @@ test('QuickFix: the declaration goes into the innermost BEGIN ... END', () => {
   fixes(handler(''), handler('\n    DECLARE i INTEGER;'));
 });
 
+test('QuickFix: several loops, each with the place in its own block', () => {
+  const text = `DO BEGIN\n  DECLARE x INT = 1;\n  FOR a IN 1..:x DO CONTINUE; END FOR;\n  BEGIN\n    DECLARE e CONDITION;\n    FOR b IN 1..3 DO CONTINUE; END FOR;\n  END;\n  FOR c IN 1..3 DO CONTINUE; END FOR;\nEND;`;
+  assert.deepEqual(
+    loops(text).map((d) => applyTextEdits(text, d.fixes[0].edits)),
+    [
+      text.replace('= 1;', '= 1;\n  DECLARE a INTEGER;'),
+      text.replace('CONDITION;', 'CONDITION;\n    DECLARE b INTEGER;'),
+      text.replace('= 1;', '= 1;\n  DECLARE c INTEGER;'),
+    ]
+  );
+});
+
 test('QuickFix: none when the block has the name later', () => {
   const found = loops(`DO BEGIN ${LOOP} i = SELECT 1 AS n FROM DUMMY; SELECT n FROM :i; END;`);
   assert.deepEqual(found.map((d) => d.fixes), [[]]);

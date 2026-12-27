@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSqlCompletions, type SqlIntelliSenseOptions } from '../src/sql/intellisense-core';
-import { BLOCK_SNIPPETS, previewBlockSnippet } from '../src/sql/block-snippets';
+import { BLOCK_SNIPPETS, blockSnippetBody, blockSnippetPosition, previewBlockSnippet } from '../src/sql/block-snippets';
+import * as tokenizer from '../src/formatter/tokenizer';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { format } from '../src/formatter/formatter';
 
@@ -78,6 +79,9 @@ test('block snippets: FOR … IN declares its variable, unless one is visible (H
     // another name, a block that has ended
     ['DO BEGIN\n    DECLARE "i" INT;\n    f|\nEND;\n', FIRST],
     ['DO BEGIN\n    BEGIN\n        DECLARE i INT;\n    END;\n    f|\nEND;\n', BLOCK],
+    // a declaration after the cursor, and one of the routine before
+    ['DO BEGIN\n    f|\n    BEGIN\n        DECLARE i INT;\n    END;\nEND;\n', FIRST],
+    ['CREATE PROCEDURE q (IN i INT) AS\nBEGIN\nEND;\nCREATE PROCEDURE p AS\nBEGIN\n    f|\nEND;\n', FIRST],
   ];
   for (const [code, body] of cases) {
     const item = complete(code).find((c) => c.label === 'FOR … IN … END FOR');
@@ -93,6 +97,33 @@ test('block snippets: FOR … IN declares its variable, unless one is visible (H
   }
   const lower = complete('DO BEGIN\n  f|\nEND;', { keywordCase: 'lower' }).find((c) => c.label === 'for … in … end for');
   assert.equal(lower?.insertText, 'declare ${1:i} integer;\nfor ${1:i} in ${2:1}..${3:10} do\n\t$0\nend for;');
+});
+
+test('block snippets: FOR … IN at the end of a body still being typed', () => {
+  for (const typed of ['', 'f']) {
+    const body = (declaration: string): string | undefined => complete(`DO BEGIN\n    ${declaration}\n    ${typed}|`).find((c) => c.label === 'FOR … IN … END FOR')?.insertText;
+    assert.match(body('DECLARE i INT;')!, /^FOR /);
+    assert.match(body('DECLARE x INT;')!, /^DECLARE /);
+  }
+});
+
+test('block snippets: FOR … IN finds its variable without reading the text again', () => {
+  const snippet = BLOCK_SNIPPETS.find((s) => s.declares)!;
+  const text = 'DO BEGIN\n    DECLARE i INT;\n    f\nEND;\n';
+  const at = text.indexOf('f\n');
+  const pos = blockSnippetPosition(text, at);
+  const own = tokenizer as { tokenize: typeof tokenizer.tokenize };
+  const { tokenize } = own;
+  let reads = 0;
+  own.tokenize = (...args) => (reads++, tokenize(...args));
+  try {
+    blockSnippetPosition(`${text}\n`, at);
+    assert.equal(reads, 1, 'a new text is read');
+    assert.equal(blockSnippetBody(snippet, pos, text, at, at + 1), snippet.body);
+    assert.equal(reads, 1);
+  } finally {
+    own.tokenize = tokenize;
+  }
 });
 
 test('block snippets: the EXIT handler keeps RESIGNAL, so it does not hide the error (HANA-LINT-001)', () => {
