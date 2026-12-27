@@ -324,6 +324,9 @@ test('completion offers every keyword at its place, with its card', () => {
     'ODATA: parameters via key and',
     // after `with`, which excludes it
     'depot.xsodata: without',
+    // the block cannot stand inside of the service, nor anything after the ; behind it
+    'parcel-tracking.xsodata: settings',
+    'parcel-tracking.xsodata: annotations',
     // in a context, where the grammar has no access policy
     'model.hdbcds: AccessPolicy',
     'model.hdbcds: grant select on',

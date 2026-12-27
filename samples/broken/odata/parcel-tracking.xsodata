@@ -1,0 +1,13 @@
+service namespace "acme.depot" {
+  "acme.depot::PARCELS" as "Parcels";
+
+  // the settings stand behind the service, not inside of it
+  settings {
+    support null;
+    metadata cache-control "max-age=600";
+  };
+};
+
+annotations {
+  enable OData4SAP;
+}

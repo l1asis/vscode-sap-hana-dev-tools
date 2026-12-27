@@ -37,6 +37,7 @@ import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
+import { REJECTED_BLOCK_FORMS, UNREPORTED_BLOCK_FORMS, VALID_BLOCK_FORMS } from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 import { SQL_PROBES, type Answer } from './sql-probes';
 
@@ -331,6 +332,21 @@ test('live: an activation reports the objects that depend on a file, a check doe
     assert.deepEqual(marked(await checkFiles(repository, [wrong], { change }), [wrong]), ['T.hdbtable:5:NOTYPE']);
     // the view first: nothing else depends on it
     assert.deepEqual([await remove(view), await remove(table('B'))], [OK, OK]);
+  });
+});
+
+test('live: an OData service is activated only with its blocks in order', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ local, activate }) => {
+    // the empty service creates the package
+    assert.deepEqual(await activate([local('a.xsodata', 'service { }')]), OK);
+    const activated = async (forms: readonly string[]): Promise<string[]> => {
+      const out: string[] = [];
+      // a `//` comment needs a line break after it
+      for (const form of forms) if ((await activate([local('b.xsodata', `${form}\n`)])).ok) out.push(form);
+      return out;
+    };
+    assert.deepEqual(await activated(VALID_BLOCK_FORMS), VALID_BLOCK_FORMS);
+    assert.deepEqual(await activated([...REJECTED_BLOCK_FORMS.map(([form]) => form), ...UNREPORTED_BLOCK_FORMS]), []);
   });
 });
 

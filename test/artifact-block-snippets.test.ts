@@ -125,12 +125,15 @@ test('blocks: `settings` inside and after the service block, with and without a 
   const [code] = variants(ARTIFACT_BLOCK_SNIPPETS.find((s) => s.label === SETTINGS)!);
   const inside = 'service {\n    |\n}\n';
   const after = HOSTS[SETTINGS];
-  const formatted = (text: string): string => {
-    assert.deepEqual(analyzeDocument({ text, languageId: 'xsodata' }).filter((d) => d.ruleId.startsWith('HANA-SYN')), [], text);
+  const formatted = (text: string, ...marked: string[]): string => {
+    const found = analyzeDocument({ text, languageId: 'xsodata' }).filter((d) => d.ruleId.startsWith('HANA-SYN'));
+    assert.deepEqual(found.map((d) => `${d.ruleId} ${text.slice(d.start, d.end)}`), marked, text);
     return formatDocument('xsodata', text, {}, { tabSize: 4, insertSpaces: true });
   };
-  for (const text of [inHost(inside, code), inHost(inside, `${code};`), inHost(after, code)]) assert.equal(formatted(text), text);
-  assert.equal(formatted(inHost(after, `${code};`)), inHost(after, code));
+  // the block belongs after the service: the formatter does not move it, the finding has a QuickFix
+  for (const text of [inHost(inside, code), inHost(inside, `${code};`)]) assert.equal(formatted(text, 'HANA-SYN-047 settings'), text);
+  assert.equal(formatted(inHost(after, code)), inHost(after, code));
+  assert.equal(formatted(inHost(after, `${code};`), 'HANA-SYN-047 ;'), inHost(after, code));
 });
 
 // ---- places -----------------------------------------------------------------------------------------------------------
