@@ -28,7 +28,6 @@ Everything that works offline today keeps working without a connection.
 
 * **More performance checks:** find assigned values that are never read, `HAVING` conditions that belong in `WHERE`, and more slow patterns in loops and joins.
 * **Columns in the database diagram:** see which columns a procedure or function reads and writes.
-* **More code blocks:** completion offers whole blocks in CDS models, OData services and classic roles, as it does in SQL.
 * **Command-line analyzer for CI:** check SAP HANA files in a pipeline without VS Code. On hold until a team needs it. A standalone language server for other editors is not planned.
 
 ### Under Consideration
@@ -70,7 +69,7 @@ These ideas are looked into first and may not be built:
 ### Phase 3: Offline Features
 
 * [Checks and QuickFixes](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/checks) for syntax, security, performance, names and types, also across files, and for [a whole workspace](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/workspace-analysis) at once.
-* [IntelliSense](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense) for SQL and SQLScript, and for the objects of your workspace.
+* [IntelliSense](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense) for SQL and SQLScript, CDS, OData services and classic roles, and for the objects of your workspace.
 * [Navigation and renames](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/navigation-and-rename) of variables, database objects, columns and files, with a call hierarchy.
 * [XSJS](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xsjs) with the JavaScript features of VS Code and types for the `$` API.
 * [Database diagram](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram) of tables, views and code, to arrange, save and export.

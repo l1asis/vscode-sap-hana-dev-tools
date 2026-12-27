@@ -151,6 +151,7 @@ An open file is checked again when a procedure that it calls changes in another 
 
 - **Hover** on a keyword or annotation of a CDS model, a keyword of an OData service, or a statement or privilege of a classic role shows its syntax and what it does. A primitive CDS type shows the SQL type of its column. A built-in SQL function in a CDS model has the card that it has in SQL.
 - **Completion** offers the keywords, annotations, primitive types and privileges that can stand at the cursor. It offers none where a new name is expected.
+- **Blocks:** after the keywords, completion lists [whole clauses](new-artifacts.md#blocks-in-cds-odata-services-and-classic-roles), such as an association with both of its ends.
 
 ### Classic files and JSON
 
@@ -286,7 +287,7 @@ On a chain of literals, **Join string literals** makes one of them.
 | :--- | :--- |
 | `hanasql.sql.enableIntelliSense` | Completion, hover, parameter hints, navigation and renames of SQL, and completion and hover in classic files and JSON |
 | `hanasql.sql.workspaceIndex` | Everything that needs the [objects of other files](#workspace-objects) |
-| `hanasql.sql.blockSnippets` | The [blocks](new-artifacts.md#blocks-in-sql-completion) in completion |
+| `hanasql.sql.blockSnippets` | The blocks in completion, in [SQL](new-artifacts.md#blocks-in-sql-completion) and in [other files](new-artifacts.md#blocks-in-cds-odata-services-and-classic-roles) |
 
 ## Learn more
 
