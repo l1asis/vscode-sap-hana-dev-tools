@@ -528,6 +528,8 @@ class Resolver {
   private uses: Map<number, SqlScriptUndeclaredRead> | null = null;
   /** The undeclared loops of the current routine, with the scope that would take the declaration. */
   private loops: { readonly loop: SqlScriptUndeclaredLoop; readonly scope: MutableScope }[] = [];
+  /** The results of {@link declarationsEnd}, by the first statement of the block: all loops of a block share one. */
+  private readonly declarationEnds = new Map<number, SqlScriptUndeclaredLoop['declareAt']>();
   /** The names that the current routine writes without a visible symbol. */
   private written = new Set<string>();
   readonly assignments: SqlScriptAssignment[] = [];
@@ -932,7 +934,8 @@ class Resolver {
     const block = [...frames].reverse().find((f) => f.block)?.block;
     if (!this.uses || !block) return;
     const tok = this.code[k];
-    const declareAt = this.declarationsEnd(block.first);
+    if (!this.declarationEnds.has(block.first)) this.declarationEnds.set(block.first, this.declarationsEnd(block.first));
+    const declareAt = this.declarationEnds.get(block.first);
     this.loops.push({
       loop: { name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine, ...(declareAt ? { declareAt } : {}) },
       scope: block.scope,
@@ -2458,6 +2461,19 @@ export interface SqlScriptVisibleSymbols {
   readonly text: string;
   /** The innermost declaration of each name, innermost scope first. */
   readonly symbols: readonly SqlScriptSymbol[];
+}
+
+/**
+ * The symbol that `name` (normalized, §8.2) names at the start of a statement at `offset`, by the scopes of `table`:
+ * the one of the innermost scope that is declared before it.
+ */
+export function sqlScriptSymbolBefore(table: SqlScriptSymbolTable, name: string, offset: number): SqlScriptSymbol | undefined {
+  let found: SqlScriptSymbol | undefined;
+  for (const s of table.symbols) {
+    if (s.name !== name || s.start >= offset || offset < s.scope.start || offset >= s.scope.end) continue;
+    if (!found || s.scope.id > found.scope.id) found = s;
+  }
+  return found;
 }
 
 /** Stands for the reference being typed; no name of the text is expected to equal it. */
