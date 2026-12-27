@@ -36,17 +36,17 @@ The 540 codes whose type names start with `ERR_SQL`, `WRN_SQL` or `ERROR_SQL` (t
 
 | Class | The error depends on | Codes |
 | :--- | :--- | ---: |
-| `source` | the statement or the file alone | 107 |
+| `source` | the statement or the file alone | 108 |
 | `index` | the definitions of other objects, as the workspace schema index holds them (`workspace-index.md`) | 38 |
 | `run time` | values, the state of a cursor or a session, or a limit reached while the statement runs (§6.1) | 80 |
 | `database` | catalog objects that no design-time file defines (users, roles, remote sources, adapters, workload classes, ...), administration, licenses, replication and plan stability (§6.2) | 199 |
-| `unclear` | the list's name and short text, which do not say which statement raises it (§7) | 116 |
+| `unclear` | the list's name and short text, which do not say which statement raises it (§7) | 115 |
 
-Each of the 145 codes of the classes `source` and `index` has one status:
+Each of the 146 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 44 |
+| `reported` | A rule reports the cases that the source shows. | 45 |
 | `partly` | A rule reports some forms; the row says which. | 45 |
 | `planned` | No rule yet; a planned check of §8 covers it. | 0 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
@@ -75,8 +75,8 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. Not reported: `UPDATE ... FROM` and the branches of `MERGE INTO`. | partly | `HANA-LINT-421` |
 | 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns, or a query with more columns, the insert of `MERGE INTO` included. Not reported: tables whose columns have no certain order without a column list. | partly | `HANA-LINT-412` |
 | 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns, or a query with fewer columns. Not reported: the cases of 269. | partly | `HANA-LINT-412` |
-| 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias. | reported | `HANA-LINT-418` |
-| 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert, that of `MERGE INTO` included. A column that one `SET` sets twice is a warning: no source shows its error. The columns behind a `*` in a view are not compared. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
+| 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias, when the later one is a subquery or the statement an `UPDATE` (`type-rules.md` §19.1). | reported | `HANA-LINT-418` |
+| 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert, that of `MERGE INTO` included. Also a column that one `SET` sets twice. The columns behind a `*` in a view are not compared. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
 | 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables, and for those that `INSERT`, `UPDATE` and `MERGE INTO` write to tables and table variables. Not reported: other values, whose size only the data shows. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
 | 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE`, `GROUP BY` or a value of `UPDATE ... SET`. Not reported: the branches of `MERGE INTO`, and the `WHERE` of `UPDATE ... FROM`. | partly | `HANA-LINT-420` |
 | 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. Not reported: the arguments of window functions. | partly | `HANA-LINT-419` |
@@ -84,7 +84,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. | reported | `HANA-LINT-420` |
 | 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. With `GROUP BY`, reported from the third level on. | partly | `HANA-LINT-420` |
 | 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | reported | `HANA-LINT-420` |
-| 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 characters, or 127 bytes (`type-rules.md` §25.1). Not reported: the names of CDS files and the catalog names that XS Classic builds from packages. | partly | `HANA-LINT-424` |
+| 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 characters, or 127 bytes. For some names SAP HANA raises 8 or 129 instead (`type-rules.md` §25.1). Not reported: the names of CDS files and the catalog names that XS Classic builds from packages. | partly | `HANA-LINT-424` |
 | 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column or a column of the primary key. Reported for the literal `NULL` in `VALUES` and `UPDATE ... SET`. Not reported: a required column that the column list leaves out, which a trigger may fill (`type-rules.md` §13.4), and `NULL` for a generated column. | partly | `HANA-LINT-427` |
 | 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two files of one HDI container or one Classic package that define it, and a script that creates it twice, are seen. | partly | `HANA-LINT-801` |
 | 292 | `ERR_SQL_FEW_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A call with the wrong number of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
@@ -123,6 +123,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 383 | `ERR_SQL_INV_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier that is not valid. Reported for reserved words and wrong characters. Not reported: `_a` and `""` as names; where the table is known, they are missing columns (260). | partly | `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-045` |
 | 384 | `ERR_SQL_TOO_LONG_CONSTANT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A string literal longer than the limit. | not planned |  |
 | 386 | `ERR_SQL_EXST_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that is already used. | not planned |  |
+| 387 | `ERR_SQL_AMBG_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column with a name that two tables of the `FROM` clause share. | reported | `HANA-LINT-418` |
 | 395 | `ERR_SQL_INV_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that the database does not have. | by design |  |
 | 396 | `ERR_SQL_EXST_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 397 | `ERR_SQL_INV_OBJ_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that the database does not have. | by design |  |
@@ -170,9 +171,9 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1297 | `ERR_SQLSCRIPT_NUM_FETCH_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `FETCH ... INTO` with another number of variables than the cursor has columns. Not reported: a query with `*`. | partly | `HANA-LINT-425` |
 | 1299 | `ERR_SQLSCRIPT_NO_DATA_FOUND` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `SELECT ... INTO` that finds no row. A run-time error that the rule anticipates. | reported | `HANA-LINT-003` |
 | 1302 | `ERR_SQLSCRIPT_OUT_PARAM_IN_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An `OUT` or `INOUT` parameter of a function. | reported | `HANA-SYN-028` |
-| 1304 | `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `OPEN` of a cursor that is already open. Reported when it is open on every path to the statement. | partly | `HANA-LINT-426` |
+| 1304 | `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `OPEN` of a cursor that is already open. Reported as a warning when it is open on every path to the statement: 2.0 SPS 08 accepts it (`type-rules.md` §27.1). | partly | `HANA-LINT-426` |
 | 1305 | `ERR_SQLSCRIPT_INVALID_RETURN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A return type that is not valid for the routine kind. Reported for a missing `RETURNS`. Not reported: a type that does not exist. | partly | `HANA-SYN-028`, `HANA-SYN-029`, `HANA-LINT-414` |
-| 1306 | `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A returned value that does not fit the declared return type. Reported for another number of columns. Not reported: a table function that returns a scalar value, and a column of the wrong type. | partly | `HANA-LINT-414` |
+| 1306 | `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A returned value that does not fit the declared return type. Reported for another number of columns, and for other names or another order of them. Not reported: a table function that returns a scalar value, and a column of the wrong type. | partly | `HANA-LINT-414` |
 | 1309 | `ERR_SQLSCRIPT_INVALID_USE_OF_TABLE_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table variable where it cannot be used. | reported | `HANA-LINT-407` |
 | 1310 | `ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A scalar where it cannot be used. | reported | `HANA-LINT-407` |
 | 1314 | `ERR_SQLSCRIPT_INVALID_VARIABLE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A reserved word as a variable name. | reported | `HANA-SYN-045` |
@@ -218,7 +219,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 
 300–307, 310, 312, 314, 326, 339, 341, 344, 349, 359–361, 371–377, 379, 391, 402, 409, 429, 430, 433, 434, 439, 459, 461, 462, 465, 478, 479, 486, 487, 498, 640, 648, 658, 668–670, 677, 687, 689, 700, 716, 718, 719, 725, 726, 730, 731, 735, 749, 1298, 1300, 1301, 1303, 1335, 1336, 1339–1341, 1343, 1348, 1356, 1359, 1362–1365.
 
-`HANA-LINT-003` reports the one run-time case that a statement makes likely: `SELECT ... INTO` without a handler, which raises 1299 when no row is found (§5).
+`HANA-LINT-003` reports the one run-time case that a statement makes likely: `SELECT ... INTO` without a handler, which raises 1299 when no row is found (§5). `HANA-LINT-408` reports 359, a string that is too long for a variable, where the string is a literal (`type-rules.md` §10.2).
 
 ### 6.2 Database
 
@@ -228,11 +229,11 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 
 ## 7. Unclear Codes
 
-256, 262, 273, 281–285, 290, 291, 325, 333, 335, 337, 347, 387, 400, 401, 418, 421, 458, 467, 485, 499, 500, 652, 733, 1280, 1289, 1294, 1307, 1308, 1311–1313, 1347, 1351, 1352, 1355, 1360, 2816–2891.
+256, 262, 273, 281–285, 290, 291, 325, 333, 335, 337, 347, 400, 401, 418, 421, 458, 467, 485, 499, 500, 652, 733, 1280, 1289, 1294, 1307, 1308, 1311–1313, 1347, 1351, 1352, 1355, 1360, 2816–2891.
 
-The list describes 2816–2891 only as `SqlScript`. Their type names are close to those of 1281–1365, and some name the `CE_*` operators and routines of other languages. A code moves to §5 when a guide shows which statement raises it.
+The list describes 2816–2891 only as `SqlScript`. Their type names are close to those of 1281–1365, and some name the `CE_*` operators and routines of other languages. A code moves to §5 when a guide or a probe (`../connectivity/live-access.md` §6.1) shows which statement raises it.
 
-`HANA-LINT-418` reports the statements that 335 (an alias given twice in the select list of a view) and 387 (a table named twice in a `FROM` clause) may stand for, without these codes (`type-rules.md` §19.1).
+`HANA-LINT-418` reports the statement that 335 (an alias given twice in the select list of a view) may stand for, without this code (`type-rules.md` §19.1).
 
 ---
 
