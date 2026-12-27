@@ -249,6 +249,25 @@ export interface SqlScriptUndeclaredRead {
   readonly routine: SqlScriptRoutine;
 }
 
+/**
+ * A loop `FOR <name> IN [REVERSE] <a> .. <b> DO` whose variable no visible symbol declares (type-rules.md
+ * `HANA-LINT-405`). In the loop, the name is a symbol of the kind `loop-variable` all the same (§8.2).
+ */
+export interface SqlScriptUndeclaredLoop {
+  /** Normalized name (§8.2). */
+  readonly name: string;
+  /** The name token, double quotes included. */
+  readonly start: number;
+  readonly end: number;
+  readonly routine: SqlScriptRoutine;
+  /**
+   * The place for its declaration in the innermost `BEGIN ... END`: after the offset `after` (the `;` of the last
+   * declaration, or the `BEGIN` with its modifier), like the line of the offset `like` (the last declaration, or the first
+   * statement). Absent when the block has the name later, or a declaration before the loop does not end.
+   */
+  readonly declareAt?: { readonly after: number; readonly like: number };
+}
+
 /** A name of the column list of an insert into a table variable. */
 export interface SqlScriptInsertColumn {
   /** Normalized name (§8.2). */
@@ -392,6 +411,8 @@ export interface SqlScriptSymbolTable {
   readonly undeclaredCalls: readonly SqlScriptUndeclaredCall[];
   /** Uses of names that no declaration has, routine by routine. */
   readonly undeclaredReads: readonly SqlScriptUndeclaredRead[];
+  /** Loops over a range whose variable has no declaration, routine by routine. */
+  readonly undeclaredLoops: readonly SqlScriptUndeclaredLoop[];
   /** Condition names that name no visible symbol, in text order. */
   readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
   /** Assignment statements, in text order. */
@@ -422,6 +443,8 @@ interface Frame {
   readonly kind: FrameKind;
   /** Scopes the frame pushed, innermost last. */
   readonly scopes: MutableScope[];
+  /** A `BEGIN ... END`: the index of its first statement, and the scope of its declarations. */
+  readonly block?: { readonly first: number; readonly scope: MutableScope };
 }
 
 function isComment(t: Token): boolean {
@@ -499,9 +522,12 @@ class Resolver {
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
   readonly undeclaredCalls: SqlScriptUndeclaredCall[] = [];
   readonly undeclaredReads: SqlScriptUndeclaredRead[] = [];
+  readonly undeclaredLoops: SqlScriptUndeclaredLoop[] = [];
   readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
   /** The uses of undeclared names in the current routine, by token index; `null` when its declarations may not all be known. */
   private uses: Map<number, SqlScriptUndeclaredRead> | null = null;
+  /** The undeclared loops of the current routine, with the scope that would take the declaration. */
+  private loops: { readonly loop: SqlScriptUndeclaredLoop; readonly scope: MutableScope }[] = [];
   /** The names that the current routine writes without a visible symbol. */
   private written = new Set<string>();
   readonly assignments: SqlScriptAssignment[] = [];
@@ -860,6 +886,7 @@ class Resolver {
     // An unknown column type (`HANA-SYN-046`) leaves the header readable
     const known = this.routine.parametersRead && header.issues.every((x) => x.ruleId === 'HANA-SYN-046') && endIdx < this.code.length && header.transitions.every((t) => this.isName(t.nameIdx));
     this.uses = known ? new Map() : null;
+    this.loops = [];
     this.written = new Set();
     const firstSymbol = this.symbols.length;
 
@@ -876,7 +903,55 @@ class Resolver {
     }
     this.body(this.blockOption(header.beginIdx + 1), endIdx);
     this.stack = [];
-    this.keepUndeclaredReads(header.beginIdx, endIdx, this.symbols.slice(firstSymbol));
+    const symbols = this.symbols.slice(firstSymbol);
+    this.keepUndeclaredLoops(header.beginIdx, endIdx, symbols);
+    this.keepUndeclaredReads(header.beginIdx, endIdx, symbols);
+  }
+
+  /**
+   * Keeps the undeclared loops of the routine with the body `[beginIdx, endIdx]` and the symbols `symbols`, but not those
+   * whose variable a `DECLARE` after a missing `;` declares: it is read as part of the statement before it.
+   */
+  private keepUndeclaredLoops(beginIdx: number, endIdx: number, symbols: readonly SqlScriptSymbol[]): void {
+    if (this.loops.length === 0) return;
+    const starts = new Set(symbols.map((s) => s.start));
+    const maybe = new Set<string>();
+    for (let k = beginIdx; k < endIdx; k++) {
+      if (this.up(k) !== 'DECLARE') continue;
+      for (const j of this.mayWrite(k)) if (!starts.has(this.code[j].start)) maybe.add(normalizeSqlScriptName(this.code[j]));
+    }
+    for (const { loop, scope } of this.loops) {
+      if (maybe.has(loop.name)) continue;
+      const { declareAt, ...rest } = loop;
+      this.undeclaredLoops.push(declareAt && !scope.names.has(loop.name) ? loop : rest);
+    }
+  }
+
+  /** Notes the loop over a range with the undeclared variable at `k`, in the blocks `frames`. */
+  private loopsUndeclared(k: number, frames: readonly Frame[]): void {
+    const block = [...frames].reverse().find((f) => f.block)?.block;
+    if (!this.uses || !block) return;
+    const tok = this.code[k];
+    const declareAt = this.declarationsEnd(block.first);
+    this.loops.push({
+      loop: { name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine, ...(declareAt ? { declareAt } : {}) },
+      scope: block.scope,
+    });
+  }
+
+  /** The place after the declarations of the block whose first statement is at `first`, before its handlers. */
+  private declarationsEnd(first: number): SqlScriptUndeclaredLoop['declareAt'] {
+    let at = { after: this.code[first - 1].end, like: this.code[first].start };
+    for (let k = first; ; ) {
+      const like = this.code[k].start;
+      // the pragmas of a declaration: `@AnalyzerSuppress('...')`
+      while (this.text(k) === '@' && this.t(k + 1)?.type === 'word') k = this.text(k + 2) === '(' ? this.matchClose(k + 2) + 1 : k + 2;
+      if (this.up(k) !== 'DECLARE' || (this.is(k + 1, /^(?:EXIT|CONTINUE)$/) && this.up(k + 2) === 'HANDLER')) return at;
+      const end = this.findStop(k + 1, () => false);
+      if (this.text(end) !== ';') return undefined;
+      at = { after: this.code[end].end, like };
+      k = end + 1;
+    }
   }
 
   /**
@@ -1232,12 +1307,13 @@ class Resolver {
   }
 
   private statements(from: number, endIdx: number): void {
-    const frames: Frame[] = [{ kind: 'root', scopes: [] }];
+    const frames: Frame[] = [{ kind: 'root', scopes: [], ...(this.root ? { block: { first: from, scope: this.root } } : {}) }];
     /** The handlers whose statement is not read yet, by the number of frames around them. */
     const handlers: number[] = [];
     const top = (): Frame => frames[frames.length - 1];
     const open = (kind: 'begin' | 'if' | 'loop' | 'while', ...starts: number[]): void => {
-      frames.push({ kind, scopes: starts.map((s) => this.pushScope(s)) });
+      const scopes = starts.map((s) => this.pushScope(s));
+      frames.push({ kind, scopes, ...(kind === 'begin' ? { block: { first: i, scope: scopes[0] } } : {}) });
       this.step({ kind: 'block', block: kind });
     };
     const close = (endTok: number): void => {
@@ -1283,8 +1359,9 @@ class Resolver {
           if (this.isName(i) && this.text(i + 1) === ';') i++;
         }
       } else if (w === 'BEGIN') {
-        open('begin', i);
+        const begin = i;
         i = this.blockOption(i + 1);
+        open('begin', begin);
       } else if (w === 'IF') {
         const then = this.findStop(i + 1, (k) => this.up(k) === 'THEN', endIdx);
         this.logical(i + 1, then, 'THEN');
@@ -1414,7 +1491,10 @@ class Resolver {
     const existing = visible?.kind === 'library-variable' ? undefined : visible;
     const varScope = this.pushScope(i);
     if (existing) this.record(existing, i + 1, 4, 'definite', 'write', false, { via: 'FOR', effectiveAt: this.code[doIdx]?.end });
-    else this.declare('loop-variable', i + 1, varScope, { definition: this.span(i + 2, doIdx - 1) });
+    else {
+      if (word === 'IN' && this.isUndeclared(i + 1)) this.loopsUndeclared(i + 1, frames);
+      this.declare('loop-variable', i + 1, varScope, { definition: this.span(i + 2, doIdx - 1) });
+    }
     const bodyScope = this.pushScope(doIdx);
     frames.push({ kind: 'for', scopes: [varScope, bodyScope] });
     return this.blockOption(doIdx + 1);
@@ -2286,6 +2366,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     undeclaredWrites: resolver.undeclaredWrites,
     undeclaredCalls: resolver.undeclaredCalls,
     undeclaredReads: resolver.undeclaredReads,
+    undeclaredLoops: resolver.undeclaredLoops,
     undeclaredConditions: resolver.undeclaredConditions,
     assignments: resolver.assignments,
     tableInserts: resolver.tableInserts,

@@ -26,6 +26,7 @@ DO BEGIN
   DECLARE CURSOR c_open SELECT order_id FROM orders WHERE state = 'open';
   DECLARE CURSOR c_late FOR;
   DECLARE v_id INTEGER;
+  DECLARE i INTEGER;
   OPEN;
   FETCH c_open v_id;
   -- Conditions, loop variables and ranges that are missing.

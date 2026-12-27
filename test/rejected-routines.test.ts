@@ -219,7 +219,7 @@ test('HANA-LINT-405: a read of an undeclared name with a colon', () => {
       'CALL p_load(:lt_out);\nSELECT * FROM :lt_out;',
       'CALL p_load(et => :lt_out);\nSELECT * FROM :lt_out;',
       'CALL p_load(lt_out);\nSELECT * FROM :lt_out;',
-      'FOR i IN 1 .. 3 DO ev_n = :i; END FOR;\nev_n = :i;',
+      'DECLARE i INT;\nFOR i IN 1 .. 3 DO ev_n = :i; END FOR;\nev_n = :i;',
       // the `;` before it is missing
       'DECLARE lv_a INT = 1\nDECLARE lv_b INT;\nev_n = :lv_b;',
       'ev_n = 1\nlt = SELECT * FROM orders;\nSELECT * FROM :lt;',
@@ -229,7 +229,7 @@ test('HANA-LINT-405: a read of an undeclared name with a colon', () => {
       's.p_load(1, lt)\nSELECT * FROM :lt;',
       'DECLARE lv_a INT = 1\nEXEC \'SELECT ? FROM DUMMY\' USING :lv_a;',
       'DECLARE lv_a INT = 1\nDECLARE CURSOR c FOR SELECT id, title, n FROM orders;',
-      'ev_n = 1\nFOR i IN 1 .. 3 DO ev_n = :i; END FOR;',
+      'DECLARE i INT;\nev_n = 1\nFOR i IN 1 .. 3 DO ev_n = :i; END FOR;',
       'ev_n = "lib":f(1);',
       'ev_n = lib:c_max;',
       'EXEC \'SELECT :lv_a FROM DUMMY\';',
@@ -272,7 +272,7 @@ test('HANA-LINT-405: a read of an undeclared name without a colon', () => {
     ['ev_n = CASE WHEN lv_a = 1 THEN lv_b ELSE 0 END;', ['lv_a', 'lv_b']],
     ['IF lv_a > 1 AND NOT lv_b = 2 THEN ev_n = 1; END IF;', ['lv_a', 'lv_b']],
     ['IF iv_n IN (1, lv_a) OR lv_b IS NULL THEN ev_n = 1; END IF;', ['lv_a', 'lv_b']],
-    ['FOR i IN 1 .. lv_a DO ev_n = i; END FOR;', ['lv_a']],
+    ['DECLARE i INT;\nFOR i IN 1 .. lv_a DO ev_n = i; END FOR;', ['lv_a']],
     ['WHILE iv_n < lv_a DO ev_n = 1; END WHILE;', ['lv_a']],
     ['DECLARE lv_a INT = lv_b;', ['lv_b']],
   ]);

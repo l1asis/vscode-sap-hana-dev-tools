@@ -45,7 +45,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-402` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to an `IN` table parameter declared with `SEARCH KEY` (a sorted table). |
 | `HANA-LINT-403` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to any other `IN` parameter. |
 | `HANA-LINT-404` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name declared twice in one block, declaration section or parameter list. |
-| `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table, a call of a scalar function of the workspace schema index included, assigned to a name that no parameter or declaration in scope has, and a read of such a name. |
+| `HANA-LINT-405` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A value that is no table, a call of a scalar function of the workspace schema index included, assigned to a name that no parameter or declaration in scope has, a read of such a name, and a `FOR` loop over a range whose variable is such a name (a `Warning` when SAP HANA Cloud is the only target platform). |
 | `HANA-LINT-406` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has. |
 | `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
 | `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
@@ -84,7 +84,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | Whole-name argument of `CALL` bound to an `OUT` or `INOUT` parameter of a known procedure (§11.2), by position or by `<param> =>` | `CALL p_load(:x, lv);` | row 7 | yes |
 | Whole-name argument of `CALL` bound to an `IN` parameter, or of a call whose procedure is not known (§11.2) | `CALL p_other(lv);` | row 7 | no: not a write, or unknown |
 | Argument of `EXEC ... USING` | `EXEC 'SELECT ...' USING lv;` | row 7 | no: `USING` passes a value |
-| `FOR` loop variable with the name of a visible symbol | `FOR lv IN 1 .. 3 DO` | row 4, `FOR` | no: the resolver links the two names without knowing that the loop writes the outer symbol (§8.2) |
+| `FOR` loop variable with the name of a visible symbol | `FOR lv IN 1 .. 3 DO` | row 4, `FOR` | no: the loop writes the visible symbol (§8.2), but these rules do not check loops. SAP HANA rejects one whose variable is a `CONSTANT` (error 1288) |
 
 Each finding spans the written name (without `:`). A symbol written several times gets one finding per write.
 
@@ -183,7 +183,7 @@ END;
 
 ### `HANA-LINT-405` — Undeclared Variable
 
-- **Facts:** a scalar, array or row variable needs a `DECLARE` (or a parameter, a named return value of a scalar function, quoted or not, a declaration between `AS` and `BEGIN`, a `FOR` loop variable) before a routine assigns it; SAP HANA rejects an identifier that is not declared (`ERR_SQLSCRIPT_ID_NOT_DECLARED`). A table variable needs no declaration: its first assignment from a table declares it.
+- **Facts:** a scalar, array or row variable needs a `DECLARE` (or a parameter, a named return value of a scalar function, quoted or not, a declaration between `AS` and `BEGIN`, the row variable of a cursor loop `FOR <r> AS <cursor>`) before a routine assigns it; SAP HANA rejects an identifier that is not declared (`ERR_SQLSCRIPT_ID_NOT_DECLARED`). A table variable needs no declaration: its first assignment from a table declares it.
 - **Trigger (assignment):** `<name> = <value>;` or `<name> := <value>;`, also to an array element (`<name>[<i>] = ...`), where no symbol of that name is visible (`sql-intellisense.md` §8.2: parameters, declarations of the enclosing blocks, loop variables, implicit table variables declared before), and the value cannot be a table: anything but
   - a query, a table expression (`CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`) or a table function of the catalog (`builtin-functions.json` kind `table-function` or a `TABLE` return type, generated as `TABLE_FUNCTIONS`);
   - a single name, with or without `:` (`lt2 = :lt1;`, which may copy a table variable), and a qualified name alone (`s.x`);
@@ -195,8 +195,21 @@ END;
   - a bare `<name>` outside SQL, as a whole operand of a condition or expression (`IF n > 3`, `lv_x = n + 1`). Every parenthesis around it groups, is an `IN` list, or belongs to a built-in scalar function that takes no keyword at its place (`ROUND_HALF_UP`). The name is no reserved word, type or function, and stands alone between operators, commas, brackets and words such as `AND`. A bare name inside SQL may be a column (`HANA-LINT-008`).
 
   Every read of the name is reported, unless the list below names it.
-- **Severity:** `error`, on the name.
-- **Messages:** `'zz' is not declared: declare it with DECLARE before assigning a value to it.` and `'zz' is not declared: declare it, or add a parameter, before using it.`
+- **Trigger (range loop):** `<name>` of `FOR <name> IN [REVERSE] <a> .. <b> DO`, where no symbol of that name is visible before the loop. The loop does not declare its variable, and neither does a declaration in its body, in a block that has ended or in a later block:
+
+  | Loop | Platform (SAP HANA 2.0 SPS 08, 2.00.089.06) | Finding |
+  | :--- | :--- | :--- |
+  | `FOR i IN 1..3 DO`, `FOR i IN REVERSE 1..3 DO`, `i` not declared | error 1287 | yes |
+  | the same, `i` declared in the body of the loop | error 1287 | yes |
+  | `i` declared before, in the same block, a block around it or the declaration section | accepted | no |
+  | `i` is a parameter or a named return value | accepted | no |
+  | `FOR r AS c DO` over a cursor, `r` not declared | accepted | no |
+  | `i` is a library variable, an array, a table variable or a cursor | rejected with another error (7, 1291) | no |
+
+  SAP HANA Cloud is not confirmed on a system. The syntax and the example of its reference, which declares the variable, are the same as those of the Platform.
+- **Severity:** `error`, on the name. The variable of a range loop is a `warning` when `[CLOUD]` is the only target platform.
+- **Messages:** `'zz' is not declared: declare it with DECLARE before assigning a value to it.`, `'zz' is not declared: declare it, or add a parameter, before using it.` and `'i' is not declared: a FOR loop over a range does not declare its variable. Declare it with DECLARE before the loop.`
+- **QuickFix (range loop):** `Add 'DECLARE i INTEGER;'` (preferred), with the name as written. The declaration goes into the innermost `BEGIN ... END` around the loop: after its last declaration, before its handlers (`HANA-SYN-028`), or as its first statement when it has none. It gets a line of its own, with the indentation of the line of the last declaration or of the first statement, unless code follows the `;` or `BEGIN` on the same line. There is no QuickFix when that block declares the name later, or when a declaration before the loop has no `;`. An assignment or a read has none: only the author knows the type.
 - **Reads that are not reported:**
   - a name that the routine writes without a declaration (an assignment, an `INTO` list, a multiple assignment, a whole argument of a `CALL`): the write is the finding, or the name is a table variable. An argument written `:<name>` counts too: `CALL p(:lt_in, :lt_out)` binds the output table `lt_out`, and so do the arguments of the reducer of a `MAP_REDUCE` statement (`sql-intellisense.md` §8.3), but not its input table and the arguments of its mapper. The same holds for a table variable that a later statement declares;
   - a loop variable after its loop;
@@ -205,6 +218,7 @@ END;
   - a `:` that starts no variable: in a library member (`lib:f(...)`), in the braces of a JSON object;
   - in the block of an `SQL FUNCTION`, a name that only the text around the block declares; in one outside of routines, every name, which may be a parameter of the view;
   - every read of a routine with conditional compilation (`##IF`, `##ifdef`), or whose header has a syntax error, or whose body does not end.
+- **Range loops that are not reported:** those of the routines in the last item, and one whose variable a `DECLARE` after a missing `;` declares. A read or an assignment of the variable in the loop is not reported either: the loop is the finding.
 - **Assignments that are not reported:**
   - a table variable declared by its assignment (above), and a name that a `CALL` output binds first (`CALL p(lt_out)`);
   - a call alone of a user-defined function that the index does not settle (§6.4): a table function, a function with several return values, a function of the analyzed file (§8.4), a library member, a reference with no match or several, and every call without the index. A function's return type that changes in another file re-analyzes the callers (`workspace-index.md` §4.4);
@@ -217,6 +231,7 @@ END;
 CREATE PROCEDURE p_undeclared (OUT ev_total INT)
 AS BEGIN
   DECLARE lv_n INT;
+  DECLARE i INT;
   lt_rows = SELECT amount FROM orders;       -- no finding: declares a table variable
   lv_count = RECORD_COUNT(:lt_rows);         -- HANA-LINT-405
   lv_rate = "app::f_rate"(:lv_n);            -- HANA-LINT-405 when the index holds the scalar function "app::f_rate" of another file
@@ -227,7 +242,10 @@ AS BEGIN
   END;
   lv_inner = 2;                              -- HANA-LINT-405: declared in a block that has ended
   FOR i IN 1 .. 3 DO
-    lv_n = :i;                               -- no finding: declared, and i is the loop variable
+    lv_n = :i;                               -- no finding: both are declared
+  END FOR;
+  FOR j IN 1 .. 3 DO                         -- HANA-LINT-405, QuickFix: Add 'DECLARE j INTEGER;'
+    lv_n = :j;                               -- no finding: the loop has it
   END FOR;
   IF :lv_limit > 3 THEN                      -- HANA-LINT-405: read, and declared nowhere
     ev_total = lv_n + lv_step;               -- HANA-LINT-405 on lv_step

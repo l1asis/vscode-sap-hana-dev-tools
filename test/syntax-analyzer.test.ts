@@ -125,6 +125,7 @@ test('HANA-SYN-020: SQLScript compound blocks, CASE..END, IF EXISTS & loops', ()
   const validProc = [
     'CREATE PROCEDURE "DEMO_PROC" (IN p_id INT) AS',
     'BEGIN',
+    '  DECLARE i INT;',
     '  DECLARE EXIT HANDLER FOR SQLEXCEPTION SELECT ::SQL_ERROR_CODE FROM DUMMY;',
     '  DROP TABLE IF EXISTS #TMP;',
     '  IF :p_id > 0 THEN',
@@ -715,7 +716,7 @@ test('HANA-SYN-021 & HANA-SYN-025: SQL signature/clause typos, incomplete clause
 });
 
 test('HANA-SYN-025: missing semicolon after a query, before a block keyword, after a compound statement and before an assignment', () => {
-  const body = (s: string): string => `DO (IN p INT => 1) BEGIN\n  DECLARE v INT = 0;\n  DECLARE arr INT ARRAY;\n${s}\nEND;`;
+  const body = (s: string): string => `DO (IN p INT => 1) BEGIN\n  DECLARE v INT = 0;\n  DECLARE i INT;\n  DECLARE arr INT ARRAY;\n${s}\nEND;`;
   /** `[token, fixed text]` of every HANA-SYN-025 diagnostic. */
   const semis = (s: string): Array<[string, string]> => {
     const text = body(s);
@@ -979,7 +980,7 @@ test('HANA-SYN-020/025: a CASE in the header of a compound statement does not hi
   const found = (text: string): string[] => syntaxDiags('sql', text).map((d) => `${d.ruleId} ${d.message}`);
   for (const value of [simple, nested, `(${simple})`, `${simple} + ${nested}`]) {
     for (const [word, loop] of loops(value)) {
-      const text = (semicolon: string): string => `DO BEGIN\n  DECLARE n INTEGER = 0;\n  n = 1${semicolon}\n  ${loop}\nEND;`;
+      const text = (semicolon: string): string => `DO BEGIN\n  DECLARE n, i INTEGER = 0;\n  n = 1${semicolon}\n  ${loop}\nEND;`;
       assert.deepEqual(found(text(';')), [], text(';'));
       assert.deepEqual(found(text('')), [`HANA-SYN-025 Missing ';' at end of preceding statement before '${word}'.`], text(''));
     }
@@ -1026,7 +1027,7 @@ test('HANA-SYN-020/025/029: a compound statement after a missing semicolon opens
 });
 
 test('HANA-SYN-020/021/024/025: a compound statement after a block modifier', () => {
-  const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n${s}\n  n = 9;\nEND;`;
+  const body = (s: string): string => `DO BEGIN\n  DECLARE n, i, j INT = 0;\n${s}\n  n = 9;\nEND;`;
   const diags = (s: string): Array<[string, string]> => {
     const text = body(s);
     return syntaxDiags('hanasql', text).map((d) => [d.ruleId, text.slice(d.start, d.end)]);
@@ -1087,7 +1088,7 @@ test('HANA-SYN-020/021/024/025: a compound statement after a block modifier', ()
 });
 
 test('HANA-SYN-020/025: a compound statement as the action of an exception handler', () => {
-  const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n  DECLARE e CONDITION FOR SQL_ERROR_CODE 10001;\n${s}\n  n = 9;\nEND;`;
+  const body = (s: string): string => `DO BEGIN\n  DECLARE n, i INT = 0;\n  DECLARE e CONDITION FOR SQL_ERROR_CODE 10001;\n${s}\n  n = 9;\nEND;`;
   /** `[rule, token, fixed text]` of every diagnostic. */
   const diags = (s: string): Array<[string, string, string]> => {
     const text = body(s);
@@ -2587,7 +2588,7 @@ test('HANA-SYN-023: OPENCYPHER_TABLE / JSON_* genuine missing commas still repor
 });
 
 test('HANA-SYN-020/024: IF [NOT] EXISTS and IF NOT <expr> conditions open an IF block', () => {
-  const body = (s: string) => `DO BEGIN\n  DECLARE x INT = 0;\n  DECLARE f BOOLEAN = TRUE;\n${s}\nEND;`;
+  const body = (s: string) => `DO BEGIN\n  DECLARE x, i INT = 0;\n  DECLARE f BOOLEAN = TRUE;\n${s}\nEND;`;
   for (const cond of [
     'EXISTS (SELECT 1 FROM DUMMY)',
     'EXISTS(SELECT 1 FROM DUMMY)',

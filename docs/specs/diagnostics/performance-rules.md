@@ -463,6 +463,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   - **Before:**
 
     ```sql
+    DECLARE i INTEGER;
     FOR i IN 1 .. RECORD_COUNT(:lt_regions) DO
       CALL region_totals(:lt_regions.code[:i], lt_part);
       lt_all = SELECT * FROM :lt_part UNION ALL SELECT * FROM :lt_all;
@@ -472,6 +473,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   - **After:**
 
     ```sql
+    DECLARE i INTEGER;
     FOR i IN 1 .. RECORD_COUNT(:lt_regions) DO
       CALL region_totals(:lt_regions.code[:i], lt_part);
       :lt_all.INSERT(:lt_part);
@@ -926,6 +928,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   - **Before:**
 
     ```sql
+    DECLARE i INTEGER;
     FOR i IN 1 .. RECORD_COUNT(:it_parcels) DO
       SELECT price INTO lv_price DEFAULT 0 FROM tariffs WHERE size_code = :it_parcels.size_code[:i];
       lv_total = :lv_total + :lv_price;

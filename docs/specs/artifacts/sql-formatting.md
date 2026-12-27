@@ -615,6 +615,7 @@ The layout of statement `CASE` is for tolerance only: SQLScript in the SAP HANA 
 
 ```sql
 BEGIN
+    DECLARE i INTEGER;
     IF :a = 1 THEN
         x = 1;
     ELSEIF :a = 2 THEN

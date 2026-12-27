@@ -8,6 +8,7 @@
 import { type CaseMode } from '../formatter/options';
 import { type Token } from '../formatter/tokenizer';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import { sqlScriptSymbolsAt } from '../analyzer/sqlscript-symbols';
 import { endsBlockModifier, isLabelAt } from '../analyzer/sql-statements';
 import { COMPOUND_BOUNDARY_PREV_WORDS, END_SUFFIXES } from '../analyzer/keyword-sets';
 
@@ -25,11 +26,19 @@ export type BlockSnippetContext = 'statement' | 'declaration' | 'handler' | 'sql
 export interface BlockSnippet {
   /** Label with keywords in upper case; `…` stands for the parts the user fills in. */
   readonly label: string;
-  /** First word of the inserted code: the typed prefix must start it. */
+  /** First word of `body`: the typed prefix must start it. */
   readonly trigger: string;
   readonly context: BlockSnippetContext;
   /** VS Code snippet text: one tab per indent level, keywords in upper case. */
   readonly body: string;
+  /** The bodies that declare the variable of the snippet, where the variable `name` is not visible (§9.1, _Choices_). */
+  readonly declares?: {
+    readonly name: string;
+    /** Where the block still takes declarations. */
+    readonly inDeclarations: string;
+    /** After its handlers or statements. */
+    readonly inStatements: string;
+  };
   /** One sentence of our own shown under the preview. */
   readonly note: string;
 }
@@ -76,7 +85,12 @@ export const BLOCK_SNIPPETS: readonly BlockSnippet[] = [
     trigger: 'FOR',
     context: 'statement',
     body: 'FOR ${1:i} IN ${2:1}..${3:10} DO\n\t$0\nEND FOR;',
-    note: 'Counts the loop variable up by one from the first bound to the second. `REVERSE` before the first bound counts down.',
+    declares: {
+      name: 'I',
+      inDeclarations: 'DECLARE ${1:i} INTEGER;\nFOR ${1:i} IN ${2:1}..${3:10} DO\n\t$0\nEND FOR;',
+      inStatements: 'BEGIN\n\tDECLARE ${1:i} INTEGER;\n\tFOR ${1:i} IN ${2:1}..${3:10} DO\n\t\t$0\n\tEND FOR;\nEND;',
+    },
+    note: 'Counts the loop variable up by one from the first bound to the second. `REVERSE` before the first bound counts down. The variable needs a declaration, which stands before the first statement of a block.',
   },
   {
     label: 'FOR … AS cursor',
@@ -219,6 +233,18 @@ export interface BlockSnippetPosition {
 const word = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
 
 const BLOCK_FRAMES: ReadonlySet<FrameKind> = new Set<FrameKind>(['begin', 'if', 'while', 'for', 'loop']);
+
+/**
+ * The body of `snippet` for the position `pos` in `text`, where the word being typed is `[wordStart, wordEnd)`: a snippet
+ * with a variable declares it unless the variable is visible there (§9.1).
+ */
+export function blockSnippetBody(snippet: BlockSnippet, pos: BlockSnippetPosition, text: string, wordStart: number, wordEnd: number): string {
+  const { declares } = snippet;
+  if (!declares) return snippet.body;
+  const visible = sqlScriptSymbolsAt(text, wordStart, wordEnd)?.symbols ?? [];
+  if (visible.some((s) => s.name === declares.name && /^(?:variable|parameter|header-declaration)$/.test(s.kind))) return snippet.body;
+  return pos.part === 'declarations' ? declares.inDeclarations : declares.inStatements;
+}
 
 /**
  * Reads the code tokens before `wordStart` (the start of the word being typed) and tells where the cursor stands.

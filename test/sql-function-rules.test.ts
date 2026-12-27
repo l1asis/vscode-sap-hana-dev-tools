@@ -113,6 +113,7 @@ test('HANA-LINT-414: a RETURN is compared with the RETURNS of its own block', ()
 test('valid blocks have no finding, also with names of the routine around them', () => {
   const body = [
     'DECLARE n INTEGER = :p;',
+    'DECLARE i INTEGER;',
     'DECLARE t TABLE (a INTEGER);',
     'DECLARE e_own CONDITION;',
     'DECLARE EXIT HANDLER FOR e_own RETURN :t;',

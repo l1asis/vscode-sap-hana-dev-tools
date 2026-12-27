@@ -1,0 +1,13 @@
+-- HANA-LINT-405: a loop over a range, whose variable needs a declaration.
+PROCEDURE "app.sales::NUMBER_SHELVES" (IN iv_shelves INTEGER, OUT et_shelves TABLE (shelf INTEGER, place NVARCHAR(10)))
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_place NVARCHAR(10);
+
+  FOR lv_shelf IN 1..:iv_shelves DO
+    lv_place = 'S-' || :lv_shelf;
+    :et_shelves.INSERT((:lv_shelf, :lv_place));
+  END FOR;
+END;
