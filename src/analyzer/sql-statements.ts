@@ -17,7 +17,7 @@ import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { endKindWord, isGeneratedRowEnd, isIdentityCaseAt, isTableVariableColumnList, QUERY_FOR } from './sql-lexical';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
-import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
+import { type AnalyzerDiagnostic, type CodeFixSuggestion, type TextEditSpan } from './types';
 import {
   ALTER_CLAUSE_NOUNS,
   ALTER_SYSTEM_CLAUSE_WORDS,
@@ -138,7 +138,11 @@ export interface StatementWalkerHooks {
 export interface SqlStatementOptions {
   readonly languageId: string;
   readonly codeTokens: readonly Token[];
+  /** The text that the offsets of the tokens refer to. */
+  readonly text: string;
   readonly baseOffset: number;
+  /** SAP HANA Cloud is the only target platform. */
+  readonly cloudOnly?: boolean;
   /** Validate top-level starters (`false` for headerless HDI artifacts whose root is checked by HANA-SYN-004). */
   readonly validateTopLevel: boolean;
   /** Extra valid top-level starters (headerless roots in `.hdbmigrationtable`). */
@@ -640,6 +644,18 @@ export function isEndLabelAt(tokens: readonly Token[], i: number): boolean {
 }
 
 /**
+ * `tokens[i]` is the label after the `END` that closes a block or loop with the label `label` (`-1`: none), as in
+ * {@link isEndLabelAt}, or the last token of the text (`END l`). A statement verb is one only when the block has that
+ * label: `END` + newline + `COMMIT;` misses its `;` (`HANA-SYN-025` items 2c and 6a).
+ */
+export function closesWithLabel(tokens: readonly Token[], i: number, label: number): boolean {
+  const t = tokens[i];
+  if (!isNameToken(t) || (t.type === 'word' && t.text.toUpperCase() === 'END')) return false;
+  if (isStatementVerb(t) && !(label >= 0 && variableKey(tokens[label]) === variableKey(t))) return false;
+  return tokens[i + 1]?.text === ';' || (i + 1 >= tokens.length && t.nlBefore === 0);
+}
+
+/**
  * The first token of the statement that `tokens[i]` follows, and its words at depth 0: outside parentheses,
  * `CASE ... END` and blocks, without the parts of a name after a `.`. `block`: the last `BEGIN` of a block in it.
  * `comma`: the last `,` at depth 0, or `-1`.
@@ -812,7 +828,7 @@ export function startsTopLevelStatement(tokens: readonly Token[], k: number, stm
   if (w === 'INSERT') return up(k + 1) === 'INTO' && !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
   if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
   if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
-  if (w === 'DO') return tokens[k + 1]?.text === '(' || up(k + 1) === 'BEGIN';
+  if (w === 'DO') return tokens[k + 1]?.text === '(' || up(k + 1) === 'BEGIN' || (isLabelAt(tokens, k + 1) && up(k + 3) === 'BEGIN');
   if (w === 'GRANT' || w === 'REVOKE' || w === 'IMPORT' || w === 'EXPORT') return true;
   if (w === 'COMMENT') return up(k + 1) === 'ON';
   if (w === 'EXPLAIN') return up(k + 1) === 'PLAN';
@@ -845,6 +861,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const up = (i: number): string => (T[i]?.type === 'word' ? T[i].text.toUpperCase() : '');
   const text = (i: number): string => T[i]?.text ?? '';
   const existingStarts = new Set(diagnostics.map((d) => d.start));
+  /** The findings of {@link checkLabels}, added at the end: a label says nothing against the statement around its block. */
+  const labels: AnalyzerDiagnostic[] = [];
   const embedded = sqlFunctionBlocks(T);
   /** The word that the `END` at `k` names (`END IF`), or `''`. The `END` of an `SQL FUNCTION` names none: `END FOR UPDATE`. */
   const endSuffix = (k: number): string => (embedded.byEnd.has(k) ? '' : endKindWord(T, k));
@@ -1102,32 +1120,56 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   };
 
   /**
-   * `HANA-SYN-020`: the label `e` after the `END [<suffix>]` of a block or loop does not name its label, which is the
-   * token at `open` (`-1`: none). Labels compare like other names: `"L"` is `l`, and `"l"` is not.
+   * `HANA-SYN-020` *Labels*: the block or loop has the label at `open`, the label at `end` after its `END [<suffix>]`,
+   * or both (`-1`: none). One finding for the two, on the first.
    */
-  const checkEndLabel = (e: number, open: number, suffix: string | null): void => {
-    const label = T[e].text;
-    const what = suffix ? 'loop' : 'block';
-    const end = suffix ? `END ${suffix}` : 'END';
-    if (open < 0) {
-      report(e, 'HANA-SYN-020', `Unexpected label '${label}' after '${end}': the ${what} has no label.`, [
-        { title: `Remove label '${label}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: baseOffset + T[e - 1].end, end: baseOffset + T[e].end, newText: '' }] },
-      ]);
-    } else if (variableKey(T[open]) !== variableKey(T[e])) {
-      const want = T[open].text;
-      report(e, 'HANA-SYN-020', `Label '${label}' after '${end}' does not match the ${what} label '${want}'.`, [
-        { title: `Replace '${label}' with '${want}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: baseOffset + T[e].start, end: baseOffset + T[e].end, newText: want }] },
-      ]);
+  const checkLabels = (open: number, end: number, suffix: string | null): void => {
+    const at = open >= 0 ? open : end;
+    if (at < 0 || isBlocked(T[at])) return;
+    /** The white space between two tokens; a comment there stays. */
+    const isBlank = (from: number, to: number): boolean => !/\S/.test(opts.text.slice(from, to));
+    const edits: TextEditSpan[] = [];
+    const remove = (from: number, to: number): void => void edits.push({ start: baseOffset + from, end: baseOffset + to, newText: '' });
+    if (open >= 0) {
+      const [name, colon, next] = [T[open], T[open + 1], T[open + 2]];
+      const rest = opts.text.slice(colon.end, next.start);
+      const to = colon.end + (rest.length - rest.trimStart().length);
+      if (isBlank(name.end, colon.start)) remove(name.start, to);
+      else {
+        remove(name.start, name.end);
+        remove(colon.start, to);
+      }
     }
+    if (end >= 0) remove(isBlank(T[end - 1].end, T[end].start) ? T[end - 1].end : T[end].start, T[end].end);
+    const where = open >= 0 ? `before '${up(open + 2)}'` : `after 'END${suffix ? ` ${suffix}` : ''}'`;
+    labels.push({
+      ruleId: 'HANA-SYN-020',
+      category: 'syntax',
+      severity: opts.cloudOnly ? 'warning' : 'error',
+      message: `Unexpected label '${T[at].text}' ${where}: SQLScript has no labels for blocks and loops.`,
+      start: baseOffset + T[at].start,
+      end: baseOffset + T[at].end,
+      fixes: [{ title: `Remove label '${T[at].text}'`, kind: 'quickfix', isPreferred: true, edits }],
+    });
   };
 
   /**
    * Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. `start` is the first word of the
-   * block and `head` that of the routine whose body it is (see {@link StatementBlock}). `label` is the label of the
-   * block statement or loop (`-1`: none), when its end label is checked. An `END` that closes an enclosing block instead
-   * is left to it, as in the block check of `HANA-SYN-020`: this block lacks its own.
+   * block and `head` that of the routine whose body it is (see {@link StatementBlock}). `label` is the label of the block
+   * or loop (`-1`: none), when its labels are checked. An `END` that closes an enclosing block instead is left to it, as in
+   * the block check of `HANA-SYN-020`: this block lacks its own.
    */
   const consumeEnd = (i: number, suffix: string | null, start: number, head = start, label?: number): number => {
+    const next = closeBlock(i, suffix, start, head, label);
+    if (label !== undefined) checkLabels(label, endLabel, suffix);
+    return next;
+  };
+
+  /** The label after the `END` that {@link closeBlock} read last, or `-1`. */
+  let endLabel = -1;
+
+  const closeBlock = (i: number, suffix: string | null, start: number, head: number, label?: number): number => {
+    endLabel = -1;
     const kind = suffix ?? 'BEGIN';
     open.pop();
     ending = 'missing';
@@ -1139,18 +1181,9 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     i++;
     // `FOR ... END LOOP;`: the `END` of this block with the wrong word
     if (suffix && END_SUFFIXES.has(up(i))) i++;
-    // `END label;`, `END LOOP label;`; `END IF` and `END CASE` take none. `END` + newline + `END;` is the outer block's
-    // `END`, not a label.
-    // A statement verb is no label, unless the block has that label: `END` + newline + `COMMIT;` misses its `;` (items
-    // 2c and 6a).
-    if (
-      isNameToken(T[i]) &&
-      (!suffix || label !== undefined) &&
-      up(i) !== 'END' &&
-      ((label !== undefined && label >= 0 && variableKey(T[label]) === variableKey(T[i])) || !isStatementVerb(T[i])) &&
-      text(i + 1) === ';'
-    ) {
-      if (label !== undefined) checkEndLabel(i, label, suffix);
+    // `END label;`, `END LOOP label;`; none after `END IF` and `END CASE`
+    if ((!suffix || label !== undefined) && closesWithLabel(T, i, label ?? -1)) {
+      endLabel = i;
       i++;
     }
     if (text(i) === ';') i++;
@@ -1176,8 +1209,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   };
 
   /**
-   * The block whose `BEGIN` stands before `i`. `label`: the label of a block statement whose end label is checked (`-1`:
-   * none); a body's is not checked. `head`: the first word of the routine whose body the block is.
+   * The block whose `BEGIN` stands before `i`. `label`: the label of the block, when its labels are checked (`-1`: none).
+   * `head`: the first word of the routine whose body the block is.
    */
   const parseBeginBlock = (i: number, label?: number, scope: StatementScope = 'block', head = i - 1): number => {
     const begin = i - 1;
@@ -1311,7 +1344,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           ending = 'missing';
           return n;
         }
-        const next = hdr.kind === 'library' ? parseBeginBlock(hdr.nextIdx, undefined, 'library', i) : parseBeginBlock(hdr.nextIdx, undefined, 'block', i);
+        const next = hdr.kind === 'library' ? parseBeginBlock(hdr.nextIdx, hdr.labelIdx, 'library', i) : parseBeginBlock(hdr.nextIdx, hdr.labelIdx, 'block', i);
         // `HANA-SYN-025` item 6a: a top-level statement after the routine's `END` without `;`. The `;` after the last
         // `END` of a file stays optional, and a `WITH` clause follows the `END` (`END WITH HINT (...)`, `END WITH CACHE ...`).
         if (
@@ -1331,8 +1364,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (scope !== 'library') {
       switch (w) {
         case 'BEGIN':
-          // A block statement, or a labeled block; the end label of a top-level block without one is not checked
-          return parseBeginBlock(i + 1, scope === 'block' || label >= 0 ? label : undefined);
+          return parseBeginBlock(i + 1, label);
         case 'IF': {
           open.push('IF');
           let from = i;
@@ -1489,4 +1521,5 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   });
 
   parseList(0, 'top', NO_STOPS);
+  for (const d of labels.sort((a, b) => a.start - b.start)) if (!existingStarts.has(d.start)) diagnostics.push(d);
 }

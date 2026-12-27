@@ -30,7 +30,7 @@ import { checkImplicitConversions } from './implicit-conversion';
 import { sourcesNamed } from './query-columns';
 import { readSelect } from './query-shape';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
-import { BLOCK_MODIFIERS, sqlFunctionBlocks } from './sql-statements';
+import { BLOCK_MODIFIERS, isEndLabelAt, isLabelAt, sqlFunctionBlocks } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkColumnNames } from './sql-column-names';
 import { checkCallArguments } from './sqlscript-calls';
@@ -243,6 +243,12 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
       inDeclSection = true;
     }
 
+    // `l: LOOP`: the label is no part of the statement
+    if (cur.length === 0 && isLabelAt(codeTokens, i)) {
+      i++;
+      continue;
+    }
+
     if (cur.length === 0 && w === 'DECLARE') handlerEnd = handlerHeaderEnd(codeTokens, i);
     if (i === handlerEnd && next && next.text !== ';') {
       cur.push(tok);
@@ -293,7 +299,7 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
           loopDepth = Math.max(0, loopDepth - 1);
         } else if (isWord(next, 'IF')) {
           // END IF does not close BEGIN
-        } else if (next?.text === ';' || !next || isWord(next, 'PARALLEL') || isWord(next, 'USING')) {
+        } else if (next?.text === ';' || !next || isWord(next, 'PARALLEL') || isWord(next, 'USING') || isEndLabelAt(codeTokens, i + 1)) {
           bodyBeginDepth = Math.max(0, bodyBeginDepth - 1);
           if (bodyBeginDepth <= handlerDepth) handlerDepth = -1;
         }
