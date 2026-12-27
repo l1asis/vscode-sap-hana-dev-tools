@@ -7,7 +7,7 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
 * **Node.js** (LTS recommended)
 * **VS Code** (for launching the Extension Development Host)
 
-> **Note:** All syntax highlighting, formatting, and future offline LSP unit tests run completely offline—no live SAP HANA instance is required for Phase 1–3 development.
+> **Note:** `npm test` and CI run completely offline. Only the optional [live tests](#live-tests-against-sap-hana) need a SAP HANA system.
 
 ## Local Development Workflow
 
@@ -101,6 +101,74 @@ npm run perf -- fuzz
 * `--files <folder>` adds your own files to `fuzz` and `compare`, and `--only <text>` keeps the files whose path contains the text.
 * The last line of `fuzz` says how many of the variants ran before the time was up. To run all of them, give it more `--seconds`, or split it into parts such as `--part 1/3` to `--part 3/3`, which can run at the same time. A worker that meets an endless loop takes up to 500 MB, so lower `--workers` when several parts run at once.
 * Close other programs for `scale` and `profile`, and run them alone: load on the computer changes the times. No tool runs in CI for the same reason.
+
+## Live Tests Against SAP HANA
+
+The features that connect to SAP HANA are tested twice. `npm test` uses stand-ins and needs no connection. The live tests check the same code against a real system:
+
+```bash
+npm run test:live
+```
+
+Without a connection every live test is skipped, and the output names the missing variables. The tests only read. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
+
+### Test system
+
+| Tests | System |
+| :--- | :--- |
+| Database, HDI, XS Classic | **SAP HANA, express edition 2.0**, installed on Linux with the binary installer (server only). It has XS Classic with the delivery unit `HANA_DT_BASE`, the SAP HANA REST API. The Docker image has no XS Classic. SAP asks for at least 16 GB of memory and recommends 24 GB. |
+| Database, HDI | **SAP HANA Cloud**, which has no XS Classic repository |
+
+XS Advanced is not needed. Use a tenant database, not the system database. For HDI, the tenant needs the `diserver` service (`ALTER DATABASE <tenant> ADD 'diserver'` in the system database).
+
+Use a system without real data, and don't open its ports to the internet: reach it through an SSH tunnel.
+
+### Users
+
+Create users for the tests only, with these privileges and no others:
+
+| User | Privileges |
+| :--- | :--- |
+| Developer, database | None beyond the role `PUBLIC` |
+| Developer, REST API | The repository role `sap.hana.xs.dt.base::restapi` |
+| Developer, HDI | The privileges in `_SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES` for one container, granted with `GRANT_CONTAINER_API_PRIVILEGES` |
+| User without privileges | None. This user checks the error messages |
+
+One developer can have all three sets, or the REST API and the container can each have a user of their own.
+
+### Connection
+
+Put the connection into `.env.live` in the root of the repository. Git ignores the file. Never commit it, and never paste its values into an issue. A connection error names the address of the system, so remove that before you post one.
+
+```ini
+HANA_TEST_HOST=localhost
+HANA_TEST_PORT=39015
+HANA_TEST_USER=DEVELOPER
+HANA_TEST_PASSWORD=
+# TLS is on by default. Turn it off only inside of an encrypted tunnel,
+# or name the certificate authority of the system in HANA_TEST_CA.
+HANA_TEST_TLS=false
+
+# XS Classic, with its own user if it is not the developer above
+HANA_TEST_XSC_URL=http://hana.test:8090
+HANA_TEST_XSC_USER=
+HANA_TEST_XSC_PASSWORD=
+
+# HDI, with its own user if it is not the developer above
+HANA_TEST_HDI_CONTAINER=
+HANA_TEST_HDI_USER=
+HANA_TEST_HDI_PASSWORD=
+
+HANA_TEST_NOPRIV_USER=
+HANA_TEST_NOPRIV_PASSWORD=
+```
+
+* Connect to the SQL port of the tenant itself. The system database would send the driver to an address that a tunnel does not reach.
+* Each user logs in once per run and interface, because repeated failures lock a user. Correct a wrong password before you run the tests again.
+
+### Stand-ins
+
+A live feature gets its access as a parameter: `SqlConnection` (`src/connectivity/sql.ts`) or `HttpClient` (`src/connectivity/http.ts`). Its unit tests pass `standInSql` or `standInHttp` from `test/helpers/live-stand-ins.ts` with small replies. Write these replies yourself: never copy a response, host or user of a real system.
 
 ## Packaging
 

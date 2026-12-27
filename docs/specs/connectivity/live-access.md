@@ -1,0 +1,200 @@
+# Access to a SAP HANA System (`live-access.md`)
+
+**Status:** Active
+**Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
+**Implementation:** `src/connectivity/sql.ts` and `src/connectivity/http.ts` (interfaces), `src/connectivity/node-http.ts` (HTTP client), `src/connectivity/database-info.ts`, `src/connectivity/rest-info.ts`, `src/connectivity/hdi-container.ts` (readers)
+**Tests:** `test/connectivity.test.ts` (offline, with the stand-ins of `test/helpers/live-stand-ins.ts`), `test/live/live.test.ts` (against a system, §6)
+
+No feature of the extension opens a connection yet. This file holds the contracts that the live features share, and the three calls that show whether a system has what they need.
+
+---
+
+## 1. Interfaces
+
+The readers (§2 – §4) get their access as a parameter and never open a connection. Tests pass a stand-in instead.
+
+| Interface | Member | Contract |
+| :--- | :--- | :--- |
+| `SqlConnection` | `query(sql, parameters?)` | Runs one statement and returns its rows. A row is an object with the column names as keys. |
+| | `call(sql, parameters?)` | Runs one `CALL`. Returns `output`, the scalar `OUT` parameters by name, and `tables`, the table `OUT` parameters in the order of the signature. |
+| | `close()` | Ends the session. |
+| `HttpClient` | `request({ method, path, headers?, body? })` | Sends one request to the server of the client and returns `status`, `headers` (names in lower case) and `body` as text. Every status is a result, also 4xx and 5xx. Only a request without a response rejects. |
+
+A refused statement rejects with a `SqlError`: the `code` of the database (§5) and its message. A connection problem without such a code rejects with the error of the driver.
+
+### 1.1 HTTP client
+
+`createHttpClient({ url, user, password, ca? })`:
+
+- `url` is `http:` or `https:` with an optional base path. User and password in the URL are rejected, since URLs end up in messages.
+- The credentials go into the `Authorization` header (basic authentication).
+- A certificate is always validated with `https:`. `ca` adds a certificate authority in PEM format.
+- `path` starts with one `/`, and the request always goes to the host of `url`.
+- Redirects are not followed, so that credentials never reach another address.
+- A request without a response ends after 30 seconds.
+
+### 1.2 SQL driver
+
+> Source: hdb@2.31.1 (npm): README.md § Calling Stored Procedures, § Different Representations of Query Results
+
+| Statement | Call of `hdb` | Result |
+| :--- | :--- | :--- |
+| without parameters | `client.exec(sql, cb)` | `cb(err, rows)` |
+| with parameters | `client.prepare(sql, cb)`, `statement.exec(values, cb)`, `statement.drop()` | `cb(err, rows)` |
+| `CALL` | prepared, as above | `cb(err, scalars, table1, table2, ...)`; `scalars` is `{}` when there are none |
+
+A prepared statement is dropped after its use, also after an error. The driver is a development dependency: only the live tests load it (`test/live/hdb-connection.ts`), and the extension does not contain it.
+
+---
+
+## 2. Database
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "M_DATABASE System View" § Structure
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "M_DATABASE System View" § Structure, § Permissions
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+```sql
+SELECT SYSTEM_ID, DATABASE_NAME, VERSION FROM SYS.M_DATABASE
+```
+
+| Column | Type on Platform | Type on Cloud | Used as |
+| :--- | :--- | :--- | :--- |
+| `SYSTEM_ID` | `VARCHAR(3)` | `NVARCHAR(3)` | `systemId` |
+| `DATABASE_NAME` | `NVARCHAR(256)` | `NVARCHAR(256)` | `databaseName` |
+| `VERSION` | `VARCHAR(32)` | `NVARCHAR(32)` | `version`: major, minor, patch and build, separated by dots |
+
+`HOST` is not read: no feature needs it, and it names a machine of the user. A result without a row is an error.
+
+---
+
+## 3. SAP HANA REST Info API
+
+> Source: SAP HANA Developer Guide, "SAP HANA REST Info API"
+> Source: SAP HANA REST API Reference, "Info API", "Orion-based API to HANA" § X-CSRF-Token
+> Source: SAP HANA Security Guide for SAP HANA Platform, "HANA_DT_BASE" § Roles
+
+**Platforms:** `[XSC]`
+
+```text
+GET /sap/hana/xs/dt/base/info
+Orion-Version: 1.0
+```
+
+The response is a JSON object. These keys are read:
+
+| Key | Type | Used as |
+| :--- | :--- | :--- |
+| `DeliveryUnit.name` | `String` | Has to be `HANA_DT_BASE` |
+| `DeliveryUnit.version`, `.version_sp`, `.version_patch` | `String` | `version`, joined with dots |
+| `Commands` | `String[]` | `commands`: the paths of the APIs that the system has |
+
+A request that changes something also needs an `X-CSRF-Token`. This one does not.
+
+**Failures** (`RestInfoError.reason`):
+
+| Response | Reason | Meaning |
+| :--- | :--- | :--- |
+| 401, a redirect (3xx), or a header `x-sap-login-page` | `login` | The server asks for a login: the credentials are wrong, or it does not accept basic authentication |
+| 403 | `privilege` | The user lacks the role `sap.hana.xs.dt.base::restapi` |
+| 404 | `missing` | The system has no delivery unit `HANA_DT_BASE`, or the address leads to another database |
+| any other status, or a body that is not the JSON above | `response` | Something else answered |
+
+The guides document the header `x-sap-login-page` and the role. They don't say which status a missing role or a missing login has: 401, 403 and the redirect are the general meaning of these codes in HTTP, **not confirmed on a system**. A user without the role may get `login` or `privilege`.
+
+---
+
+## 4. HDI Container API
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "STATUS", "The HDI Container API", "The SQL API for SAP HANA Deployment Infrastructure (HDI)" § Return Codes, § Messages
+> Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "STATUS"
+
+**Platforms:** `[XSA]` `[HDI]` `[CLOUD]`
+
+`STATUS` lists the files whose work version differs from the deployed one. It changes nothing, so it is the call that shows whether a user can work with a container.
+
+```sql
+CALL "<container>#DI"."STATUS"(_SYS_DI.T_NO_FILESFOLDERS, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?, ?)
+```
+
+The container name is a delimited identifier: a `"` in it is doubled.
+
+| `OUT` parameter | Type | Position |
+| :--- | :--- | :--- |
+| `RETURN_CODE` | `INT` | `output` |
+| `REQUEST_ID` | `BIGINT` | `output`, read as text: a value can be larger than a safe integer |
+| `MESSAGES` | `_SYS_DI.TT_MESSAGES` | `tables[0]` |
+| `RESULT` | `_SYS_DI.TT_FILESFOLDERS_STATUS` | `tables[1]` |
+
+| `RETURN_CODE` | Meaning |
+| ---: | :--- |
+| 0 | Success |
+| 1 | The messages hold warnings |
+| -1 | The messages hold errors |
+| -2 | Failure without messages: a problem of the database |
+
+A negative return code rejects with an `HdiError` that has the return code, the request ID and the messages.
+
+| Table | Columns read |
+| :--- | :--- |
+| `TT_MESSAGES` | `SEVERITY`, `MESSAGE_CODE`, `MESSAGE`, `PATH`, `LOCATION` (`<line>:<column>`) |
+| `TT_FILESFOLDERS_STATUS` | `PATH`, `STATUS`: `A` added, `M` modified, `D` deleted |
+
+**Privileges:** the ones in `_SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES`, which a container administrator grants with `GRANT_CONTAINER_API_PRIVILEGES`.
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Grant Access to the SAP HDI Container Content-Development API"
+
+---
+
+## 5. Error codes of the database
+
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "SQL Error Reference"
+
+| Code | Name | Meaning here |
+| ---: | :--- | :--- |
+| 10 | `ERR_AUTHENTICATION_FAILED` | Wrong user or password |
+| 258 | `ERR_SQL_INSUFF_PRIV` | A privilege is missing |
+| 328 | `ERR_SQL_INV_FUNC_PROC` | The procedure does not exist |
+| 362 | `ERR_SQL_INV_SCHEMA` | The schema does not exist, or the user may not access it |
+| 414 | `ERR_SQL_ALTER_PASSWORD_NEEDED` | The user has to change the password first |
+
+---
+
+## 6. Live tests
+
+`npm run test:live` runs the readers against a system. It is not part of `npm test`, and CI does not run it.
+
+- The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
+- **A test whose variables are missing is skipped.** An empty value counts as missing.
+- **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
+- The tests only read. They print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+
+| Variable | Needed for | Meaning |
+| :--- | :--- | :--- |
+| `HANA_TEST_HOST`, `HANA_TEST_PORT` | SQL, HDI | Address of the SQL port of the database |
+| `HANA_TEST_USER`, `HANA_TEST_PASSWORD` | SQL, REST, HDI | The developer |
+| `HANA_TEST_TLS` | | `false` turns TLS off, for a tunnel that is encrypted itself. Any other value, or none, leaves it on |
+| `HANA_TEST_CA` | | Path of a PEM file with a certificate authority, for SQL and HTTPS |
+| `HANA_TEST_XSC_URL` | REST | Address of the XS Classic server |
+| `HANA_TEST_XSC_USER`, `HANA_TEST_XSC_PASSWORD` | | Another user for the REST API |
+| `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container |
+| `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
+| `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Refusals | A user without the privileges |
+
+A user of the REST API or of the container counts only together with its password. One without the other is an error, so that a password is never tried with the wrong user.
+
+| Test | Expects |
+| :--- | :--- |
+| Database | One row with a version (§2) |
+| REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
+| HDI container | A return code of 0 or 1 (§4) |
+| REST Info API without the role | `login` or `privilege` |
+| HDI container without privileges | A `SqlError` |
+
+## 7. Stand-ins
+
+`test/helpers/live-stand-ins.ts` replaces the two interfaces of §1. Their responses are written for this project: made-up names and versions, and no text, host or user of a real system.
+
+- `standInSql(replies)` answers a statement with the first reply whose pattern fits: rows, the result of a call, or an error. A statement without a reply fails the test.
+- `standInHttp(replies)` does the same by method and path.
+- Both keep what they were asked for, so that a test can check it.

@@ -13,6 +13,7 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 - `src/` — Extension source, AST formatters, offline analyzers, and DB connectivity.
 - `test/` — Headless unit and integration tests (`*.test.ts`, run via `npm test`).
 - `test/host/` — Extension host tests in a real VS Code instance (`npm run test:host`), on a copy of `test/fixtures/host-workspace/`.
+- `test/live/` — Tests against a SAP HANA system (`npm run test:live`), skipped without a connection (`CONTRIBUTING.md`, "Live Tests Against SAP HANA"). `npm test` and CI stay offline.
 - `samples/` — Sample SAP HANA artifacts for manual and automated testing.
 - `docs/guide/` — User guide: what each feature does, its settings and limits, one page per feature. `test/guide.test.ts` checks its links and the settings, commands and rule IDs it names.
 - `site/` — Builds the website of the user guide from `docs/guide/` with VitePress (`CONTRIBUTING.md`, "User Guide Website"). It has its own `package.json`. `test/site.test.ts` checks how it reads the guide.
