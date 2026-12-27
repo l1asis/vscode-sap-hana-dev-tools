@@ -202,7 +202,7 @@ A user of the REST API or of the container counts only together with its passwor
 | HDI container | A return code of 0 or 1 (§4) |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
 | Files of the workspace | Check, activation, deletion and the positions of errors, an inactive version that is used up or too old, and an error in a dependent object, as in `xsc-repository.md` §3.4, §3.5 and §8 |
-| OData services | Only the orders of the blocks that `xsodata.md` §5.1 calls valid are activated |
+| OData services | Only the orders of the blocks that `xsodata.md` §5.1 calls valid are activated, and keywords only in the letter case of its §3 |
 | Change lists | The rules of `xsc-repository.md` §4. Skipped while change tracking is off |
 | Repository without privileges | `not-found` for the root, and the name of the missing privilege for a package that cannot be created |
 | REST Info API with an unknown user | `login` (§3). The user name does not exist, so no user can be locked |

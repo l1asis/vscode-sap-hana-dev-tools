@@ -37,7 +37,7 @@ import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
-import { REJECTED_BLOCK_FORMS, UNREPORTED_BLOCK_FORMS, VALID_BLOCK_FORMS } from '../helpers/odata-block-forms';
+import { DOUBLE_BLOCK_FORMS, KEYWORD_TEXTS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS } from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 import { SQL_PROBES, type Answer } from './sql-probes';
 
@@ -346,7 +346,23 @@ test('live: an OData service is activated only with its blocks in order', { skip
       return out;
     };
     assert.deepEqual(await activated(VALID_BLOCK_FORMS), VALID_BLOCK_FORMS);
-    assert.deepEqual(await activated([...REJECTED_BLOCK_FORMS.map(([form]) => form), ...UNREPORTED_BLOCK_FORMS]), []);
+    assert.deepEqual(await activated([...REJECTED_BLOCK_FORMS, ...DOUBLE_BLOCK_FORMS].map(([form]) => form)), []);
+  });
+});
+
+test('live: the keywords of an OData service are case-sensitive', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ local, activate }) => {
+    for (const text of KEYWORD_TEXTS) {
+      const { findings } = await activate([local('a.xsodata', text)]);
+      assert.ok(!findings.some((finding) => /Syntax error/.test(messageOf(finding))), text);
+    }
+    for (const { form, at } of WRONG_CASE_FORMS) {
+      const { ok, findings } = await activate([local('a.xsodata', form)]);
+      assert.equal(ok, false, form);
+      // at the word, or at the one before it when both are read together, as `key and` is
+      const before = form.slice(0, at).trimEnd().search(/\S+$/);
+      assert.ok([at, before].some((k) => messageOf(findings[0]) === `Syntax error at line: 1, column: ${k + 1}.`), `${form}: ${messageOf(findings[0])}`);
+    }
   });
 });
 
