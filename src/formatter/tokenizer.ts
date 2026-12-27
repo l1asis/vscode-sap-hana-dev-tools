@@ -233,8 +233,8 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       continue;
     }
 
-    // numbers
-    if (DIGIT.test(ch) || (ch === '.' && DIGIT.test(text[i + 1] || '') && !isValueEnd(tokens))) {
+    // numbers; the point of `x.5` separates names, that of `THEN .5` starts a number
+    if (DIGIT.test(ch) || (ch === '.' && DIGIT.test(text[i + 1] || '') && (ws || nl > 0 || !isValueEnd(tokens)))) {
       // [XSC] [XSA] [HDI] [CLOUD] hexadecimal numeric literal: 0x1F / 0X1f
       if (ch === '0' && (text[i + 1] === 'x' || text[i + 1] === 'X') && /[0-9A-Fa-f]/.test(text[i + 2] || '')) {
         let j = i + 2;
