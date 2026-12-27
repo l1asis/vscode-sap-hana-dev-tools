@@ -2,10 +2,10 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/sql.ts` and `src/connectivity/http.ts` (interfaces), `src/connectivity/node-http.ts` (HTTP client), `src/connectivity/database-info.ts`, `src/connectivity/rest-info.ts`, `src/connectivity/hdi-container.ts` (readers)
+**Implementation:** `src/connectivity/sql.ts` and `src/connectivity/http.ts` (interfaces), `src/connectivity/node-http.ts` (HTTP client), `src/connectivity/hdb-driver.ts` (SQL driver), `src/connectivity/database-info.ts`, `src/connectivity/rest-info.ts`, `src/connectivity/hdi-container.ts` (readers)
 **Tests:** `test/connectivity.test.ts` (offline, with the stand-ins of `test/helpers/live-stand-ins.ts`), `test/live/live.test.ts` (against a system, §6)
 
-No feature of the extension opens a connection yet. This file holds the contracts that the live features share, and the three calls that show whether a system has what they need.
+This file holds the contracts that the live features share, and the three calls that show whether a system has what they need. How a connection is stored and opened is in [connections.md](connections.md). Only its test reads the database (§2); no feature uses the other two calls yet.
 
 ---
 
@@ -43,7 +43,7 @@ A refused statement rejects with a `SqlError`: the `code` of the database (§5) 
 | with parameters | `client.prepare(sql, cb)`, `statement.exec(values, cb)`, `statement.drop()` | `cb(err, rows)` |
 | `CALL` | prepared, as above | `cb(err, scalars, table1, table2, ...)`; `scalars` is `{}` when there are none |
 
-A prepared statement is dropped after its use, also after an error. The driver is a development dependency: only the live tests load it (`test/live/hdb-connection.ts`), and the extension does not contain it.
+A prepared statement is dropped after its use, also after an error. The extension ships the driver with its dependencies and their licenses. `src/connectivity/hdb-driver.ts` is the only file that loads it, when the first connection opens.
 
 ---
 
@@ -157,6 +157,8 @@ A negative return code rejects with an `HdiError` that has the return code, the 
 | 328 | `ERR_SQL_INV_FUNC_PROC` | The procedure does not exist |
 | 362 | `ERR_SQL_INV_SCHEMA` | The schema does not exist, or the user may not access it |
 | 414 | `ERR_SQL_ALTER_PASSWORD_NEEDED` | The user has to change the password first |
+
+The codes that end the opening of a connection are in [connections.md](connections.md) §3.4.
 
 ---
 

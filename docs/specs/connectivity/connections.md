@@ -1,0 +1,204 @@
+# Connections to SAP HANA Databases (`connections.md`)
+
+**Status:** Active
+**Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
+**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form)
+**Tests:** `test/connections.test.ts`, `test/hdb-driver.test.ts`, `test/host/connections.test.ts`. The live tests of `live-access.md` §6 open their sessions with the same driver file.
+
+The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-access.md` §1.
+
+---
+
+## 1. Settings
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+`hanasql.connections` is an array of objects. It counts in the user settings and in the workspace settings, and both lists add up.
+
+| Key | Type | Required | Value |
+| :--- | :--- | :---: | :--- |
+| `name` | `String` | yes | Unique in its list, not empty |
+| `host` | `String` | yes | Host name or IP address, without a port |
+| `port` | `Integer` | one of the two | SQL port, `1` to `65535` |
+| `instanceNumber` | `String` | one of the two | Two digits, `"00"` to `"99"` (§1.1) |
+| `database` | `String` | no | Tenant database (§1.1). `[XSC]` `[XSA]` `[HDI]`, not `[CLOUD]` |
+| `user` | `String` | yes | Database user, sent as written |
+| `schema` | `String` | no | Current schema of the session (§3.3) |
+| `role` | `Enum` | yes | `development`, `test` or `productive` |
+| `tls` | `Object` | no | §3.1 |
+| `proxy` | `Object` | no | §3.2 |
+
+- `role` has no default: a system without a role could be a productive one.
+- An entry that breaks a rule is not used. The list of connections shows it with the reason and leads to the settings.
+- Unknown keys are ignored and kept when the extension writes the list. The JSON schema of the setting marks them, so a `password` is marked as well.
+- A connection of the workspace hides the one of the user with the same name.
+- **Untrusted workspaces:** the list of the workspace is ignored, and no connection is opened.
+
+`hanasql.defaultConnection` is the name of the connection for files without a choice of their own (§5).
+
+### 1.1 Ports
+
+> Source: SAP HANA Client Interface Programming Reference, "How to Use the Client Interfaces with SAP HANA Platform", "Using the Client Interfaces with SAP HANA Cloud", "ADO.NET Connection Properties"
+
+`<nn>` is the instance number.
+
+| Settings | Port | Leads to |
+| :--- | :--- | :--- |
+| `instanceNumber` with `database` | `3<nn>13` | The system database, which names the address of the tenant database |
+| `instanceNumber` alone | `3<nn>15` | The first tenant database, or the database of a system without tenants |
+| `port` with `database` | `port` | The named database. The client checks the name, and is led on from a system database |
+| `port` alone | `port` | The database at this port |
+
+SAP HANA Cloud uses port 443. A database name can make a connection to SAP HANA Cloud fail.
+
+---
+
+## 2. Secrets
+
+- Passwords are kept in the `SecretStorage` of VS Code only: the password of the user, and the one of the proxy. Settings, logs, messages and the state of the workspace never hold one.
+- All of them are in one secret, `hanasql.connections`, a JSON object. `SecretStorage` has no list of its keys in every supported version of VS Code, and passwords of deleted connections have to be found. When changes follow each other within milliseconds, `SecretStorage` can give the value before the last change for a moment. The extension therefore uses its own last value for two seconds after a change.
+- **A password belongs to an address, not to a name.** Its key is made of the host, port, instance number, database, user, and all TLS and proxy options. A workspace that defines a connection with a known name but another host, another proxy or without certificate validation does not get the password.
+- A password that was typed for a login is stored after the login succeeded, or when the form is saved (§4).
+- **After a refused login (`credentials` and `password-change`, §3.4) the stored password is deleted.** The next login asks for it, so a wrong password is never sent again without the user. The same holds for the password of the proxy (`proxy-login`).
+
+| Event | Effect on the password |
+| :--- | :--- |
+| **Remove Connection** | Deleted, unless another connection has the same key |
+| Address, database or user changed in the form | Asked for again |
+| TLS or proxy options changed in the form | Moved to the new key |
+| Entry deleted or changed in `settings.json` by hand | Deleted at the next start of the extension |
+
+Each password carries the place of its connection: the user settings of this computer or remote host, or one workspace. The cleanup at the start looks at the places that the window can see, and does nothing in an untrusted workspace.
+
+---
+
+## 3. Opening a session
+
+> Source: hdb@2.31.1 (npm): README.md § Establish a database connection, § Encrypted network communication, § Proxy Support, § Setting Session-Specific Client Information
+> Source: hdb@2.31.1 (npm): lib/protocol/tcp.js, lib/protocol/ConnectionManager.js, lib/protocol/Proxy.js
+
+The driver is loaded when the first connection opens, never at activation.
+
+- **One login per attempt.** Nothing is repeated without the user.
+- **Time limit:** 30 seconds from the start to the end of the first statement (§3.3). The driver limits only the first reply of the server. An `AbortSignal` in the options of the driver reaches the socket and closes it. A login that ends after the limit all the same, through a proxy, is closed at once.
+- **No tracing:** `dynatrace` and `openTelemetry` are `false`. The driver writes requests to a file when `HDB_TRACE` is set while it loads; the variable is hidden from it.
+
+### 3.1 TLS
+
+> Source: SAP HANA Client Interface Programming Reference, "Server Certificate Authentication", "ADO.NET Connection Properties"
+
+| Key of `tls` | Type | Default | Option of `hdb` |
+| :--- | :--- | :--- | :--- |
+| `enabled` | `Boolean` | `true` | `useTLS` |
+| `validateCertificate` | `Boolean` | `true` | `rejectUnauthorized` |
+| `caFile` | `String` | none | `ca`, with `sslUseDefaultTrustStore`: the file adds to the authorities that Node.js trusts |
+| `certificateHost` | `String` | `host` | `servername`: the host name that the certificate has to hold, for a tunnel |
+
+- `caFile` is an absolute path or starts with `~/`, and holds at least one certificate in PEM format.
+- Without `caFile`, the authorities are those of Node.js, and those of the operating system when VS Code adds them.
+- The driver always uses TLS on port 443. `enabled: false` with this port is an error of the settings.
+- The form asks before `enabled` or `validateCertificate` is turned off. The status bar, its tooltip, the list of connections and the result of a test show that it is off.
+
+### 3.2 Proxy
+
+> Source: SAP HANA Client Interface Programming Reference, "Implement HTTP Proxy Client Connections"
+
+| Key of `proxy` | Type | Required | Option of `hdb` |
+| :--- | :--- | :---: | :--- |
+| `type` | `Enum`: `http`, `socks5` | yes | `proxyHttp` |
+| `host` | `String` | yes | `proxyHostname` |
+| `port` | `Integer` | yes | `proxyPort` |
+| `user` | `String` | no | `proxyUserName`; with it, a password is asked for (`proxyPassword`) |
+
+`useTLS` is always given, since `proxyHttp` changes its default. The proxy settings of VS Code are not read.
+
+### 3.3 Session settings
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SET SCHEMA Statement (Session Management)", "Session Variables"
+> Source: SAP HANA Security Guide for SAP HANA Platform, "Password Policy Configuration Options"
+
+| Setting | How |
+| :--- | :--- |
+| `APPLICATION` | Session variable with the name of the extension, so that administrators can tell its sessions |
+| Current schema | `SET SCHEMA "<schema>"` as the first statement |
+
+The first statement is part of opening a connection: `SET SCHEMA`, or `SELECT * FROM SYS.DUMMY` without a schema. A user who has to change the password can log in, and only the statements after it fail (code 414).
+
+As every client does, the driver also sends the name of the operating system user and of the computer to the database.
+
+### 3.4 Failures
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes"
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "SQL Error Reference"
+> Source: hdb@2.31.1 (npm): lib/protocol/ConnectionManager.js, lib/protocol/PhysicalConnection.js, lib/protocol/common/ProxyConstants.js
+
+A failure is a `ConnectionError` with a `kind`. Its message says what happened and what to do. The text of the driver goes to the output channel **SAP HANA SQL**.
+
+| Kind | Recognized by | What the message advises |
+| :--- | :--- | :--- |
+| `credentials` | 10 | Enter the password again; more failures lock the user |
+| `password-change` | 414 | Change the password in another tool with `ALTER USER`, then enter the new one |
+| `deactivated` | 415 | Ask an administrator |
+| `locked` | 416 | Wait or ask an administrator, and don't try again before |
+| `client-refused` | 663 | Ask an administrator |
+| `database` | 488 | Check the name of the tenant database |
+| `schema` | 362 of the first statement | Check the default schema |
+| `tls-required` | 4321 | Turn TLS on |
+| `tls-unsupported` | The TLS handshake fails before the certificate | Check the port, or turn TLS off for a server without it |
+| `certificate-untrusted` | Self-signed certificate, or an unknown issuer | Name the certificate authority in `caFile` |
+| `certificate-expired` | Certificate expired or not valid yet | Renew the certificate; check the clock |
+| `certificate-host` | The names in the certificate don't fit | Check the host, or name the one of the certificate in `certificateHost` |
+| `unknown-host` | `ENOTFOUND`, `EAI_AGAIN` | Check the name; a VPN may be missing |
+| `unreachable` | `ECONNREFUSED`, `EHOSTUNREACH`, `ENETUNREACH`, `ETIMEDOUT`, `ECONNRESET`, or no text | Check host, port and network |
+| `no-answer` | `EHDBTIMEOUT`, `EHDBINIT`, `EHDBCLOSE` | Check that the port is the SQL port, and TLS |
+| `timeout` | The time limit of §3 | Check host, port and network |
+| `proxy` | `ERR_NETWORK_PROXY_*` | Check the proxy |
+| `proxy-login` | `ERR_NETWORK_PROXY_AUTH_USERPASS_REJECT`, HTTP status 407 | Enter the password of the proxy again |
+| `settings` | The file of `caFile` can't be read or has no certificate | Correct the setting |
+| `other` | Anything else | The text of the driver or the database |
+
+- The driver puts the errors of opening a socket into one text, `Could not connect to any host: [ <host>:<port> - <message> ]`, and drops their codes. They are recognized by the system error code or the wording in `<message>`. Node.js and VS Code use different TLS libraries: both write the reasons of a certificate in the same words, apart from a hyphen in "self-signed".
+- When a host name has several addresses and all of them fail, Node.js gives an error with an empty message.
+- With a proxy, `unknown-host` and `unreachable` name the proxy: only its address is resolved and connected here.
+- A code of the database wins over the wording.
+
+---
+
+## 4. Commands
+
+| Command | Title | Does |
+| :--- | :--- | :--- |
+| `hanasql.addConnection` | SAP HANA: Add Connection… | Asks for host, port or instance number, user, password, role and name, then shows the form |
+| `hanasql.editConnection` | SAP HANA: Edit Connection… | Shows the form |
+| `hanasql.removeConnection` | SAP HANA: Remove Connection… | Asks, then removes the entry and its password |
+| `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it |
+| `hanasql.selectConnection` | SAP HANA: Select Connection for This File… | Chooses the connection of the editor (§5), also a new one, or clears the choice |
+
+- The form is a list of the options with their values. It saves only with **Save**; leaving it with changes asks first.
+- The port prompt takes two digits as an instance number and more as a port. A host can be pasted with its port (`host:port`, `[<IPv6>]:port`).
+- A new connection goes into the user settings, or into those of the workspace when the form says so. A changed one stays where it is.
+- The test of the form uses the values in it, saved or not. A password that was typed for it goes into the form and is stored with **Save**.
+
+---
+
+## 5. Connection of an editor
+
+| Order | Source |
+| ---: | :--- |
+| 1 | The choice for the file, kept in the state of the workspace |
+| 2 | `hanasql.defaultConnection`, which a folder can set |
+| 3 | None |
+
+A choice whose connection is gone counts as no connection, **not** as the default, which could be another system. Renaming a connection in the form changes the choices of this workspace. The choice of an unsaved document ends when it closes.
+
+**Status bar:** shown for an editor with a language of the extension while there is at least one connection.
+
+| Connection | Text | Background |
+| :--- | :--- | :--- |
+| None | `Select Connection` | |
+| `development`, `test` | `<name>` | |
+| `productive` | `<name> (productive)` | `statusBarItem.errorBackground` |
+
+An open lock follows the name when TLS or the validation of the certificate is off. The tooltip has the user, address, role and TLS state, and whether the connection is the choice of the file or the default. A click runs `hanasql.selectConnection`.
+
+The item shows which connection a feature will use. It does not mean that a session is open.
