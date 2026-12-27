@@ -2,8 +2,8 @@
  * Starts VS Code with the extension and runs the extension host tests of this folder (`npm run test:host`).
  *
  * The fixture workspace is copied to a temporary directory first, because the tests edit, create and delete its
- * files and write its settings. `VSCODE_TEST_VERSION` picks the VS Code build (`stable` by default, `insiders`, or a
- * version such as `1.82.0`).
+ * files and write its settings. `VSCODE_TEST_VERSION` picks the VS Code build: `stable` by default, `minimum` for the
+ * oldest version that `engines.vscode` in `package.json` allows, `insiders`, or a version such as `1.100.0`.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -35,7 +35,18 @@ async function removeTemp(dir: string): Promise<void> {
   }
 }
 
+/** The VS Code build to run: `minimum` is read from `package.json`, so that CI follows the version the extension supports. */
+function testVersion(): string {
+  const version = process.env.VSCODE_TEST_VERSION || 'stable';
+  if (version !== 'minimum') return version;
+  const { engines } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { engines: { vscode: string } };
+  const minimum = /^\^?(\d+\.\d+\.\d+)$/.exec(engines.vscode)?.[1];
+  if (!minimum) throw new Error(`engines.vscode in package.json names no minimum version: ${engines.vscode}`);
+  return minimum;
+}
+
 async function main(): Promise<void> {
+  const version = testVersion();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hanasql-host-'));
   const workspace = path.join(temp, 'workspace');
   fs.cpSync(FIXTURE, workspace, { recursive: true });
@@ -45,7 +56,7 @@ async function main(): Promise<void> {
   fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify({ 'files.enableTrash': false }));
   try {
     await runTests({
-      version: process.env.VSCODE_TEST_VERSION || 'stable',
+      version,
       extensionDevelopmentPath: ROOT,
       extensionTestsPath: path.join(__dirname, 'index.js'),
       extensionTestsEnv: { HANASQL_TEST_USER_DATA: userData },

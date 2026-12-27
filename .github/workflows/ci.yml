@@ -51,9 +51,14 @@ jobs:
         run: npx @vscode/vsce package -o hana-tools-ci.vsix
 
   extension-host:
-    name: Extension Host Tests
+    name: Extension Host Tests (VS Code ${{ matrix.vscode }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # minimum: the version of engines.vscode in package.json
+        vscode: ['stable', 'minimum']
 
     steps:
       - name: Checkout repository
@@ -69,4 +74,6 @@ jobs:
         run: npm ci
 
       - name: Run extension host tests
+        env:
+          VSCODE_TEST_VERSION: ${{ matrix.vscode }}
         run: xvfb-run -a npm run test:host
