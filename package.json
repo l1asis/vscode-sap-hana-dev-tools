@@ -2357,6 +2357,26 @@
       {
         "command": "hanasql.saveDatabaseDiagram",
         "title": "SAP HANA: Save Database Diagram"
+      },
+      {
+        "command": "hanasql.addConnection",
+        "title": "SAP HANA: Add Connection…"
+      },
+      {
+        "command": "hanasql.editConnection",
+        "title": "SAP HANA: Edit Connection…"
+      },
+      {
+        "command": "hanasql.removeConnection",
+        "title": "SAP HANA: Remove Connection…"
+      },
+      {
+        "command": "hanasql.testConnection",
+        "title": "SAP HANA: Test Connection…"
+      },
+      {
+        "command": "hanasql.selectConnection",
+        "title": "SAP HANA: Select Connection for This File…"
       }
     ],
     "menus": {
@@ -3347,6 +3367,151 @@
             "markdownDescription": "The most objects that a database diagram draws. When there are more, it asks for a narrower filter or draws them all on request. Up to about 2000 is practical. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqldiagrammaxnodes)"
           }
         }
+      },
+      {
+        "title": "Connections",
+        "order": 8,
+        "properties": {
+          "hanasql.connections": {
+            "type": "array",
+            "scope": "window",
+            "default": [],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "host",
+                "user",
+                "role"
+              ],
+              "oneOf": [
+                {
+                  "required": [
+                    "port"
+                  ]
+                },
+                {
+                  "required": [
+                    "instanceNumber"
+                  ]
+                }
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Name of the connection, as the status bar shows it."
+                },
+                "host": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Host name or IP address, without the port."
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "description": "SQL port, such as 30015. SAP HANA Cloud uses 443. Leave it out when you give the instance number."
+                },
+                "instanceNumber": {
+                  "type": "string",
+                  "pattern": "^\\d\\d$",
+                  "description": "Two digits of the instance number, such as 00, instead of the port."
+                },
+                "database": {
+                  "type": "string",
+                  "description": "Name of the tenant database. Not for SAP HANA Cloud."
+                },
+                "user": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Database user."
+                },
+                "schema": {
+                  "type": "string",
+                  "description": "Schema for names without one. The default is the schema of the user."
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "development",
+                    "test",
+                    "productive"
+                  ],
+                  "description": "What the system is used for. The status bar marks a productive one in red."
+                },
+                "tls": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Encryption of the connection. It is on by default.",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": true,
+                      "description": "Encrypts the connection. Turn it off only inside of an encrypted tunnel."
+                    },
+                    "validateCertificate": {
+                      "type": "boolean",
+                      "default": true,
+                      "description": "Checks the certificate of the server. Without it, another server can receive your login."
+                    },
+                    "caFile": {
+                      "type": "string",
+                      "description": "Absolute path of a PEM file with the certificate authority of the system."
+                    },
+                    "certificateHost": {
+                      "type": "string",
+                      "description": "Host name in the certificate, when you connect through a tunnel."
+                    }
+                  }
+                },
+                "proxy": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "host",
+                    "port"
+                  ],
+                  "description": "Proxy on the way to the server.",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "http",
+                        "socks5"
+                      ],
+                      "description": "Type of the proxy."
+                    },
+                    "host": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Host name or IP address of the proxy."
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535,
+                      "description": "Port of the proxy."
+                    },
+                    "user": {
+                      "type": "string",
+                      "description": "User of the proxy, when it asks for a login."
+                    }
+                  }
+                }
+              }
+            },
+            "markdownDescription": "Connections to SAP HANA databases, without passwords. Use **SAP HANA: Add Connection…** to create one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)"
+          },
+          "hanasql.defaultConnection": {
+            "type": "string",
+            "scope": "resource",
+            "default": "",
+            "markdownDescription": "Name of the connection for files without one of their own. Empty: you select a connection for each file. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqldefaultconnection)"
+          }
+        }
       }
     ],
     "snippets": [
@@ -3547,7 +3712,6 @@
     "@types/vscode": "^1.82.0",
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "0.28.2",
-    "hdb": "2.31.1",
     "typescript": "^7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
     "typescript-7.1": "npm:typescript@^7.1.0-beta",
@@ -3556,6 +3720,7 @@
   },
   "dependencies": {
     "@vscode/codicons": "0.0.46-24",
+    "hdb": "2.31.1",
     "sap-hana-xsjs-ts-plugin": "file:./ts-plugin"
   }
 }

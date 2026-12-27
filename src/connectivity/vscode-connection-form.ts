@@ -1,0 +1,308 @@
+/** The prompts and the form that add and change a connection (`docs/specs/connectivity/connections.md` §4). */
+import * as vscode from 'vscode';
+import {
+  addressOf,
+  DEFAULT_TLS,
+  loginOf,
+  parseConnection,
+  parseHost,
+  parsePort,
+  ROLES,
+  toSetting,
+  type Connection,
+  type ConnectionRole,
+  type Place,
+  type ProxyOptions,
+} from './connection-settings';
+import type { Credentials } from './credential-store';
+
+/** A connection while it is edited, with the secrets that were typed. */
+export interface Draft extends Credentials {
+  readonly connection: Connection;
+  readonly place: Place;
+}
+
+export interface FormActions {
+  /** Whether the settings of `place` have another connection with this name. */
+  isTaken(name: string, place: Place): boolean;
+  /** Tests the draft, and gives it back with the secrets that worked, or without those that were refused. */
+  test(draft: Draft): Promise<Draft>;
+  /** Whether the password of the connection is stored already. */
+  readonly hasPassword: boolean;
+}
+
+const ROLE_TEXT: Readonly<Record<ConnectionRole, string>> = {
+  development: 'A system to develop in',
+  test: 'A system to test in',
+  productive: 'A system that a business runs on. The status bar marks it in red',
+};
+const PLACE_TEXT: Readonly<Record<Place, string>> = { user: 'User settings, for every folder', workspace: 'Workspace settings, shared with the folder' };
+
+const ask = (title: string, options: vscode.InputBoxOptions): Thenable<string | undefined> => vscode.window.showInputBox({ title, ignoreFocusOut: true, ...options });
+
+const required = (what: string) => (value: string): string | undefined => (value.trim() ? undefined : `Enter ${what}.`);
+
+async function pickRole(title: string, current?: ConnectionRole): Promise<ConnectionRole | undefined> {
+  const items = ROLES.map((role) => ({ label: role, description: role === current ? 'current' : '', detail: ROLE_TEXT[role] }));
+  return (await vscode.window.showQuickPick(items, { title, placeHolder: 'What the system is used for', ignoreFocusOut: true }))?.label;
+}
+
+const askHost = (title: string, value?: string): Thenable<string | undefined> =>
+  ask(title, {
+    value,
+    prompt: 'Host name or IP address. The port can follow after a colon.',
+    placeHolder: 'hana.example.com',
+    validateInput: (typed) => (parseHost(typed) ? undefined : 'Enter a host name or an IP address, without https://.'),
+  });
+
+const askPort = (title: string, value?: string): Thenable<string | undefined> =>
+  ask(title, {
+    value,
+    prompt: 'SQL port, such as 30015, or the two digits of the instance number, such as 00. SAP HANA Cloud uses 443.',
+    validateInput: (typed) => (parsePort(typed) ? undefined : 'Enter a port from 100 to 65535, or two digits for the instance number.'),
+  });
+
+const askDatabase = (title: string, value?: string): Thenable<string | undefined> =>
+  ask(title, { value, prompt: 'Name of the tenant database. Leave it empty for the database at the port, and for SAP HANA Cloud.' });
+
+const askPassword = (title: string, prompt: string): Thenable<string | undefined> =>
+  ask(title, { password: true, prompt: `${prompt} It is kept in the secret storage of VS Code. Leave it empty to be asked when you connect.` });
+
+/** Asks for what every connection needs. `undefined` when the user stops. */
+export async function askNewConnection(title: string, actions: FormActions): Promise<Draft | undefined> {
+  const typedHost = await askHost(title);
+  if (typedHost === undefined) return undefined;
+  const { host, port: pastedPort } = parseHost(typedHost)!;
+  let address: Pick<Connection, 'port' | 'instanceNumber'> = { port: pastedPort };
+  if (pastedPort === undefined) {
+    const typedPort = await askPort(title, /\.hanacloud\.ondemand\.com$/i.test(host) ? '443' : undefined);
+    if (typedPort === undefined) return undefined;
+    address = parsePort(typedPort)!;
+  }
+  let database: string | undefined;
+  // these lead to the system database, which is rarely the one that is meant
+  if (address.instanceNumber !== undefined || /^3\d\d13$/.test(String(address.port))) {
+    database = await askDatabase(title);
+    if (database === undefined) return undefined;
+  }
+  const user = await ask(title, { prompt: 'Database user', validateInput: required('the database user') });
+  if (user === undefined) return undefined;
+  const password = await askPassword(title, `Password of ${user.trim()}.`);
+  if (password === undefined) return undefined;
+  const role = await pickRole(title);
+  if (role === undefined) return undefined;
+  const name = await ask(title, {
+    value: `${user.trim()}@${/^[\d.:]+$/.test(host) ? host : host.split('.')[0]}`,
+    prompt: 'Name of the connection, as the status bar shows it',
+    validateInput: (typed) => required('a name')(typed) ?? (actions.isTaken(typed.trim(), 'user') ? 'Another connection has this name.' : undefined),
+  });
+  if (name === undefined) return undefined;
+  return {
+    connection: { name: name.trim(), host, ...address, database: database?.trim() || undefined, user: user.trim(), role, tls: DEFAULT_TLS },
+    place: 'user',
+    password: password || undefined,
+  };
+}
+
+async function askProxy(title: string, current: ProxyOptions | undefined): Promise<{ proxy?: ProxyOptions; proxyPassword?: string } | undefined> {
+  const picked = await vscode.window.showQuickPick(
+    [
+      { label: 'No proxy', type: undefined },
+      { label: 'HTTP proxy', type: 'http' as const },
+      { label: 'SOCKS5 proxy', type: 'socks5' as const },
+    ],
+    { title, ignoreFocusOut: true },
+  );
+  if (!picked) return undefined;
+  if (!picked.type) return {};
+  const address = await ask(title, {
+    value: current && `${current.host}:${current.port}`,
+    prompt: 'Host and port of the proxy',
+    placeHolder: 'proxy.example.com:8080',
+    validateInput: (typed) => (parseHost(typed)?.port === undefined ? 'Enter the host and the port, separated by a colon.' : undefined),
+  });
+  if (address === undefined) return undefined;
+  const user = await ask(title, { value: current?.user, prompt: 'User of the proxy. Leave it empty for a proxy without a login.' });
+  if (user === undefined) return undefined;
+  const { host, port } = parseHost(address)!;
+  const proxy: ProxyOptions = { type: picked.type, host, port: port!, user: user.trim() || undefined };
+  if (!proxy.user) return { proxy };
+  const proxyPassword = await askPassword(title, `Password of ${proxy.user} for the proxy.`);
+  return proxyPassword === undefined ? undefined : { proxy, proxyPassword: proxyPassword || undefined };
+}
+
+async function pickCaFile(title: string, current: string | undefined): Promise<{ caFile?: string } | undefined> {
+  const choose = 'Choose a file…';
+  const none = 'No file';
+  const picked = await vscode.window.showQuickPick([choose, none], { title, placeHolder: current ?? 'A PEM file with the certificate authority of the system', ignoreFocusOut: true });
+  if (picked === none) return {};
+  if (picked !== choose) return undefined;
+  const files = await vscode.window.showOpenDialog({ title, openLabel: 'Use File', filters: { Certificates: ['pem', 'crt', 'cer'], 'All files': ['*'] } });
+  return files?.[0] && { caFile: files[0].fsPath };
+}
+
+const confirm = async (message: string, detail: string, button: string): Promise<boolean> =>
+  (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button;
+
+/** Turns a part of TLS on, or off once the user has confirmed it. */
+async function toggleTls(connection: Connection, key: 'enabled' | 'validateCertificate'): Promise<Connection> {
+  const { tls, name } = connection;
+  if (tls[key]) {
+    const off =
+      key === 'enabled'
+        ? await confirm(`Connect to ${name} without encryption?`, 'Everyone on the way to the server can read the data. Use this only inside of an encrypted tunnel.', 'Turn Off Encryption')
+        : await confirm(`Accept any certificate for ${name}?`, 'Another server can pretend to be this one and receive your login. It is safer to choose the certificate authority of the system.', 'Accept Any Certificate');
+    if (!off) return connection;
+  }
+  return { ...connection, tls: { ...tls, [key]: !tls[key] } };
+}
+
+interface FormItem extends vscode.QuickPickItem {
+  readonly run?: () => Promise<Draft | undefined>;
+}
+
+const separator = (label: string): FormItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
+
+/** Shows the form until the user saves or leaves it. `isNew` lets the user choose the settings that get the connection. */
+export async function showConnectionForm(title: string, first: Draft, isNew: boolean, actions: FormActions): Promise<Draft | undefined> {
+  let draft = first;
+  let saved = false;
+  const change = (connection: Partial<Connection>): Draft => {
+    const next = { ...draft.connection, ...connection };
+    // a password belongs to its user and database
+    return { ...draft, connection: next, password: loginOf(next) === loginOf(draft.connection) ? draft.password : undefined };
+  };
+  const askText = async (key: 'database' | 'schema' | 'user' | 'name', prompt: string): Promise<Draft | undefined> => {
+    const needed = key === 'user' || key === 'name';
+    const typed = await ask(title, { value: draft.connection[key], prompt, validateInput: needed ? required('a value') : undefined });
+    return typed === undefined ? undefined : change({ [key]: typed.trim() || undefined });
+  };
+
+  const save = async (): Promise<undefined> => {
+    const parsed = parseConnection(toSetting(draft.connection));
+    const problem = 'problem' in parsed ? parsed.problem : actions.isTaken(draft.connection.name, draft.place) ? 'another connection has the same name' : undefined;
+    if (problem) void vscode.window.showErrorMessage(`SAP HANA: the connection cannot be saved: ${problem}.`);
+    else saved = true;
+    return undefined;
+  };
+
+  const items = (): FormItem[] => {
+    const { connection: c, place } = draft;
+    const sameLogin = loginOf(c) === loginOf(first.connection);
+    return [
+      { label: '$(check) Save', run: save },
+      { label: '$(plug) Test Connection', run: () => actions.test(draft) },
+      separator('Connection'),
+      { label: 'Name', description: c.name, run: () => askText('name', 'Name of the connection, as the status bar shows it') },
+      {
+        label: 'Host',
+        description: c.host,
+        run: async () => {
+          const typed = await askHost(title, c.host);
+          if (typed === undefined) return undefined;
+          const { host, port } = parseHost(typed)!;
+          return change({ host, ...(port === undefined ? {} : { port, instanceNumber: undefined }) });
+        },
+      },
+      {
+        label: 'Port or instance number',
+        description: c.instanceNumber === undefined ? String(c.port) : `instance ${c.instanceNumber}`,
+        run: async () => {
+          const typed = await askPort(title, c.instanceNumber ?? String(c.port));
+          return typed === undefined ? undefined : change({ port: undefined, instanceNumber: undefined, ...parsePort(typed)! });
+        },
+      },
+      {
+        label: 'Tenant database',
+        description: c.database ?? 'the database at the port',
+        run: async () => {
+          const typed = await askDatabase(title, c.database);
+          return typed === undefined ? undefined : change({ database: typed.trim() || undefined });
+        },
+      },
+      { label: 'User', description: c.user, run: () => askText('user', 'Database user') },
+      {
+        label: 'Password',
+        description: draft.password ? 'entered' : sameLogin && actions.hasPassword ? 'stored' : 'asked when you connect',
+        run: async () => {
+          const typed = await askPassword(title, `Password of ${c.user}.`);
+          return typed === undefined ? undefined : { ...draft, password: typed || undefined };
+        },
+      },
+      { label: 'Default schema', description: c.schema ?? 'the schema of the user', run: () => askText('schema', 'Schema for names without one. Leave it empty for the schema of the user.') },
+      {
+        label: 'Role',
+        description: c.role,
+        run: async () => {
+          const role = await pickRole(title, c.role);
+          return role && change({ role });
+        },
+      },
+      separator('Encryption'),
+      {
+        label: 'TLS',
+        description: c.tls.enabled ? 'on' : '$(unlock) off: the connection is not encrypted',
+        run: async () => ({ ...draft, connection: await toggleTls(c, 'enabled') }),
+      },
+      ...(c.tls.enabled
+        ? [
+            {
+              label: 'Check the certificate',
+              description: c.tls.validateCertificate ? 'on' : '$(unlock) off: any server is accepted',
+              run: async () => ({ ...draft, connection: await toggleTls(c, 'validateCertificate') }),
+            },
+          ]
+        : []),
+      ...(c.tls.enabled && c.tls.validateCertificate
+        ? [
+            {
+              label: 'Certificate authority',
+              description: c.tls.caFile ?? 'the ones that this computer trusts',
+              run: async () => {
+                const picked = await pickCaFile(title, c.tls.caFile);
+                return picked && change({ tls: { ...c.tls, caFile: picked.caFile } });
+              },
+            },
+            {
+              label: 'Host name in the certificate',
+              description: c.tls.certificateHost ?? 'the host',
+              run: async () => {
+                const typed = await ask(title, { value: c.tls.certificateHost, prompt: 'Needed only when you connect through a tunnel. Leave it empty for the host of the connection.' });
+                return typed === undefined ? undefined : change({ tls: { ...c.tls, certificateHost: typed.trim() || undefined } });
+              },
+            },
+          ]
+        : []),
+      separator('Network'),
+      {
+        label: 'Proxy',
+        description: c.proxy ? `${c.proxy.type} ${c.proxy.user ? `${c.proxy.user} at ` : ''}${c.proxy.host}:${c.proxy.port}` : 'none',
+        run: async () => {
+          const answer = await askProxy(title, c.proxy);
+          return answer && { ...change({ proxy: answer.proxy }), proxyPassword: answer.proxyPassword };
+        },
+      },
+      ...(isNew && vscode.workspace.workspaceFolders && vscode.workspace.isTrusted
+        ? [
+            separator('Settings'),
+            { label: 'Save in', description: PLACE_TEXT[place], run: async () => ({ ...draft, place: place === 'user' ? ('workspace' as const) : ('user' as const) }) },
+          ]
+        : []),
+    ];
+  };
+
+  for (;;) {
+    const picked = await vscode.window.showQuickPick(items(), {
+      title: `${title}: ${draft.connection.user} at ${addressOf(draft.connection)}`,
+      placeHolder: 'Choose a value to change it, then save',
+      ignoreFocusOut: true,
+    });
+    if (!picked) {
+      if (!isNew && draft === first) return undefined;
+      if (await confirm(`Leave without saving ${draft.connection.name}?`, 'Your changes are lost.', 'Discard')) return undefined;
+      continue;
+    }
+    draft = (await picked.run?.()) ?? draft;
+    if (saved) return draft;
+  }
+}

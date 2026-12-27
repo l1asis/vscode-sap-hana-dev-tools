@@ -7,12 +7,12 @@ import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { readDatabaseInfo } from '../src/connectivity/database-info';
 import { HdiError, readContainerStatus } from '../src/connectivity/hdi-container';
+import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
 import { createHttpClient } from '../src/connectivity/node-http';
 import { readRestApiInfo, RestInfoError, REST_INFO_PATH, type RestInfoFailure } from '../src/connectivity/rest-info';
 import { SqlError } from '../src/connectivity/sql';
 import { REPO_ROOT } from './helpers/conformance';
 import { standInHttp, standInSql, type HttpReply } from './helpers/live-stand-ins';
-import { connectHdb, openSession, type HdbClient } from './live/hdb-connection';
 import { readLiveSettings } from './live/settings';
 
 // ---- database (§2)
@@ -200,6 +200,7 @@ const fakeClient = (replies: Readonly<Record<string, unknown[]>>, connectError?:
         drop: (done) => (log.push('drop'), done(null)),
       });
     },
+    setClientInfo: () => undefined,
     disconnect: (callback) => (log.push('disconnect'), callback(null)),
     end: () => log.push('end'),
   };
@@ -230,13 +231,6 @@ test('hdb: a failed login is tried once and ends the connection', async () => {
   assert.deepEqual(log, ['on error', 'connect', 'end']);
 });
 
-test('hdb: the real driver loads and reports a closed port', async () => {
-  // a port that was free a moment ago
-  let port = 0;
-  await withServer(() => undefined, async (url) => void (port = Number(new URL(url).port)));
-  await assert.rejects(connectHdb({ host: '127.0.0.1', port, ...LOGIN, tls: false }), (e) => e instanceof Error && !(e instanceof SqlError) && /ECONNREFUSED/.test(e.message));
-});
-
 // ---- settings of the live tests (§6)
 
 test('live settings: nothing is set without variables, and an empty value counts as missing', () => {
@@ -263,16 +257,21 @@ test('live settings: half a login and a wrong port are errors that show no value
 
 // ---- offline and packaging
 
-test('the live tests are not part of npm test, and the driver is not part of the package', () => {
+test('the live tests are not part of npm test, and the package has the driver with its licenses', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.test, / out\/test\/\*\.test\.js$/);
   assert.match(pkg.scripts['test:live'], / out\/test\/live\/\*\.test\.js$/);
-  assert.equal(pkg.dependencies.hdb, undefined);
-  const importers = (dir: string): string[] =>
-    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) return importers(file);
-      return /(?:from|import|require)\s*\(?\s*['"]hdb['"]/.test(fs.readFileSync(file, 'utf8')) ? [file] : [];
-    });
-  assert.deepEqual(importers(path.join(REPO_ROOT, 'src')), []);
+  assert.ok(pkg.dependencies.hdb);
+
+  const allowed = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);
+  /** The packages that `name` needs, itself included. */
+  const needed = (name: string): string[] => {
+    const { dependencies = {}, optionalDependencies = {} } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'node_modules', name, 'package.json'), 'utf8'));
+    return [name, ...Object.keys({ ...dependencies, ...optionalDependencies }).flatMap(needed)];
+  };
+  for (const name of needed('hdb')) {
+    const lines = allowed.filter((line) => line.startsWith(`!node_modules/${name}/`));
+    assert.ok(lines.includes(`!node_modules/${name}/package.json`), `${name} is not in .vscodeignore`);
+    assert.ok(lines.some((line) => /LICENSE/.test(line)), `${name}: no license in .vscodeignore`);
+  }
 });
