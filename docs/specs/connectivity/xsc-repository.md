@@ -2,8 +2,8 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`
-**Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection), `src/connectivity/repository-sync.ts` (check, save, activate, delete), `src/connectivity/version-store.ts` (record of the versions), `src/connectivity/finding-position.ts` (position of an error), `src/connectivity/vscode-repository.ts` (commands), `src/connectivity/vscode-repository-files.ts` (files of a selection, their packages), `src/connectivity/vscode-repository-findings.ts` (diagnostics)
-**Tests:** `test/repository.test.ts` and `test/repository-sync.test.ts` (offline, with a stand-in server), `test/host/repository.test.ts` (the commands), `test/live/live.test.ts` (against a system, `live-access.md` §6)
+**Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection), `src/connectivity/repository-sync.ts` (check, save, activate, delete), `src/connectivity/repository-packages.ts` (whole packages), `src/connectivity/version-store.ts` (record of the versions), `src/connectivity/finding-position.ts` (position of an error), `src/connectivity/vscode-repository.ts` (commands that change the repository), `src/connectivity/vscode-repository-packages.ts` (download, comparison, update), `src/connectivity/vscode-repository-access.ts` (session of the commands), `src/connectivity/vscode-repository-tree.ts` (packages in the view), `src/connectivity/vscode-repository-comparison.ts` (list of the differences), `src/connectivity/vscode-repository-documents.ts` (versions in the editor), `src/connectivity/vscode-repository-files.ts` (files of a selection, their packages), `src/connectivity/vscode-repository-findings.ts` (diagnostics)
+**Tests:** `test/repository.test.ts`, `test/repository-sync.test.ts` and `test/repository-packages.test.ts` (offline, with a stand-in server), `test/host/repository.test.ts` and `test/host/repository-packages.test.ts` (the commands), `test/live/live.test.ts` (against a system, `live-access.md` §6)
 
 The address, user and password come from the connection ([connections.md](connections.md) §1.2). The HTTP client is in [live-access.md](live-access.md) §1.1. The database procedures behind the repository are not used.
 
@@ -83,6 +83,7 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 | `ActivationMode` | `Integer` | §3.4 |
 | `Active` | `Boolean` | Reads the active version. Without it, the inactive one wins |
 | `Version` | `Integer` | Reads one version |
+| `Versions` | `Boolean` | Adds the active versions so far to the metadata. `History` does the same without the current one |
 | `Workspace` | `String` | Repository workspace of an inactive version (§3.5). Default: `""` |
 | `ProcessWorkspace` | `Boolean` | The request is about the whole workspace (§3.5) |
 | `MassTransfer`, `MassTransferData` | `Boolean`, `Array` | Several files, each `{ "Pkg": "<a/b>", "Name": "<name>", "Dir": false }` |
@@ -100,6 +101,9 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 | `list` | `GET <package>?depth=<n>`; -1 stands for all levels | | 200, JSON with `Children` |
 | `read` | `GET <file>?parts=meta,body` | `Active` for the active version | 200, `multipart/form-data`: the metadata as JSON, then the content |
 | `state` | `GET <file>?parts=meta` | `Active` for the active version | 200, the metadata as JSON |
+| `read` of a version | the same | `Version` | the same. 404 when there is no such version, or the file is deleted |
+| `versions` | `GET <file>?parts=meta` | `Versions: true` | 200, the metadata with `SapBackPack.Versions`: `Version`, `ActivatedAt`, `ActivatedBy` and `IsDeletion` of each active version, the newest first |
+| `readMany` | `GET /sap/hana/xs/dt/base/file?parts=meta,body` | `MassTransfer`, `MassTransferData`, `Active` | 200, `multipart/form-data`: a JSON array with the metadata, then the contents in the same order |
 | `write` | `PUT <file>` | `Activate: false`, `Workspace` | 200, metadata and `ETag` |
 | `delete` | `DELETE <file>` | `Activate`, `Workspace` | 204 |
 | `discardWorkspace` | `DELETE /sap/hana/xs/dt/base/file` | `Workspace`, `ProcessWorkspace: true` | 204 |
@@ -116,6 +120,13 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 - Text needs `Content-Type: text/plain; charset=utf-8`. With any other type, or without the character set, the server reads the bytes as Latin-1 and stores each letter outside of ASCII as several wrong ones.
 - A content that is not valid UTF-8 is stored byte by byte with this header too, so it serves every file.
 - **Text loses the CR of each CRLF.** The repository stores LF. A CR without an LF stays, and binary content is not changed. A comparison with a local file has to ignore this.
+
+**Several files in one answer.** On 2.0 SPS 08:
+
+- `RunLocation` of the metadata is the path `/<a/b>/<name>`, not encoded. It says which file a content belongs to.
+- When one file of the request does not exist, the whole answer is 404. An inactive deletion counts as a file with an empty content.
+- The names travel in the header, and its size is limited: 400 files work, and 1,000 give 400 without JSON. One request has at most 50 files and 6,000 characters of names, which also passes a proxy with small limits.
+- The server needs about 15 ms per file, so several requests at a time are faster than one large one.
 
 ### 3.3 Packages
 
@@ -241,7 +252,8 @@ The setting `hanasql.repositoryRoot` is the folder of a workspace folder that is
 - `SchemaIndex.repositoryPackage` gives the package of a folder and where it comes from, so that a feature that writes can ask before it relies on a guess. A folder outside of the root of the setting has no package.
 - The names of new files, completion and hover take the package from the same function. For a folder outside of the root, they use the whole path.
 - A folder whose name breaks the rules of §2 is no package.
-- The root of the workspace folder cannot stand for a package below the root of the repository. Open a folder above it instead.
+- **A folder cannot stand for a package below the root of the repository.** The package `a.b` is always the folder `a/b` below the root. The workspace index finds the objects of files by the names of their folders (`diagnostics/workspace-index.md` §3.2), so a folder with another meaning would need a second rule in every feature that reads a name. Open a folder above it instead. A download always creates these folders.
+- `SchemaIndex.packageRoot` gives the folder of the root for a package that has no folder yet. When only the workspace folder says it, the user chooses between the workspace folder and the folders directly in it, and the answer is written to `hanasql.repositoryRoot`.
 
 ---
 
@@ -262,7 +274,7 @@ The setting `hanasql.repositoryRoot` is the folder of a workspace folder that is
 }
 ```
 
-- `etag` and `hash` are those of the version in the repository that the local file had last: after it was saved or activated, or when both contents were found to be equal.
+- `etag` and `hash` are those of the version in the repository that the local file had last: after it was saved, activated or downloaded, or when both contents were found to be equal.
 - The hash is taken after each CRLF of a valid UTF-8 content became LF, as the repository stores it (§3.2).
 - An entry counts only for its `file`: when the root of the packages changes, it is ignored.
 - A file that cannot be read is replaced by an empty record.
@@ -327,3 +339,85 @@ The word at the position is marked. A message without a position marks the first
 - A package that comes only from the workspace folder (`from: folder`, §7) is asked for first. The answer is written to `hanasql.repositoryRoot`.
 - `activateOnSave` of `xsClassic` ([connections.md](connections.md) §1.2) activates a file after the user saved it, and not after an automatic save. It counts for files with a language of the extension and for those in the record. Files that are saved at the same time go into one request. After a refused or cancelled login it stays off until a command has worked. A file whose package is not known is skipped with a note in the status bar.
 - A folder run leaves out names that the repository does not take (§2), `.git*` and `.DS_Store`, and shows the list before it writes.
+
+---
+
+## 9. Whole packages
+
+### 9.1 Status
+
+A comparison covers a package with the packages below it. For the folder of the root, it covers the packages that have a folder there, not the whole repository. One list gives all versions (`list` with `depth=-1`), and contents are read only where the record does not answer (§8.2).
+
+The status follows from the comparison of §8.2 and one more fact: whether the local file is **edited**, so its hash is not the one of the record.
+
+| Local file | Base | Result of §8.2 | Edited | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| yes | none | `new` | | `local`: only in the workspace |
+| yes | yes | `same` | | none. `inactive` when the base is the inactive version of the user |
+| yes | yes | `changed` | yes | `changed-local` |
+| yes | yes | `conflict` | no | `changed-remote` |
+| yes | yes | `conflict` | yes, or the user has a stale inactive version | `changed-both` |
+| yes | yes | `conflict` | no record | `changed-both`, with the note that the version of the local file is not known |
+| yes | none, or a deletion | `conflict` | no | `changed-remote`, with the note that it is deleted there |
+| yes | none, or a deletion | `conflict` | yes, or no record | `changed-both`, with the same note |
+| no | yes | | | `remote`: only in the repository. With a record, the note that it was deleted locally |
+| no | a deletion | | | none |
+
+A stale inactive version (§3.5) is work that was never active. The local file can be the only current copy of it, so an update does not select it.
+
+A file with another status whose base is the inactive version of the user has a note about it.
+
+- A difference of only CRLF and LF is none, because both hashes are equal (§8.1).
+- Unsaved changes are saved first, as for every command.
+- The local files are those that the search of VS Code finds, and each file of the repository is looked for at its own path as well. So a file that `files.exclude` hides is not taken for a missing one.
+- Local files and folders with names that the repository does not take (§2, §8.6) are left out.
+
+### 9.2 Download and update
+
+| Operation | Files | Asks |
+| :--- | :--- | :--- |
+| Download | `remote`, and those that would be overwritten: `changed-remote`, `changed-local`, `changed-both` | Only when a file would be overwritten. The list has these files, and the edited ones are not selected |
+| Update | `changed-remote`, and `remote` without a record | Always. A file that was deleted in the repository is listed for deletion and not selected |
+
+- The content is the base of §8.2: what the user sees in the repository.
+- **Nothing local is overwritten or deleted that the user did not select.** Each local file is read again before it is replaced. When it is not the one of the comparison any more, or has unsaved changes, it stays as it is and is named in a message. The same holds for a file that appeared at the path of a new one.
+- A new file gets the bytes of the repository. A text that replaces a local file with only CRLF as line ends gets CRLF too. All other bytes stay.
+- Each file is written and recorded as soon as its request ends. After a cancellation, the files so far stay and are complete.
+- A deletion goes to the trash when VS Code is set to use it, and can be undone.
+- When a request for several files gives 404, its files are read one by one, and those that are gone are left out.
+
+### 9.3 Names on the local computer
+
+The names of the repository are checked with the rules of §2 before a path is made of them, so no answer leads out of the folder. These files are left out and named in a message:
+
+| Case | Where |
+| :--- | :--- |
+| A part of the path is a device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with or without a suffix), or ends with a space | Windows |
+| Two paths differ only in upper and lower case. The one that exists locally counts, else the first | Windows, macOS |
+
+### 9.4 Versions in the editor
+
+`hanasql.compareWithRepository` on a file shows a version of the repository next to it, read-only. With more than one version, the user chooses: the own inactive one, the active one, or an older one with its time and user (`versions`). A deletion is not listed.
+
+A content that is not UTF-8 or has a NUL byte cannot be shown, and a message says whether it is equal.
+
+### 9.5 Views
+
+**Packages.** A connection with `xsClassic` has the node **Packages** in the view of the connections ([connections.md](connections.md) §6.3), with the packages and files of the repository below it.
+
+- Only expanding **Packages** opens a session. So the nodes of other features below a connection do not need a login for XS Classic.
+- Each package is read when it is expanded, and kept until **Refresh** or a command of the extension that changes the repository.
+- After a failed or cancelled login, one node has the reason. Selecting it tries again.
+- A file shows `inactive`, or `deleted, not active`, for the version of the user.
+
+**Differences.** The view `hanasql.repositoryComparison` appears with the first comparison of a folder or package and shows its files by status, in the order: `changed-both`, `changed-remote`, `changed-local`, `remote`, `local`, `inactive`. A click compares a file. A file leaves the list when a command of the extension makes it equal. All other changes need **Refresh**.
+
+| Command | Title | On |
+| :--- | :--- | :--- |
+| `hanasql.compareWithRepository` | Compare with Repository | A file, a folder, a package |
+| `hanasql.downloadPackage` | Download Package… | A folder, a package. Without one, it asks for the package |
+| `hanasql.updateFromRepository` | Update from Repository… | A folder, a package. Without one, it asks for the package |
+| `hanasql.downloadRepositoryFiles` | Download | Files in both views |
+| `hanasql.openRepositoryFile` | Open | A file in both views |
+| `hanasql.refreshRepository` | Refresh | **Packages**, a package |
+| `hanasql.updateComparison`, `hanasql.refreshComparison`, `hanasql.closeComparison` | Update from Repository…, Refresh, Close | The title of the view with the differences |

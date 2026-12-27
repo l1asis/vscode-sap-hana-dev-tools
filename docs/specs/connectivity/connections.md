@@ -198,7 +198,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 
 The password of the connection is **not** deleted after `xsc-login`: the database may accept it.
 
-The commands of the repository (`xsc-repository.md` §8) use one session for each key of §2. It is given up when the login is refused, or when no connection has the key any more.
+The commands of the repository (`xsc-repository.md` §8, §9) and the nodes with its packages use one session for each key of §2. Those that need it at the same time share one login. It is given up when the login is refused, or when no connection has the key any more.
 
 ---
 
@@ -295,6 +295,10 @@ A feature adds nodes below the connections with `ConnectionView.add(source)`:
 | `hasNodes(entry)` | Whether the connection can be expanded. It reads the settings only and opens no session |
 | `nodes(entry)` | The nodes below the connection. It may open a session |
 | `onDidChange` | Optional. The view asks for all visible nodes again |
+
+| Source | Nodes |
+| :--- | :--- |
+| XS Classic repository | **Packages** ([xsc-repository.md](xsc-repository.md) §9.5) |
 
 A node (`ViewNode`) is a `TreeItem` with an optional `children()`. The nodes of several sources follow each other in the order in which they were added.
 
