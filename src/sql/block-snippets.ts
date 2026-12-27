@@ -349,7 +349,14 @@ export function caseBlockSnippet(template: string, mode: CaseMode | undefined): 
   return template.replace(TEMPLATE_PART_RE, (m) => (m.startsWith("'") ? m : m.toLowerCase()));
 }
 
-/** The snippet body with every placeholder replaced by its default text and tab stops removed (§9.3 preview). */
+/**
+ * The snippet body as inserted: every placeholder has its default text, every choice its first value, the tab stops are
+ * removed and `\$` is `$` (§9.3 preview).
+ */
 export function previewBlockSnippet(body: string): string {
-  return body.replace(/\$\{\d+:([^}]*)\}/g, '$1').replace(/\$\d+/g, '');
+  return body
+    .replace(/\$\{\d+:([^}]*)\}/g, '$1')
+    .replace(/\$\{\d+\|([^,|]*)[^|]*\|\}/g, '$1')
+    .replace(/\$\d+/g, '')
+    .replace(/\\\$/g, '$');
 }

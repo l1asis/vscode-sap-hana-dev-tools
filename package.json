@@ -521,7 +521,8 @@
       {
         "id": "hdbrole",
         "aliases": [
-          "SAP HANA Role"
+          "SAP HANA Role",
+          "HDBRole"
         ],
         "extensions": [
           ".hdbrole"
@@ -3208,7 +3209,7 @@
           "hanasql.sql.blockSnippets": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Suggest whole blocks in SQL completion, such as `IF … END IF`, loops and handlers, where their code is valid. Needs `#hanasql.sql.enableIntelliSense#`. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqlblocksnippets)"
+            "markdownDescription": "Suggest whole blocks in completion, such as `IF … END IF` in SQL, a view in a CDS model or an association in an OData service, where their code is valid. Needs `#hanasql.sql.enableIntelliSense#`. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqlblocksnippets)"
           }
         }
       },
