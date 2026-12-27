@@ -15,40 +15,15 @@ import { openRepository } from '../../src/connectivity/open-repository';
 import { selfSigned } from '../helpers/certificates';
 import { hanaServer } from '../helpers/hana-server';
 import { repositoryServer } from '../helpers/repository-server';
+import { withDriver, type Logins } from './driver';
 import { test } from './harness';
 import { answering, type Answer, type Prompts } from './prompts';
 
 const PASSWORD = 'Correct-Horse-7';
 
-interface Run extends Prompts {
-  /** The logins that reached the driver, as `<user>:<password>@<host>:<port>`. */
-  readonly logins: string[];
-}
-
 /** Runs a command with the answers in their order. All of them have to be used. `refuse` is the error code of a login. */
-async function run(command: string, answers: Answer[], refuse: (password: string) => number | undefined = () => undefined): Promise<Run> {
-  const logins: string[] = [];
-  const hdb = require('hdb') as { createClient: unknown };
-  const createClient = hdb.createClient;
-  hdb.createClient = (options: { user: string; password: string; host: string; port: number }) => ({
-    on: () => undefined,
-    connect: (callback: (error: unknown) => void) => {
-      logins.push(`${options.user}:${options.password}@${options.host}:${options.port}`);
-      const code = refuse(options.password);
-      callback(code === undefined ? null : Object.assign(new Error('refused by the test'), { code }));
-    },
-    setClientInfo: () => undefined,
-    exec: (sql: string, callback: (error: null, rows: unknown[]) => void) =>
-      callback(null, sql.includes('M_DATABASE') ? [{ SYSTEM_ID: 'TST', DATABASE_NAME: 'UNIT', VERSION: '9.10.011.12' }] : []),
-    disconnect: (callback: (error: null) => void) => callback(null),
-    end: () => undefined,
-  });
-  try {
-    return { logins, ...(await answering(answers, () => vscode.commands.executeCommand(`hanasql.${command}`))) };
-  } finally {
-    hdb.createClient = createClient;
-  }
-}
+const run = (command: string, answers: Answer[], refuse?: (password: string) => number | undefined): Promise<Prompts & Logins> =>
+  withDriver(() => answering(answers, () => vscode.commands.executeCommand(`hanasql.${command}`)), refuse);
 
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql');
 const userList = (): unknown => settings().inspect('connections')?.globalValue;
