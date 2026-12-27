@@ -311,8 +311,8 @@ class XsParser {
       this.i++; // consume '}'
     }
 
-    // No ';' can follow a top-level block. One after a block inside of the service stays, also behind comments: whether
-    // that form needs it is not confirmed (xsodata.md §5.1). `parseItems` steps over the ';' behind the comments.
+    // No ';' can follow a top-level block. One after a block inside of the service stays, also behind comments: that
+    // form is an error with and without it (xsodata.md §5.1). `parseItems` steps over the ';' behind the comments.
     const hasSemicolon = nested && !unclosed && nextCodeToken(this.t, this.i - 1)?.text === ';';
     if (this.i < this.t.length && this.t[this.i].text === ';') {
       this.i++;
