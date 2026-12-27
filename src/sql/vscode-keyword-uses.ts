@@ -29,10 +29,9 @@ function hasAllUses(document: vscode.TextDocument, start: number): boolean {
 }
 
 /**
- * VS Code 1.75 to 1.77 drop a card that trusts only some commands, and up to 1.85 an open card cannot be asked for again.
- * The list is on the card from the start there.
+ * Up to VS Code 1.85 an open card cannot be asked for again. The list is on the card from the start there.
  */
-const NO_LINKS = /^1\.(?:7[5-9]|8[0-5])\./.test(vscode.version);
+const NO_LINKS = /^1\.8[2-5]\./.test(vscode.version);
 
 /** How the cards of `document` lead to the other uses of a keyword. */
 export const keywordUsesOf = (document: vscode.TextDocument): KeywordUses => ({

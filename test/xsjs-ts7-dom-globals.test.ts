@@ -107,7 +107,7 @@ async function tsgoCompletions(exe: string, text: string, positions: [number, nu
   const uri = pathToFileURL(file).href;
   const child = spawn(exe, ['--lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'ignore'] });
   const pending = new Map<number, (r: unknown) => void>();
-  let buffer = Buffer.alloc(0);
+  let buffer: Buffer = Buffer.alloc(0);
   const send = (m: unknown) => child.stdin.write(frame(m));
   child.stdout.on('data', (chunk: Buffer) => {
     buffer = Buffer.concat([buffer, chunk] as unknown as Uint8Array[]);

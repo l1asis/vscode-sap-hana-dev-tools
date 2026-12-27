@@ -15,7 +15,7 @@
   "homepage": "https://github.com/l1asis/vscode-sap-hana-dev-tools#readme",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.82.0"
   },
   "categories": [
     "Programming Languages",
@@ -3543,8 +3543,8 @@
   ],
   "devDependencies": {
     "@mermaid-js/core": "13.0.0",
-    "@types/node": "^20.0.0",
-    "@types/vscode": "^1.75.0",
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.82.0",
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "0.28.2",
     "hdb": "2.31.1",

@@ -56,7 +56,7 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
    npm run test:host
    ```
 
-   * The first run downloads VS Code into `.vscode-test/` (git-ignored). `VSCODE_TEST_VERSION` picks another build (`insiders`, or a version such as `1.75.0`).
+   * The first run downloads VS Code into `.vscode-test/` (git-ignored). `VSCODE_TEST_VERSION` picks another build (`insiders`, or a version such as `1.82.0`).
    * `test/host/run.ts` copies the fixture workspace `test/fixtures/host-workspace/` to a temporary folder and opens VS Code on the copy, with other extensions disabled and a fresh user data folder, so it runs next to an open VS Code window. The tests change files and settings of the copy only.
    * Tests live in `test/host/*.test.ts` and use the small sequential harness in `test/host/harness.ts` (`test`, `eventually`): cases share one window and run in order. Wait for index updates with `eventually`, never with fixed sleeps.
    * CI runs them in the `Extension Host Tests` job on Linux under `xvfb-run`. A headless Linux machine needs the same: `xvfb-run -a npm run test:host`.
