@@ -121,10 +121,16 @@ test('blocks: no syntax finding, and nothing to format, with the defaults and ev
   assert.ok(checked > 40, String(checked));
 });
 
-test('blocks: `settings` inside of the service block', () => {
-  const text = inHost('service {\n    |\n}\n', variants(ARTIFACT_BLOCK_SNIPPETS.find((s) => s.label === SETTINGS)!)[0]);
-  assert.deepEqual(analyzeDocument({ text, languageId: 'xsodata' }).filter((d) => d.ruleId.startsWith('HANA-SYN')), []);
-  assert.equal(formatDocument('xsodata', text, {}, { tabSize: 4, insertSpaces: true }), text);
+test('blocks: `settings` inside and after the service block, with and without a `;`', () => {
+  const [code] = variants(ARTIFACT_BLOCK_SNIPPETS.find((s) => s.label === SETTINGS)!);
+  const inside = 'service {\n    |\n}\n';
+  const after = HOSTS[SETTINGS];
+  const formatted = (text: string): string => {
+    assert.deepEqual(analyzeDocument({ text, languageId: 'xsodata' }).filter((d) => d.ruleId.startsWith('HANA-SYN')), [], text);
+    return formatDocument('xsodata', text, {}, { tabSize: 4, insertSpaces: true });
+  };
+  for (const text of [inHost(inside, code), inHost(inside, `${code};`), inHost(after, code)]) assert.equal(formatted(text), text);
+  assert.equal(formatted(inHost(after, `${code};`)), inHost(after, code));
 });
 
 // ---- places -----------------------------------------------------------------------------------------------------------
@@ -189,8 +195,11 @@ test('OData services: the statements and the clauses of an entity set', () => {
   const [create, update, remove] = ['create', 'update', 'delete'].map((m) => [`${m} using …`, `${m} events (…)`]);
   assertBlocks('xsodata', [
     ['|', []],
-    ['service { | }', [LINK, SETTINGS]],
+    ['service { | }', [LINK]],
+    ['service { set| }', []],
+    ['service { "a::T"; | }', [LINK]],
     ['service { "a::T"; } |', [SETTINGS]],
+    ['service { "a::T"; } annotations { enable OData4SAP; } |', [SETTINGS]],
     ['service { "a::T" as "T" | }', [NAVIGATES, ...create, ...update, ...remove]],
     ['service { "a::T" as "T" navigates ("A" as "B") | }', [...create, ...update, ...remove]],
     ['service { "a::T" as "T" update forbidden | }', remove],

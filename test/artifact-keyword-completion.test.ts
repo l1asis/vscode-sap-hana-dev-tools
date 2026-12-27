@@ -205,7 +205,12 @@ test('OData: the blocks of the file and their statements', () => {
     ['service | { }', ['namespace']],
     ['service { "a::b"; } |', ['annotations', 'settings']],
     ['service { "a::b"; } settings { } |', []],
-    ['service { | }', ['entity', 'association', 'settings']],
+    ['service { | }', ['entity', 'association']],
+    ['service { "a::b"; set| }', []],
+    // one inside of the service is not offered, but read
+    ['service { settings { limits | } }', ['max_records', 'max_expanded_records']],
+    ['service { settings { support null; }; | }', ['entity', 'association']],
+    ['service { "a::b"; } annotations { } |', ['settings']],
     ['service { "a::b"; } annotations { | }', ['enable OData4SAP']],
     ['service { "a::b"; } settings { limits | }', ['max_records', 'max_expanded_records']],
     ['service { "a::b"; } settings { limits max_records = 5, | }', ['max_expanded_records']],

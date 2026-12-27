@@ -197,6 +197,8 @@ interface XsBlockNode {
   readonly headerTrailingComment?: XsCommentNode;
   readonly nlBefore: number;
   readonly unclosed: boolean;
+  /** Written after the `}` of a block inside of another one; always `false` at the top level, where no `;` can stand. */
+  readonly hasSemicolon: boolean;
 }
 
 interface XsStatementNode {
@@ -262,7 +264,7 @@ class XsParser {
       }
 
       if (this.startsBlock(this.i)) {
-        items.push(this.parseBlock());
+        items.push(this.parseBlock(stopAtBrace));
         continue;
       }
 
@@ -287,7 +289,7 @@ class XsParser {
     return false;
   }
 
-  private parseBlock(): XsBlockNode {
+  private parseBlock(nested: boolean): XsBlockNode {
     const nlBefore = this.t[this.i].nlBefore;
     const headerTokens: XsodataToken[] = [];
 
@@ -309,7 +311,9 @@ class XsParser {
       this.i++; // consume '}'
     }
 
-    // Consume trailing ';' after block brace if present in malformed user input (rule: no trailing ';' after '}')
+    // No ';' can follow a top-level block. One after a block inside of the service stays, also behind comments: whether
+    // that form needs it is not confirmed (xsodata.md §5.1). `parseItems` steps over the ';' behind the comments.
+    const hasSemicolon = nested && !unclosed && nextCodeToken(this.t, this.i - 1)?.text === ';';
     if (this.i < this.t.length && this.t[this.i].text === ';') {
       this.i++;
     }
@@ -321,6 +325,7 @@ class XsParser {
       headerTrailingComment,
       nlBefore,
       unclosed,
+      hasSemicolon,
     };
   }
 
@@ -726,9 +731,10 @@ class XsRenderer {
     const header = renderTokensInline(block.headerTokens, this.o);
     const ind = indentStr(level, this.o);
     const tc = this.trailingSuffix(block.headerTrailingComment);
+    const semi = block.hasSemicolon ? ';' : '';
 
     if (block.items.length === 0 && !block.unclosed) {
-      this.out.push(`${ind}${header} {}${tc}`);
+      this.out.push(`${ind}${header} {}${semi}${tc}`);
       return;
     }
 
@@ -742,7 +748,7 @@ class XsRenderer {
       }
     }
     if (!block.unclosed) {
-      this.out.push(`${ind}}`);
+      this.out.push(`${ind}}${semi}`);
     }
   }
 
