@@ -16,7 +16,6 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 Everything that works offline today keeps working without a connection.
 
 * **Connections to HDI containers:** read the login from a service binding or a service key.
-* **XS Classic packages:** download packages of the repository and compare them with your workspace.
 * **HDI deployment:** deploy a file or folder to an HDI container from the editor, with the build messages on the files.
 * **Catalog explorer:** browse the schemas and objects of the connected database.
 * **Database objects in the editor:** completion, hover and checks also know the objects that exist only in the database.
@@ -80,4 +79,4 @@ These ideas are looked into first and may not be built:
 ### Phase 4: Live Connection to SAP HANA
 
 * [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases, with a role, encryption and the password in the secret storage of VS Code.
-* [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): check, activate, save and delete files from the editor, with the errors on their lines.
+* [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): download and compare packages, and check, activate, save and delete files from the editor, with the errors on their lines.

@@ -107,7 +107,7 @@ VS Code turns the extension off in Restricted Mode. No connection is opened in a
 
 ## What the database sees
 
-The extension opens a session of the database only when you test a connection, and closes it at once. For XS Classic, the first command logs in, and the next ones use the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
+The extension opens a session of the database only when you test a connection, and closes it at once. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
 
 ## Limits
 

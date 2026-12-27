@@ -1,20 +1,60 @@
 # XS Classic Repository
 
-Check, activate, save and delete the files of your workspace in the XS Classic repository of a SAP HANA system. The errors of the repository appear in the **Problems** view, on their lines.
+Download the packages of an XS Classic repository into your workspace, see what differs, and check, activate, save and delete files in it. The errors of the repository appear in the **Problems** view, on their lines.
 
-The files of your workspace stay the source. Every command sends their content as it is on your disk, and saves open changes first.
+The files of your workspace stay the source. Every command works with their content as it is on your disk, and saves open changes first.
 
 ## Before the first file
 
 1. **Add the repository to a connection.** Create a [connection](connections.md) and choose [**XS Classic**](connections.md#xs-classic) in its list.
 2. **Select the connection** for the file, or set a default one. Without one, the first command asks.
-3. **Say where the packages start.** The extension finds it out from files that declare a namespace. Otherwise, the first command asks for the package of your file and writes the answer to [`hanasql.repositoryRoot`](settings.md#hanasqlrepositoryroot).
+3. **Say where the packages start.** The extension finds it out from files that declare a namespace. Otherwise, the first command asks and writes the answer to [`hanasql.repositoryRoot`](settings.md#hanasqlrepositoryroot). The package `a.b` is always the folder `a/b` below that place.
 
 Your user needs these privileges on the packages: `REPO.READ`, `REPO.EDIT_NATIVE_OBJECTS` and `REPO.ACTIVATE_NATIVE_OBJECTS`, and `REPO.MAINTAIN_NATIVE_PACKAGES` to create packages. When one is missing, the message names it.
+
+## Browse the packages
+
+Open the **SAP HANA** view in the activity bar and expand a connection with XS Classic, then **Packages**. This logs in, and shows the packages and files that you may read. Files that you saved without activating are marked as inactive.
+
+- Select a file to read it. It opens read-only.
+- The context menu of a package or file has the commands below. The arrow with the cloud downloads.
+- A package is read once. **Refresh** reads it again.
+
+## Download a package
+
+Run **Download Package…** from the menu of a package in the view, of a folder in the Explorer, or from the Command Palette, where you type the name of the package. The packages below it are included.
+
+- New files are written at once.
+- When local files would be overwritten, a list shows them first. Only the selected ones are replaced. Those with your own changes are marked and not selected.
+- You get what you see in the repository: your inactive version of a file if you have one, else the active version.
+- You can cancel. The files that are there by then are complete.
+
+A file that changes while the list is open is kept, and a message names it.
+
+## Compare with the repository
+
+**A file:** right-click it and choose **SAP HANA Repository > Compare with Repository**. When there are several versions, choose one: your inactive version, the active one, or an older one with its time and user.
+
+**A folder or package:** the same command shows the files that differ in the view **Compare with Repository**. Without a difference, a message says so.
+
+| Group | Meaning |
+| :--- | :--- |
+| **Changed on Both Sides** | You and someone else changed the file. Also a file with other content whose origin the extension doesn't know, for example after a fresh checkout |
+| **Changed in the Repository** | Someone else activated or deleted it, and yours is unchanged |
+| **Changed in the Workspace** | You changed it |
+| **Only in the Repository** | New there, or deleted in your workspace |
+| **Only in the Workspace** | New in your workspace |
+| **Saved, Not Active** | Your file is the same as your inactive version |
+
+Select a file to see the difference. The menu of a file, or of several selected ones, downloads, checks or activates them. They leave the list when they are the same as in the repository. For changes that you make elsewhere, choose **Refresh**.
+
+**Update from Repository…** gets the files that changed only in the repository, new ones included. A list shows them before anything changes. A file that was deleted there is deleted in your workspace only if you select it.
 
 ## Commands
 
 Right-click a file, several files or a folder in the Explorer and open **SAP HANA Repository**. The same menu is in the editor, and the Command Palette lists the commands under **SAP HANA Repository**. They appear once a connection has XS Classic.
+
+These commands change the repository, except for **Check**:
 
 | Command | What it does | Who sees the change |
 | :--- | :--- | :--- |
@@ -74,8 +114,9 @@ A connection with the role `productive` asks before every activation, deletion o
 ## Limits
 
 - Files need a suffix and a package. The repository doesn't take names with characters such as `&`, `?` or `:`, and package names have only letters, digits, hyphens and underscores.
-- The repository stores the line ends of text files as LF. A difference in line ends alone doesn't count as a change.
-- Download of packages and a comparison of whole folders are planned.
+- The repository stores the line ends of text files as LF, so new files have LF. A file that is overwritten keeps the CRLF that it had. A difference in line ends alone doesn't count as a change.
+- A workspace folder can't stand for a package such as `a.b`. Open the folder above `a`.
+- Windows doesn't allow some names, such as `con.txt`, and Windows and macOS take `A.txt` and `a.txt` for the same file. Such files are left out of a download, and a message names them.
 - HDI containers have no repository. Deploying to them is planned as well.
 
 ## Learn more
