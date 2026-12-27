@@ -647,7 +647,7 @@ proc_block ::=
         { declare_stmt }
         { sqlscript_stmt }
         [ exception_handler ]
-    "END" [ label ] [ ";" ] ;                            (* the end label names the block's label *)
+    "END" [ label ] [ ";" ] ;                            (* label: read, and reported; see Labels below *)
 
 declare_stmt ::=
     "DECLARE"
@@ -718,7 +718,9 @@ sql_statistics_stmt ::=
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax (`<proc_if>`, `<proc_loop>`, `<proc_while>`, `<proc_for>`, `<proc_foreach>`)
 > Source: SAP HANA Smart Data Integration, Administration Guide, "START TASK" § Syntax
 
-A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that does not name the label of its block or loop is `HANA-SYN-020`. Labels of blocks and loops come from data lake Relational Engine, and the parser accepts them as it defines them. The SQLScript references for SAP HANA Platform and SAP HANA Cloud have no place for a label: `<proc_block>`, `<proc_loop>`, `<proc_while>`, `<proc_for>` and `<proc_foreach>` start with their keyword and end with `END [LOOP | WHILE | FOR] ;`, and `BREAK` and `CONTINUE` take none. SAP HANA 2.0 SPS 08 (2.00.089.06) rejects every label with error 257 (syntax error): before `BEGIN`, `LOOP`, `FOR` and `WHILE`, after the `END` of each, and in double quotes. SAP HANA Cloud is not confirmed. The analyzer does not report a label for being one. The loops with a condition of data lake Relational Engine end with `END LOOP`, so a label after `END WHILE` has no source of its own: the parser reads it like the one after `END LOOP`.
+A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). A label is `HANA-SYN-020` *Labels*.
+
+**Labels.** SQLScript has none: `<proc_block>`, `<proc_loop>`, `<proc_while>`, `<proc_for>` and `<proc_foreach>` start with their keyword and end with `END [LOOP | WHILE | FOR] ;` in the SQLScript references for SAP HANA Platform and SAP HANA Cloud, and `BREAK` and `CONTINUE` take none. SAP HANA 2.0 SPS 08 (2.00.089.06) rejects every label with error 257 (syntax error); SAP HANA Cloud is not confirmed. Labels come from data lake Relational Engine, whose loops with a condition end with `END LOOP`. The parser reads them as defined there, and after `END WHILE` as after `END LOOP`, so that a label is the only finding about its block or loop.
 
 A label is any name that is not reserved (§3.1), also a statement verb: `load: BEGIN ... END load;`. It may be in double quotes, and compares as other names do (`"L"` is `l`): `"My l": LOOP ... END LOOP "My l";`. A labeled `LOOP`, `WHILE` or `FOR` is a loop like any other: `BREAK` and `CONTINUE` are allowed in it. A labeled `BEGIN` block is none.
 
