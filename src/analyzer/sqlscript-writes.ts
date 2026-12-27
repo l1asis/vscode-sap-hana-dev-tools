@@ -1,6 +1,6 @@
 /**
  * `HANA-LINT-401` – `403`: writes to a `CONSTANT` and to `IN` parameters; `HANA-LINT-404` – `406`: a name declared
- * twice in one scope, an assignment to a name that is not declared, and a condition name that is not declared
+ * twice in one scope, an assignment to, a read of or a loop over a name that is not declared, and a condition name that is not declared
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Reads the classified writes of the SQLScript resolver (`sqlscript-symbols.ts`): assignments, `INTO` targets,
@@ -21,9 +21,11 @@ import {
   type SqlScriptRoutine,
   type SqlScriptSpan,
   type SqlScriptSymbolTable,
+  type SqlScriptUndeclaredLoop,
   type SqlScriptUndeclaredWrite,
 } from './sqlscript-symbols';
 import { createSqlScriptTyper } from './sqlscript-types';
+import { onlyPlatform, type TargetPlatforms } from './target-platforms';
 import { damerauLevenshtein } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 
@@ -94,11 +96,26 @@ function duplicateMessage(text: string, symbol: SqlScriptSymbol): string | null 
   return DUPLICATE_MESSAGES[symbol.kind]?.(name) ?? null;
 }
 
+/** The QuickFix of `HANA-LINT-405` that declares the variable of a loop over a range. */
+function declareLoopVariable(text: string, { start, end, declareAt }: SqlScriptUndeclaredLoop): CodeFixSuggestion[] {
+  if (!declareAt) return [];
+  const { after, like } = declareAt;
+  const declaration = `DECLARE ${text.slice(start, end)} INTEGER;`;
+  // The declaration gets a line of its own where only blanks and comments are around it.
+  const rest = /^(?:[ \t]|\/\*(?:[^*\r\n]|\*(?!\/))*\*\/)*(?:--[^\r\n]*)?(?=\r?\n)/.exec(text.slice(after));
+  const indent = text.slice(text.lastIndexOf('\n', like - 1) + 1, like);
+  const ownLine = rest !== null && indent.trim() === '';
+  const at = ownLine ? after + rest[0].trimEnd().length : after;
+  const eol = rest && text[after + rest[0].length] === '\r' ? '\r\n' : '\n';
+  const newText = ownLine ? `${eol}${indent}${declaration}` : ` ${declaration}`;
+  return [{ title: `Add '${declaration}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: at, end: at, newText }] }];
+}
+
 /**
  * Adds the `HANA-LINT-404` – `HANA-LINT-406` findings of `text` to `out` (type-rules.md §5). `source`: the workspace
  * schema index, for the return type of a function of another file assigned to an undeclared name (`HANA-LINT-405`).
  */
-export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
+export function checkDeclarations(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
   if (!hasSqlScriptBody(table)) return;
   for (const { symbol } of table.duplicates) {
@@ -127,6 +144,19 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
     return hit;
   };
   for (const r of table.undeclaredReads) if (!isConditional(r.routine)) report(r, 'declare it, or add a parameter, before using it.');
+  for (const loop of table.undeclaredLoops) {
+    if (isConditional(loop.routine)) continue;
+    const { start, end } = loop;
+    out.push({
+      ruleId: 'HANA-LINT-405',
+      category: 'lint',
+      severity: onlyPlatform(platforms, 'cloud') ? 'warning' : 'error',
+      message: `'${text.slice(start, end)}' is not declared: a FOR loop over a range does not declare its variable. Declare it with DECLARE before the loop.`,
+      start,
+      end,
+      fixes: declareLoopVariable(text, loop),
+    });
+  }
   for (const c of table.undeclaredConditions) {
     if (isConditional(c.routine)) continue;
     const name = text.slice(c.start, c.end);

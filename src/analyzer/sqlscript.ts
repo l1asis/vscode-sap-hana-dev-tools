@@ -1826,7 +1826,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   // HANA-LINT-401 .. 426 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
-    checkDeclarations(text, diagnostics, callees);
+    checkDeclarations(text, platforms, diagnostics, callees);
     checkValueKinds(text, platforms, diagnostics, callees);
     checkLiteralValues(text, platforms, diagnostics, callees);
     checkCallArguments(text, platforms, diagnostics, callees, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);

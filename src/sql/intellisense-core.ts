@@ -55,6 +55,7 @@ import { getSqlScriptSymbolHover, getSqlScriptVariables, isInSqlScriptRoutine } 
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
   BLOCK_SNIPPETS,
+  blockSnippetBody,
   blockSnippetPosition,
   caseBlockSnippet,
   isBlockSnippetAllowed,
@@ -1039,7 +1040,7 @@ function getBlockSnippetCompletions(
   const result: SqlCompletionCandidate[] = [];
   for (const s of matching) {
     if (!isBlockSnippetAllowed(s, pos, options.topLevelStatements ?? true)) continue;
-    const body = caseBlockSnippet(s.body, keywordCase);
+    const body = caseBlockSnippet(blockSnippetBody(s, pos, text, wordStart, wordStart + lowerPrefix.length), keywordCase);
     result.push({
       label: caseBlockSnippet(s.label, keywordCase),
       insertText: body,
