@@ -12,7 +12,15 @@ import { PathMap } from '../analyzer/path-map';
 import { currentTargetPlatforms } from '../analyzer/platform-tracker';
 import { watchWorkspaceFiles } from '../analyzer/vscode-file-events';
 import type { SystemViewReader } from '../analyzer/query-columns';
-import { changedSignatureNames, SchemaIndex, SignatureChanges, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
+import {
+  changedSignatureNames,
+  packageRootFolders,
+  SchemaIndex,
+  SignatureChanges,
+  type FileSchemaContent,
+  type IndexedObject,
+  type PackageRoots,
+} from '../analyzer/schema-index';
 import { COMPLETENESS_NAME } from '../analyzer/tabledata';
 import { DATA_FILE_LANGUAGE } from '../analyzer/tabledata-source';
 import { readAhead } from '../analyzer/read-ahead';
@@ -152,6 +160,16 @@ export function systemObjectsMode(): SystemObjectsMode {
   return vscode.workspace.getConfiguration('hanasql').get<string>('sql.systemObjects', 'all') === 'qualified' ? 'qualified' : 'all';
 }
 
+/** The folders that `hanasql.repositoryRoot` names now, per workspace folder (xsc-repository.md §7). */
+export function packageRoots(): PackageRoots {
+  const roots = new Map<string, readonly string[]>();
+  for (const { uri } of vscode.workspace.workspaceFolders ?? []) {
+    const folders = packageRootFolders(vscode.workspace.getConfiguration('hanasql', uri).get('repositoryRoot'));
+    if (folders) roots.set(uri.toString(), folders);
+  }
+  return roots;
+}
+
 let systemViews: { readonly key: string; readonly reader: SystemViewReader } | undefined;
 
 /** `index` with the system views of the settings now, which its views may read (workspace-index.md §3.8). */
@@ -165,7 +183,7 @@ function withSystemViews(index: SchemaIndex): SchemaIndex {
 }
 
 export function registerWorkspaceSchemaIndex(languages: readonly LanguageContribution[]): WorkspaceSchemaIndex {
-  let current = withSystemViews(new SchemaIndex());
+  let current = withSystemViews(new SchemaIndex(packageRoots()));
   /** The index a running build fills; updates go to both. */
   let building: SchemaIndex | undefined;
   let run: vscode.CancellationTokenSource | undefined;
@@ -526,7 +544,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     building = undefined;
     rulesByFolder.clear();
     if (!isEnabled()) {
-      replaceCurrent(withSystemViews(new SchemaIndex()));
+      replaceCurrent(withSystemViews(new SchemaIndex(packageRoots())));
       diskFiles = new PathMap();
       stopWatcher();
       return;
@@ -534,7 +552,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     const source = new vscode.CancellationTokenSource();
     run = source;
     const token = source.token;
-    const next = withSystemViews(new SchemaIndex());
+    const next = withSystemViews(new SchemaIndex(packageRoots()));
     building = next;
     const found = new PathMap<true>();
     let complete = true;
@@ -643,7 +661,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
         e.affectsConfiguration('files.associations') ||
         e.affectsConfiguration('files.exclude') ||
         e.affectsConfiguration('search.exclude') ||
-        e.affectsConfiguration('hanasql.analyze.workspace.exclude')
+        e.affectsConfiguration('hanasql.analyze.workspace.exclude') ||
+        e.affectsConfiguration('hanasql.repositoryRoot')
       ) {
         rebuildSoon();
       }

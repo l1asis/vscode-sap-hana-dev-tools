@@ -12,7 +12,7 @@ import type { SqlConnection } from './sql';
 export type Connect = (options: HdbOptions, limits: LoginLimits) => Promise<SqlConnection>;
 
 /** The certificate authority of a connection. */
-async function readCertificateAuthority(connection: Connection, file: string): Promise<string> {
+export async function readCertificateAuthority(connection: Connection, file: string): Promise<string> {
   const wrong = (reason: string, cause?: unknown): ConnectionError =>
     new ConnectionError('settings', `${connection.name}: the file with the certificate authority, ${file}, ${reason}.`, { cause });
   const full = file.replace(/^~(?=[\\/])/, os.homedir());

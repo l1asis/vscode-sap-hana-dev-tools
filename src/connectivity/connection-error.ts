@@ -1,5 +1,7 @@
 /** The failures of opening a connection, and what to do about each (`docs/specs/connectivity/connections.md` §3.4). */
-import { addressOf, type Connection } from './connection-settings';
+import { addressOf, isEncrypted, xsClassicOf, type Connection } from './connection-settings';
+import { HttpTimeoutError } from './http';
+import { RestError } from './rest-error';
 import { SqlError } from './sql';
 
 export type ConnectionFailure =
@@ -22,6 +24,9 @@ export type ConnectionFailure =
   | 'proxy'
   | 'proxy-login'
   | 'settings'
+  | 'xsc-login'
+  | 'xsc-missing'
+  | 'xsc-response'
   | 'other';
 
 /** A connection could not be opened. The message is for the user; `cause` has the error of the driver. */
@@ -74,7 +79,7 @@ const BY_WORDING: readonly (readonly [RegExp, ConnectionFailure])[] = [
   [/only secure connections are allowed/i, 'tls-required'],
   [/ENOTFOUND|EAI_AGAIN/, 'unknown-host'],
   [/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|ECONNRESET/, 'unreachable'],
-  [/No initialization reply|Invalid initialization reply|Connection closed/, 'no-answer'],
+  [/No initialization reply|Invalid initialization reply|Connection closed|HPE_|Parse Error/, 'no-answer'],
 ];
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -83,13 +88,15 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export function failureOf(error: unknown): ConnectionFailure {
   if (error instanceof ConnectionError) return error.kind;
   if (error instanceof SqlError) return BY_DATABASE_CODE[error.code] ?? 'other';
-  if (error instanceof LoginTimeoutError) return 'timeout';
+  if (error instanceof LoginTimeoutError || error instanceof HttpTimeoutError) return 'timeout';
+  if (error instanceof RestError) return error.reason === 'login' ? 'xsc-login' : error.reason === 'missing' ? 'xsc-missing' : 'xsc-response';
   const code = error instanceof Error && 'code' in error ? String(error.code) : '';
   if (code in BY_DRIVER_CODE) return BY_DRIVER_CODE[code];
   // the driver puts the address in front of the reason; the name of a host must not decide the kind
   const reason = /^Could not connect to any host: \[ .*?:\d+ - (.*) \]$/s.exec(messageOf(error))?.[1] ?? messageOf(error);
   if (code === 'EHDBOPENCONN' && !reason.trim()) return 'unreachable';
-  return BY_WORDING.find(([pattern]) => pattern.test(reason))?.[1] ?? 'other';
+  const byWording = (words: string): ConnectionFailure | undefined => BY_WORDING.find(([pattern]) => pattern.test(words))?.[1];
+  return byWording(code) ?? byWording(reason) ?? 'other';
 }
 
 function adviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {
@@ -142,4 +149,37 @@ function adviceFor(kind: ConnectionFailure, connection: Connection, error: unkno
 export function toConnectionError(error: unknown, connection: Connection): ConnectionError {
   const kind = failureOf(error);
   return new ConnectionError(kind, `${connection.name}: ${adviceFor(kind, connection, error)}`, { cause: error });
+}
+
+function xsClassicAdviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {
+  const access = xsClassicOf(connection);
+  if (!access) return messageOf(error);
+  const { url, user, ownUser, host, certificateHost } = access;
+  switch (kind) {
+    case 'xsc-login':
+      return ownUser
+        ? `The server refused the login of ${user}. Enter the password again. More failed logins lock the user.`
+        : `The server at ${url} refused the login of ${user}. The address can lead to another database, because each tenant has its own host name, or the server does not accept basic authentication. Check the address.`;
+    case 'xsc-missing':
+      return `The server at ${url} has no SAP HANA REST API. Check the address, and ask an administrator whether the delivery unit HANA_DT_BASE is installed.`;
+    case 'xsc-response':
+      // the repository says itself what is missing
+      if (error instanceof RestError && error.reason === 'privilege') return error.message;
+    // falls through
+    case 'no-answer':
+      return `${url} answers, but not like the SAP HANA REST API. Check the address.`;
+    case 'tls-unsupported':
+      return `${url} does not answer with TLS. Check the port. Use http:// only if the server does not support TLS.`;
+    default: {
+      // the address and the certificate of XS Classic in the words for those of the database
+      const port = Number(new URL(url).port) || (isEncrypted(url) ? 443 : 80);
+      return adviceFor(kind, { ...connection, host, port, user, proxy: undefined, tls: { ...connection.tls, certificateHost } }, error);
+    }
+  }
+}
+
+/** As {@link toConnectionError}, for the access to XS Classic. */
+export function toXsClassicError(error: unknown, connection: Connection): ConnectionError {
+  const kind = failureOf(error);
+  return new ConnectionError(kind, `${connection.name}, XS Classic: ${xsClassicAdviceFor(kind, connection, error)}`, { cause: error });
 }

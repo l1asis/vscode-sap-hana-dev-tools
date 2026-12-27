@@ -483,6 +483,23 @@ function namespaceEndsFolders(namespace: string, folders: readonly string[]): bo
 /** `true` when the dotted package `name` names the last folders of the file `path` (§3.2). */
 export const folderIsPackage = (name: string, path: string): boolean => namespaceEndsFolders(name, foldersOf(path));
 
+/** The folders from a workspace folder down to the root of the XS Classic repository, by the key of the workspace folder. */
+export type PackageRoots = ReadonlyMap<string, readonly string[]>;
+
+export interface RepositoryPackage {
+  readonly name: string;
+  /** The setting, the namespaces in the files, or the workspace folder alone: the last two are guesses. */
+  readonly from: 'setting' | 'namespaces' | 'folder';
+}
+
+/** The folders of the setting `hanasql.repositoryRoot`; `undefined` when it is not set or leads out of the workspace folder. */
+export function packageRootFolders(setting: unknown): string[] | undefined {
+  if (typeof setting !== 'string' || !setting.trim()) return undefined;
+  const path = setting.trim().replace(/\\/g, '/');
+  const folders = path.split('/').filter((part) => part !== '' && part !== '.');
+  return /^(?:\/|[A-Za-z]:)/.test(path) || folders.includes('..') ? undefined : folders;
+}
+
 // ---- the store (§1.2) --------------------------------------------------------------------------------------------
 
 interface FileEntry {
@@ -618,6 +635,9 @@ export class SchemaIndex {
     return prev !== undefined;
   }
 
+  /** `packageRoots`: per workspace folder, the folders down to the root of the repository that a setting names. */
+  constructor(private readonly packageRoots: PackageRoots = new Map()) {}
+
   /** Sets the system views that the views of the index may read (§3.8); none without a reader. */
   useSystemViews(reader: SystemViewReader | undefined): void {
     if (reader === this.systemViews) return;
@@ -751,7 +771,7 @@ export class SchemaIndex {
     if (!content) return [];
     if (content !== this.contentOf(file)) {
       if (!contributesCdsTypes(content) && !content.objects.some(readsColumns)) return content.objects;
-      const ahead = new SchemaIndex();
+      const ahead = new SchemaIndex(this.packageRoots);
       ahead.useSystemViews(this.systemViews);
       for (const [key, e] of this.files) ahead.set(key, e.content);
       ahead.set(file, content);
@@ -1022,8 +1042,18 @@ export class SchemaIndex {
 
   /** The package of the folder that `folders` leads to from the workspace folder `root` (§3.2 package of a file). */
   packageOfFolder(root: string, folders: readonly string[]): string {
-    const drop = this.build().roots.get(root) ?? 0;
-    return folders.slice(Math.min(drop, folders.length)).join('.');
+    return this.repositoryPackage(root, folders)?.name ?? folders.join('.');
+  }
+
+  /**
+   * The package of a folder and what says so, for a feature that writes to the repository. `undefined` for a folder
+   * outside of the root that the setting names (`docs/specs/connectivity/xsc-repository.md` §7).
+   */
+  repositoryPackage(root: string, folders: readonly string[]): RepositoryPackage | undefined {
+    const set = this.packageRoots.get(root);
+    if (set) return set.every((folder, i) => folder === folders[i]) ? { name: folders.slice(set.length).join('.'), from: 'setting' } : undefined;
+    const drop = this.build().roots.get(root);
+    return { name: folders.slice(Math.min(drop ?? 0, folders.length)).join('.'), from: drop === undefined ? 'folder' : 'namespaces' };
   }
 
   /** Every object a reference matches (§3.2), in file order. The objects of scripts only when no artifact matches. */

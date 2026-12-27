@@ -6,7 +6,8 @@ import { EOL } from 'node:os';
 import * as vscode from 'vscode';
 import { leavesOutSuffix } from '../analyzer/hdi-config';
 import { targetPlatformsWith } from '../analyzer/platform-tracker';
-import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
+import { SchemaIndex } from '../analyzer/schema-index';
+import { packageRoots, type WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
 import {
   artifactFileName,
   artifactSnippet,
@@ -126,7 +127,7 @@ async function namespaceOf(
   // the folders above a file outside the workspace say nothing about its package
   if (!root) return '';
   const host = activeIndex();
-  if (!host) return target.folders.join('.');
+  if (!host) return new SchemaIndex(packageRoots()).packageOfFolder(root.uri.toString(), target.folders);
   await host.whenBuilt();
   return host.index.packageOfFolder(root.uri.toString(), target.folders);
 }

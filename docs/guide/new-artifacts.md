@@ -26,7 +26,7 @@ The list follows your [target platforms](checks.md#target-platforms). The kinds 
 ### Namespace
 
 - **HDI:** from the nearest `.hdinamespace`, with its `append` or `ignore` rule for subfolders.
-- **XS Classic:** from the folder path. A file that declares its own namespace, such as a `.hdbdd`, shows where the packages start. When the package is not known, you fill it in.
+- **XS Classic:** from the folder path. A file that declares its own namespace, such as a `.hdbdd`, shows where the packages start, or you name that folder in [`hanasql.repositoryRoot`](settings.md#hanasqlrepositoryroot). When the package is not known, you fill it in.
 
 ### Pairs
 

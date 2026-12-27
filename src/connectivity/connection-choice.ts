@@ -1,5 +1,5 @@
 /** Which connection an editor uses (`docs/specs/connectivity/connections.md` §5). */
-import { addressOf, tlsWarning, type Connection, type ConnectionEntry } from './connection-settings';
+import { addressOf, tlsWarning, xsClassicOf, type Connection, type ConnectionEntry } from './connection-settings';
 
 export interface ActiveConnection {
   readonly connection: Connection;
@@ -28,12 +28,14 @@ export function statusOf(active: ActiveConnection | undefined): StatusText {
   if (!active) return { text: '$(database) Select Connection', tooltip: 'SAP HANA: no connection is selected for this file.', productive: false };
   const { connection, from } = active;
   const productive = connection.role === 'productive';
-  const warning = tlsWarning(connection.tls);
+  const warning = tlsWarning(connection);
+  const xsClassic = xsClassicOf(connection);
   return {
     text: `$(database) ${escapeIcons(connection.name)}${productive ? ' (productive)' : ''}${warning ? ' $(unlock)' : ''}`,
     tooltip: [
       `SAP HANA connection ${connection.name} (${connection.role})`,
       `${connection.user} at ${addressOf(connection)}`,
+      ...(xsClassic ? [`XS Classic: ${xsClassic.user} at ${xsClassic.url}`] : []),
       warning ? `Warning: ${warning}` : 'Encrypted, with a checked certificate',
       from === 'file' ? 'Selected for this file' : 'The default connection',
     ].join('\n'),
