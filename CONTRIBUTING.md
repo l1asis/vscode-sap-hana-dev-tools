@@ -119,7 +119,7 @@ Without a connection every live test is skipped, and the output names the missin
 | Database, HDI, XS Classic | **SAP HANA, express edition 2.0**, installed on Linux with the binary installer (server only). It has XS Classic with the delivery unit `HANA_DT_BASE`, the SAP HANA REST API. The Docker image has no XS Classic. SAP asks for at least 16 GB of memory and recommends 24 GB. |
 | Database, HDI | **SAP HANA Cloud**, which has no XS Classic repository |
 
-XS Advanced is not needed. Use a tenant database, not the system database. For HDI, the tenant needs the `diserver` service (`ALTER DATABASE <tenant> ADD 'diserver'` in the system database).
+XS Advanced is not needed. Use a tenant database, not the system database.
 
 Use a system without real data, and don't open its ports to the internet: reach it through an SSH tunnel.
 
@@ -130,11 +130,79 @@ Create users for the tests only, with these privileges and no others:
 | User | Privileges |
 | :--- | :--- |
 | Developer, database | None beyond the role `PUBLIC` |
-| Developer, REST API | The repository role `sap.hana.xs.dt.base::restapi` |
+| Developer, REST API | The repository role `sap.hana.xs.dt.base::restapi`. SAP documents it for the API, but 2.0 SPS 08 does not check it for the calls of the live tests |
 | Developer, HDI | The privileges in `_SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES` for one container, granted with `GRANT_CONTAINER_API_PRIVILEGES` |
-| User without privileges | None. This user checks the error messages |
+| User without privileges | None. This user checks what is refused |
 
 One developer can have all three sets, or the REST API and the container can each have a user of their own.
+
+### Set up SAP HANA, express edition
+
+These steps worked with version 2.00.089.06 on Red Hat Enterprise Linux 9.4 for SAP, on a cloud machine with 4 cores, 32 GB of memory and a disk of 128 GB. The only open port was SSH. When idle, the system uses 5 to 6 GB of memory.
+
+1. **Prepare Linux.** `hostname -f` has to print a full name with a domain.
+
+   ```bash
+   sudo dnf install -y compat-sap-c++-13 libatomic libtool-ltdl zip unzip curl numactl \
+     compat-openssl11 libxcrypt-compat expect krb5-workstation tuned-profiles-sap-hana
+   sudo tuned-adm profile sap-hana
+   sudo grubby --args="selinux=0" --update-kernel=ALL
+   sudo reboot
+   ```
+
+2. **Install SAP HANA.** Register for the [express edition](https://www.sap.com/products/technology-platform/hana/express-trial.html) and download the "Server only installer" (`hxe.tgz`, 2.6 GB) with SAP's download manager. The defaults of the setup are fine: system ID `HXE`, instance number `90`. The password that you choose is the one of the users `hxeadm` and `SYSTEM`. It takes about 15 minutes.
+
+   ```bash
+   sudo mkdir /opt/hxe && sudo tar -xzf hxe.tgz -C /opt/hxe
+   cd /opt/hxe && sudo ./setup_hxe.sh
+   ```
+
+3. **Prepare the tenant database `HXE`** as `SYSTEM` in the system database (`hdbsql -i 90 -d SYSTEMDB -u SYSTEM` as the Linux user `hxeadm`). The first statement adds HDI, which is ready when `SYS.M_SERVICES` of the tenant shows the `diserver` as active. The second one leads HTTP requests for the host name `hana.test` to the tenant; all others go to the system database.
+
+   ```sql
+   ALTER DATABASE HXE ADD 'diserver';
+   ALTER SYSTEM ALTER CONFIGURATION ('xsengine.ini', 'database', 'HXE')
+     SET ('public_urls', 'http_url') = 'http://hana.test:8090' WITH RECONFIGURE;
+   ```
+
+4. **Create the users** as `SYSTEM` in the tenant. To run a file with statements, use `hdbsql -i 90 -d HXE -u SYSTEM -m -c ";" -I <file>`.
+
+   ```sql
+   CREATE USER DEVELOPER PASSWORD "<password>" NO FORCE_FIRST_PASSWORD_CHANGE;
+   CREATE USER NO_RIGHTS PASSWORD "<password>" NO FORCE_FIRST_PASSWORD_CHANGE;
+   CREATE USER HDI_OWNER PASSWORD "<password>" NO FORCE_FIRST_PASSWORD_CHANGE;
+   CALL _SYS_REPO.GRANT_ACTIVATED_ROLE('sap.hana.xs.dt.base::restapi', 'DEVELOPER');
+
+   -- HDI_OWNER may create container groups
+   CREATE LOCAL TEMPORARY TABLE #ADMIN LIKE _SYS_DI.TT_API_PRIVILEGES;
+   INSERT INTO #ADMIN (PRINCIPAL_NAME, PRIVILEGE_NAME, OBJECT_NAME)
+     SELECT 'HDI_OWNER', PRIVILEGE_NAME, OBJECT_NAME FROM _SYS_DI.T_DEFAULT_DI_ADMIN_PRIVILEGES;
+   CALL _SYS_DI.GRANT_CONTAINER_GROUP_API_PRIVILEGES('_SYS_DI', #ADMIN, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?);
+   ```
+
+5. **Create the container** `LIVE_TEST` as `HDI_OWNER` in the tenant, in one session. `hdbsql` lists the messages of each call: the severity `ERROR` in one of them means that the call failed.
+
+   ```sql
+   CALL _SYS_DI.CREATE_CONTAINER_GROUP('LIVE', _SYS_DI.T_NO_PARAMETERS, ?, ?, ?);
+   CREATE LOCAL TEMPORARY TABLE #OWNER LIKE _SYS_DI.TT_API_PRIVILEGES;
+   INSERT INTO #OWNER (PRINCIPAL_NAME, PRIVILEGE_NAME, OBJECT_NAME)
+     SELECT 'HDI_OWNER', PRIVILEGE_NAME, OBJECT_NAME FROM _SYS_DI.T_DEFAULT_CONTAINER_GROUP_ADMIN_PRIVILEGES;
+   CALL _SYS_DI.GRANT_CONTAINER_GROUP_API_PRIVILEGES('LIVE', #OWNER, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?);
+
+   CALL _SYS_DI#LIVE.CREATE_CONTAINER('LIVE_TEST', _SYS_DI.T_NO_PARAMETERS, ?, ?, ?);
+   CREATE LOCAL TEMPORARY TABLE #DEVELOPER LIKE _SYS_DI.TT_API_PRIVILEGES;
+   INSERT INTO #DEVELOPER (PRINCIPAL_NAME, PRIVILEGE_NAME, OBJECT_NAME)
+     SELECT 'DEVELOPER', PRIVILEGE_NAME, OBJECT_NAME FROM _SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES;
+   CALL _SYS_DI#LIVE.GRANT_CONTAINER_API_PRIVILEGES('LIVE_TEST', #DEVELOPER, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?);
+   ```
+
+6. **Open the tunnel** on your computer. Add the line `127.0.0.1 hana.test` to its hosts file first, and leave the tunnel open during the tests.
+
+   ```bash
+   ssh -N -L 39015:localhost:39015 -L 8090:localhost:8090 <user>@<server>
+   ```
+
+SAP HANA starts with the machine. Give it about seven minutes: on the test system, one service waited for five minutes at each start and then went on by itself.
 
 ### Connection
 
@@ -155,11 +223,11 @@ HANA_TEST_XSC_USER=
 HANA_TEST_XSC_PASSWORD=
 
 # HDI, with its own user if it is not the developer above
-HANA_TEST_HDI_CONTAINER=
+HANA_TEST_HDI_CONTAINER=LIVE_TEST
 HANA_TEST_HDI_USER=
 HANA_TEST_HDI_PASSWORD=
 
-HANA_TEST_NOPRIV_USER=
+HANA_TEST_NOPRIV_USER=NO_RIGHTS
 HANA_TEST_NOPRIV_PASSWORD=
 ```
 
