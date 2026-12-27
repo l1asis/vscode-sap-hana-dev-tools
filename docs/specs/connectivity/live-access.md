@@ -5,7 +5,7 @@
 **Implementation:** `src/connectivity/sql.ts` and `src/connectivity/http.ts` (interfaces), `src/connectivity/node-http.ts` (HTTP client), `src/connectivity/hdb-driver.ts` (SQL driver), `src/connectivity/database-info.ts`, `src/connectivity/rest-info.ts`, `src/connectivity/hdi-container.ts` (readers)
 **Tests:** `test/connectivity.test.ts` (offline, with the stand-ins of `test/helpers/live-stand-ins.ts`), `test/live/live.test.ts` (against a system, §6)
 
-This file holds the contracts that the live features share, and the three calls that show whether a system has what they need. How a connection is stored and opened is in [connections.md](connections.md). Only its test reads the database (§2); no feature uses the other two calls yet.
+This file holds the contracts that the live features share, and the three calls that show whether a system has what they need. How a connection is stored and opened is in [connections.md](connections.md), and the repository of XS Classic in [xsc-repository.md](xsc-repository.md). The test of a connection uses §2 and §3; no feature uses §4 yet.
 
 ---
 
@@ -18,20 +18,20 @@ The readers (§2 – §4) get their access as a parameter and never open a conne
 | `SqlConnection` | `query(sql, parameters?)` | Runs one statement and returns its rows. A row is an object with the column names as keys. |
 | | `call(sql, parameters?)` | Runs one `CALL`. Returns `output`, the scalar `OUT` parameters by name, and `tables`, the table `OUT` parameters in the order of the signature. |
 | | `close()` | Ends the session. |
-| `HttpClient` | `request({ method, path, headers?, body? })` | Sends one request to the server of the client and returns `status`, `headers` (names in lower case) and `body` as text. Every status is a result, also 4xx and 5xx. Only a request without a response rejects. |
+| `HttpClient` | `request({ method, path, headers?, body?, signal?, timeout? })` | Sends one request to the server of the client and returns `status`, `headers` (names in lower case) and `body` as bytes. Every status is a result, also 4xx and 5xx. Only a request without a response rejects. |
 
 A refused statement rejects with a `SqlError`: the `code` of the database (§5) and its message. A connection problem without such a code rejects with the error of the driver.
 
 ### 1.1 HTTP client
 
-`createHttpClient({ url, user, password, ca? })`:
+`createHttpClient({ url, user, password, ca?, validateCertificate?, certificateHost? })`:
 
 - `url` is `http:` or `https:` with an optional base path. User and password in the URL are rejected, since URLs end up in messages.
 - The credentials go into the `Authorization` header (basic authentication).
-- A certificate is always validated with `https:`. `ca` adds a certificate authority in PEM format.
+- A certificate is validated with `https:`, unless `validateCertificate` is `false`. `ca` adds a certificate authority in PEM format. `certificateHost` is the host name that the certificate has to hold.
 - `path` starts with one `/`, and the request always goes to the host of `url`.
 - Redirects are not followed, so that credentials never reach another address.
-- A request without a response ends after 30 seconds.
+- A request ends after 30 seconds without data from the server, or after its own `timeout`.
 
 ### 1.2 SQL driver
 
@@ -89,9 +89,9 @@ The response is a JSON object. These keys are read:
 | `DeliveryUnit.version`, `.version_sp`, `.version_patch` | `String` | `version`, joined with dots |
 | `Commands` | `String[]` | `commands`: the paths of the APIs that the system has |
 
-A request that changes something also needs an `X-CSRF-Token`. This one does not.
+A request that changes something also needs an `X-CSRF-Token`, which this one can fetch (`xsc-repository.md` §1).
 
-**Failures** (`RestInfoError.reason`):
+**Failures** (`RestError.reason`):
 
 | Response | Reason | Meaning |
 | :--- | :--- | :--- |
@@ -177,7 +177,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- The tests only read. They print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for the one of the repository.** It creates a package with a random name in `HANA_TEST_XSC_PACKAGE`, and deletes it at the end. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -187,6 +187,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 | `HANA_TEST_CA` | | Path of a PEM file with a certificate authority, for SQL and HTTPS |
 | `HANA_TEST_XSC_URL` | REST | Address of the XS Classic server |
 | `HANA_TEST_XSC_USER`, `HANA_TEST_XSC_PASSWORD` | | Another user for the REST API |
+| `HANA_TEST_XSC_PACKAGE` | Repository | A package in which the user may create, edit and activate native packages and files |
 | `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container |
 | `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
 | `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Missing privileges | A user without the role and the privileges |
@@ -198,6 +199,8 @@ A user of the REST API or of the container counts only together with its passwor
 | Database | One row with a version (§2) |
 | REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
 | HDI container | A return code of 0 or 1 (§4) |
+| Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
+| Repository without privileges | `not-found` for the root, and the name of the missing privilege for a package that cannot be created |
 | REST Info API with an unknown user | `login` (§3). The user name does not exist, so no user can be locked |
 | REST Info API without the role | The same answer as for the developer (§3) |
 | HDI container without privileges | A `SqlError` |

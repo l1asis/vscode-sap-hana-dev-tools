@@ -117,7 +117,7 @@ A name is refused, with the reason under the input box, when:
 - Without a `.hdinamespace`, the object has no namespace.
 - A `.hdinamespace` that is no valid JSON object with a string `name` gives no namespace, and the command says so.
 
-**`[XSC]`** The package of the folder: the folder path from the workspace folder, joined with `.`, starting at the package root that the namespaces of other files show (`diagnostics/workspace-index.md` §3.2, *Package of a file*). Without the index it is the whole path. In the workspace folder itself, and outside a workspace, the package is not known: it becomes the first tab stop (`my.pkg`).
+**`[XSC]`** The package of the folder: the folder path from the workspace folder, joined with `.`, starting at the package root that the setting `hanasql.repositoryRoot` names (`connectivity/xsc-repository.md` §7) or the namespaces of other files show (`diagnostics/workspace-index.md` §3.2, *Package of a file*). Without the index it starts at the root of the setting, or is the whole path. In the workspace folder itself, and outside a workspace, the package is not known: it becomes the first tab stop (`my.pkg`).
 
 A file that is open in an editor is read with its unsaved changes.
 

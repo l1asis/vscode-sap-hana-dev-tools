@@ -27,6 +27,7 @@ The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-
 | `role` | `Enum` | yes | `development`, `test` or `productive` |
 | `tls` | `Object` | no | §3.1 |
 | `proxy` | `Object` | no | §3.2 |
+| `xsClassic` | `Object` | no | §1.2. `[XSC]` |
 
 - `role` has no default: a system without a role could be a productive one.
 - An entry that breaks a rule is not used. The list of connections shows it with the reason and leads to the settings.
@@ -51,21 +52,41 @@ The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-
 
 SAP HANA Cloud uses port 443. A database name can make a connection to SAP HANA Cloud fail.
 
+### 1.2 XS Classic
+
+> Source: SAP HANA Administration Guide for SAP HANA Platform, "Configure HTTP(S) Access to Tenant Databases via SAP HANA XS Classic"
+
+**Platforms:** `[XSC]`
+
+The object says that the connection also leads to the XS Classic repository ([xsc-repository.md](xsc-repository.md)). An empty one takes every default.
+
+| Key of `xsClassic` | Type | Default |
+| :--- | :--- | :--- |
+| `url` | `String` | `https://<host>:43<nn>` |
+| `user` | `String` | `user` of the connection, with the same password |
+
+- `<nn>` is `instanceNumber`, or the digits of a `port` of the form `3<nn><xx>`. With any other port, `url` is required.
+- `url` starts with `https://` or `http://`, and can have a path. A user, password, query or fragment in it is an error.
+- **A tenant database has a host name of its own** for HTTP, which an administrator sets. The host name of the system leads to the system database, so the default fits only when both are the same.
+- The certificate is checked with `validateCertificate` and `caFile` of `tls`. `certificateHost` counts only when `url` has the `host` of the connection.
+- The `proxy` of the connection does not count. The requests follow the proxy settings of VS Code.
+- The form asks before it takes an `http://` address. The places that show weak TLS (§3.1) show it too.
+
 ---
 
 ## 2. Secrets
 
-- Passwords are kept in the `SecretStorage` of VS Code only: the password of the user, and the one of the proxy. Settings, logs, messages and the state of the workspace never hold one.
+- Passwords are kept in the `SecretStorage` of VS Code only: the password of the user, the one of the proxy, and the one of another user for XS Classic. Settings, logs, messages and the state of the workspace never hold one.
 - All of them are in one secret, `hanasql.connections`, a JSON object. `SecretStorage` has no list of its keys in every supported version of VS Code, and passwords of deleted connections have to be found. When changes follow each other within milliseconds, `SecretStorage` can give the value before the last change for a moment. The extension therefore uses its own last value for two seconds after a change.
-- **A password belongs to an address, not to a name.** Its key is made of the host, port, instance number, database, user, and all TLS and proxy options. A workspace that defines a connection with a known name but another host, another proxy or without certificate validation does not get the password.
+- **A password belongs to an address, not to a name.** Its key is made of the host, port, instance number, database, user, all TLS and proxy options, and the address and user of XS Classic. A workspace that defines a connection with a known name but another host, another proxy or without certificate validation does not get the password.
 - A password that was typed for a login is stored after the login succeeded, or when the form is saved (§4).
-- **After a refused login (`credentials` and `password-change`, §3.4) the stored password is deleted.** The next login asks for it, so a wrong password is never sent again without the user. The same holds for the password of the proxy (`proxy-login`).
+- **After a refused login (`credentials` and `password-change`, §3.4) the stored password is deleted.** The next login asks for it, so a wrong password is never sent again without the user. The same holds for the password of the proxy (`proxy-login`) and of another user for XS Classic (`xsc-login`).
 
 | Event | Effect on the password |
 | :--- | :--- |
 | **Remove Connection** | Deleted, unless another connection has the same key |
 | Address, database or user changed in the form | Asked for again |
-| TLS or proxy options changed in the form | Moved to the new key |
+| TLS, proxy or XS Classic options changed in the form | Moved to the new key |
 | Entry deleted or changed in `settings.json` by hand | Deleted at the next start of the extension |
 
 Each password carries the place of its connection: the user settings of this computer or remote host, or one workspace. The cleanup at the start looks at the places that the window can see, and does nothing in an untrusted workspace.
@@ -163,6 +184,19 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 - With a proxy, `unknown-host` and `unreachable` name the proxy: only its address is resolved and connected here.
 - A code of the database wins over the wording.
 
+### 3.5 XS Classic
+
+`openRepository` opens a session of the REST API (`xsc-repository.md` §1) with one login. Its failures are `ConnectionError`s too:
+
+| Kind | Recognized by | What the message advises |
+| :--- | :--- | :--- |
+| `xsc-login` | `login` | Enter the password again, for another user. For the user of the connection: check the address, which can lead to another database, and whether the server accepts basic authentication |
+| `xsc-missing` | `missing` | Check the address, and whether the delivery unit `HANA_DT_BASE` is installed |
+| `xsc-response` | `response`, `privilege`, `refused` | Check the address. For `privilege`, the message of the `RestError` |
+| those of §3.4 | The errors of Node.js, by code or wording | The same, for the address of XS Classic |
+
+The password of the connection is **not** deleted after `xsc-login`: the database may accept it.
+
 ---
 
 ## 4. Commands
@@ -172,7 +206,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 | `hanasql.addConnection` | SAP HANA: Add Connection… | Asks for host, port or instance number, user, password, role and name, then shows the form |
 | `hanasql.editConnection` | SAP HANA: Edit Connection… | Shows the form |
 | `hanasql.removeConnection` | SAP HANA: Remove Connection… | Asks, then removes the entry and its password |
-| `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it |
+| `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it. With `xsClassic`, it then opens the repository (§3.5). This shows that the login works, and nothing about privileges |
 | `hanasql.selectConnection` | SAP HANA: Select Connection for This File… | Chooses the connection of the editor (§5), also a new one, or clears the choice |
 
 - The form is a list of the options with their values. It saves only with **Save**; leaving it with changes asks first.
