@@ -110,7 +110,7 @@ The features that connect to SAP HANA are tested twice. `npm test` uses stand-in
 npm run test:live
 ```
 
-Without a connection every live test is skipped, and the output names the missing variables. The tests only read. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
+Without a connection every live test is skipped, and the output names the missing variables. The tests only read, except for one: it creates a package in the test package of the XS Classic repository, and deletes it at the end. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
 
 ### Test system
 
@@ -131,6 +131,7 @@ Create users for the tests only, with these privileges and no others:
 | :--- | :--- |
 | Developer, database | None beyond the role `PUBLIC` |
 | Developer, REST API | The repository role `sap.hana.xs.dt.base::restapi`. SAP documents it for the API, but 2.0 SPS 08 does not check it for the calls of the live tests |
+| Developer, repository | `REPO.READ`, `REPO.EDIT_NATIVE_OBJECTS`, `REPO.ACTIVATE_NATIVE_OBJECTS` and `REPO.MAINTAIN_NATIVE_PACKAGES` on one package that nothing else uses |
 | Developer, HDI | The privileges in `_SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES` for one container, granted with `GRANT_CONTAINER_API_PRIVILEGES` |
 | User without privileges | None. This user checks what is refused |
 
@@ -202,6 +203,30 @@ These steps worked with version 2.00.089.06 on Red Hat Enterprise Linux 9.4 for 
    ssh -N -L 39015:localhost:39015 -L 8090:localhost:8090 <user>@<server>
    ```
 
+7. **Create the package** `live_test` for the test of the repository. As `SYSTEM` in the tenant, let the developer create packages for a moment:
+
+   ```sql
+   GRANT REPO.READ, REPO.MAINTAIN_NATIVE_PACKAGES ON ".REPO_PACKAGE_ROOT" TO DEVELOPER;
+   ```
+
+   Create it with the REST API. `curl` asks for the password:
+
+   ```bash
+   API=http://hana.test:8090/sap/hana/xs/dt/base
+   TOKEN=$(curl -s -u DEVELOPER -c cookies.txt -D - -o /dev/null -H "X-CSRF-Token: Fetch" $API/info | sed -n 's/^x-csrf-token: *//Ip' | tr -d '\r')
+   curl -b cookies.txt -H "X-CSRF-Token: $TOKEN" -H "Content-Type: application/json" -H "Slug: live_test" \
+     -d '{"Name": "live_test", "Directory": "true"}' $API/file/
+   rm cookies.txt
+   ```
+
+   Then leave the developer the privileges for this package only:
+
+   ```sql
+   REVOKE REPO.READ, REPO.MAINTAIN_NATIVE_PACKAGES ON ".REPO_PACKAGE_ROOT" FROM DEVELOPER;
+   GRANT REPO.READ, REPO.EDIT_NATIVE_OBJECTS, REPO.ACTIVATE_NATIVE_OBJECTS, REPO.MAINTAIN_NATIVE_PACKAGES
+     ON "live_test" TO DEVELOPER;
+   ```
+
 SAP HANA starts with the machine. Give it about seven minutes: on the test system, one service waited for five minutes at each start and then went on by itself.
 
 ### Connection
@@ -221,6 +246,8 @@ HANA_TEST_TLS=false
 HANA_TEST_XSC_URL=http://hana.test:8090
 HANA_TEST_XSC_USER=
 HANA_TEST_XSC_PASSWORD=
+# A package for the test that writes. Leave it out to only read
+HANA_TEST_XSC_PACKAGE=live_test
 
 # HDI, with its own user if it is not the developer above
 HANA_TEST_HDI_CONTAINER=LIVE_TEST

@@ -14,9 +14,11 @@ import {
   parsePort,
   portOf,
   readConnections,
+  tlsWarning,
   toSetting,
   updatedSetting,
   usedKeys,
+  xsClassicOf,
   type Connection,
 } from '../src/connectivity/connection-settings';
 import { CredentialStore, SECRET_KEY, type Secrets } from '../src/connectivity/credential-store';
@@ -31,6 +33,7 @@ const FULL = {
   name: 'QAS', host: 'qas.test', instanceNumber: '07', database: 'T1', user: 'TESTER', schema: 'S', role: 'test',
   tls: { validateCertificate: false, caFile: '/ca.pem', certificateHost: 'real.test' },
   proxy: { type: 'socks5', host: 'proxy.test', port: 1080, user: 'P' },
+  xsClassic: { url: 'https://t1.test:4307', user: 'XSC' },
 };
 const connection = (raw: unknown): Connection => {
   const parsed = parseConnection(raw);
@@ -44,7 +47,7 @@ test('connections: an entry becomes a connection, with TLS on and the certificat
   assert.deepEqual(connection(DEV).tls, { enabled: true, validateCertificate: true });
   assert.equal(connection({ ...DEV, name: ' DEV ', database: '' }).name, 'DEV');
   assert.equal(connection({ ...DEV, database: '' }).database, undefined);
-  for (const raw of [DEV, FULL]) assert.deepEqual(toSetting(connection(raw)), raw);
+  for (const raw of [DEV, FULL, { ...DEV, xsClassic: {} }]) assert.deepEqual(toSetting(connection(raw)), raw);
 });
 
 test('connections: an entry that breaks a rule gives the reason', () => {
@@ -65,6 +68,12 @@ test('connections: an entry that breaks a rule gives the reason', () => {
     [{ ...DEV, port: 443, tls: { enabled: false } }, /443 always uses TLS/],
     [{ ...DEV, proxy: { type: 'ftp' } }, /"proxy\.type"/],
     [{ ...DEV, proxy: { type: 'http', host: 'p.test' } }, /"proxy\.port"/],
+    [{ ...DEV, xsClassic: true }, /"xsClassic" must be an object/],
+    [{ ...DEV, xsClassic: { url: 'dev.test:4300' } }, /"xsClassic\.url" must start with https/],
+    [{ ...DEV, xsClassic: { url: 'dev' } }, /"xsClassic\.url" must be an address/],
+    [{ ...DEV, xsClassic: { url: 'https://a:b@dev.test' } }, /"xsClassic\.url" must not contain a user/],
+    [{ ...DEV, xsClassic: { url: 'https://dev.test/?a' } }, /"xsClassic\.url" must not contain "\?"/],
+    [{ ...DEV, port: 443, xsClassic: {} }, /"xsClassic\.url" is missing/],
   ];
   for (const [raw, problem] of cases) {
     const parsed = parseConnection(raw);
@@ -94,6 +103,26 @@ test('connections: the port follows from the instance number and the database', 
   assert.equal(addressOf(connection({ ...DEV, host: '::1' })), '[::1]:30015');
 });
 
+test('connections: the address of XS Classic follows from the host and the instance', () => {
+  const access = (raw: object) => xsClassicOf(connection({ ...DEV, xsClassic: {}, ...raw }));
+  assert.equal(xsClassicOf(connection(DEV)), undefined);
+  assert.deepEqual(access({}), { url: 'https://dev.test:4300', user: 'TESTER', ownUser: false, host: 'dev.test', certificateHost: undefined });
+  assert.equal(access({ port: 39041 })?.url, 'https://dev.test:4390');
+  assert.equal(access({ port: undefined, instanceNumber: '07', host: '::1' })?.url, 'https://[::1]:4307');
+  const own = access({ xsClassic: { url: ' http://XS.test:8000/base/ ', user: 'XSC' }, tls: { certificateHost: 'real.test' } });
+  assert.deepEqual(own, { url: 'http://xs.test:8000/base', user: 'XSC', ownUser: true, host: 'xs.test', certificateHost: undefined });
+  assert.equal(access({ host: 'DEV.test', tls: { certificateHost: 'real.test' } })?.certificateHost, 'real.test');
+  assert.equal(access({ xsClassic: { user: 'TESTER' } })?.ownUser, false);
+});
+
+test('connections: XS Classic without encryption is a warning of its own', () => {
+  const warning = (raw: object) => tlsWarning(connection({ ...DEV, ...raw }));
+  const http = { xsClassic: { url: 'http://dev.test:8000' } };
+  assert.equal(warning({ xsClassic: {} }), undefined);
+  assert.equal(warning(http), 'XS Classic is not encrypted');
+  assert.equal(warning({ ...http, tls: { enabled: false } }), 'not encrypted, XS Classic is not encrypted');
+});
+
 test('connections: typed hosts and ports', () => {
   assert.deepEqual(parseHost(' db.test '), { host: 'db.test' });
   assert.deepEqual(parseHost('db.test:443'), { host: 'db.test', port: 443 });
@@ -111,7 +140,8 @@ test('connections: the schema in package.json has the keys that are read, and ma
   assert.deepEqual(Object.keys(items.properties).sort(), [...Object.keys(FULL), 'port'].sort());
   assert.deepEqual(Object.keys(items.properties.tls.properties).sort(), ['caFile', 'certificateHost', 'enabled', 'validateCertificate']);
   assert.deepEqual(Object.keys(items.properties.proxy.properties).sort(), Object.keys(FULL.proxy).sort());
-  for (const schema of [items, items.properties.tls, items.properties.proxy]) assert.equal(schema.additionalProperties, false);
+  assert.deepEqual(Object.keys(items.properties.xsClassic.properties).sort(), Object.keys(FULL.xsClassic).sort());
+  for (const schema of [items, items.properties.tls, items.properties.proxy, items.properties.xsClassic]) assert.equal(schema.additionalProperties, false);
 });
 
 // ---- secrets (§2)
@@ -136,6 +166,7 @@ test('secrets: another host, user, proxy or TLS option gets no password, another
   const others = [
     { host: 'evil.test' }, { port: 30041 }, { user: 'tester' }, { database: 'T1' }, { tls: { enabled: false } }, { tls: { validateCertificate: false } },
     { tls: { caFile: '/x' } }, { tls: { certificateHost: 'evil.test' } }, { proxy: { type: 'http', host: 'evil.test', port: 80 } },
+    { xsClassic: {} }, { xsClassic: { url: 'https://evil.test' } }, { xsClassic: { user: 'XSC' } },
   ];
   for (const other of others) assert.notEqual(credentialKey(connection({ ...DEV, ...other })), key, JSON.stringify(other));
 });
@@ -144,14 +175,16 @@ test('secrets: they are set, forgotten and deleted one by one', async () => {
   const secrets = memory();
   const store = new CredentialStore(secrets);
   await Promise.all([store.set('a', 'user', { password: '1' }), store.set('a', 'user', { proxyPassword: '2' }), store.set('b', 'user', { password: '3' })]);
-  assert.deepEqual(await store.get('a'), { password: '1', proxyPassword: '2' });
+  await store.set('a', 'user', { xscPassword: '4' });
+  assert.deepEqual(await store.get('a'), { password: '1', proxyPassword: '2', xscPassword: '4' });
   await store.forget('a', 'password');
-  assert.deepEqual(await store.get('a'), { password: undefined, proxyPassword: '2' });
+  await store.forget('a', 'xscPassword');
+  assert.deepEqual(await store.get('a'), { password: undefined, proxyPassword: '2', xscPassword: undefined });
   await store.forget('a', 'proxyPassword');
   await store.delete('b');
   assert.equal(secrets.value, undefined, 'nothing is left');
   secrets.value = '{broken';
-  assert.deepEqual(await new CredentialStore(secrets).get('a'), { password: undefined, proxyPassword: undefined });
+  assert.deepEqual(await new CredentialStore(secrets).get('a'), { password: undefined, proxyPassword: undefined, xscPassword: undefined });
 });
 
 test('secrets: the cleanup deletes only what no connection of its settings uses', async () => {
@@ -324,5 +357,6 @@ test('status: a productive connection and weak TLS are marked', () => {
   assert.equal(productive.productive, true);
   assert.equal(productive.text, '$(database) P$\u200b(x) (productive) $(unlock)');
   assert.match(productive.tooltip, /Warning: the certificate is not checked/);
+  assert.match(productive.tooltip, /XS Classic: XSC at https:\/\/t1\.test:4307/);
   assert.match(status({ ...DEV, tls: { enabled: false } }).tooltip, /Warning: not encrypted/);
 });

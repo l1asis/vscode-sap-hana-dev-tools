@@ -160,6 +160,17 @@ test('new artifact [XSC]: the package is the folder path from the root that anot
   assert.match(read('repo/acme/app/LOAD.hdbprocedure'), /^PROCEDURE "MY_SCHEMA"\."acme\.app::LOAD" \(/);
 });
 
+test('new artifact [XSC]: the setting for the repository root wins over the namespace of the other file', async () => {
+  const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql');
+  await settings().update('repositoryRoot', `${FOLDER}/repo/acme`, vscode.ConfigurationTarget.Workspace);
+  try {
+    await run(HERE, [uriOf('repo/acme/app/model.hdbdd')], { kind: ['Procedure', 'XS Classic'], name: 'LOAD_AGAIN' });
+    assert.match(read('repo/acme/app/LOAD_AGAIN.hdbprocedure'), /^PROCEDURE "MY_SCHEMA"\."app::LOAD_AGAIN" \(/);
+  } finally {
+    await settings().update('repositoryRoot', undefined, vscode.ConfigurationTarget.Workspace);
+  }
+});
+
 test('new artifact: the palette and New File… ask for the folder; that of the active file comes first', async () => {
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uriOf('db/src/ORDERS.hdbtable')));
   const folder = `${FOLDER}/db/src`;
