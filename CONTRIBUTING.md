@@ -110,7 +110,7 @@ The features that connect to SAP HANA are tested twice. `npm test` uses stand-in
 npm run test:live
 ```
 
-Without a connection every live test is skipped, and the output names the missing variables. The tests only read, with two exceptions. One creates a package in the test package of the XS Classic repository, and deletes it at the end. The probes, which run only with `HANA_TEST_PROBES=true`, check how SAP HANA treats statements that the guides don't settle: they create tables and routines in the developer's schema and drop them again. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
+Without a connection every live test is skipped, and the output names the missing variables. The tests only read, with two exceptions. Those of the XS Classic repository create packages in its test package, with a table and a view in the schema of their user, and delete them at the end. The probes, which run only with `HANA_TEST_PROBES=true`, check how SAP HANA treats statements that the guides don't settle: they create tables and routines in the developer's schema and drop them again. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
 
 ### Test system
 
@@ -131,7 +131,7 @@ Create users for the tests only, with these privileges and no others:
 | :--- | :--- |
 | Developer, database | None beyond the role `PUBLIC` |
 | Developer, REST API | The repository role `sap.hana.xs.dt.base::restapi`. SAP documents it for the API, but 2.0 SPS 08 does not check it for the calls of the live tests |
-| Developer, repository | `REPO.READ`, `REPO.EDIT_NATIVE_OBJECTS`, `REPO.ACTIVATE_NATIVE_OBJECTS` and `REPO.MAINTAIN_NATIVE_PACKAGES` on one package that nothing else uses |
+| Developer, repository | `REPO.READ`, `REPO.EDIT_NATIVE_OBJECTS`, `REPO.ACTIVATE_NATIVE_OBJECTS` and `REPO.MAINTAIN_NATIVE_PACKAGES` on one package that nothing else uses. When change tracking is on in the system, also the system privileges `REPO.MODIFY_CHANGE` and `REPO.MODIFY_OWN_CONTRIBUTION` |
 | Developer, HDI | The privileges in `_SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES` for one container, granted with `GRANT_CONTAINER_API_PRIVILEGES` |
 | User without privileges | None. This user checks what is refused |
 
@@ -226,6 +226,8 @@ These steps worked with version 2.00.089.06 on Red Hat Enterprise Linux 9.4 for 
    GRANT REPO.READ, REPO.EDIT_NATIVE_OBJECTS, REPO.ACTIVATE_NATIVE_OBJECTS, REPO.MAINTAIN_NATIVE_PACKAGES
      ON "live_test" TO DEVELOPER;
    ```
+
+   One test needs change tracking and is skipped without it. An administrator turns it on under **Settings** of SAP HANA Application Lifecycle Management (`/sap/hana/xs/lm`). The test leaves an empty open change list behind, so turn it off again.
 
 SAP HANA starts with the machine. Give it about seven minutes: on the test system, one service waited for five minutes at each start and then went on by itself.
 

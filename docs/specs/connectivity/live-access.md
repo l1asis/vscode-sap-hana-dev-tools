@@ -177,7 +177,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- **The tests only read, except for the one of the repository and the probes.** The first creates a package with a random name in `HANA_TEST_XSC_PACKAGE`, and deletes it at the end. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for those of the repository and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -201,6 +201,8 @@ A user of the REST API or of the container counts only together with its passwor
 | REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
 | HDI container | A return code of 0 or 1 (§4) |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
+| Files of the workspace | Check, activation, deletion and the positions of errors, an inactive version that is used up or too old, and an error in a dependent object, as in `xsc-repository.md` §3.4, §3.5 and §8 |
+| Change lists | The rules of `xsc-repository.md` §4. Skipped while change tracking is off |
 | Repository without privileges | `not-found` for the root, and the name of the missing privilege for a package that cannot be created |
 | REST Info API with an unknown user | `login` (§3). The user name does not exist, so no user can be locked |
 | REST Info API without the role | The same answer as for the developer (§3) |

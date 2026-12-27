@@ -2,8 +2,8 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`
-**Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection)
-**Tests:** `test/repository.test.ts` (offline, with a stand-in server), `test/live/live.test.ts` (against a system, `live-access.md` §6)
+**Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection), `src/connectivity/repository-sync.ts` (check, save, activate, delete), `src/connectivity/version-store.ts` (record of the versions), `src/connectivity/finding-position.ts` (position of an error), `src/connectivity/vscode-repository.ts` (commands), `src/connectivity/vscode-repository-files.ts` (files of a selection, their packages), `src/connectivity/vscode-repository-findings.ts` (diagnostics)
+**Tests:** `test/repository.test.ts` and `test/repository-sync.test.ts` (offline, with a stand-in server), `test/host/repository.test.ts` (the commands), `test/live/live.test.ts` (against a system, `live-access.md` §6)
 
 The address, user and password come from the connection ([connections.md](connections.md) §1.2). The HTTP client is in [live-access.md](live-access.md) §1.1. The database procedures behind the repository are not used.
 
@@ -81,10 +81,12 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 | `ActivationMode` | `Integer` | §3.4 |
 | `Active` | `Boolean` | Reads the active version. Without it, the inactive one wins |
 | `Version` | `Integer` | Reads one version |
-| `Workspace` | `String` | Repository workspace of an inactive version. Default: `""` |
+| `Workspace` | `String` | Repository workspace of an inactive version (§3.5). Default: `""` |
+| `ProcessWorkspace` | `Boolean` | The request is about the whole workspace (§3.5) |
 | `MassTransfer`, `MassTransferData` | `Boolean`, `Array` | Several files, each `{ "Pkg": "<a/b>", "Name": "<name>", "Dir": false }` |
 | `Regenerate` | `Boolean` | Generates the runtime object again. Wins over `Activate` |
 | `ChangeId`, `ChangeIdList` | `String`, `Array` | §4 |
+| `User`, `Status` | `String`, `Integer` | §4 |
 | `CreatePkg` | `Boolean` | Not used, see §3.3 |
 
 ### 3.2 Requests
@@ -93,16 +95,19 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 
 | Function | Request | `SapBackPack` | Success |
 | :--- | :--- | :--- | :--- |
-| `list` | `GET <package>?depth=<n>` | | 200, JSON with `Children` |
+| `list` | `GET <package>?depth=<n>`; -1 stands for all levels | | 200, JSON with `Children` |
 | `read` | `GET <file>?parts=meta,body` | `Active` for the active version | 200, `multipart/form-data`: the metadata as JSON, then the content |
-| `write` | `PUT <file>` | `Activate: false` | 200, metadata and `ETag` |
-| `delete` | `DELETE <file>` | `Activate` | 204 |
+| `state` | `GET <file>?parts=meta` | `Active` for the active version | 200, the metadata as JSON |
+| `write` | `PUT <file>` | `Activate: false`, `Workspace` | 200, metadata and `ETag` |
+| `delete` | `DELETE <file>` | `Activate`, `Workspace` | 204 |
+| `discardWorkspace` | `DELETE /sap/hana/xs/dt/base/file` | `Workspace`, `ProcessWorkspace: true` | 204 |
 | `createPackage` | `POST <parent>/` with `Slug: <name>` and `{ "Name": "<name>", "Directory": "true" }` | | 201 |
-| `activate` | `PUT /sap/hana/xs/dt/base/file?parts=meta` | `MassTransfer`, `MassTransferData`, `Activate: true`, `ActivationMode` | 200, a `CheckResult` |
+| `activate`, `check` | `PUT /sap/hana/xs/dt/base/file?parts=meta` | `MassTransfer`, `MassTransferData`, `Activate: true`, `ActivationMode`, `Workspace`, `ChangeId`, `ChangeIdList` | 200, a `CheckResult` |
+| `regenerate` | the same | `MassTransfer`, `MassTransferData`, `Activate: true`, `Regenerate: true` | 200, a `CheckResult`. Without `Activate`, 2.0 SPS 08 answers 204 without a result |
 
-**State of a file.** `Attributes.SapBackPack.Activated` says whether the version is the active one. `IsDeletion` marks a deletion that is not active yet.
+**State of a file.** `Attributes.SapBackPack.Activated` says whether the version is the active one. `IsDeletion` marks a deletion that is not active yet: on 2.0 SPS 08, its metadata can be read, its content gives 404, and a list has it. `SapBackPack.Version` is the number of the version. An inactive version has the number that it gets once it is active.
 
-**ETag.** The time of the last change in milliseconds, without quotes. It is in the header and the metadata of a file. In a list, `SapBackPack` of a child is a JSON text instead of an object, and its `LastChangedAt` or `ActivatedAt` is the same number. `If-Match: <etag>` makes `write` and `delete` fail with 412 when the version is another one, and also when the file does not exist. A value in quotes, as in the examples of the reference, never matches on 2.0 SPS 08.
+**ETag.** The time of the last change in milliseconds, without quotes. An activation gives the version a new one. It is in the header and the metadata of a file. In a list, `SapBackPack` of a child is a JSON text instead of an object, and its `LastChangedAt` or `ActivatedAt` is the same number. `If-Match: <etag>` makes `write` and `delete` fail with 412 when the version is another one, and also when the file does not exist. A value in quotes, as in the examples of the reference, never matches on 2.0 SPS 08.
 
 **Content.** On 2.0 SPS 08:
 
@@ -121,9 +126,11 @@ A package is created before the first file is written. Writing into a missing pa
 | `ActivationMode` | Used for | Effect |
 | ---: | :--- | :--- |
 | 0 | `activate` | Commits when the files and all objects that depend on them are valid |
-| 5 | `check` | Checks as mode 0 does, and changes nothing |
+| 5 | `check` | Checks the files, and changes nothing |
 
 The other modes commit in spite of errors, or without looking at the dependent objects. They are not used.
+
+**A check does not look at the objects that depend on the files.** On 2.0 SPS 08, removing a column that a view reads passes the check, and the activation then fails with the error of the view. A check needs an inactive version: without one, 40112.
 
 The files of one request are activated together: when one has an error, none is activated. An activation can take long, so it waits 10 minutes for an answer.
 
@@ -138,7 +145,28 @@ The files of one request are activated together: when one has an error, none is 
 | `severity` | `Integer` | 0 for no error, 3 for an error |
 | `CheckResults` | `Array` | On 2.0 SPS 08, not in the reference: the same keys for each finding of each file |
 
-`activate` and `check` return the findings: the entries of `CheckResults` with an `error_code`, each once, or the outer result when there is no such entry. So one response holds the errors of several files.
+`activate` and `check` return the findings: the entries of `CheckResults` with an `error_code`, each once, or the outer result when there is no such entry. So one response holds the errors of several files, also of files that depend on the activated ones. A finding without an `object` is left out when another one has the same message for a file.
+
+| `error_code` on 2.0 SPS 08 | Meaning |
+| ---: | :--- |
+| 40112 | There is no inactive version to activate |
+| 40129 | Someone activated another version since the inactive one was first written (§3.5) |
+| 40193 | The file is in an open change list, and the request does not name it (§4) |
+| 40194 | The change list is released already |
+
+### 3.5 Workspaces
+
+> Source: SAP HANA REST API Reference, "File API" § Set File Contents, § Get Files from Workspace, § Delete a Workspace
+
+An inactive version belongs to one user and one repository workspace. Other users do not see it. The workspace `""` is the one of a request that names none. A workspace needs no setup: it exists with the first file in it.
+
+On 2.0 SPS 08:
+
+- **`If-Match` compares with the version that the workspace shows:** its inactive one, or the active one.
+- **An inactive version keeps the active version that it was first written on.** Once someone activates another one, it cannot be activated any more (40129), also not after it was written again. It is **stale** when its `Version` is not greater than the one of the active version.
+- Without an active version, `DELETE` of a file with `Activate: false` removes the inactive one. With an active version, it makes the inactive one a deletion. So no request gives a stale version up on its own.
+- `discardWorkspace` removes the inactive versions of a workspace and leaves the active ones as they are. **The path must be the root.** With the path of a file, as in the example of the SAP HANA Developer Guide, the request deletes the active version of the file.
+- `discardWorkspace` refuses the name `""`.
 
 ---
 
@@ -147,14 +175,24 @@ The files of one request are activated together: when one has an error, none is 
 > Source: SAP HANA REST API Reference, "Change Tracking API", "File API" § Change Tracking
 > Source: SAP HANA Developer Guide, "SAP HANA REST Change-Tracking API"
 
-| Request | Response |
-| :--- | :--- |
-| `GET /sap/hana/xs/dt/base/change` | `{ "ChangeTrackingStatus": <Boolean> }`. The guides leave `base` out of this path, which gives 404 on 2.0 SPS 08 |
-| the same, with `User` and `Status` in `SapBackPack` | The change lists of the user: `changeID`, `status`, `description`, `createdOn`, `createdBy` |
+| Function | Request | Response |
+| :--- | :--- | :--- |
+| `tracksChanges` | `GET /sap/hana/xs/dt/base/change` | `{ "ChangeTrackingStatus": <Boolean> }`. The guides leave `base` out of this path, which gives 404 on 2.0 SPS 08 |
+| `openChangeLists` | the same, with `User` and `Status: 1` in `SapBackPack` | The open change lists to which the user contributes: `changeID`, `status`, `description`, `createdOn`, `createdBy`. `Status: 2` gives the released ones |
+| `createChangeList` | `POST` to the same path, with `{ "Description": "<text>" }` | `{ "ChangeId": "<system>//<number>" }`. The guides show no body; 2.0 SPS 08 takes the description from it, and ignores the key in lower case |
+| `changeListsOf` | `GET` of the same path, with `MassTransfer` and `MassTransferData`: `{ "Path": "<a/b/name>" }` per file | `Unassigned`, `AssignedContributor` and `AssignedNotContributor`, each with `Path` and `ChangeId` |
 
-Without `ChangeId`, an activation creates a change list and releases it. `ChangeId` names the change list for the files, and `ChangeIdList` another one per file (`Path`, `ChangeId`).
+`ChangeId` of an activation names the change list for the files, and `ChangeIdList` another one per file (`Path`, `ChangeId`). Without them, the activation creates a change list and releases it.
 
-The client reads the status. The change lists were not tested, because change tracking is off on the test system.
+On 2.0 SPS 08:
+
+- **A file stays in its change list until the list is released.** Any other list, or none, gives 40193, for a check as well. A user who does not contribute to the list can activate with it.
+- `ChangeIdList` for some of the files without `ChangeId` for the others gives 555 without a `CheckResult`.
+- **A check without a list also leaves an empty released one behind.** With an open list in `ChangeId`, it leaves nothing and does not assign the files.
+- `changeListsOf` gives 404 for all files when one of them does not exist.
+- An activation or check needs the system privileges `REPO.MODIFY_CHANGE` and `REPO.MODIFY_OWN_CONTRIBUTION` as soon as change tracking is on. Without them, the answer is a 555 that names no privilege: with an empty `CheckResult`, or with the `error_code` 555 for `createChangeList`. The message of the commands adds the two names.
+
+> Source: SAP HANA Application Lifecycle Management, "Assign Objects to Changelists"
 
 ---
 
@@ -167,14 +205,14 @@ An error body is JSON with `HttpCode`, `Message` and mostly a `CheckResult`. The
 | `reason` | Response | Meaning |
 | :--- | :--- | :--- |
 | `login` | 401, 3xx, or a header `x-sap-login-page` | The server refused the login |
-| `privilege` | `error_code` 40156, or 403 without a token request | A privilege is missing. `privilege` and `package` name it when the message does |
+| `privilege` | `error_code` 40156, a message that names a missing privilege, or 403 without a token request | A privilege is missing. `privilege` and `package` name it when the message does |
 | `missing` | 404 without JSON | The server does not have the API |
 | `not-found` | 404 with JSON | The file or package does not exist, **or the user has no `REPO.READ` on it**. The root gives this answer to a user without any package privilege |
 | `changed` | 412 | The `If-Match` version is not the current one |
 | `refused` | Any other error with a message | The message of the repository |
 | `response` | Anything else | Something else answered |
 
-Error 40156 names the privilege and the package in the text: `privilege: '<name>', package: '<package>'`. The package `.REPO_PACKAGE_ROOT` is the root.
+The text names the privilege and the package: `privilege: '<name>', package: '<package>'`. The package `.REPO_PACKAGE_ROOT` is the root. A system privilege has no package.
 
 ---
 
@@ -183,7 +221,7 @@ Error 40156 names the privilege and the package in the text: `privilege: '<name>
 | API | Reason |
 | :--- | :--- |
 | Transfer | The File API reads and writes every file. An export packs a package into a ZIP archive, without the versions of its files |
-| Workspace | Workspaces of an editor in a browser |
+| Workspace | Workspaces of an editor in a browser. They are not the repository workspaces of §3.5 |
 | Metadata | Search in the catalog and the repository |
 
 ---
@@ -202,3 +240,88 @@ The setting `hanasql.repositoryRoot` is the folder of a workspace folder that is
 - The names of new files, completion and hover take the package from the same function. For a folder outside of the root, they use the whole path.
 - A folder whose name breaks the rules of §2 is no package.
 - The root of the workspace folder cannot stand for a package below the root of the repository. Open a folder above it instead.
+
+---
+
+## 8. Files of the workspace and the repository
+
+### 8.1 Record of the versions
+
+`repository-versions.json` in the storage folder that VS Code gives the extension for the workspace. It is not part of the workspace folder, so nobody commits it.
+
+```jsonc
+{
+  "version": 1,
+  "repositories": {
+    "<address of XS Classic>": {
+      "<URI of the local file>": { "file": "<package>/<name>", "etag": "<ETag>", "hash": "<SHA-256 of the content>" }
+    }
+  }
+}
+```
+
+- `etag` and `hash` are those of the version in the repository that the local file had last: after it was saved or activated, or when both contents were found to be equal.
+- The hash is taken after each CRLF of a valid UTF-8 content became LF, as the repository stores it (§3.2).
+- An entry counts only for its `file`: when the root of the packages changes, it is ignored.
+- A file that cannot be read is replaced by an empty record.
+
+### 8.2 Comparison
+
+The **base** is the inactive version of the user in the workspace `""` when it is not stale, else the active version. Several files are compared with one list per package. The content of the base is read only when the record does not answer.
+
+| Base | Record | Content | Result |
+| :--- | :--- | :--- | :--- |
+| none | none | | `new` |
+| none | has the file | | `conflict`: deleted in the repository |
+| ETag of the record | | hash of the record | `same` |
+| ETag of the record | | another hash | `changed` |
+| another ETag, or no record | | equal | `same`, and the record is brought up to date |
+| another ETag | has the file | different | `conflict`: a newer version |
+| any | none | different | `conflict`: not known which version the local file came from |
+
+A `conflict` is never written without the user. **Compare** opens the difference, **Overwrite** repeats the comparison and goes on only while the base is still the one that was shown. Every write and deletion has the ETag of the base in `If-Match`.
+
+### 8.3 Operations
+
+| Operation | Workspace | Steps |
+| :--- | :--- | :--- |
+| Check | temporary | Write the files, `check`, `discardWorkspace`. No comparison, since nothing stays |
+| Activate | temporary | Write the files, `activate`. After a failure `discardWorkspace`, so nothing stays |
+| Activate, when one of the files has an inactive version in `""` that is not stale | `""` | Write the files that differ, `activate`. The inactive version would become stale otherwise. After a failure, the new contents stay inactive |
+| Save | `""` | Write the files that differ. A stale inactive version is an error, because nothing could activate it |
+| Delete | as for Activate | An inactive deletion, then `activate`. After a failure in `""`, the content is written back. A file without an active version is only deleted |
+| Activate the inactive files of a package | `""` | `activate` for the chosen files, deletions included. Nothing is written |
+| Regenerate | | `regenerate` for the files |
+
+- The name of a temporary workspace is `vscode_` with 12 random hexadecimal digits.
+- Missing packages are created before the first write. A check asks first, because the package stays.
+- After an activation, the ETag of the active version goes into the record only when its `Version` is the one that was written.
+- Commands for the same window run one after the other. The lock is not held while a conflict waits for the user.
+
+### 8.4 Position of an error
+
+The message of a finding, or its `location`, has the position in one of these forms on 2.0 SPS 08. Lines count from 1.
+
+| Form | Files | Column |
+| :--- | :--- | :--- |
+| `line 2 position 10` | `.xsjs`, `.xsjslib` | from 1, in characters |
+| `line: 3, column: 1` | `.xsodata` | from 1 |
+| `line 4 col 9` | `.hdbprocedure`, `.hdbscalarfunction`, `.hdbtablefunction` | from 1, in characters. In other files, this form is a position in a statement that the repository generates, and is not used |
+| `row: 3 column: 31` | `.hdbtable`, `.hdbstructure`, `.hdbsequence`, `.hdbschema`, `.xshttpdest` | from 0, in bytes of UTF-8, and after the word that is meant |
+| `lineNumber=3 columnNumber: 2` | XML files | from 0 |
+| `line 1` | `.hdbtextconfig` | none: the whole line |
+
+The word at the position is marked. A message without a position marks the first name of it that stands exactly once in the file: a quoted name, then one with `::` or `_`. Otherwise the first line is marked.
+
+### 8.5 Diagnostics
+
+- Their source is `SAP HANA repository`, and their collection is another one than that of the offline checks. The code is the `error_code`.
+- A finding of a file that was not part of the request belongs to the local file with its package and name. Without such a file, it stands in the first line of the first file of the request, with the name in front.
+- The findings of a run go away with the next run that has the file, or one of the files that caused them, and when the document is closed.
+
+### 8.6 Safety
+
+- `productive` asks before every command that writes, also for one file and on save. A check asks only when it has to create a package.
+- A package that comes only from the workspace folder (`from: folder`, §7) is asked for first. The answer is written to `hanasql.repositoryRoot`.
+- `activateOnSave` of `xsClassic` ([connections.md](connections.md) §1.2) activates a file after the user saved it, and not after an automatic save. It counts for files with a language of the extension and for those in the record. Files that are saved at the same time go into one request. After a refused or cancelled login it stays off until a command has worked. A file whose package is not known is skipped with a note in the status bar.
+- A folder run leaves out names that the repository does not take (§2), `.git*` and `.DS_Store`, and shows the list before it writes.

@@ -10,6 +10,12 @@ export interface RepositoryFile {
 
 const FILES = `${REST_API}/file`;
 
+/** Names a file in maps and messages: `<package>/<name>`. */
+export const fileKey = (file: RepositoryFile): string => `${file.package}/${file.name}`;
+
+/** The path of a file in the requests about change lists. */
+export const changePath = (file: RepositoryFile): string => `${file.package.split('.').join('/')}/${file.name}`;
+
 /** Why `name` is no package; `undefined` when it is one. */
 export function packageProblem(name: string): string | undefined {
   if (name === '' || name.split('.').every((part) => /^\w[\w-]*$/.test(part))) return undefined;

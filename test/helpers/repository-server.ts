@@ -13,6 +13,16 @@ const BASE = '/sap/hana/xs/dt/base';
 interface Version {
   readonly content: Buffer;
   readonly etag: string;
+  /** The number of the version; an inactive one has the number after the active version that it was written on. */
+  readonly number: number;
+  readonly user: string;
+  readonly deleted?: boolean;
+}
+
+interface ChangeList {
+  readonly description: string;
+  readonly user: string;
+  readonly released: boolean;
 }
 
 export interface RepositoryServerOptions {
@@ -23,6 +33,8 @@ export interface RepositoryServerOptions {
   readonly certificate?: TestCertificate;
   /** The packages of the start, with dots. The privileges of the users count for the first and all below it. */
   readonly packages?: readonly string[];
+  /** Change tracking is on. */
+  readonly changeTracking?: boolean;
 }
 
 export interface RepositoryServer {
@@ -33,6 +45,14 @@ export interface RepositoryServer {
   /** The headers of the last request. */
   readonly lastHeaders: () => http.IncomingHttpHeaders;
   readonly packages: ReadonlySet<string>;
+  /** The inactive versions as `<user>|<workspace>|<file>`. */
+  readonly inactive: () => string[];
+  /** The file in the active version, or `undefined`. */
+  readonly active: (key: string) => string | undefined;
+  /** The change lists: the description and the files that are in it. */
+  readonly changeLists: () => Record<string, { readonly description: string; readonly released: boolean; readonly files: readonly string[] }>;
+  /** The files that were generated again. */
+  readonly regenerated: string[];
   /** Ends every session, as the time limit of the server does. */
   expire(): void;
   setPassword(user: string, password: string): void;
@@ -41,14 +61,20 @@ export interface RepositoryServer {
 
 /** The errors that an activation finds in a text: `error(2)` in it stands for two. */
 const errorsIn = (content: Buffer): number => Number(/error\((\d)\)/.exec(content.toString())?.[1] ?? 0);
+/** The dependent object that an activation makes invalid: `breaks(a/b/V.hdbview)`. A check does not find it. */
+const brokenBy = (content: Buffer): string | undefined => /breaks\(([^)]+)\)/.exec(content.toString())?.[1];
 
 export async function repositoryServer(options: RepositoryServerOptions = {}): Promise<RepositoryServer> {
   const users = new Map(Object.entries(options.users ?? { TESTER: 'secret' }));
   const packages = new Set(options.packages ?? ['unit']);
   const [granted] = packages;
   const sessions = new Map<string, { readonly user: string; readonly token: string }>();
-  const inactive = new Map<string, Version | 'deleted'>();
+  /** By user, workspace and file: nobody else sees them. */
+  const inactive = new Map<string, Version>();
   const active = new Map<string, Version>();
+  const lists = new Map<string, ChangeList>();
+  const listOfFile = new Map<string, string>();
+  const regenerated: string[] = [];
   const log: string[] = [];
   let lastHeaders: http.IncomingHttpHeaders = {};
   let clock = 1_000;
@@ -66,9 +92,98 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
     Name: key.slice(key.lastIndexOf('/') + 1),
     Directory: false,
     ETag: version.etag,
-    Attributes: { SapBackPack: { Activated: isActive, IsDeletion: false } },
-    SapBackPack: { LastChangedAt: Number(version.etag) },
+    Attributes: { SapBackPack: { Activated: isActive, IsDeletion: version.deleted === true } },
+    SapBackPack: { ...(isActive ? { ActivatedAt: Number(version.etag), ActivatedBy: version.user } : { LastChangedAt: Number(version.etag) }), Version: version.number },
   });
+  const newList = (description: string, user: string, released: boolean): string => {
+    const id = `HXE@HXE//${lists.size + 1}`;
+    lists.set(id, { description, user, released });
+    return id;
+  };
+
+  /** The requests for change lists (§4). */
+  const answerChange = (method: string | undefined, pack: Record<string, any>, body: Buffer, user: string): [number, object] => {
+    if (method === 'POST') return [201, { ChangeId: newList((JSON.parse(body.toString()) as { Description?: string }).Description ?? '', user, false) }];
+    if (pack.MassTransfer) {
+      const AssignedContributor: object[] = [];
+      const AssignedNotContributor: object[] = [];
+      for (const { Path } of pack.MassTransferData as { Path: string }[]) {
+        if (!active.has(Path) && ![...inactive.keys()].some((k) => k.endsWith(`|${Path}`))) return [404, failure(404, `File not found: ${Path}`)];
+        const ChangeId = listOfFile.get(Path);
+        const list = lists.get(ChangeId ?? '');
+        if (list && !list.released) (list.user === user ? AssignedContributor : AssignedNotContributor).push({ Path, ChangeId });
+      }
+      return [200, { AssignedContributor, AssignedNotContributor }];
+    }
+    if (pack.Status === 1) {
+      return [200, [...lists].filter(([, list]) => !list.released && list.user === pack.User).map(([changeID, list]) => ({ changeID, description: list.description, createdBy: list.user }))];
+    }
+    return [200, { ChangeTrackingStatus: options.changeTracking === true }];
+  };
+
+  /** What change tracking says against an activation; `undefined` when it goes on. */
+  const refusedByTracking = (keys: readonly string[], pack: Record<string, any>): [number, object] | undefined => {
+    const byFile = new Map(((pack.ChangeIdList ?? []) as { Path: string; ChangeId: string }[]).map(({ Path, ChangeId }) => [Path, ChangeId]));
+    if (byFile.size > 0 && pack.ChangeId === undefined && keys.some((key) => !byFile.has(key))) return [555, { Message: 'made up by the stand-in', CheckResult: {} }];
+    for (const key of keys) {
+      const given = byFile.get(key) ?? (pack.ChangeId as string | undefined);
+      if (given !== undefined && !lists.has(given)) return [555, failure(40112, 'made up: unknown change list')];
+      if (given !== undefined && lists.get(given)!.released) return [555, failure(40194, 'made up: the change list is released')];
+      const needed = listOfFile.get(key);
+      if (needed !== undefined && !lists.get(needed)!.released && needed !== given) {
+        const [system, number] = needed.split('//');
+        return [555, failure(40193, `made up: the object is in an open change list, srcSystem: ${system}, changeNumber: ${number}`)];
+      }
+    }
+    return undefined;
+  };
+
+  /** A request for several files: an activation, a check, or a new generation. */
+  const answerActivation = (pack: Record<string, any>, user: string, own: (key: string) => string): [number, object | undefined] => {
+    const keys = (pack.MassTransferData as { Pkg: string; Name: string }[]).map(({ Pkg, Name }) => `${Pkg}/${Name}`);
+    const gone = keys.find((key) => !inactive.has(own(key)) && !active.has(key));
+    if (gone) return [404, failure(404, `File not found: ${gone}`)];
+    const fine = { object: { package: '', name: '', stype: '' }, location: '', error_code: 0, error_msg: 'no error', severity: 0 };
+    if (pack.Regenerate) {
+      if (!pack.Activate) return [204, undefined];
+      regenerated.push(...keys);
+      return [200, { ...fine, objects: [], CheckResults: [fine] }];
+    }
+    const objectOf = (key: string, suffixKey: string): object => {
+      const [, folder, name, suffix] = /^(.*)\/(.*)\.(.*)$/.exec(key)!;
+      return { package: folder.replace(/\//g, '.'), name, [suffixKey]: suffix };
+    };
+    if (options.changeTracking) {
+      const refused = refusedByTracking(keys, pack);
+      if (refused) return refused;
+    }
+    const findings = keys.flatMap((key) => {
+      const version = inactive.get(own(key));
+      const object = objectOf(key, 'suffix');
+      if (!version) return [{ object, location: '', error_code: 40112, error_msg: 'made up: there is no inactive version', severity: 3 }];
+      if (version.number <= (active.get(key)?.number ?? 0)) return [{ object, location: '', error_code: 40129, error_msg: 'made up: the version is too old', severity: 3 }];
+      const broken = pack.ActivationMode === 0 ? brokenBy(version.content) : undefined;
+      return [
+        ...Array.from({ length: errorsIn(version.content) }, (_, i) => ({ object, location: `line ${i + 1} position 2`, error_code: 40117, error_msg: `error ${i + 1}`, severity: 3 })),
+        ...(broken ? [{ object: objectOf(broken, 'stype'), location: '', error_code: 40136, error_msg: 'made up: the object is not valid any more', severity: 3 }] : []),
+      ];
+    });
+    // the repository can say the same twice
+    const CheckResults = [fine, ...findings, ...findings.slice(0, 1)];
+    if (findings.length) return [555, failure(findings[0].error_code, findings.map((f) => f.error_msg).join(' <br> '), { ...findings[0], CheckResults })];
+    if (pack.ActivationMode === 0) {
+      const created = options.changeTracking && pack.ChangeId === undefined && !pack.ChangeIdList ? newList('', user, true) : undefined;
+      const byFile = new Map(((pack.ChangeIdList ?? []) as { Path: string; ChangeId: string }[]).map(({ Path, ChangeId }) => [Path, ChangeId]));
+      for (const key of keys) {
+        const version = inactive.get(own(key))!;
+        if (version.deleted) active.delete(key);
+        else active.set(key, { ...version, etag: String(++clock), user });
+        inactive.delete(own(key));
+        if (options.changeTracking) listOfFile.set(key, byFile.get(key) ?? (pack.ChangeId as string | undefined) ?? created!);
+      }
+    }
+    return [200, { ...fine, CheckResults }];
+  };
 
   const answer = (request: http.IncomingMessage, body: Buffer, user: string): [number, object | Buffer | undefined, Record<string, string>?] => {
     const url = new URL(request.url ?? '', 'http://stand-in');
@@ -76,39 +191,20 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
     if (options.missing || !url.pathname.startsWith(BASE)) return [404, Buffer.from('<html>made up</html>')];
     const path = url.pathname.slice(BASE.length);
     if (path === '/info') return [200, { DeliveryUnit: { name: 'HANA_DT_BASE', version: '1', version_sp: '2', version_patch: '3' }, Commands: [] }];
-    if (path === '/change') return [200, { ChangeTrackingStatus: false }];
+    if (path === '/change') return answerChange(request.method, pack, body, user);
+    const own = (key: string): string => `${user}|${(pack.Workspace as string | undefined) ?? ''}|${key}`;
     // as the real server does, a name ends at `&`
     const parts = decodeURIComponent(path).split('&')[0].split('/').filter(Boolean).slice(1);
     const last = parts.at(-1) ?? '';
 
-    if (pack.MassTransfer) {
-      const keys = (pack.MassTransferData as { Pkg: string; Name: string }[]).map(({ Pkg, Name }) => `${Pkg}/${Name}`);
-      const gone = keys.find((key) => !inactive.has(key) && !active.has(key));
-      if (gone) return [404, failure(404, `File not found: ${gone}`)];
-      const fine = { object: { package: '', name: '', stype: '' }, location: '', error_code: 0, error_msg: 'no error', severity: 0 };
-      const findings = keys.flatMap((key) => {
-        const version = inactive.get(key);
-        const [, folder, name, suffix] = /^(.*)\/(.*)\.(.*)$/.exec(key)!;
-        const object = { package: folder.replace(/\//g, '.'), name, stype: suffix };
-        return Array.from({ length: version && version !== 'deleted' ? errorsIn(version.content) : 0 }, (_, i) => ({
-          object, location: `line ${i + 1} position 2`, error_code: 40117, error_msg: `error ${i + 1}`, severity: 3,
-        }));
-      });
-      // the repository can say the same twice
-      const CheckResults = [fine, ...findings, ...findings.slice(0, 1)];
-      if (findings.length) return [555, failure(40117, findings.map((f) => f.error_msg).join(' <br> '), { ...findings[0], CheckResults })];
-      if (pack.ActivationMode === 0) {
-        for (const key of keys) {
-          const version = inactive.get(key);
-          if (version && version !== 'deleted') active.set(key, version);
-          inactive.delete(key);
-        }
-      }
-      return [200, { ...fine, CheckResults }];
-    }
+    if (pack.MassTransfer) return answerActivation(pack, user, own);
 
     if (!last.includes('.')) {
       const name = parts.join('.');
+      if (request.method === 'DELETE' && name === '' && pack.ProcessWorkspace && pack.Workspace) {
+        for (const key of [...inactive.keys()]) if (key.startsWith(own(''))) inactive.delete(key);
+        return [204, undefined];
+      }
       if (request.method === 'POST') {
         const slug = String(request.headers.slug);
         if (!mayUse(user, name)) return noPrivilege(user, 'REPO.MAINTAIN_NATIVE_PACKAGES', name);
@@ -119,17 +215,15 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
       const readable = [...packages].filter((p) => mayUse(user, p));
       if (request.method !== 'GET' || (name ? !readable.includes(name) : readable.length === 0)) return [404, failure(404, `Package not found: ${name}`)];
       const childrenOf = (parent: string, depth: number): object[] => {
-        if (depth <= 0) return [];
+        if (depth === 0) return []; // -1 stands for all levels
         const folder = parent.replace(/\./g, '/');
         const directChild = (p: string): boolean => (parent ? p.startsWith(`${parent}.`) : true) && !p.slice(parent ? parent.length + 1 : 0).includes('.');
         const files = new Map<string, object>();
-        for (const [key, version] of [...active, ...inactive]) {
+        const seen = [...[...active].map(([key, version]) => [key, version, true] as const), ...[...inactive].filter(([key]) => key.startsWith(own(''))).map(([key, version]) => [key.slice(own('').length), version, false] as const)];
+        for (const [key, version, isActive] of seen) {
           if (key.slice(0, key.lastIndexOf('/')) !== folder) continue;
-          if (version === 'deleted') files.delete(key);
-          else {
-            const { ETag: _, SapBackPack, ...meta } = metaOf(key, version, active.get(key) === version) as Record<string, unknown>;
-            files.set(key, { ...meta, SapBackPack: JSON.stringify(SapBackPack) });
-          }
+          const { ETag: _, SapBackPack, ...meta } = metaOf(key, version, isActive) as Record<string, unknown>;
+          files.set(key, { ...meta, SapBackPack: JSON.stringify(SapBackPack) });
         }
         return [
           ...readable.filter((p) => p !== parent && directChild(p)).map((p) => ({ Name: p.split('.').at(-1), Directory: true, Children: childrenOf(p, depth - 1) })),
@@ -141,8 +235,9 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
 
     const key = parts.join('/');
     const name = parts.slice(0, -1).join('.');
-    const newest = inactive.get(key) ?? active.get(key);
-    const current = pack.Active ? active.get(key) : newest === 'deleted' ? undefined : newest;
+    const mine = inactive.get(own(key));
+    const shown = pack.Active ? active.get(key) : mine ?? active.get(key);
+    const current = shown?.deleted ? undefined : shown;
     const wanted = request.headers['if-match'];
     if (wanted !== undefined && wanted !== current?.etag) return [412, failure(412, 'Precondition failed')];
     if (request.method === 'PUT') {
@@ -151,16 +246,25 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
       const utf8 = body.equals(Buffer.from(body.toString('utf8')));
       const isUtf8Type = /charset=utf-8/i.test(request.headers['content-type'] ?? '');
       const content = !utf8 ? body : Buffer.from(body.toString(isUtf8Type ? 'utf8' : 'latin1').replace(/\r\n/g, '\n'));
-      const version = { content, etag: String(++clock) };
-      inactive.set(key, version);
-      if (pack.Activate !== false) active.set(key, version);
-      return [200, metaOf(key, version, pack.Activate !== false), { etag: version.etag }];
+      const etag = String(++clock);
+      if (pack.Activate !== false) {
+        active.set(key, { content, etag, user, number: (active.get(key)?.number ?? 0) + 1 });
+        inactive.delete(own(key));
+        return [200, metaOf(key, active.get(key)!, true), { etag }];
+      }
+      // a version that is too old stays so
+      const version = { content, etag, user, number: mine?.number ?? (active.get(key)?.number ?? 0) + 1 };
+      inactive.set(own(key), version);
+      return [200, metaOf(key, version, false), { etag }];
     }
+    if (request.method === 'GET' && url.searchParams.get('parts') === 'meta' && shown && mayUse(user, name)) return [200, metaOf(key, shown, shown === active.get(key))];
     if (!current || !mayUse(user, name)) return [404, failure(404, `File not found: ${key}`)];
     if (request.method === 'DELETE') {
-      if (pack.Activate !== false) active.delete(key);
-      if (active.has(key)) inactive.set(key, 'deleted');
-      else inactive.delete(key);
+      if (pack.Activate !== false) {
+        active.delete(key);
+        inactive.delete(own(key));
+      } else if (active.has(key)) inactive.set(own(key), { content: Buffer.alloc(0), etag: String(++clock), user, number: mine?.number ?? active.get(key)!.number + 1, deleted: true });
+      else inactive.delete(own(key));
       return [204, undefined];
     }
     const meta = Buffer.from(JSON.stringify(metaOf(key, current, current === active.get(key))));
@@ -215,6 +319,10 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
     log,
     lastHeaders: () => lastHeaders,
     packages,
+    inactive: () => [...inactive.keys()],
+    active: (key) => active.get(key)?.content.toString(),
+    changeLists: () => Object.fromEntries([...lists].map(([id, { description, released }]) => [id, { description, released, files: [...listOfFile].filter(([, list]) => list === id).map(([file]) => file) }])),
+    regenerated,
     expire: () => sessions.clear(),
     setPassword: (user, password) => void users.set(user, password),
     close: async () => {

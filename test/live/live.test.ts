@@ -12,8 +12,24 @@ import { readDatabaseInfo } from '../../src/connectivity/database-info';
 import { readContainerStatus } from '../../src/connectivity/hdi-container';
 import { connectHdb } from '../../src/connectivity/hdb-driver';
 import { createHttpClient } from '../../src/connectivity/node-http';
-import { Repository } from '../../src/connectivity/repository';
-import { packagePath } from '../../src/connectivity/repository-names';
+import { Repository, type ActivationResult } from '../../src/connectivity/repository';
+import { fileKey, packagePath, type RepositoryFile } from '../../src/connectivity/repository-names';
+import {
+  activateFiles,
+  assignedLists,
+  changeChoice,
+  checkChange,
+  checkFiles,
+  compareFiles,
+  deleteFile,
+  messageOf,
+  needsActivation,
+  saveFiles,
+  type LocalFile,
+  type OperationOptions,
+} from '../../src/connectivity/repository-sync';
+import type { VersionRecord } from '../../src/connectivity/version-store';
+import { rangeOfFinding } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
@@ -174,8 +190,8 @@ test('live: the repository keeps, versions and activates files', { skip: missing
     assert.deepEqual(await repository.activate([file]), { ok: true, findings: [] });
     const active = await repository.read(file);
     assert.equal(active.active, true);
-    const second = await repository.write(file, 'var a = 2;\n', active.etag);
-    await assert.rejects(repository.write(file, 'var a = 3;\n', active.etag), refusedAs('changed'));
+    const second = await repository.write(file, 'var a = 2;\n', { etag: active.etag });
+    await assert.rejects(repository.write(file, 'var a = 3;\n', { etag: active.etag }), refusedAs('changed'));
     assert.equal((await repository.read(file, 'active')).content.toString(), 'var a = 1;\n');
     const listed = (await repository.list(top, 3)).files;
     assert.deepEqual(listed.map((f) => f.name).sort(), [...contents.map(([name]) => name), 'good.xsjs'].sort());
@@ -211,6 +227,137 @@ test('live: the repository keeps, versions and activates files', { skip: missing
     assert.equal(response.status, 204, response.body.toString());
   }
   assert.ok(!(await repository.list(settings.xscPackage!)).packages.includes(top), 'the package is gone');
+});
+
+/** A package with a random name, which is deleted at the end with what is in it, and the operations on files in it. */
+async function withPackage(run: (tools: PackageTools) => Promise<void>): Promise<void> {
+  const session = restSession(settings.xscUser!);
+  const repository = new Repository(session);
+  const name = `${settings.xscPackage}.t${randomBytes(6).toString('hex')}`;
+  const records = new Map<string, VersionRecord>();
+  const store = { get: (key: string) => records.get(key), set: (key: string, record: VersionRecord | undefined) => void (record ? records.set(key, record) : records.delete(key)) };
+  const local = (file: string, text: string): LocalFile => ({ file: { package: name, name: file }, key: file, content: Buffer.from(text) });
+  const compare = (...files: LocalFile[]) => compareFiles(repository, files, store);
+  try {
+    await run({
+      repository,
+      name,
+      local,
+      compare,
+      activate: async (files, options) => activateFiles(repository, (await compare(...files)).filter(needsActivation), store, options),
+      save: async (...files) => saveFiles(repository, await compare(...files), store),
+      remove: async (file, options) => deleteFile(repository, (await compare(file))[0], store, options),
+    });
+  } finally {
+    if (await repository.hasPackage(name)) {
+      const response = await session.request({ method: 'DELETE', path: packagePath(name), headers: { SapBackPack: JSON.stringify({ ForceDelete: true }) } });
+      assert.equal(response.status, 204, response.body.toString());
+    }
+  }
+}
+
+interface PackageTools {
+  readonly repository: Repository;
+  readonly name: string;
+  local(file: string, text: string): LocalFile;
+  compare(...files: LocalFile[]): ReturnType<typeof compareFiles>;
+  activate(files: LocalFile[], options?: OperationOptions): Promise<ActivationResult>;
+  save(...files: LocalFile[]): Promise<void>;
+  remove(file: LocalFile, options?: OperationOptions): Promise<ActivationResult>;
+}
+
+const OK = { ok: true, findings: [] };
+/** The findings as `<file>:<line>:<marked text>`. */
+const marked = ({ findings }: ActivationResult, files: readonly LocalFile[]): string[] =>
+  findings.map((finding) => {
+    const { file, content } = files.find((f) => finding.file && fileKey(f.file) === fileKey(finding.file)) ?? {};
+    if (!file) return finding.file?.name ?? '';
+    const { line, start, end } = rangeOfFinding(finding, file.name, String(content));
+    return `${file.name}:${line + 1}:${String(content).split('\n')[line].slice(start, end)}`;
+  });
+
+test('live: files are checked, activated and deleted, and a failure leaves nothing', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ repository, name, local, compare, activate, save, remove }) => {
+    const active = async (file: string): Promise<string> => (await repository.read({ package: name, name: file }, 'active')).content.toString();
+    const inactive = async (): Promise<string[]> => (await repository.list(name, -1)).files.filter((f) => !f.active).map((f) => f.name);
+    const change = async (...files: RepositoryFile[]) => checkChange(repository, files, settings.xscUser!.user);
+    const one = local('a.xsjs', 'var a = 1;\r\n');
+    // the package is created with the file
+    assert.deepEqual(await activate([one]), OK);
+    assert.deepEqual((await compare(one)).map((f) => f.difference), ['same']);
+
+    const [bad, worse] = [local('a.xsjs', 'var a = 1;\nvar ä = 2; if (;\n'), local('b.xsjs', 'function (')];
+    const checked = await checkFiles(repository, [bad, worse], { change: await change(bad.file, worse.file) });
+    assert.deepEqual(marked(checked, [bad, worse]).map((m) => m.slice(0, 8)), ['a.xsjs:2', 'b.xsjs:1']);
+    assert.equal((await activate([bad, worse])).ok, false);
+    assert.deepEqual([await active('a.xsjs'), await inactive()], ['var a = 1;\n', []]);
+
+    // an inactive version of the user is used up by the activation
+    await save(local('a.xsjs', 'var a = 2;\n'));
+    assert.deepEqual(await inactive(), ['a.xsjs']);
+    assert.deepEqual((await compare(local('a.xsjs', 'var a = 2;\n'))).map((f) => `${f.difference} ${f.own}`), ['same live']);
+    assert.deepEqual(await activate([local('a.xsjs', 'var a = 3;\n')]), OK);
+    assert.deepEqual([await active('a.xsjs'), await inactive()], ['var a = 3;\n', []]);
+    assert.deepEqual(await repository.regenerate([one.file]), OK);
+
+    // and is too old once another one is activated
+    await save(local('a.xsjs', 'var a = 4;\n'));
+    const [stale] = await compare(local('a.xsjs', 'var a = 4;\n'));
+    assert.deepEqual(await activateFiles(repository, [{ ...stale, own: 'none', base: stale.active, content: Buffer.from('var a = 5;\n') }], { get: () => undefined, set: () => undefined }), OK);
+    const refused = await repository.activate([one.file]);
+    assert.match(messageOf(refused.findings[0]), /cannot be activated any more/);
+    assert.deepEqual((await compare(local('a.xsjs', 'var a = 6;\n'))).map((f) => `${f.difference} ${f.own}`), ['conflict stale']);
+
+    assert.deepEqual(await remove(local('a.xsjs', 'x')), OK);
+    await assert.rejects(active('a.xsjs'), refusedAs('not-found'));
+  });
+});
+
+test('live: an activation reports the objects that depend on a file, a check does not', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ repository, name, local, activate, remove }) => {
+    const schema = settings.xscUser!.user.toUpperCase();
+    const table = (column: string): LocalFile =>
+      local('T.hdbtable', `table.schemaName = "${schema}";\ntable.tableType = COLUMNSTORE;\ntable.columns = [\n  {name = "A"; sqlType = INTEGER;},\n  {name = "${column}"; sqlType = INTEGER;}\n];\n`);
+    const view = local('V.hdbview', `schema="${schema}";\nquery="SELECT A, B FROM \\"${schema}\\".\\"${name}::T\\"";\n`);
+    assert.deepEqual(await activate([table('B'), view]), OK);
+    const change = await checkChange(repository, [table('C').file], settings.xscUser!.user);
+    assert.deepEqual(await checkFiles(repository, [table('C')], { change }), OK);
+    const result = await activate([table('C')]);
+    assert.equal(result.ok, false);
+    assert.deepEqual([...new Set(result.findings.map(({ file }) => file && fileKey(file)))], [`${name}/V.hdbview`]);
+    const wrong = local('T.hdbtable', String(table('C').content).replace('{name = "C"; sqlType = INTEGER', '{name = "ä"; sqlType = NOTYPE'));
+    assert.deepEqual(marked(await checkFiles(repository, [wrong], { change }), [wrong]), ['T.hdbtable:5:NOTYPE']);
+    // the view first: nothing else depends on it
+    assert.deepEqual([await remove(view), await remove(table('B'))], [OK, OK]);
+  });
+});
+
+/** Runs only where change tracking is on. The change list that it creates stays, because the API cannot release one. */
+test('live: the files of an open change list stay in it', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async (t) => {
+  await withPackage(async ({ repository, local, activate, remove }) => {
+    if (!(await repository.tracksChanges())) return t.skip('change tracking is off');
+    const { user } = settings.xscUser!;
+    const [a, b] = [local('a.txt', 'one\n'), local('b.txt', 'one\n')];
+    const id = await repository.createChangeList('live test of the VS Code extension');
+    assert.equal((await repository.openChangeLists(user)).find((list) => list.id === id)?.description, 'live test of the VS Code extension');
+    assert.deepEqual(await assignedLists(repository, [a.file, b.file]), new Map());
+    assert.deepEqual(await activate([a], { change: { changeId: id } }), OK);
+    const assigned = await assignedLists(repository, [a.file, b.file]);
+    assert.deepEqual(assigned, new Map([[fileKey(a.file), { id, own: true }]]));
+    try {
+      const changed = local('a.txt', 'two\n');
+      const refused = await activate([changed]);
+      assert.equal(refused.ok, false);
+      assert.match(messageOf(refused.findings[0]), new RegExp(`change list ${id},`));
+      const change = await checkChange(repository, [a.file, b.file], user);
+      assert.deepEqual(await checkFiles(repository, [changed, b], { change }), OK);
+      assert.deepEqual(await assignedLists(repository, [a.file, b.file]), assigned);
+      assert.deepEqual(await activate([changed, b], { change: changeChoice(assigned!, id) }), OK);
+    } finally {
+      const lists = (await assignedLists(repository, [a.file, b.file]))!;
+      for (const file of [a, b]) if (lists.has(fileKey(file.file))) assert.deepEqual(await remove(file, { change: changeChoice(lists, undefined) }), OK);
+    }
+  });
 });
 
 // ---- probes (§6.1) ---------------------------------------------------------------------------------------------------

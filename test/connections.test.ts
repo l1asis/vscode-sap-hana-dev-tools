@@ -47,7 +47,8 @@ test('connections: an entry becomes a connection, with TLS on and the certificat
   assert.deepEqual(connection(DEV).tls, { enabled: true, validateCertificate: true });
   assert.equal(connection({ ...DEV, name: ' DEV ', database: '' }).name, 'DEV');
   assert.equal(connection({ ...DEV, database: '' }).database, undefined);
-  for (const raw of [DEV, FULL, { ...DEV, xsClassic: {} }]) assert.deepEqual(toSetting(connection(raw)), raw);
+  assert.deepEqual(toSetting(connection({ ...DEV, xsClassic: { activateOnSave: false } })), { ...DEV, xsClassic: {} });
+  for (const raw of [DEV, FULL, { ...DEV, xsClassic: {} }, { ...DEV, xsClassic: { activateOnSave: true } }]) assert.deepEqual(toSetting(connection(raw)), raw);
 });
 
 test('connections: an entry that breaks a rule gives the reason', () => {
@@ -73,6 +74,7 @@ test('connections: an entry that breaks a rule gives the reason', () => {
     [{ ...DEV, xsClassic: { url: 'dev' } }, /"xsClassic\.url" must be an address/],
     [{ ...DEV, xsClassic: { url: 'https://a:b@dev.test' } }, /"xsClassic\.url" must not contain a user/],
     [{ ...DEV, xsClassic: { url: 'https://dev.test/?a' } }, /"xsClassic\.url" must not contain "\?"/],
+    [{ ...DEV, xsClassic: { activateOnSave: 'yes' } }, /"xsClassic\.activateOnSave" must be true or false/],
     [{ ...DEV, port: 443, xsClassic: {} }, /"xsClassic\.url" is missing/],
   ];
   for (const [raw, problem] of cases) {
@@ -140,7 +142,7 @@ test('connections: the schema in package.json has the keys that are read, and ma
   assert.deepEqual(Object.keys(items.properties).sort(), [...Object.keys(FULL), 'port'].sort());
   assert.deepEqual(Object.keys(items.properties.tls.properties).sort(), ['caFile', 'certificateHost', 'enabled', 'validateCertificate']);
   assert.deepEqual(Object.keys(items.properties.proxy.properties).sort(), Object.keys(FULL.proxy).sort());
-  assert.deepEqual(Object.keys(items.properties.xsClassic.properties).sort(), Object.keys(FULL.xsClassic).sort());
+  assert.deepEqual(Object.keys(items.properties.xsClassic.properties).sort(), ['activateOnSave', ...Object.keys(FULL.xsClassic)].sort());
   for (const schema of [items, items.properties.tls, items.properties.proxy, items.properties.xsClassic]) assert.equal(schema.additionalProperties, false);
 });
 

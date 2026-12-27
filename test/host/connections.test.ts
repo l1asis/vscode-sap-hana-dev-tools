@@ -16,66 +16,24 @@ import { selfSigned } from '../helpers/certificates';
 import { hanaServer } from '../helpers/hana-server';
 import { repositoryServer } from '../helpers/repository-server';
 import { test } from './harness';
+import { answering, type Answer, type Prompts } from './prompts';
 
 const PASSWORD = 'Correct-Horse-7';
 
-/** What the test answers: the text of an input box, or a part of the label of an item or button. `undefined` leaves the prompt. */
-type Answer = string | undefined;
-
-interface Run {
+interface Run extends Prompts {
   /** The logins that reached the driver, as `<user>:<password>@<host>:<port>`. */
   readonly logins: string[];
-  readonly messages: string[];
-  /** The prompts of the input boxes. */
-  readonly prompts: string[];
-  /** The items of each quick pick, as `<label>|<description>`. */
-  readonly picks: string[][];
 }
 
 /** Runs a command with the answers in their order. All of them have to be used. `refuse` is the error code of a login. */
 async function run(command: string, answers: Answer[], refuse: (password: string) => number | undefined = () => undefined): Promise<Run> {
-  const seen: Run = { logins: [], messages: [], prompts: [], picks: [] };
-  const next = (what: string): Answer => {
-    assert.ok(answers.length > 0, `no answer for: ${what}`);
-    return answers.shift();
-  };
-  const message = async (text: string, ...rest: unknown[]): Promise<string | undefined> => {
-    seen.messages.push(text);
-    const buttons = rest.filter((r): r is string => typeof r === 'string');
-    if (buttons.length === 0) return undefined;
-    const wanted = next(text);
-    if (wanted !== undefined) assert.ok(buttons.includes(wanted), `${wanted} is not one of ${buttons.join(', ')}`);
-    return wanted;
-  };
-  const window = vscode.window as unknown as Record<string, unknown>;
-  const replaced: Record<string, unknown> = {
-    showQuickPick: async (items: readonly (vscode.QuickPickItem | string)[], options: vscode.QuickPickOptions) => {
-      const label = (i: vscode.QuickPickItem | string): string => (typeof i === 'string' ? i : i.label);
-      seen.picks.push(items.map((i) => `${label(i)}|${typeof i === 'string' ? '' : i.description ?? ''}`));
-      const wanted = next(options.title ?? '');
-      if (wanted === undefined) return undefined;
-      const item = items.find((i) => label(i).includes(wanted));
-      assert.ok(item, `${wanted} is not one of ${items.map(label).join(', ')}`);
-      return item;
-    },
-    showInputBox: async (options: vscode.InputBoxOptions) => {
-      seen.prompts.push(options.prompt ?? '');
-      const typed = next(options.prompt ?? '');
-      if (typed !== undefined) assert.equal((await options.validateInput?.(typed)) ?? undefined, undefined, typed);
-      return typed;
-    },
-    showInformationMessage: message,
-    showWarningMessage: message,
-    showErrorMessage: message,
-  };
+  const logins: string[] = [];
   const hdb = require('hdb') as { createClient: unknown };
   const createClient = hdb.createClient;
-  const before = Object.fromEntries(Object.keys(replaced).map((key) => [key, window[key]]));
-  Object.assign(window, replaced);
   hdb.createClient = (options: { user: string; password: string; host: string; port: number }) => ({
     on: () => undefined,
     connect: (callback: (error: unknown) => void) => {
-      seen.logins.push(`${options.user}:${options.password}@${options.host}:${options.port}`);
+      logins.push(`${options.user}:${options.password}@${options.host}:${options.port}`);
       const code = refuse(options.password);
       callback(code === undefined ? null : Object.assign(new Error('refused by the test'), { code }));
     },
@@ -86,13 +44,10 @@ async function run(command: string, answers: Answer[], refuse: (password: string
     end: () => undefined,
   });
   try {
-    await vscode.commands.executeCommand(`hanasql.${command}`);
+    return { logins, ...(await answering(answers, () => vscode.commands.executeCommand(`hanasql.${command}`))) };
   } finally {
-    Object.assign(window, before);
     hdb.createClient = createClient;
   }
-  assert.deepEqual(answers, [], 'answers that nothing asked for');
-  return seen;
 }
 
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql');
@@ -208,6 +163,12 @@ test('connections: XS Classic is added in the form and tested with the database'
     assert.match(rowOf(added.picks[2], 'https://localhost:4300') ?? '', /default/);
     assert.equal(added.messages.at(-1), 'SAP HANA: XS works: database UNIT, version 9.10.011.12. XS Classic works: SAP HANA REST API 1.2.3. Warning: XS Classic is not encrypted.');
     assert.deepEqual(userList(), [{ ...DEV, name: 'XS', host: 'localhost', xsClassic: { url: server.url } }]);
+
+    // a change of the address keeps the other values
+    await run('editConnection', ['XS', 'Activate on save', 'XS Classic', 'Enter an address', server.url, 'Save']);
+    assert.deepEqual((userList() as { xsClassic: unknown }[])[0].xsClassic, { url: server.url, activateOnSave: true });
+    await run('editConnection', ['XS', 'Activate on save', 'Save']);
+    assert.deepEqual((userList() as { xsClassic: unknown }[])[0].xsClassic, { url: server.url });
 
     // another user has a password of its own, which is asked for and stored
     await run('editConnection', ['XS', 'User for XS Classic', 'XSC', 'Save']);

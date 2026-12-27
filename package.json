@@ -2377,10 +2377,97 @@
       {
         "command": "hanasql.selectConnection",
         "title": "SAP HANA: Select Connection for This File…"
+      },
+      {
+        "command": "hanasql.activateInRepository",
+        "title": "Activate",
+        "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.checkInRepository",
+        "title": "Check",
+        "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.saveToRepository",
+        "title": "Save Without Activating",
+        "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.regenerateInRepository",
+        "title": "Regenerate",
+        "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.activateInactiveFiles",
+        "title": "Activate Inactive Files…",
+        "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.deleteFromRepository",
+        "title": "Delete…",
+        "category": "SAP HANA Repository"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "hanasql.repository",
+        "label": "SAP HANA Repository"
       }
     ],
     "menus": {
+      "hanasql.repository": [
+        {
+          "command": "hanasql.checkInRepository",
+          "group": "1_change@1"
+        },
+        {
+          "command": "hanasql.activateInRepository",
+          "group": "1_change@2"
+        },
+        {
+          "command": "hanasql.saveToRepository",
+          "group": "1_change@3"
+        },
+        {
+          "command": "hanasql.regenerateInRepository",
+          "group": "2_more@1"
+        },
+        {
+          "command": "hanasql.activateInactiveFiles",
+          "group": "2_more@2"
+        },
+        {
+          "command": "hanasql.deleteFromRepository",
+          "when": "!explorerResourceIsFolder",
+          "group": "3_delete@1"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "hanasql.activateInRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.checkInRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.saveToRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.regenerateInRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.activateInactiveFiles",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.deleteFromRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
         {
           "command": "hanasql.saveDatabaseDiagram",
           "when": "activeWebviewPanelId == 'hanasql.databaseDiagram'"
@@ -2412,6 +2499,11 @@
       ],
       "editor/context": [
         {
+          "submenu": "hanasql.repository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/ && resourceScheme != untitled",
+          "group": "navigation@92"
+        },
+        {
           "command": "hanasql.showInDatabaseDiagram",
           "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/",
           "group": "navigation@90"
@@ -2435,6 +2527,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "submenu": "hanasql.repository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/",
+          "group": "7_modification@89"
+        },
         {
           "command": "hanasql.newArtifactHere",
           "when": "explorerResourceIsFolder",
@@ -3520,6 +3617,11 @@
                     "user": {
                       "type": "string",
                       "description": "Another user for XS Classic, with a password of its own."
+                    },
+                    "activateOnSave": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Activate a file in the repository when you save it. This changes the repository for all users."
                     }
                   }
                 }

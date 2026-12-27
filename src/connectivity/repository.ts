@@ -1,6 +1,7 @@
 /** The XS Classic repository through the File API (`docs/specs/connectivity/xsc-repository.md` §3, §4). */
+import { randomBytes } from 'node:crypto';
 import type { HttpRequest, HttpResponse } from './http';
-import { filePath, massTransferEntry, packagePath, type RepositoryFile } from './repository-names';
+import { changePath, fileKey, filePath, massTransferEntry, packagePath, type RepositoryFile } from './repository-names';
 import { isRecord, jsonOf, RestError, restErrorOf } from './rest-error';
 import { REST_API } from './rest-info';
 import type { RestSession } from './rest-session';
@@ -13,6 +14,10 @@ export interface FileState {
   readonly active: boolean;
   /** The file is deleted, and the deletion is not active yet. */
   readonly deleted: boolean;
+  /** The number of the version. An inactive one has the number that it gets once it is active. */
+  readonly version?: number;
+  /** Who activated the version. */
+  readonly activatedBy?: string;
 }
 
 export interface FileContent extends FileState {
@@ -41,6 +46,39 @@ export interface ActivationResult {
   readonly findings: readonly Finding[];
 }
 
+/** What a change is written with. */
+export interface WriteOptions {
+  /** The version that the repository still has to have. */
+  readonly etag?: string;
+  /** The repository workspace of the inactive version; the default one when missing (§3.5). */
+  readonly workspace?: string;
+  readonly signal?: AbortSignal;
+}
+
+/** An open change list of the system (§4). */
+export interface ChangeList {
+  readonly id: string;
+  readonly description: string;
+  readonly createdBy: string;
+}
+
+/** The change lists for an activation. Without any, the repository creates one and releases it. */
+export interface ChangeChoice {
+  /** For the files that `byFile` does not have. */
+  readonly changeId?: string;
+  /** The change lists by {@link fileKey}, for files that are in one already. */
+  readonly byFile?: ReadonlyMap<string, string>;
+}
+
+export interface ActivationOptions {
+  readonly workspace?: string;
+  readonly change?: ChangeChoice;
+  readonly signal?: AbortSignal;
+}
+
+/** The name of a workspace that nobody uses. */
+export const temporaryWorkspace = (): string => `vscode_${randomBytes(6).toString('hex')}`;
+
 /** An activation compiles the files and all objects that depend on them. */
 const ACTIVATION_TIMEOUT = 600_000;
 /** `ActivationMode`: 0 commits when all files and dependent objects are valid, 5 changes nothing. */
@@ -58,9 +96,16 @@ function stateOf(meta: Record<string, unknown>): FileState {
   const state = record(record(meta.Attributes).SapBackPack);
   // a list has a JSON text here, and no ETag
   const { SapBackPack: more } = meta;
-  const { LastChangedAt, ActivatedAt } = record(typeof more === 'string' ? jsonOf(Buffer.from(more)) : more);
+  const { LastChangedAt, ActivatedAt, ActivatedBy, Version } = record(typeof more === 'string' ? jsonOf(Buffer.from(more)) : more);
   const etag = [meta.ETag, LastChangedAt, ActivatedAt].find((value) => (typeof value === 'string' && value !== '') || typeof value === 'number');
-  return { etag: etag === undefined ? undefined : String(etag), active: state.Activated === true, deleted: state.IsDeletion === true };
+  const version = Number(Version ?? NaN);
+  return {
+    etag: etag === undefined ? undefined : String(etag),
+    active: state.Activated === true,
+    deleted: state.IsDeletion === true,
+    ...(Number.isInteger(version) ? { version } : {}),
+    ...(textOf(ActivatedBy) ? { activatedBy: textOf(ActivatedBy) } : {}),
+  };
 }
 
 /** The bodies of a multipart response. */
@@ -100,13 +145,15 @@ const hasError = ({ error_code }: Record<string, unknown>): boolean => typeof er
 function findingsOf(result: Record<string, unknown>): Finding[] {
   const single = Array.isArray(result.CheckResults) ? result.CheckResults.map(record).filter(hasError) : [];
   const found = (single.length ? single : [result].filter(hasError)).map(findingOf);
-  return [...new Map(found.map((finding) => [JSON.stringify(finding), finding])).values()];
+  const named = new Set(found.filter(({ file }) => file).map(({ code, message }) => `${code} ${message}`));
+  const useful = found.filter(({ file, code, message }) => file || !named.has(`${code} ${message}`));
+  return [...new Map(useful.map((finding) => [JSON.stringify(finding), finding])).values()];
 }
 
 export class Repository {
   constructor(private readonly session: Pick<RestSession, 'request'>) {}
 
-  /** What a package holds, `depth` levels deep. */
+  /** What a package holds, `depth` levels deep; -1 stands for all. */
   async list(name: string, depth = 1, signal?: AbortSignal): Promise<PackageContent> {
     const response = await this.send({ method: 'GET', path: `${packagePath(name)}?depth=${depth}`, signal });
     const packages: string[] = [];
@@ -138,12 +185,20 @@ export class Repository {
     return { ...stateOf(json), content };
   }
 
+  /** The state of the current version, which can be an inactive one or a deletion, or of the active version. */
+  async state(file: RepositoryFile, version: 'current' | 'active' = 'current', signal?: AbortSignal): Promise<FileState> {
+    const response = await this.send({ method: 'GET', path: `${filePath(file)}?parts=meta`, headers: version === 'active' ? sapBackPack({ Active: true }) : {}, signal });
+    const json = jsonOf(response.body);
+    if (!isRecord(json)) throw unexpected(response);
+    return stateOf(json);
+  }
+
   /**
    * Writes an inactive version. With `etag`, only when the repository still has that version. The package has to exist
    * ({@link createPackage}). The repository stores the line ends of a text as LF.
    */
-  async write(file: RepositoryFile, content: string | Uint8Array, etag?: string, signal?: AbortSignal): Promise<FileState> {
-    const headers = { 'Content-Type': 'text/plain; charset=utf-8', ...sapBackPack({ Activate: false }), ...ifMatch(etag) };
+  async write(file: RepositoryFile, content: string | Uint8Array, { etag, workspace, signal }: WriteOptions = {}): Promise<FileState> {
+    const headers = { 'Content-Type': 'text/plain; charset=utf-8', ...sapBackPack({ Activate: false, ...inWorkspace(workspace) }), ...ifMatch(etag) };
     const response = await this.send({ method: 'PUT', path: filePath(file), headers, body: content, signal });
     const json = jsonOf(response.body);
     if (!isRecord(json)) throw unexpected(response);
@@ -151,19 +206,31 @@ export class Repository {
   }
 
   /** Deletes a file, for all users with `activate`, else as an inactive deletion. With `etag`, only when the repository still has that version. */
-  async delete(file: RepositoryFile, { activate, etag }: { readonly activate: boolean; readonly etag?: string }): Promise<void> {
-    await this.send({ method: 'DELETE', path: filePath(file), headers: { ...sapBackPack({ Activate: activate }), ...ifMatch(etag) } });
+  async delete(file: RepositoryFile, { activate, etag, workspace }: WriteOptions & { readonly activate: boolean }): Promise<void> {
+    await this.send({ method: 'DELETE', path: filePath(file), headers: { ...sapBackPack({ Activate: activate, ...inWorkspace(workspace) }), ...ifMatch(etag) } });
+  }
+
+  /** Removes the inactive versions of a workspace. The active versions stay. */
+  async discardWorkspace(name: string): Promise<void> {
+    // without a name, the request would be about the packages of the root
+    if (!/^\w+$/.test(name)) throw new Error(`${name} is not the name of a workspace that can be discarded.`);
+    await this.send({ method: 'DELETE', path: packagePath(''), headers: sapBackPack({ Workspace: name, ProcessWorkspace: true }) });
+  }
+
+  /** Whether a package exists, and the user may see it. */
+  async hasPackage(name: string): Promise<boolean> {
+    try {
+      await this.send({ method: 'GET', path: packagePath(name) });
+      return true;
+    } catch (error) {
+      if (error instanceof RestError && error.reason === 'not-found') return false;
+      throw error;
+    }
   }
 
   /** Creates a package with its missing parents, and says whether it did. One that exists stays as it is. */
   async createPackage(name: string): Promise<boolean> {
-    const path = packagePath(name);
-    try {
-      await this.send({ method: 'GET', path });
-      return false;
-    } catch (error) {
-      if (!(error instanceof RestError && error.reason === 'not-found')) throw error;
-    }
+    if (await this.hasPackage(name)) return false;
     const last = name.slice(name.lastIndexOf('.') + 1);
     await this.send({
       method: 'POST',
@@ -175,13 +242,18 @@ export class Repository {
   }
 
   /** Activates inactive files together: all of them, or none when one has an error. */
-  activate(files: readonly RepositoryFile[], signal?: AbortSignal): Promise<ActivationResult> {
-    return this.runActivation(files, 'activate', signal);
+  activate(files: readonly RepositoryFile[], options: ActivationOptions = {}): Promise<ActivationResult> {
+    return this.runActivation(files, { Activate: true, ActivationMode: MODE.activate }, options);
   }
 
-  /** Checks whether inactive files could be activated, and changes nothing. */
-  check(files: readonly RepositoryFile[], signal?: AbortSignal): Promise<ActivationResult> {
-    return this.runActivation(files, 'check', signal);
+  /** Checks inactive files, but not the objects that depend on them, and changes nothing. */
+  check(files: readonly RepositoryFile[], options: ActivationOptions = {}): Promise<ActivationResult> {
+    return this.runActivation(files, { Activate: true, ActivationMode: MODE.check }, options);
+  }
+
+  /** Generates the runtime objects of active files again. */
+  regenerate(files: readonly RepositoryFile[], signal?: AbortSignal): Promise<ActivationResult> {
+    return this.runActivation(files, { Activate: true, Regenerate: true }, { signal });
   }
 
   /** Whether change tracking is on in the system. */
@@ -192,13 +264,47 @@ export class Repository {
     return json.ChangeTrackingStatus;
   }
 
-  private async runActivation(files: readonly RepositoryFile[], mode: keyof typeof MODE, signal?: AbortSignal): Promise<ActivationResult> {
+  /** The open change lists to which `user` contributes. */
+  async openChangeLists(user: string): Promise<ChangeList[]> {
+    const response = await this.send({ method: 'GET', path: `${REST_API}/change`, headers: sapBackPack({ User: user, Status: 1 }) });
+    const json = jsonOf(response.body);
+    if (!Array.isArray(json)) throw unexpected(response);
+    return json.map(record).map((list) => ({ id: textOf(list.changeID), description: textOf(list.description), createdBy: textOf(list.createdBy) })).filter(({ id }) => id !== '');
+  }
+
+  /** Creates an open change list and gives its ID. */
+  async createChangeList(description: string): Promise<string> {
+    const response = await this.send({ method: 'POST', path: `${REST_API}/change`, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ Description: description }) });
+    const json = jsonOf(response.body);
+    if (!isRecord(json) || !textOf(json.ChangeId)) throw unexpected(response);
+    return textOf(json.ChangeId);
+  }
+
+  /** The open change lists that files are in, by {@link fileKey}. All files have to exist. `own`: the user contributes to it. */
+  async changeListsOf(files: readonly RepositoryFile[]): Promise<Map<string, { readonly id: string; readonly own: boolean }>> {
+    const found = new Map<string, { readonly id: string; readonly own: boolean }>();
+    if (files.length === 0) return found;
+    const response = await this.send({ method: 'GET', path: `${REST_API}/change`, headers: sapBackPack({ MassTransfer: true, MassTransferData: files.map((file) => ({ Path: changePath(file) })) }) });
+    const json = jsonOf(response.body);
+    if (!isRecord(json)) throw unexpected(response);
+    const keys = new Map(files.map((file) => [changePath(file), fileKey(file)]));
+    for (const own of [true, false]) {
+      const assigned = own ? json.AssignedContributor : json.AssignedNotContributor;
+      for (const { Path, ChangeId } of Array.isArray(assigned) ? assigned.map(record) : []) {
+        const key = keys.get(textOf(Path));
+        if (key !== undefined && textOf(ChangeId)) found.set(key, { id: textOf(ChangeId), own });
+      }
+    }
+    return found;
+  }
+
+  private async runActivation(files: readonly RepositoryFile[], mode: object, { workspace, change, signal }: ActivationOptions): Promise<ActivationResult> {
     // without a list, the request would mean every inactive file
     if (files.length === 0) return { ok: true, findings: [] };
     const response = await this.session.request({
       method: 'PUT',
       path: `${packagePath('')}?parts=meta`,
-      headers: { 'Content-Type': 'application/json', ...sapBackPack({ MassTransfer: true, MassTransferData: files.map(massTransferEntry), Activate: true, ActivationMode: MODE[mode] }) },
+      headers: { 'Content-Type': 'application/json', ...sapBackPack({ MassTransfer: true, MassTransferData: files.map(massTransferEntry), ...mode, ...inWorkspace(workspace), ...changeOf(files, change) }) },
       body: '{}',
       signal,
       timeout: ACTIVATION_TIMEOUT,
@@ -219,6 +325,17 @@ export class Repository {
     if (response.status < 200 || response.status >= 300) throw restErrorOf(response);
     return response;
   }
+}
+
+const inWorkspace = (workspace: string | undefined): object => (workspace === undefined ? {} : { Workspace: workspace });
+
+/** The change lists of an activation, for the header. */
+function changeOf(files: readonly RepositoryFile[], { changeId, byFile }: ChangeChoice = {}): object {
+  const list = files.flatMap((file) => {
+    const id = byFile?.get(fileKey(file));
+    return id === undefined ? [] : [{ Path: changePath(file), ChangeId: id }];
+  });
+  return { ...(changeId === undefined ? {} : { ChangeId: changeId }), ...(list.length ? { ChangeIdList: list } : {}) };
 }
 
 const ifMatch = (etag: string | undefined): Record<string, string> => (etag === undefined ? {} : { 'If-Match': etag });

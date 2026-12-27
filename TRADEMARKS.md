@@ -10,7 +10,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 
 - SAP
 - SAP HANA, SAP HANA Cloud, SAP HANA Platform
-- SAP HANA Studio, SAP HANA Spark Controller, SAP HANA smart data integration
+- SAP HANA Studio, SAP HANA Application Lifecycle Management, SAP HANA Spark Controller, SAP HANA smart data integration
 - SAP HANA XS, XS Classic, XS Advanced
 - SAP HANA Deployment Infrastructure (SAP HDI)
 - SQLScript
