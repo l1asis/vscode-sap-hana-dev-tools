@@ -708,12 +708,12 @@ test('header parser: routine parameters without a type and table types without c
   for (const [src, expected] of cases) assert.deepEqual(rows(src), [expected], src);
 });
 
-test('walker: an end label names the label of its block (HANA-SYN-020)', () => {
-  assert.deepEqual(rows('DO BEGIN\n  BEGIN\n  END lbl;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' after 'END': the block has no label.|Remove label 'lbl'*"]);
-  assert.deepEqual(rows('DO BEGIN\n  lbl: BEGIN\n  END other;\nEND;'), ["HANA-SYN-020:other|Label 'other' after 'END' does not match the block label 'lbl'.|Replace 'other' with 'lbl'*"]);
-  // The block of an exception handler has no label either
+test('walker: a label of a block, before it or after its END (HANA-SYN-020)', () => {
+  assert.deepEqual(rows('DO BEGIN\n  BEGIN\n  END lbl;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' after 'END': SQLScript has no labels for blocks and loops.|Remove label 'lbl'*"]);
+  assert.deepEqual(rows('DO BEGIN\n  lbl: BEGIN\n  END other;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' before 'BEGIN': SQLScript has no labels for blocks and loops.|Remove label 'lbl'*"]);
+  // The block of an exception handler
   assert.deepEqual(rows('DO BEGIN\n  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN\n    RESIGNAL;\n  END h;\nEND;'), [
-    "HANA-SYN-020:h|Unexpected label 'h' after 'END': the block has no label.|Remove label 'h'*",
+    "HANA-SYN-020:h|Unexpected label 'h' after 'END': SQLScript has no labels for blocks and loops.|Remove label 'h'*",
   ]);
 });
 
@@ -811,7 +811,7 @@ test('parser: a misspelled SELECT after the FOR of a cursor', () => {
   assert.deepEqual(rows(block('  DECLARE CURSOR d FOR selct\n  OPEN d;')), ["HANA-SYN-025:OPEN|Missing ';' at end of preceding statement before 'OPEN'.|Insert ';'*"]);
 });
 
-test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
+test('parser: QuickFixes for a missing FOR, INTO, IN or AS, and for labels', () => {
   const fixed = (src: string): string => {
     const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
     assert.ok(fix, `${src}: no preferred fix`);
@@ -825,7 +825,7 @@ test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
     [block('  FETCH c a;'), block('  FETCH c INTO a;')],
     [block('  FOR i 1..3 DO a = :i; END FOR;'), block('  FOR i IN 1..3 DO a = :i; END FOR;')],
     [block('  FOR r c DO a = 1; END FOR;'), block('  FOR r AS c DO a = 1; END FOR;')],
-    [block('  lbl: BEGIN\n    a = 1;\n  END other;'), block('  lbl: BEGIN\n    a = 1;\n  END lbl;')],
+    [block('  lbl: BEGIN\n    a = 1;\n  END other;'), block('  BEGIN\n    a = 1;\n  END;')],
     [block('  BEGIN\n    a = 1;\n  END lbl;'), block('  BEGIN\n    a = 1;\n  END;')],
   ];
   for (const [src, expected] of cases) {
@@ -841,7 +841,7 @@ test('parser and walker: complete SQLScript statements and parameters stay clean
     "CREATE PROCEDURE p (@AnalyzerSuppress('HANA-LINT-005') IN q NVARCHAR(10), IN \"Q\" INT) AS BEGIN END;",
     'CREATE FUNCTION f (a INT) RETURNS TABLE (x INT) AS BEGIN RETURN SELECT 1 AS x FROM DUMMY; END;',
     'DO (IN a INT => 5, OUT o TABLE (x INT) => ?) BEGIN o = SELECT :a AS x FROM DUMMY; END;',
-    'CREATE PROCEDURE p2 AS BEGIN SELECT 1 FROM DUMMY; END p2;',
+    'CREATE PROCEDURE p2 AS BEGIN SELECT 1 FROM DUMMY; END;',
   ];
   for (const src of valid) assert.deepEqual(rows(src), [], src);
   const body = [
@@ -864,11 +864,9 @@ test('parser and walker: complete SQLScript statements and parameters stay clean
     '  FOR r AS d(1) DO a = 1; END FOR;',
     '  FOR i IN REVERSE 1..3 DO a = :i; END FOR;',
     '  FOR i IN :a .. :b + 1 DO a = :i; END FOR;',
-    '  lbl: BEGIN',
+    '  BEGIN',
     '    a = 1;',
-    '  END lbl;',
-    '  Lbl2: BEGIN',
-    '  END LBL2;',
+    '  END;',
     '  BEGIN',
     '    a = 2;',
     '  END;',

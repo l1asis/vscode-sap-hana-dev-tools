@@ -34,7 +34,7 @@ DO BEGIN
   FOR i 1..3 DO v_id = :i; END FOR;
   FOR IN 1..3 DO v_id = 1; END FOR;
   FOR i IN 1 3 DO v_id = :i; END FOR;
-  -- End labels: a block without a label, a label that differs.
+  -- Labels, which SQLScript does not have.
   BEGIN
     v_id = 1;
   END step_one;

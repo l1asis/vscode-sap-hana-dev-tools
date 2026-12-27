@@ -60,6 +60,29 @@ export const SQL_PROBES: readonly Probe[] = [
     ],
   },
   {
+    name: 'labels of blocks and loops',
+    spec: 'syntax-rules.md HANA-SYN-020 Labels',
+    statements: [
+      [block('BEGIN COMMIT; END;', 'LOOP BREAK; END LOOP;'), 'ok'],
+      ...['l: BEGIN COMMIT; END;', 'BEGIN COMMIT; END l;', 'l: LOOP BREAK; END LOOP;', 'LOOP BREAK; END LOOP l;', '"My l": LOOP BREAK; END LOOP;', 'LOOP BREAK; END LOOP "My l";'].map(
+        (statement) => [block(statement), 257] as const
+      ),
+      ...['l: FOR i IN 1..2 DO CONTINUE; END FOR;', 'FOR i IN 1..2 DO CONTINUE; END FOR l;', 'l: WHILE :i < 2 DO i = 2; END WHILE;', 'WHILE :i < 2 DO i = 2; END WHILE l;'].map(
+        (loop) => [block('DECLARE i INTEGER = 0;', loop), 257] as const
+      ),
+      // the body of a routine, a trigger, a library and an anonymous block
+      ['DO l: BEGIN COMMIT; END', 257],
+      ['DO BEGIN COMMIT; END l', 257],
+      ['CREATE PROCEDURE @LABELED LANGUAGE SQLSCRIPT AS l: BEGIN COMMIT; END', 257],
+      ['CREATE PROCEDURE @LABELED LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END @LABELED', 257],
+      ['CREATE FUNCTION @LABELED () RETURNS r INTEGER LANGUAGE SQLSCRIPT AS BEGIN r = 1; END @LABELED', 257],
+      ['CREATE LIBRARY @LABELED LANGUAGE SQLSCRIPT AS BEGIN PUBLIC PROCEDURE m () AS BEGIN COMMIT; END; END @LABELED', 257],
+      ['CREATE COLUMN TABLE @CHANGED (N INTEGER)', 'ok'],
+      ['CREATE TRIGGER @LABELED AFTER INSERT ON @CHANGED FOR EACH ROW l: BEGIN DECLARE n INTEGER; n = 1; END', 257],
+      ['CREATE TRIGGER @LABELED AFTER INSERT ON @CHANGED FOR EACH ROW BEGIN DECLARE n INTEGER; n = 1; END @LABELED', 257],
+    ],
+  },
+  {
     name: 'a string longer than the declared length of a variable',
     spec: 'type-rules.md §10.2',
     statements: [
