@@ -213,7 +213,7 @@ test('labels: BREAK and CONTINUE in a labeled loop, and in a labeled block outsi
   for (const word of ['BREAK', 'CONTINUE']) {
     assert.deepEqual(findings(text(`LOOP\n${word};\nEND LOOP;`)), []);
     assert.deepEqual(findings(text(`WHILE :x < 3 DO\n${word};\nEND WHILE;`)), []);
-    assert.deepEqual(findings(text(`FOR i IN 1..3 DO\n${word};\nEND FOR;`)), []);
+    assert.deepEqual(findings(text(`FOR x IN 1..3 DO\n${word};\nEND FOR;`)), []);
     assert.deepEqual(findings(text(`BEGIN\n${word};\nEND l;`)), [`HANA-SYN-029:4:'${word}' is only allowed inside a 'LOOP', 'WHILE', or 'FOR' statement.`]);
   }
   assert.deepEqual(findings(text('LOOP\nBREAK;\nx = 1;\nEND LOOP;')), ["HANA-SYN-028:5:Unreachable statement after 'BREAK'."]);
@@ -226,7 +226,7 @@ test('labels: every statement verb that is not reserved can be one', () => {
     const loops = [['LOOP', 'LOOP'], ['FOR i IN 1..3 DO', 'FOR'], ['WHILE :x < 3 DO', 'WHILE']]
       .map(([head, kind]) => `    ${verb}: ${head}\n        BREAK;\n    END ${kind} ${verb};\n    ${verb}: ${head}\n        BREAK;\n    END ${kind};\n`)
       .join('');
-    const text = `DO BEGIN\n    DECLARE x INT = 0;\n    ${verb}: BEGIN\n        x = 1;\n    END ${verb};\n    x = 2;\n${loops}END;\n`;
+    const text = `DO BEGIN\n    DECLARE x INT = 0;\n    DECLARE i INT;\n    ${verb}: BEGIN\n        x = 1;\n    END ${verb};\n    x = 2;\n${loops}END;\n`;
     assert.deepEqual(findings(text), [], text);
     for (const trailingSemicolon of ['preserve', 'add'] as const) assert.equal(formatTwice(text, { trailingSemicolon }), text);
     assert.equal(formatTwice(text, { identifierCase: 'upper' }), text.replaceAll(verb, verb.toUpperCase()).replaceAll(/\bx\b/g, 'X').replaceAll(/\bi\b/g, 'I'));
@@ -361,6 +361,7 @@ END;`,
 END;`,
   `DO BEGIN
   DECLARE v_n INTEGER = 0;
+  DECLARE i INTEGER;
   count_up: LOOP
     IF :v_n > 5 THEN
       BREAK;
@@ -397,6 +398,7 @@ END;`,
 END;`,
   `DO BEGIN
   DECLARE v_n INTEGER = 0;
+  DECLARE i INTEGER;
   count_up: LOOP
     v_n = :v_n + 1;
     BREAK;
