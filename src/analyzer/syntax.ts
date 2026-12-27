@@ -23,6 +23,7 @@ import {
   assignsAfterCompleteStatement,
   assignsSectionVariable,
   checkSqlStatements,
+  closesWithLabel,
   collectSectionVariables,
   endsBlockModifier,
   endsPragma,
@@ -910,7 +911,9 @@ function analyzeSqlText(slice: string, opts: SqlSectionScanOptions): AnalyzerDia
     checkSqlStatements({
       languageId,
       codeTokens: parserTokens,
+      text: slice,
       baseOffset,
+      cloudOnly,
       validateTopLevel: topLevelStatements,
       extraTopStarters: opts.extraTopStarters,
       isBlocked,
@@ -1340,7 +1343,8 @@ function checkSingleObjectHdiTrailing(
       if (parenDepth === 0 && bracketDepth === 0 && beginDepth > 0) {
         beginDepth--;
         if (beginDepth === 0 && sawRootBegin) {
-          let after = idx + 1;
+          // the label of the body is `HANA-SYN-020`
+          let after = closesWithLabel(codeTokens, idx + 1, rootHdr?.labelIdx ?? -1) ? idx + 2 : idx + 1;
           while (after < codeTokens.length && codeTokens[after].text === ';') after++;
           if (after < codeTokens.length) {
             emitAggregatedTrailing(after, tok.end);

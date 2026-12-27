@@ -3,7 +3,7 @@ import { closeOf, findTop, isName, isNamedType, readName, splitTop, tokText, up 
 import { parseRoutineHeader } from './sql-header';
 import { endKindWord, isIdentityCaseAt } from './sql-lexical';
 import { findLineNumber } from './sql-order';
-import { collectSectionVariables, isLabelAt, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
+import { collectSectionVariables, isEndLabelAt, isLabelAt, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
 import { changedTable, isSameTable, parallelConflicts, statementEnd, subjectTable, type NamedTable } from './table-access';
 import { builtinTypeTypo } from './type-typos';
@@ -1176,7 +1176,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
           // After the `END` of a top-level routine or `DO` body a statement starts, also when its `;` is missing
           // (`HANA-SYN-025` item 6a): a `DO BEGIN` there opens its block.
           atStmtStart = scopeStack.length === 0 || scopeStack[scopeStack.length - 1].kind === 'library_root';
-          i++;
+          i += isEndLabelAt(codeTokens, i + 1) ? 2 : 1;
           continue;
         }
       }
@@ -1466,7 +1466,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       continue;
     }
 
-    // `lbl: BEGIN`, `lbl: LOOP`: the label is a prefix of the block or loop (`HANA-SYN-020` *End label*)
+    // `lbl: BEGIN`, `lbl: LOOP`: the label is a prefix of the block or loop (`HANA-SYN-020` *Labels*)
     if (isLabelAt(codeTokens, i)) {
       i += 2;
       continue;

@@ -1,14 +1,20 @@
 /**
- * Labels of blocks and loops (docs/specs/grammars/sql-sqlscript.md §4.1): a labeled statement reads like the one without
- * its label, and labels without a space after the `:` (`l:BEGIN`, `l :BEGIN`) like `l: BEGIN`.
+ * Labels of blocks and loops (docs/specs/grammars/sql-sqlscript.md §4.1), which SAP HANA rejects: one finding for each
+ * labeled block or loop (docs/specs/diagnostics/syntax-rules.md `HANA-SYN-020` *Labels*). Apart from it, a labeled
+ * statement reads like the one without its label, and labels without a space after the `:` (`l:BEGIN`, `l :BEGIN`) like
+ * `l: BEGIN`.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
+import { DEFAULT_ANALYZER_OPTIONS, type AnalyzerDiagnostic, type AnalyzerOptions } from '../src/analyzer/types';
 import { SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS } from '../src/analyzer/keyword-sets';
+import type { PlatformId } from '../src/analyzer/target-platforms';
 import { readSqlNames } from '../src/analyzer/sql-names';
 import { format } from '../src/formatter/formatter';
 import { RESERVED } from '../src/formatter/keywords';
+import { formatterViolations } from './helpers/conformance';
+import { layoutProblems } from './helpers/layout-drill';
 import type { PartialFormatterOptions } from '../src/formatter/options';
 import { isLabeledWord, tokenize } from '../src/formatter/tokenizer';
 import { blockSnippetPosition } from '../src/sql/block-snippets';
@@ -74,7 +80,7 @@ test('labels without a space: findings, folding, hover, names and layout as with
 
 test('labels without a space: a block without findings, and its layout', () => {
   const text = 'DO BEGIN\nDECLARE x INT;\nl:BEGIN\nx = 1;\nEND l;\nEND;';
-  assert.deepEqual(analyzeDocument({ text, languageId: 'hanasql' }).filter((d) => d.ruleId.startsWith('HANA-SYN')), []);
+  assert.deepEqual(findings(text), []);
   assert.match(format(text, {}), /^    l: BEGIN\n        x = 1;\n    END l;$/m);
   assert.match(getSqlHover(text, text.indexOf('END l') + 1)?.markdown ?? '', /^Closes `l: BEGIN`, line 3\.$/m);
 });
@@ -120,10 +126,22 @@ test('labels without a space: the grammar colours a keyword', () => {
   has(scopes('source.hanasql', 'x = lib:while_open(1)'), 'while_open', 'support.function.library-member.hanasql');
 });
 
-/** The syntax findings of `text`: rule, line and message. */
+const isLabelFinding = (d: AnalyzerDiagnostic): boolean => d.ruleId === 'HANA-SYN-020' && d.message.startsWith('Unexpected label');
+
+/** The findings about labels in `text`. */
+const labelFindings = (text: string, languageId = 'hanasql', options: Partial<AnalyzerOptions> = {}): AnalyzerDiagnostic[] =>
+  analyzeDocument({ text, languageId, options: { ...DEFAULT_ANALYZER_OPTIONS, ...options } }).filter(isLabelFinding);
+
+/** `text` with every edit of the QuickFixes of its label findings. */
+function withoutLabels(text: string, languageId = 'hanasql'): string {
+  const edits = labelFindings(text, languageId).flatMap((d) => d.fixes[0].edits).sort((a, b) => b.start - a.start);
+  return edits.reduce((t, e) => t.slice(0, e.start) + e.newText + t.slice(e.end), text);
+}
+
+/** The findings of `text` that are not about labels: rule, line and message. */
 function findings(text: string): string[] {
   return analyzeDocument({ text, languageId: 'hanasql' })
-    .filter((d) => d.ruleId.startsWith('HANA-SYN'))
+    .filter((d) => !isLabelFinding(d))
     .map((d) => `${d.ruleId}:${text.slice(0, d.start).split('\n').length}:${d.message}`);
 }
 
@@ -163,22 +181,24 @@ test('labels: the same findings and layout as without the label', () => {
     for (const statement of LABELED) {
       const plain = place(statement);
       const labeled = place(`lbl: ${statement}`);
-      if (plain.startsWith('CREATE')) {
-        // the header parser takes no label before the body of a routine, and a loop is no body
-        if (!statement.startsWith('BEGIN')) continue;
-      } else {
-        const expected = findings(plain);
-        assert.deepEqual(findings(labeled), expected, labeled);
-        assert.deepEqual(withoutLines(findings(place(`lbl:\n${statement}`))), withoutLines(expected), `${labeled} on two lines`);
-      }
+      // a loop is no body of a routine
+      if (plain.startsWith('CREATE') && !statement.startsWith('BEGIN')) continue;
+      const expected = findings(plain);
+      const count = place('#').split('#').length - 1;
+      assert.deepEqual(findings(labeled), expected, labeled);
+      assert.equal(labelFindings(labeled).length, count, labeled);
+      assert.equal(withoutLabels(labeled), plain);
+      assert.deepEqual(withoutLines(findings(place(`lbl:\n${statement}`))), withoutLines(expected), `${labeled} on two lines`);
+      assert.equal(withoutLabels(place(`lbl:\n${statement}`)), plain);
       for (const o of options) assert.equal(formatTwice(labeled, o).replaceAll('lbl: ', ''), formatTwice(plain, o), labeled);
       // the end label and a label in double quotes
       for (const [label, end] of [['lbl', 'lbl'], ['lbl', '"LBL"'], ['"My l"', '"My l"'], ['"a""b"', '"a""b"']]) {
         const both = place(withLabels(statement, label, end));
-        if (!plain.startsWith('CREATE')) {
-          assert.deepEqual(findings(both), findings(plain), both);
-          const glued = both.replaceAll(`${label}: `, `${label}:`);
-          assert.deepEqual(findings(glued), findings(plain), glued);
+        const glued = both.replaceAll(`${label}: `, `${label}:`);
+        for (const text of [both, glued]) {
+          assert.deepEqual(findings(text), expected, text);
+          assert.equal(labelFindings(text).length, count, text);
+          assert.equal(withoutLabels(text), plain);
         }
         for (const o of options) {
           assert.equal(formatTwice(both, o).replaceAll(`${label}: `, '').replaceAll(` ${end};`, ';'), formatTwice(plain, o), both);
@@ -193,7 +213,7 @@ test('labels: BREAK and CONTINUE in a labeled loop, and in a labeled block outsi
   for (const word of ['BREAK', 'CONTINUE']) {
     assert.deepEqual(findings(text(`LOOP\n${word};\nEND LOOP;`)), []);
     assert.deepEqual(findings(text(`WHILE :x < 3 DO\n${word};\nEND WHILE;`)), []);
-    assert.deepEqual(findings(text(`FOR i IN 1..3 DO\n${word};\nEND FOR;`)), []);
+    assert.deepEqual(findings(text(`FOR x IN 1..3 DO\n${word};\nEND FOR;`)), []);
     assert.deepEqual(findings(text(`BEGIN\n${word};\nEND l;`)), [`HANA-SYN-029:4:'${word}' is only allowed inside a 'LOOP', 'WHILE', or 'FOR' statement.`]);
   }
   assert.deepEqual(findings(text('LOOP\nBREAK;\nx = 1;\nEND LOOP;')), ["HANA-SYN-028:5:Unreachable statement after 'BREAK'."]);
@@ -206,7 +226,7 @@ test('labels: every statement verb that is not reserved can be one', () => {
     const loops = [['LOOP', 'LOOP'], ['FOR i IN 1..3 DO', 'FOR'], ['WHILE :x < 3 DO', 'WHILE']]
       .map(([head, kind]) => `    ${verb}: ${head}\n        BREAK;\n    END ${kind} ${verb};\n    ${verb}: ${head}\n        BREAK;\n    END ${kind};\n`)
       .join('');
-    const text = `DO BEGIN\n    DECLARE x INT = 0;\n    ${verb}: BEGIN\n        x = 1;\n    END ${verb};\n    x = 2;\n${loops}END;\n`;
+    const text = `DO BEGIN\n    DECLARE x INT = 0;\n    DECLARE i INT;\n    ${verb}: BEGIN\n        x = 1;\n    END ${verb};\n    x = 2;\n${loops}END;\n`;
     assert.deepEqual(findings(text), [], text);
     for (const trailingSemicolon of ['preserve', 'add'] as const) assert.equal(formatTwice(text, { trailingSemicolon }), text);
     assert.equal(formatTwice(text, { identifierCase: 'upper' }), text.replaceAll(verb, verb.toUpperCase()).replaceAll(/\bx\b/g, 'X').replaceAll(/\bi\b/g, 'I'));
@@ -220,7 +240,8 @@ test('labels: the `;` missing after END, and an end label that is not the label 
   assert.deepEqual(findings(text('load: ', '\nCOMMIT;')), missing('COMMIT'));
   assert.deepEqual(findings(text('load: ', '\nx = 2;')), missing('x'));
   assert.deepEqual(findings(text('', '\nCOMMIT;')), missing('COMMIT'));
-  assert.deepEqual(findings(text('load: ', ' l;')), ["HANA-SYN-020:5:Label 'l' after 'END' does not match the block label 'load'."]);
+  assert.deepEqual(findings(text('load: ', ' l;')), []);
+  assert.deepEqual(labelFindings(text('load: ', ' l;')).map((d) => d.message), ["Unexpected label 'load' before 'BEGIN': SQLScript has no labels for blocks and loops."]);
 });
 
 test('labels: the end label of a loop', () => {
@@ -229,13 +250,15 @@ test('labels: the end label of a loop', () => {
     const text = (label: string, end: string): string => `DO BEGIN\nDECLARE x INT = 0;\n${label}${loop.replace(/;$/, end)}\nx = 5;\nEND;`;
     const plain = findings(text('', ';'));
     const report = (label: string, end: string): string[] => findings(text(label, end)).filter((f) => !plain.includes(f)).map((f) => f.replace(/:\d+:/, ':'));
-    for (const [label, end] of [['l: ', ' l;'], ['l: ', ' L;'], ['l: ', '\nl;'], ['l: ', ' "L";'], ['"L": ', ' l;'], ['"l": ', ' "l";']]) {
-      assert.deepEqual(report(label, end).filter((f) => !f.startsWith('HANA-SYN-028')), [], text(label, end));
+    // one finding, on the first label, also when the second is another name
+    for (const [label, end] of [['l: ', ' l;'], ['l: ', ' L;'], ['l: ', '\nl;'], ['l: ', ' m;'], ['l: ', ' "l";'], ['"l": ', ' l;'], ['"l": ', ' "l";']]) {
+      const [found, ...others] = labelFindings(text(label, end));
+      assert.deepEqual([found.message, others], [`Unexpected label '${label.slice(0, -2)}' before '${kind}': SQLScript has no labels for blocks and loops.`, []]);
+      assert.deepEqual(report(label, end).filter((f) => !/^HANA-(?:SYN-028|PERF)/.test(f)), [], text(label, end));
+      assert.equal(withoutLabels(text(label, end)), text('', ';'));
     }
-    assert.deepEqual(report('l: ', ' m;'), [`HANA-SYN-020:Label 'm' after 'END ${kind}' does not match the loop label 'l'.`]);
-    assert.deepEqual(report('l: ', ' "l";'), [`HANA-SYN-020:Label '"l"' after 'END ${kind}' does not match the loop label 'l'.`]);
-    assert.deepEqual(report('"l": ', ' l;'), [`HANA-SYN-020:Label 'l' after 'END ${kind}' does not match the loop label '"l"'.`]);
-    assert.deepEqual(report('', ' l;'), [`HANA-SYN-020:Unexpected label 'l' after 'END ${kind}': the loop has no label.`]);
+    assert.deepEqual(labelFindings(text('', ' "l";')).map((d) => d.message), [`Unexpected label '"l"' after 'END ${kind}': SQLScript has no labels for blocks and loops.`]);
+    assert.equal(withoutLabels(text('', ' l;')), text('', ';'));
     // the next statement, not a label
     for (const label of ['', 'l: ', 'load: ']) {
       for (const next of ['LOAD t ALL;', 'BREAK;', 'COMMIT;', 'x = 1;', 'l2: LOOP\nBREAK;\nEND LOOP l2;', 'BEGIN\nx = 1;\nEND;']) {
@@ -248,17 +271,171 @@ test('labels: the end label of a loop', () => {
   assert.deepEqual(findings('DO BEGIN\nIF 1 = 1 THEN COMMIT; END IF l;\nEND;'), ["HANA-SYN-025:2:Missing ';' at end of preceding statement before 'l'."]);
 });
 
-test('labels: the QuickFixes of an end label', () => {
-  const fixed = (text: string): string => {
-    const found = analyzeDocument({ text, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-SYN-020');
-    assert.equal(found.length, 1, text);
-    const { start, end, newText } = found[0].fixes![0].edits[0];
-    return text.slice(0, start) + newText + text.slice(end);
-  };
-  const text = (label: string, end: string): string => `DO BEGIN\n${label}LOOP\nBREAK;\nEND LOOP${end};\nEND;`;
-  assert.equal(fixed(text('l: ', ' m')), text('l: ', ' l'));
-  assert.equal(fixed(text('"My l": ', ' m')), text('"My l": ', ' "My l"'));
-  assert.equal(fixed(text('', ' "m"')), text('', ''));
+test('labels: the body of a routine, a trigger, a library and an anonymous block', () => {
+  const bodies: ReadonlyArray<readonly [string, string]> = [
+    ['hanasql', 'CREATE PROCEDURE p AS #BEGIN\nDELETE FROM t WHERE a = 1;\nEND@;'],
+    ['hanasql', 'CREATE PROCEDURE p AS n INT; #BEGIN\nn = 1;\nCALL q(:n);\nEND@;'],
+    ['hanasql', 'CREATE FUNCTION f () RETURNS r INT AS #BEGIN\nr = 1;\nEND@;'],
+    ['hanasql', 'CREATE TRIGGER g AFTER INSERT ON t FOR EACH ROW #BEGIN\nDELETE FROM u WHERE a = 1;\nEND@;'],
+    ['hanasql', 'DO #BEGIN\nDELETE FROM t WHERE a = 1;\nEND@;\nSELECT a FROM t;'],
+    ['hanasql', 'DO (IN n INT => 1) #BEGIN\nCALL q(:n);\nEND@;'],
+    ['hanasql', 'CREATE LIBRARY k AS BEGIN\nPUBLIC PROCEDURE m () AS #BEGIN\nDELETE FROM t WHERE a = 1;\nEND@;\nEND;'],
+    ['hdbprocedure', 'PROCEDURE p AS #BEGIN\nDELETE FROM t WHERE a = 1;\nEND@'],
+    ['hdbprocedure', 'PROCEDURE p AS #BEGIN\nDELETE FROM t WHERE a = 1;\nEND@;'],
+    ['hdbtrigger', 'TRIGGER g AFTER INSERT ON t FOR EACH ROW #BEGIN\nDELETE FROM u WHERE a = 1;\nEND@'],
+    ['hdblibrary', 'LIBRARY k AS BEGIN\nPUBLIC PROCEDURE m () AS #BEGIN\nDELETE FROM t WHERE a = 1;\nEND@;\nEND'],
+  ];
+  for (const [languageId, body] of bodies) {
+    const text = (label: string, end: string): string => body.replace('#', label).replace('@', end);
+    const others = (t: string): string[] => analyzeDocument({ text: t, languageId }).filter((d) => !isLabelFinding(d)).map((d) => `${d.ruleId}:${d.message}`);
+    for (const [label, end, at] of [['l: ', '', 'l'], ['l:', ' l', 'l'], ['"L": ', ' l', '"L"'], ['', ' p', 'p'], ['', ' "p"', '"p"']]) {
+      const labeled = text(label, end);
+      const found = labelFindings(labeled, languageId);
+      assert.deepEqual(found.map((d) => [labeled.slice(d.start, d.end), d.severity]), [[at, 'error']], labeled);
+      assert.equal(withoutLabels(labeled, languageId), text('', ''));
+      assert.deepEqual(others(labeled), others(text('', '')), labeled);
+    }
+  }
+});
+
+test('labels: a warning when SAP HANA Cloud is the only target', () => {
+  const text = 'DO BEGIN\nl: LOOP\nBREAK;\nEND LOOP;\nEND;';
+  const severity = (...targetPlatforms: PlatformId[]): string[] => labelFindings(text, 'hanasql', { targetPlatforms }).map((d) => d.severity);
+  assert.deepEqual(severity('cloud'), ['warning']);
+  for (const set of [['xsc'], ['hdi'], ['hdi', 'cloud'], []] as PlatformId[][]) assert.deepEqual(severity(...set), ['error'], set.join());
+});
+
+test('labels: the QuickFix leaves comments and line breaks', () => {
+  assert.equal(
+    withoutLabels('DO BEGIN\n  l /* a */ : -- b\n  LOOP\n    BREAK;\n  END LOOP /* c */ l; -- d\nEND;'),
+    'DO BEGIN\n   /* a */ -- b\n  LOOP\n    BREAK;\n  END LOOP /* c */ ; -- d\nEND;'
+  );
+  assert.equal(withoutLabels('DO BEGIN\n  l:\n  LOOP\n    BREAK;\n  END LOOP\n  l;\nEND;'), 'DO BEGIN\n  LOOP\n    BREAK;\n  END LOOP;\nEND;');
+});
+
+test('labels: nested blocks and loops have one finding each', () => {
+  const text = 'DO a: BEGIN\nb: LOOP\nc: BEGIN\nBREAK;\nEND c;\nEND LOOP b;\nEND a;';
+  assert.deepEqual(labelFindings(text).map((d) => text.slice(d.start, d.end)), ['a', 'b', 'c']);
+  assert.equal(withoutLabels(text), 'DO BEGIN\nLOOP\nBEGIN\nBREAK;\nEND;\nEND LOOP;\nEND;');
+});
+
+test('labels: names after an END that are no label', () => {
+  for (const text of [
+    'SELECT CASE WHEN a = 1 THEN 1 END l FROM t;',
+    'DO BEGIN\nSELECT a FROM SQL FUNCTION RETURNS TABLE (a INT) BEGIN RETURN SELECT a FROM t; END l;\nEND;',
+    'CREATE FUNCTION f () RETURNS TABLE (a INT) AS BEGIN\nRETURN SELECT a FROM t;\nEND WITH CACHE RETENTION 10;',
+  ]) {
+    assert.deepEqual(labelFindings(text), [], text);
+  }
+});
+
+/** Labels of all kinds, in valid code apart from them. */
+const LAYOUTS: readonly string[] = [
+  `DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  outer_step: BEGIN
+    v_n = 1;
+  END outer_step;
+  Inner_Step: BEGIN
+    v_n = 2;
+  END INNER_STEP;
+  BEGIN
+    v_n = 3;
+  END;
+  v_n = :v_n + 1;
+  IF :v_n > 0 THEN
+    v_n = 4;
+  END IF;
+END;`,
+  `DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  outer_step:BEGIN
+    v_n = 1;
+    inner_step :BEGIN SEQUENTIAL EXECUTION
+      v_n = 2;
+    END inner_step;
+  END outer_step;
+  last_step:BEGIN
+    v_n = 3;
+  END;
+END;`,
+  `DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  DECLARE i INTEGER;
+  count_up: LOOP
+    IF :v_n > 5 THEN
+      BREAK;
+    END IF;
+    v_n = :v_n + 1;
+  END LOOP;
+  count_down: WHILE :v_n > 0 DO
+    v_n = :v_n - 1;
+    IF :v_n = 2 THEN
+      CONTINUE;
+    END IF;
+  END WHILE;
+  each_step:
+  FOR i IN 1 .. 3 DO
+    checked: BEGIN
+      IF :i = 2 THEN
+        BREAK;
+      END IF;
+    END checked;
+  END FOR;
+  v_n = 5;
+END;`,
+  `DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  load: BEGIN
+    v_n = 1;
+  END load;
+  Update: LOOP
+    BREAK;
+  END LOOP;
+  commit: BEGIN
+    v_n = 3;
+  END COMMIT;
+END;`,
+  `DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  DECLARE i INTEGER;
+  count_up: LOOP
+    v_n = :v_n + 1;
+    BREAK;
+  END LOOP count_up;
+  Each_Step: FOR i IN 1 .. 3 DO
+    v_n = :i;
+    CONTINUE;
+  END FOR EACH_STEP;
+  load: WHILE :v_n > 0 DO
+    v_n = :v_n - 1;
+  END WHILE load;
+  update: FOR i IN 1 .. 2 DO
+    v_n = :i;
+  END FOR update;
+END;`,
+  `DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  "First step": BEGIN
+    v_n = 1;
+  END "First step";
+  "Each parcel":LOOP
+    v_n = :v_n + 1;
+    BREAK;
+  END LOOP "Each parcel";
+  "LAST_STEP": BEGIN
+    v_n = 3;
+  END last_step;
+END;`,
+];
+
+test('labels: the formatter leaves them as they are', () => {
+  for (const text of LAYOUTS) {
+    assert.deepEqual(formatterViolations(text), [], text);
+    assert.deepEqual(layoutProblems({ id: 'labels', text, languageId: 'hanasql' }), [], text);
+    assert.deepEqual(findings(text), findings(withoutLabels(text)), text);
+    assert.deepEqual(labelFindings(withoutLabels(text)), []);
+  }
 });
 
 test('labels: an end label and a label in double quotes read as without them', () => {
@@ -283,7 +460,7 @@ test('labels: the `;` missing before a label', () => {
     for (const label of ['l', 'load', 'commit', '"My l"']) {
       for (const labeled of ['BEGIN\nx = 1;\nEND;', 'LOOP\nBREAK;\nEND LOOP;', 'FOR i IN 1..3 DO\nCONTINUE;\nEND FOR;']) {
         const text = `DO BEGIN\n${statement}\n${label}: ${labeled}\nEND;`;
-        assert.deepEqual(findings(text), [`HANA-SYN-025:3:Missing ';' at end of preceding statement before '${label}'.`], text);
+        assert.deepEqual(findings(text).filter((f) => f.startsWith('HANA-SYN')), [`HANA-SYN-025:3:Missing ';' at end of preceding statement before '${label}'.`], text);
       }
     }
   }

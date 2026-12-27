@@ -15,7 +15,7 @@
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import { normalizeNamePart } from './schema-index';
-import { sqlFunctionBlocks } from './sql-statements';
+import { isLabelAt, sqlFunctionBlocks } from './sql-statements';
 import { builtinTypeTypo, tableTypeTypos, tableTypeUnknowns, unknownTypeCounterpart, unknownTypeMessage } from './type-typos';
 import { suggestSlotKeyword } from './typo';
 import {
@@ -79,6 +79,8 @@ export interface ParsedRoutineHeader {
   /** The `REFERENCING` list of a trigger, up to the first entry that does not read. */
   readonly transitions: readonly HeaderTransition[];
   readonly headerOnly: boolean;
+  /** Index of the label before the body `BEGIN` (`AS l: BEGIN`, `HANA-SYN-020` *Labels*), or `-1`. */
+  readonly labelIdx: number;
   /** Index of the body `BEGIN`, or `-1`. */
   readonly beginIdx: number;
   /** Index right after `BEGIN`, after the terminating `;`, or the stop position. */
@@ -280,6 +282,9 @@ export function parseRoutineHeader(
     }
   };
 
+  /** The token at `k` is a label before the `BEGIN` of the body. */
+  const labelsBody = (k: number): boolean => isLabelAt(tokens, k) && up(k + 2) === 'BEGIN';
+
   // ---- 1. Prefix & object kind -------------------------------------------------------------------------
   let i = startIdx;
   let isAlter = false;
@@ -305,7 +310,7 @@ export function parseRoutineHeader(
   else if (kindWord === 'FUNCTION') kind = 'function';
   else if (kindWord === 'LIBRARY' && !opts.inLibrary && !isVirtual) kind = 'library';
   else if (kindWord === 'TRIGGER' && !opts.inLibrary && !isVirtual && !isAlter) kind = 'trigger';
-  else if (kindWord === 'DO' && !opts.inLibrary && i === startIdx && (text(i + 1) === '(' || up(i + 1) === 'BEGIN')) kind = 'do';
+  else if (kindWord === 'DO' && !opts.inLibrary && i === startIdx && (text(i + 1) === '(' || up(i + 1) === 'BEGIN' || labelsBody(i + 1))) kind = 'do';
   else return null;
   i++;
 
@@ -322,6 +327,7 @@ export function parseRoutineHeader(
   let subject: ParsedRoutineHeader['subject'] = null;
   const transitions: HeaderTransition[] = [];
   let headerOnly = false;
+  let labelIdx = -1;
   let isManagementForm = false;
   let builtin = false;
 
@@ -344,6 +350,7 @@ export function parseRoutineHeader(
     subject,
     transitions,
     headerOnly,
+    labelIdx,
     beginIdx,
     nextIdx,
     issues,
@@ -362,6 +369,10 @@ export function parseRoutineHeader(
       language = 'GRAPH';
       i += 2;
     } else if (up(i) === 'LANGUAGE' && up(i + 1) === 'SQLSCRIPT') {
+      i += 2;
+    }
+    if (labelsBody(i)) {
+      labelIdx = i;
       i += 2;
     }
     if (up(i) === 'BEGIN') return result(i, i + 1);
@@ -701,6 +712,12 @@ export function parseRoutineHeader(
       i = block.end + 1;
       continue;
     }
+    if (asIdx >= 0 && labelsBody(i)) {
+      labelIdx = i;
+      inJunk = false;
+      i += 2;
+      continue;
+    }
     const t = tokens[i];
     const w = up(i);
 
@@ -959,6 +976,10 @@ export function parseRoutineHeader(
 
     // [ ONLINE ] BEGIN
     if (up(j) === 'ONLINE') j++;
+    if (labelsBody(j)) {
+      labelIdx = j;
+      j += 2;
+    }
     if (up(j) === 'BEGIN') return result(j, j + 1);
     const t = tokens[j];
     const fix = t && t.type === 'word' ? suggestSlotKeyword(t.text, ['BEGIN', 'ONLINE']) : null;

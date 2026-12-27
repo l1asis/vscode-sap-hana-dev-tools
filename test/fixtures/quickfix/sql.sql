@@ -765,20 +765,51 @@ DO BEGIN
   END FOR;
 END;
 
--- @case end label that names another block
--- @fix HANA-SYN-020 Replace 'outer_step' with 'inner_step'
-DO BEGIN
-  DECLARE v_n INTEGER = 0;
-  inner_step: BEGIN
-    v_n = 1;
-  END outer_step;
-END;
--- @expect
+-- @case label of a block, repeated after its END
+-- @fix HANA-SYN-020 Remove label 'inner_step'
 DO BEGIN
   DECLARE v_n INTEGER = 0;
   inner_step: BEGIN
     v_n = 1;
   END inner_step;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  BEGIN
+    v_n = 1;
+  END;
+END;
+
+-- @case label of a loop on its own line, and another one after its END
+-- @fix HANA-SYN-020 Remove label '"Each parcel"'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  "Each parcel" :
+  LOOP
+    v_n = 1;
+    BREAK;
+  END LOOP parcels;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  LOOP
+    v_n = 1;
+    BREAK;
+  END LOOP;
+END;
+
+-- @case label after the END of a procedure
+-- @fix HANA-SYN-020 Remove label 'count_parcels'
+CREATE PROCEDURE count_parcels (OUT ev_n INTEGER) LANGUAGE SQLSCRIPT AS
+BEGIN
+  ev_n = 1;
+END count_parcels;
+-- @expect
+CREATE PROCEDURE count_parcels (OUT ev_n INTEGER) LANGUAGE SQLSCRIPT AS
+BEGIN
+  ev_n = 1;
 END;
 
 -- @case end label on a block without a label

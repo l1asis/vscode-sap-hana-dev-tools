@@ -169,6 +169,7 @@ export function readStructure(text: string, languageId: string): SqlStructure {
   checkSqlStatements({
     languageId,
     codeTokens: code,
+    text,
     baseOffset: 0,
     validateTopLevel: SCRIPT_LANGUAGES.has(languageId),
     isBlocked: () => true,

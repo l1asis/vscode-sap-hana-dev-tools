@@ -206,7 +206,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`incomplete-ddl.sql`](syntax/incomplete-ddl.sql) | `HANA-SYN-025` | error | `Enclose the column definitions in parentheses`<br>`Insert 'AS'`<br>`Insert 'HIDDEN'`<br>`Insert 'KEY'`<br>`Insert 'NULL'`<br>`Insert 'ON'`<br>`Insert 'REFERENCES'`<br>`Insert 'TO'` |
 | [`incomplete-dml.sql`](syntax/incomplete-dml.sql) | `HANA-SYN-025` | error | `Enclose the VALUES list in parentheses`<br>`Insert 'SET'`<br>`Insert 'VALUES'` |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-LINT-005` | hint | `Remove unused variable 'v_total'` |
-| [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-SYN-020` | error | `Remove label 'step_one'`<br>`Replace 'step_three' with 'step_two'` |
+| [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-SYN-020` | error | `Remove label 'step_one'`<br>`Remove label 'step_two'` |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-SYN-025` | error | `Insert 'FOR'`<br>`Insert 'IN'`<br>`Insert 'INTO'` |
 | [`invalid-characters.sql`](syntax/invalid-characters.sql) | `HANA-SYN-005` | error | `Replace '//' with '--'` |
 | [`json-config.hdblogicalschema`](syntax/json-config.hdblogicalschema) | `HANA-SYN-010` | error | — |

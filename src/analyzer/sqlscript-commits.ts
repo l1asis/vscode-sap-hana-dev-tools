@@ -7,7 +7,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { DML_KEYWORDS } from './keyword-sets';
-import { sqlFunctionBlocks } from './sql-statements';
+import { isLabelAt, sqlFunctionBlocks } from './sql-statements';
 
 const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
 
@@ -83,6 +83,11 @@ function stepsOf(code: readonly Token[], begin: number, end: number): Step[] {
     if (text === ';') {
       atStart = true;
       cases = 0;
+      continue;
+    }
+    // `l: LOOP`: the statement starts after its label
+    if (atStart && isLabelAt(code, i)) {
+      i++;
       continue;
     }
     const w = up(code[i]);
