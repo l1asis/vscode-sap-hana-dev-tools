@@ -263,9 +263,9 @@ test('xsodata: service, short vs multi-clause entity, association, settings, ann
     '"acme.app::Simple" as "Simple";',
     '"MYSCHEMA"."MY_TABLE" as "Orders" with ("ID", "AMOUNT") keys ("ID") concurrencytoken navigates ("OrderItems" as "Items") create using "acme.app:exit.xsjslib::create" update events (before "acme.app:exit.xsjslib::beforeUpd") delete forbidden;',
     'association "OrderItems" principal "Orders"("ID") multiplicity "1" dependent "Items"("ORDER_ID") multiplicity "*";',
-    'settings { support null; content cache-control "max-age=60"; limits max_records = 500, max_expanded_records = 1000; }',
     '}',
     'annotations { enable OData4SAP; }',
+    'settings { support null; content cache-control "max-age=60"; limits max_records = 500, max_expanded_records = 1000; }',
   ].join('\n');
 
   const out = odata(input, { maxLineLength: 100 });
@@ -284,10 +284,33 @@ test('xsodata: service, short vs multi-clause entity, association, settings, ann
   assert.ok(out.includes('    association "OrderItems"\n'));
   assert.ok(out.includes('        principal "Orders"("ID") multiplicity "1"\n'));
   assert.ok(out.includes('        dependent "Items"("ORDER_ID") multiplicity "*";\n'));
-  // Settings inside service expands cleanly; cache-control intact; top-level blocks separated by blank line
-  assert.ok(out.includes('    settings {\n        support null;\n        content cache-control "max-age=60";'));
-  assert.ok(out.includes('\n}\n\nannotations {\n    enable OData4SAP;\n}\n'));
+  // Settings expand cleanly; cache-control intact; top-level blocks separated by blank line
+  assert.ok(out.includes('\n}\n\nannotations {\n    enable OData4SAP;\n}\n\nsettings {\n    support null;\n    content cache-control "max-age=60";\n'));
   assert.strictEqual(odata(out, { maxLineLength: 100 }), out, 'idempotent');
+});
+
+test('xsodata: a `;` after a block inside of the service stays as it is written, one after a top-level block goes', () => {
+  const cases: readonly (readonly [string, string])[] = [
+    // after the service: no `;` can stand there
+    ['service { } settings { support null; }', 'service {}\n\nsettings {\n    support null;\n}\n'],
+    ['service { }; settings { support null; };', 'service {}\n\nsettings {\n    support null;\n}\n'],
+    ['service { } annotations { enable OData4SAP; }; settings { };', 'service {}\n\nannotations {\n    enable OData4SAP;\n}\n\nsettings {}\n'],
+    // inside of the service: neither removed nor added
+    ['service { settings { support null; }; "a::T" as "T"; }', 'service {\n    settings {\n        support null;\n    };\n    "a::T" as "T";\n}\n'],
+    ['service { settings { support null; } "a::T" as "T"; }', 'service {\n    settings {\n        support null;\n    }\n    "a::T" as "T";\n}\n'],
+    ['service { "a::T" as "T"; settings { }; }', 'service {\n    "a::T" as "T";\n    settings {};\n}\n'],
+    ['service { settings { }\n; }', 'service {\n    settings {};\n}\n'],
+    // behind comments
+    ['service { settings { } /* a */ ; "a::T"; }', 'service {\n    settings {};\n    /* a */\n    "a::T";\n}\n'],
+    ['service { settings { support null; } // a\n; }', 'service {\n    settings {\n        support null;\n    };\n    // a\n}\n'],
+    ['service { settings { } /* ; */ "a::T"; }', 'service {\n    settings {}\n    /* ; */\n    "a::T";\n}\n'],
+    // open blocks get no `;`
+    ['service { settings { support null;', 'service {\n    settings {\n        support null;\n'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(odata(input), expected, input);
+    assert.equal(odata(expected), expected, `idempotent: ${input}`);
+  }
 });
 
 test('xsodata: long navigates & events wrapping, empty service, comments, pragmas, malformed recovery', () => {

@@ -12,7 +12,7 @@ These intentionally compact / inconsistently formatted files let you preview **F
 - `table-import.hdbti` — XS Classic `.hdbti` import config with `keys` pairs
 - `classic-model.hdbdd` — XS Classic CDS model
 - `hdi-model.hdbcds` — HDI / XSA CDS model (`technical configuration`, `mixin`/`into`, view parameters)
-- `service.xsodata` — OData v2 service definition (`entity`, `association`, `navigates`, `modification` exits, `settings`, `annotations`)
+- `service.xsodata` — OData v2 service definition (`entity`, `association`, `navigates`, `modification` exits, `annotations`, `settings`)
 - `classic-role.hdbrole` — XS Classic role DSL (`extends role`, `catalog sql object`, privilege lists)
 - `hdi-role.hdbrole` — HDI JSON role definition
 - `container-config.hdiconfig` — HDI container build plug-in configuration (JSON / JSONC)

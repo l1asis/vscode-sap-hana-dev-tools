@@ -3,5 +3,5 @@ service namespace "acme.com.app1" {
         create using "acme.com.app1:lib.xsjslib::create";
     association "Manager" principal "Employee"("id") multiplicity "1"
         dependent "Employee"("managerId") multiplicity "*";
-    settings { support null; limits max_records = 1000; }
 }
+settings { support null; limits max_records = 1000; }
