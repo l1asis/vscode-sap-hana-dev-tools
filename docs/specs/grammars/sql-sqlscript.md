@@ -47,7 +47,7 @@ Not SQL: `.hdbvirtualtableconfig` and `.hdbafllangprocedure` are JSON artifacts 
 | SQLScript Variable Reference | `:[A-Za-z_][A-Za-z0-9_$#]*` | `variable.other.sqlscript.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Bound scalar, table, or array variable (`:lt_data`, `:lv_id`) |
 | SQLScript Inlining Hint | `#\[(?i:INLINE\|NO_INLINE)\]` | `keyword.control.directive.pragma.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Statement-level table variable inlining hint |
 | SQLScript Pragma / Annotation | `@(?i:AnalyzerSuppress\|pushscope\|popscope\|Test\|TestSetUp\|TestTearDown\|TestSetUpTest\|TestTearDownTest\|TestSetUpConfig\|TestTearDownConfig\|TestSetUpLibrary\|TestTearDownLibrary\|TestClassification)\b` | `storage.type.annotation.pragma.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQLScript compiler pragmas and `SQLSCRIPT_TEST` annotations |
-| Numeric Literal | `\b(?:0[xX][0-9A-Fa-f]+\|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b`, `\b\d+\.(?:[eE][+-]?\d+\b\|(?![\w."]))` | `constant.numeric.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Integer, decimal, float, or hex literal. The digits after the point are optional (`1.`, `1.E3`; SAP HANA SQLScript Reference for SAP HANA Platform, "Backus Naur Form Notation", `<exact_numeric_literal>`). The point does not belong to the number before a second point (`1..3`, a range), a letter or a `"` |
+| Numeric Literal | `\b(?:0[xX][0-9A-Fa-f]+\|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b`, `\b\d+\.(?:[eE][+-]?\d+\b\|(?![\w."]))`, `(?<!\.)\.\d+(?:[eE][+-]?\d+)?\b` | `constant.numeric.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Integer, decimal, float, or hex literal. The digits after the point are optional (`1.`, `1.E3`; SAP HANA SQLScript Reference for SAP HANA Platform, "Backus Naur Form Notation", `<exact_numeric_literal>`). The point does not belong to the number before a second point (`1..3`, a range), a letter or a `"`. A point before a digit starts a number (`.5`), also after a word and a space (`THEN .5`). The formatter and the analyzer read it as a separator when it stands right after a name, `)` or `]` |
 | Assignment & Named Parameter Operators | `:=`, `=>` | `keyword.operator.assignment.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQLScript assignment `:=` and named argument binding `=>` |
 | Concatenation Operator | `\|\|` | `keyword.operator.concatenation.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | String or array concatenation |
 | Comparison & Arithmetic Operators | `<>`, `!=`, `<=`, `>=`, `=`, `<`, `>`, `\+`, `-`, `\*`, `/`, `%` | `keyword.operator.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Relational and arithmetic operators (SQL Reference *Comparison Operators*: `=`, `>`, `<`, `>=`, `<=`, `!=`, `<>`; `~=` / `^=` are not supported) |
@@ -64,11 +64,25 @@ valid_char     ::= letter | digit | whitespace | "_" | "#" | "$" | "'" | '"' | "
                  (* any other character outside string literals, quoted identifiers and comments is invalid,
                     e.g. "&", "|", "\", "`", "!", "~", "^", typographic quotes, arrows, dashes *)
 delimiter_tok  ::= string_literal | quoted_identifier | punctuation | operator
-regular_tok    ::= identifier | keyword | numeric_literal
+                 | self_ending_number
+self_ending_number ::= [ digits ] "." digits | digits "." digits exponent_mark digits
+                 | ( digits [ "." [ digits ] ] | "." digits ) exponent_mark ( "+" | "-" ) digits
+regular_tok    ::= identifier | keyword | any other numeric_literal
 (* Adjacent regular_tok MUST be separated by whitespace or a comment: "123abc" is invalid, while "0x1F" is a
-   hexadecimal literal. A delimiter_tok glued to a following identifier or literal ('s'AS, "T"alias) is
+   hexadecimal literal. A delimiter_tok glued to a following identifier or literal ('s'AS, "T"alias, 1.5AS) is
    lexically legal but almost always a typo, so it is reported as a warning. *)
 ```
+
+**A word right after a number** `[XSC]` `[XSA]` `[HDI]`: the guides don't say where a number ends. SAP HANA 2.0 SPS 08 (2.00.089.06) answers as below. No letter is a suffix of a number: the `f` of `SELECT 1.5f` is the alias of the column. `[CLOUD]` was not tried and is treated the same.
+
+| Number | Example | Word right after it |
+| :--- | :--- | :--- |
+| With digits after the point | `1.5AS a`, `1.5f`, `.5f`, `1.5e2f` | accepted |
+| With a signed exponent | `1e+2f`, `1.e-2f`, `.5e-2f` | accepted |
+| Integer, also with an exponent without a sign, or hexadecimal | `1AS a`, `1f`, `1e2f`, `0x1Fx` | error 257 |
+| With nothing after the point | `1.AS a`, `1.f`, `1.e2f` | error 257, or 260 where the word is read as the name of a column |
+
+A quoted identifier is accepted right after each of these numbers except `1.` (`1"A"`, `1.5"A"`, `1e2"A"`). A string literal is not (`1.5'a'`, error 257). After `1.5`, a word that starts with `#`, `$` or a letter outside ASCII is error 257, with and without a space. `.5e2` is no number there (error 257, also alone), while `.5e+2` and `0.5e2` are; the extension accepts all three.
 
 ---
 

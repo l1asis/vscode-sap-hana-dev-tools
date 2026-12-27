@@ -31,7 +31,7 @@
 | `HANA-SYN-003` | `error` | `syntax` | SQL, SQLScript, CDS, Classic KV, `.xsodata`, Classic `.hdbrole`, `.hdbmigrationtable`, XML artifacts (`hana-xml.md` §1), CGUL (`.hdbtextrule`, `.hdbtextinclude`, `.hdbtextlexicon`), `.xsxmla` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Unmatched or unclosed delimiter (`( )`, `[ ]`, `{ }`, CGUL `< >`), XML tag or element |
 | `HANA-SYN-004` | `error` / `warning` | `syntax` | Headerless HDI SQL DDL artifacts (`.hdbtable`, `.hdbview`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`, `.hdbtrigger`, etc.) | `[XSA]` `[HDI]` `[CLOUD]` | Wrong root declaration keyword, redundant leading `CREATE`, invalid `CREATE` object kind, or extra trailing top-level statements in single-object artifact (with QuickFixes) |
 | `HANA-SYN-005` | `error` | `syntax` | SQL, SQLScript, CGUL `//` / `--` lines, headerless HDI DDL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Invalid SQL character, unsupported `//` comment, unknown `@` pragma, or misplaced pragma scope (with QuickFix) |
-| `HANA-SYN-006` | `error` / `warning` | `syntax` | SQL, SQLScript, headerless HDI DDL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Missing whitespace between adjacent tokens (`123abc`, `"T"alias`, `'s'AS`) or undelimited object name containing `::` (with QuickFix) |
+| `HANA-SYN-006` | `error` / `warning` | `syntax` | SQL, SQLScript, headerless HDI DDL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Missing whitespace between adjacent tokens (`123abc`, `1.5AS`, `"T"alias`, `'s'AS`) or undelimited object name containing `::` (with QuickFix) |
 | `HANA-SYN-010` | `error` | `syntax` | All 33 JSON / JSONC artifact languages (`JSON_ARTIFACT_LANGUAGES`) + HDI JSON `.hdbrole` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | JSON / JSONC syntax error (missing colon, missing comma, unexpected token, unclosed string/comment/container) |
 | `HANA-SYN-011` | `error` | `syntax` | All 33 JSON / JSONC artifact languages (`JSON_ARTIFACT_LANGUAGES`) + HDI JSON `.hdbrole` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Trailing comma in JSON / JSONC object or array (with QuickFix) |
 | `HANA-SYN-012` | `error` | `syntax` | XML artifacts (`hana-xml.md` §1) | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Malformed XML attribute: missing `=`, unquoted value, or a character that cannot start an attribute name |
@@ -87,7 +87,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 | `HANA-SYN-005` | Unknown pragma that is no typo | none | — | — |
 | `HANA-SYN-005` | Pragma scope after a single pragma | deterministic | `Move single pragmas after the pragma scopes` (the whole run in one edit) | yes |
 | `HANA-SYN-005` | Pragma scope in a parameter list or between `AS` and `BEGIN` | none | Which declarations the scope was meant to cover is unknown | — |
-| `HANA-SYN-006` | Glued tokens (`42total`, `'s'AS`) | deterministic | `Insert space` | yes |
+| `HANA-SYN-006` | Glued tokens (`42total`, `1.5AS`, `'s'AS`) | deterministic | `Insert space` | yes |
 | `HANA-SYN-006` | Undelimited name containing `::` | deterministic | `Quote as "app.sales::orders"` | yes |
 | `HANA-SYN-020` | Bare `END` while `IF` / `FOR` / `WHILE` / `LOOP` blocks are open | deterministic | `Insert 'END IF'` (one closer per open block, innermost first) before the `END`, on its own line at the opener's indentation | yes |
 | `HANA-SYN-020` | `END <kind>` while blocks above an enclosing `<kind>` are open | deterministic | `Insert 'END IF'` for the blocks above it, before the closer | yes |
@@ -292,11 +292,14 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers
 > Source: `docs/specs/grammars/sql-sqlscript.md` §2 (Character Set & Token Separation)
 
-- **Severity:** `error` (numeric literal / `::` name) or `warning` (string literal / quoted identifier)
+- **Severity:** `warning` where SAP HANA accepts the tokens without a space, otherwise `error` (item 1); `error` for a `::` name
 - **Platform Scope:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 - **Target Extensions:** Same as `HANA-SYN-005`.
 - **Lexical Trigger:** Two tokens with no whitespace and no comment between them (`!wsBefore && nlBefore === 0` on the right token):
-  1. **Glued literal / quoted identifier:** left token is a quoted identifier, string literal, or numeric literal; right token is an identifier/keyword, quoted identifier, string literal, or numeric literal (`"T"ddddddd`, `'str'abc`, `123abc`, `1.5f`). `error` when the left token is a numeric literal (two regular tokens must be separated); `warning` otherwise, since a delimited token is self-terminating and SAP HANA 2.0 SPS 08 accepts it (`'a'AS x`, `'a'ORDER BY x`, `"T"x`), but the form is almost always a typo.
+  1. **Glued literal / quoted identifier:** left token is a quoted identifier, string literal, or numeric literal; right token is an identifier/keyword, quoted identifier, string literal, or numeric literal (`"T"ddddddd`, `'str'abc`, `123abc`, `1.5f`).
+     - `warning` after a string literal or a quoted identifier: it ends by itself and SAP HANA 2.0 SPS 08 accepts it (`'a'AS x`, `'a'ORDER BY x`, `"T"x`), but the form is almost always a typo.
+     - `warning` after a number that ends by itself, when a word with an ASCII letter or `_` in front follows: a number with digits after its point (`1.5AS x`, `1.5f`, `.5f`, `1.5e2f`) or with a signed exponent (`1e+2f`). Also after any number when a quoted identifier follows (`1"A"`).
+     - `error` after any other number (`1AS x`, `123abc`, `1e2f`, `0x1Fx`), and when a string literal, a number or another word follows a number (`1.5'a'`, `1.5.5`, `1.5#a`).
      - **Exclusions:** hexadecimal literals (`0x1F`); doubled-quote escapes (`'it''s'`, `"A""B"` are single tokens); `N'...'` / `X'...'` / `DATE'...'` prefixes (left token is a word); member access and operators (`:var`, `::`, `..`, `.`, `"S"."T"`, `$"a"."b"` JSON paths).
   2. **Undelimited name containing `::`:** an identifier chain `a.b.c` immediately followed by `::name` (`com.acme.app::tbl`). Undelimited identifiers may only contain letters, digits, `_`, `#`, and `$`, so repository/HDI names with `::` must be quoted. **Exclusion:** cursor attributes `<cursor>::ISCLOSED`, `::NOTFOUND`, `::ROWCOUNT`.
 - **Diagnostic Span & Message:** spans both tokens (or the whole name):
