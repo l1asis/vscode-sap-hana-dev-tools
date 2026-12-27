@@ -75,6 +75,12 @@ SELECT 42total FROM DUMMY;
 -- @expect
 SELECT 42 total FROM DUMMY;
 
+-- @case decimal number glued to a word
+-- @fix HANA-SYN-006 Insert space
+SELECT 1.5AS price FROM DUMMY;
+-- @expect
+SELECT 1.5 AS price FROM DUMMY;
+
 -- @case repository name with double colon
 -- @fix HANA-SYN-006 Quote as "app.sales::orders"
 SELECT * FROM app.sales::orders;

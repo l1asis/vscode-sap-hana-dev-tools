@@ -143,6 +143,38 @@ test('HANA-SYN-006: glued literals and quoted identifiers', () => {
   );
 });
 
+test('HANA-SYN-006: a word right after a number', () => {
+  const check = (glued: string, severity: 'warning' | 'error', spaced: string): void => {
+    const src = `SELECT ${glued} FROM DUMMY;`;
+    const d = syntaxDiags('hanasql', src);
+    assert.deepEqual(d.map((x) => [x.ruleId, x.severity]), [['HANA-SYN-006', severity]], src);
+    assert.equal(applyTextEdits(src, d[0].fixes[0].edits), `SELECT ${spaced} FROM DUMMY;`);
+  };
+  // The number ends by itself: digits after the point, or a signed exponent.
+  for (const num of ['1.5', '12.50', '.5', '1.5e2', '2.5E2', '1e+2', '1E-2', '1.5e-2', '1.e-2', '.5e+2']) {
+    for (const word of ['AS a', 'f', 'd', 'x', 'eur', '_a', '"A"']) check(num + word, 'warning', `${num} ${word}`);
+  }
+  for (const num of ['1', '42', '1e2', '1E2', '1.e2', '.5e2', '0x1F']) {
+    for (const word of ['AS x', 'x', 'rate', '_a']) {
+      if (num === '0x1F' && word === 'AS x') continue; // `0x1FA` is a number
+      check(num + word, 'error', `${num} ${word}`);
+    }
+    // a quoted name starts a new token after every number
+    check(`${num}"A"`, 'warning', `${num} "A"`);
+  }
+  for (const word of ['#a', '$a', 'é', "'a'"]) assert.equal(rule(syntaxDiags('hanasql', `SELECT 1.5${word} FROM DUMMY;`), 'HANA-SYN-006')[0]?.severity, 'error', word);
+
+  // also before a keyword of the statement
+  const severities = (src: string): string[] => syntaxDiags('hanasql', src).map((d) => `${d.ruleId} ${d.severity}`);
+  assert.deepEqual(severities('SELECT a FROM t WHERE a > 1.5ORDER BY a;'), ['HANA-SYN-006 warning']);
+  assert.deepEqual(severities('SELECT a FROM t WHERE a = 1.5and b = 2;'), ['HANA-SYN-006 warning']);
+  assert.deepEqual(severities('SELECT a FROM t WHERE a > 1ORDER BY a;'), ['HANA-SYN-006 error']);
+  assert.deepEqual(severities('SELECT a FROM t WHERE a = 1and b = 2;'), ['HANA-SYN-006 error']);
+  // `1.f` names a column, so the point has nothing in front of it
+  assert.ok(severities('SELECT 1.f FROM DUMMY;').some((s) => s.endsWith('error')));
+  assert.deepEqual(severities('SELECT 1.5 f, 1.5 AS a, 1.5/*c*/AS b, 1.5+2, (1.5) FROM DUMMY;'), []);
+});
+
 test('HANA-SYN-006: undelimited object names containing `::`', () => {
   const src = 'SELECT * FROM com.mycompany.apps::sample_table;';
   const d = rule(syntaxDiags('hanasql', src), 'HANA-SYN-006');

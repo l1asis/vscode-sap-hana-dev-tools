@@ -80,6 +80,9 @@ test('HANA-SYN-024: a number may end with its point', () => {
   reported('hanasql', 'SELECT t. + 1 FROM t;', "HANA-SYN-024 Stray '.' separator; missing name part after '.'.");
   assert.ok(check('hanasql', 'SELECT 1..2 FROM t;').length > 0);
   assert.equal(format('hanasql', 'select 1.+ x, 1.*2, 1.E3 from t;'), 'SELECT\n    1. + x,\n    1. * 2,\n    1.E3\nFROM t;\n');
+  // a point after a keyword and a space starts a number
+  valid('hanasql', 'SELECT .5, CASE WHEN a > .5 THEN .25 ELSE .75 END FROM t WHERE a BETWEEN .5 AND .7;');
+  assert.equal(format('hanasql', 'select .5 from t where a between .5 and .7;'), 'SELECT .5\nFROM t\nWHERE a BETWEEN .5 AND .7;\n');
 });
 
 test('HANA-SYN-041 / HANA-SYN-025: SEQUENTIAL EXECUTION at the start of a branch or loop body', () => {

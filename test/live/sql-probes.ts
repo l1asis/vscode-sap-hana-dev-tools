@@ -1,6 +1,6 @@
 /**
  * Statements that show what SAP HANA does where the guides say nothing, or two things. Each one holds the answer of
- * SAP HANA 2.0 SPS 08 `[XSC]` `[XSA]` `[HDI]`, which the rules of `docs/specs/diagnostics/type-rules.md` build on.
+ * SAP HANA 2.0 SPS 08 `[XSC]` `[XSA]` `[HDI]`, which the rules in the section named by `spec` build on.
  * How they run: `docs/specs/connectivity/live-access.md` §6.1.
  */
 
@@ -41,6 +41,24 @@ const TABLES: readonly (readonly [string, Answer])[] = [
 ];
 
 export const SQL_PROBES: readonly Probe[] = [
+  {
+    name: 'a word right after a number',
+    spec: 'sql-sqlscript.md §2',
+    statements: [
+      ['SELECT 1.5AS A, .5AS B, 1.5e2AS C, 1e+2AS D, 1.e-2AS E, .5e-2AS F FROM DUMMY', [{ A: '1.5', B: '0.5', C: '150', D: '100', E: '0.01', F: '0.005' }]],
+      // no suffix of the number, but the alias
+      ['SELECT 1.5f, .5d, 1.5e2x, 1e+2_a FROM DUMMY', [{ F: '1.5', D: '0.5', X: '150', _A: '100' }]],
+      ['SELECT 1 AS A FROM DUMMY WHERE 1.5=1.5and 0 < .5ORDER BY 1', [{ A: 1 }]],
+      ...['1AS A', '1f', '1abc', '1e2AS A', '1e2f', '0x1Fx', '1.AS A'].map((item) => [`SELECT ${item} FROM DUMMY`, 257] as const),
+      ['SELECT 1.f FROM DUMMY', 260],
+      ['SELECT 1.e2f FROM DUMMY', 260],
+      // a quoted name, a string, and a word that starts with another character
+      ['SELECT 1"A", 1.5"B", 1e2"C", 0x1F"D" FROM DUMMY', [{ A: 1, B: '1.5', C: '100', D: 31 }]],
+      ["SELECT 1.5'a' FROM DUMMY", 257],
+      ['SELECT 1.5#a FROM DUMMY', 257],
+      ['SELECT 1.5é FROM DUMMY', 257],
+    ],
+  },
   {
     name: 'a string longer than the declared length of a variable',
     spec: 'type-rules.md §10.2',

@@ -54,6 +54,17 @@ function replaceFix(title: string, start: number, end: number, newText: string):
   return { title, kind: 'quickfix', isPreferred: true, edits: [{ start, end, newText }] };
 }
 
+/**
+ * A number that ends by itself, so that a word may follow it directly: with digits after its point (`1.5`, `.5`,
+ * `1.5e2`) or with a signed exponent (`1e+2`, `1.e-2`). Not `1`, `1e2`, `1.e2`, `.5e2` or `0x1F` (sql-sqlscript.md §2).
+ */
+const SELF_ENDING_NUMBER = /^(?:[0-9]+\.[0-9]+(?:[eE][0-9]+)?|\.[0-9]+|(?:[0-9]+\.?[0-9]*|\.[0-9]+)[eE][+-][0-9]+)$/;
+
+/** SAP HANA reads the number `num` and the token `next` right after it as two tokens. */
+function endsBefore(num: Token, next: Token): boolean {
+  return next.type === 'qident' || (next.type === 'word' && /^[A-Za-z_]/.test(next.text) && SELF_ENDING_NUMBER.test(num.text));
+}
+
 /** Typographic quotes and backticks, with the ASCII delimiter a pair of them stands for. */
 const TYPOGRAPHIC_QUOTES: Readonly<Record<string, { readonly ascii: string }>> = {
   '‘': { ascii: "'" },
@@ -261,7 +272,7 @@ function checkPragmaRuns(
  * - `HANA-SYN-005`: `//` line comments (SQL only supports `--` and `/* ... *\/`) and characters outside the
  *   SQL lexical grammar (`&`, `|`, `\`, `~`, `^`, `!`, `` ` ``, typographic quotes, unknown `@` pragmas, ...).
  *   The SQL Reference defines only `=`, `>`, `<`, `>=`, `<=`, `!=`, `<>` comparisons, so `~=` / `^=` are invalid too.
- * - `HANA-SYN-006`: missing whitespace between adjacent tokens (`"T"alias`, `'s'AS`, `123abc`) and unquoted
+ * - `HANA-SYN-006`: missing whitespace between adjacent tokens (`"T"alias`, `'s'AS`, `1.5AS`, `123abc`) and unquoted
  *   object names containing `::` (`com.acme::tbl`).
  * - `HANA-SYN-024`: consecutive commas (`,,`), leading commas after `(`, trailing commas before `;`, and stray
  *   `.` separators (`,.`, `...`, `a..` outside `FOR i IN a..b` ranges).
@@ -394,7 +405,7 @@ export function checkSqlLexicalIntegrity(opts: SqlLexicalOptions): void {
         const leftKind = tok.type === 'qident' ? 'quoted identifier' : tok.type === 'string' ? 'string literal' : 'numeric literal';
         push(
           'HANA-SYN-006',
-          tok.type === 'number' ? 'error' : 'warning',
+          tok.type === 'number' && !endsBefore(tok, next) ? 'error' : 'warning',
           `Missing whitespace between ${leftKind} ${describe(tok)} and ${describe(next)}.`,
           tok.start,
           next.end,
