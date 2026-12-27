@@ -24,6 +24,19 @@ export interface FileContent extends FileState {
   readonly content: Buffer;
 }
 
+/** An active version of a file: the one now, or one before it. */
+export interface FileVersion {
+  readonly version: number;
+  /** Milliseconds since 1970, as the clock of the server had it. */
+  readonly activatedAt?: number;
+  readonly activatedBy?: string;
+  /** The version deleted the file, and has no content. */
+  readonly deleted: boolean;
+}
+
+/** Which version of a file is meant: what the user sees, which can be an inactive one, the active one, or one by its number. */
+export type VersionChoice = 'current' | 'active' | number;
+
 export interface PackageContent {
   /** The packages below, with their full names. */
   readonly packages: readonly string[];
@@ -89,6 +102,9 @@ const sapBackPack = (value: object): Record<string, string> => ({
   SapBackPack: JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`),
 });
 
+/** A list of a large package can take the server some time. */
+const LIST_TIMEOUT = 120_000;
+
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -107,6 +123,9 @@ function stateOf(meta: Record<string, unknown>): FileState {
     ...(textOf(ActivatedBy) ? { activatedBy: textOf(ActivatedBy) } : {}),
   };
 }
+
+/** The header that names a version to read. */
+const versionPack = (version: VersionChoice): object => (version === 'current' ? {} : version === 'active' ? { Active: true } : { Version: version });
 
 /** The bodies of a multipart response. */
 function partsOf({ headers, body }: HttpResponse): Buffer[] {
@@ -155,7 +174,7 @@ export class Repository {
 
   /** What a package holds, `depth` levels deep; -1 stands for all. */
   async list(name: string, depth = 1, signal?: AbortSignal): Promise<PackageContent> {
-    const response = await this.send({ method: 'GET', path: `${packagePath(name)}?depth=${depth}`, signal });
+    const response = await this.send({ method: 'GET', path: `${packagePath(name)}?depth=${depth}`, signal, ...(depth < 0 ? { timeout: LIST_TIMEOUT } : {}) });
     const packages: string[] = [];
     const files: (RepositoryFile & FileState)[] = [];
     const visit = (parent: string, children: unknown): void => {
@@ -176,18 +195,54 @@ export class Repository {
     return { packages, files };
   }
 
-  /** The current version of a file, which can be inactive, or the active one. */
-  async read(file: RepositoryFile, version: 'current' | 'active' = 'current', signal?: AbortSignal): Promise<FileContent> {
-    const response = await this.send({ method: 'GET', path: `${filePath(file)}?parts=meta,body`, headers: version === 'active' ? sapBackPack({ Active: true }) : {}, signal });
+  /** One version of a file with its content. */
+  async read(file: RepositoryFile, version: VersionChoice = 'current', signal?: AbortSignal): Promise<FileContent> {
+    const response = await this.send({ method: 'GET', path: `${filePath(file)}?parts=meta,body`, headers: sapBackPack(versionPack(version)), signal });
     const [meta, content] = partsOf(response);
     const json = meta && jsonOf(meta);
     if (!isRecord(json) || !content) throw unexpected(response);
     return { ...stateOf(json), content };
   }
 
+  /**
+   * Several files with one request, by {@link fileKey}. All of them have to exist, and the names have to fit into a header:
+   * the callers send some at a time. An inactive deletion has an empty content.
+   */
+  async readMany(files: readonly RepositoryFile[], version: 'current' | 'active' = 'current', signal?: AbortSignal): Promise<Map<string, FileContent>> {
+    const found = new Map<string, FileContent>();
+    // without a list, the request would mean the whole repository
+    if (files.length === 0) return found;
+    const pack = { MassTransfer: true, MassTransferData: files.map(massTransferEntry), ...versionPack(version) };
+    const response = await this.send({ method: 'GET', path: `${packagePath('')}?parts=meta,body`, headers: sapBackPack(pack), signal });
+    const [first, ...contents] = partsOf(response);
+    const metas = first && jsonOf(first);
+    if (!Array.isArray(metas) || metas.length !== contents.length) throw unexpected(response);
+    const keys = new Map(files.map((file) => [`/${pathOf(file)}`, fileKey(file)]));
+    metas.map(record).forEach((meta, i) => {
+      const key = keys.get(textOf(meta.RunLocation));
+      if (key !== undefined) found.set(key, { ...stateOf(meta), content: contents[i] });
+    });
+    if (found.size !== keys.size) throw unexpected(response);
+    return found;
+  }
+
+  /** What the user sees of a file, and its active versions, the newest first. */
+  async versions(file: RepositoryFile, signal?: AbortSignal): Promise<{ readonly current: FileState; readonly versions: readonly FileVersion[] }> {
+    const response = await this.send({ method: 'GET', path: `${filePath(file)}?parts=meta`, headers: sapBackPack({ Versions: true }), signal });
+    const json = jsonOf(response.body);
+    if (!isRecord(json)) throw unexpected(response);
+    const { Versions } = record(json.SapBackPack);
+    const versions = (Array.isArray(Versions) ? Versions.map(record) : []).flatMap(({ Version, ActivatedAt, ActivatedBy, IsDeletion }): FileVersion[] =>
+      typeof Version !== 'number'
+        ? []
+        : [{ version: Version, deleted: IsDeletion === true, ...(typeof ActivatedAt === 'number' ? { activatedAt: ActivatedAt } : {}), ...(textOf(ActivatedBy) ? { activatedBy: textOf(ActivatedBy) } : {}) }],
+    );
+    return { current: stateOf(json), versions: versions.sort((a, b) => b.version - a.version) };
+  }
+
   /** The state of the current version, which can be an inactive one or a deletion, or of the active version. */
   async state(file: RepositoryFile, version: 'current' | 'active' = 'current', signal?: AbortSignal): Promise<FileState> {
-    const response = await this.send({ method: 'GET', path: `${filePath(file)}?parts=meta`, headers: version === 'active' ? sapBackPack({ Active: true }) : {}, signal });
+    const response = await this.send({ method: 'GET', path: `${filePath(file)}?parts=meta`, headers: sapBackPack(versionPack(version)), signal });
     const json = jsonOf(response.body);
     if (!isRecord(json)) throw unexpected(response);
     return stateOf(json);

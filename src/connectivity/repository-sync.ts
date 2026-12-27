@@ -1,5 +1,5 @@
 /** Checks, saves, activates and deletes local files in the XS Classic repository (`docs/specs/connectivity/xsc-repository.md` §8). */
-import { temporaryWorkspace, type ActivationResult, type ChangeChoice, type FileState, type Finding, type Repository } from './repository';
+import { temporaryWorkspace, type ActivationResult, type ChangeChoice, type FileContent, type FileState, type Finding, type Repository } from './repository';
 import { fileKey, type RepositoryFile } from './repository-names';
 import { RestError } from './rest-error';
 import { hashOf, type VersionStore } from './version-store';
@@ -23,8 +23,10 @@ export interface ComparedFile extends LocalFile {
   readonly active?: FileState;
   /** The inactive version of the user in the default workspace. A stale one cannot be activated any more. */
   readonly own: 'none' | 'live' | 'stale';
-  /** The version of the record is not the one of the repository any more. Otherwise a conflict means that there is no record. */
+  /** The record has the file. Without one, a conflict means that nobody knows which version the local file came from. */
   readonly recorded: boolean;
+  /** The local file is not the version of its record any more. */
+  readonly edited: boolean;
 }
 
 export interface OperationOptions {
@@ -36,7 +38,7 @@ export interface OperationOptions {
 const PARALLEL = 6;
 
 /** Runs `run` for all items, some at a time. After a failure no other one starts, and those under way end first. */
-async function forAll<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+export async function forAll<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   let next = 0;
   let failed = false;
@@ -58,13 +60,51 @@ async function forAll<T, R>(items: readonly T[], run: (item: T) => Promise<R>): 
 }
 
 /** What `promise` gives, or `undefined` when the repository does not have it. */
-async function orMissing<T>(promise: Promise<T>): Promise<T | undefined> {
+export async function orMissing<T>(promise: Promise<T>): Promise<T | undefined> {
   try {
     return await promise;
   } catch (error) {
     if (error instanceof RestError && error.reason === 'not-found') return undefined;
     throw error;
   }
+}
+
+/** The most files of one request, and the most characters of their names: they travel in a header (§3.2). */
+const BATCH = { files: 50, names: 6000 };
+
+/** Files in groups that fit into one request each. */
+export function batchesOf<T extends RepositoryFile>(files: readonly T[]): T[][] {
+  const batches: T[][] = [];
+  let room = 0;
+  for (const file of files) {
+    // a character outside of ASCII takes six, and a percent sign three
+    const length = fileKey(file).replace(/[^\x20-\x7e]/g, '\\u0000').replace(/%/g, '%25').length;
+    let last = batches.at(-1);
+    if (!last || last.length === BATCH.files || room < length) {
+      batches.push((last = []));
+      room = BATCH.names;
+    }
+    last.push(file);
+    room -= length;
+  }
+  return batches;
+}
+
+/** Reads files and gives each group to `use` as soon as it is there. Files that are gone are left out. */
+export async function readFiles<T extends RepositoryFile>(
+  repository: Repository,
+  files: readonly T[],
+  version: 'current' | 'active',
+  use: (contents: readonly { readonly file: T; readonly read: FileContent }[]) => Promise<void> | void,
+  signal?: AbortSignal,
+): Promise<void> {
+  await forAll(batchesOf(files), async (batch) => {
+    signal?.throwIfAborted();
+    // one missing file refuses the whole request
+    const found = batch.length > 1 ? await orMissing(repository.readMany(batch, version, signal)) : undefined;
+    const contents = found ? batch.map((file) => found.get(fileKey(file))) : await forAll(batch, (file) => orMissing(repository.read(file, version, signal)));
+    await use(batch.flatMap((file, i) => (contents[i] ? [{ file, read: contents[i] }] : [])));
+  });
 }
 
 /** The versions that the user sees in the packages, by {@link fileKey}. A missing package has none. */
@@ -76,10 +116,13 @@ async function statesOf(repository: Repository, files: readonly RepositoryFile[]
 /** An inactive version keeps the number after the active version that it was written on. */
 const isStale = (own: FileState, active: FileState | undefined): boolean => active?.version !== undefined && own.version !== undefined && own.version <= active.version;
 
-/** Compares local files with the repository, and brings the record up to date where the contents are equal. */
-export async function compareFiles<T extends LocalFile>(repository: Repository, files: readonly T[], store: VersionStore, signal?: AbortSignal): Promise<(T & ComparedFile)[]> {
-  const states = await statesOf(repository, files.map(({ file }) => file), signal);
-  return forAll(files, async (local): Promise<T & ComparedFile> => {
+/**
+ * Compares local files with the repository, and brings the record up to date where the contents are equal. `known`: the
+ * versions that the user sees, by {@link fileKey}, when they are read already.
+ */
+export async function compareFiles<T extends LocalFile>(repository: Repository, files: readonly T[], store: VersionStore, signal?: AbortSignal, known?: ReadonlyMap<string, FileState>): Promise<(T & ComparedFile)[]> {
+  const states = known ?? (await statesOf(repository, files.map(({ file }) => file), signal));
+  const compared = await forAll(files, async (local): Promise<T & ComparedFile> => {
     const { file, key, content } = local;
     const hash = hashOf(content);
     const current = states.get(fileKey(file));
@@ -88,13 +131,28 @@ export async function compareFiles<T extends LocalFile>(repository: Repository, 
     const base = own === 'live' ? current : active;
     const entry = store.get(key);
     const record = entry?.file === fileKey(file) ? entry : undefined;
-    const compared = { ...local, hash, base, active, own, recorded: record !== undefined } as const;
-    if (!base) return { ...compared, difference: record ? 'conflict' : 'new' };
-    if (record && base.etag !== undefined && record.etag === base.etag) return { ...compared, difference: record.hash === hash ? 'same' : 'changed' };
-    if (base.deleted || hashOf((await repository.read(file, own === 'live' ? 'current' : 'active', signal)).content) !== hash) return { ...compared, difference: 'conflict' };
-    if (base.etag !== undefined) store.set(key, { file: fileKey(file), etag: base.etag, hash });
-    return { ...compared, difference: 'same' };
+    const edited = record !== undefined && record.hash !== hash;
+    const isKnown = record !== undefined && base?.etag !== undefined && record.etag === base.etag;
+    const difference: Difference = isKnown ? (edited ? 'changed' : 'same') : base || record ? 'conflict' : 'new';
+    return { ...local, hash, base, active, own, recorded: record !== undefined, edited, difference };
   });
+  // the record does not answer for these: the contents have to
+  const equal = new Set<string>();
+  for (const version of ['current', 'active'] as const) {
+    const open = compared.filter(({ difference, base, own }) => difference === 'conflict' && base && !base.deleted && (own === 'live' ? 'current' : 'active') === version);
+    // two folders of the workspace can have the same file
+    const wanted = new Map(open.map(({ file }) => [fileKey(file), file]));
+    await readFiles(repository, [...wanted.values()], version, (contents) => {
+      const hashes = new Map(contents.map(({ file, read }) => [fileKey(file), { etag: read.etag, hash: hashOf(read.content) }]));
+      for (const { file, key, hash } of open) {
+        const read = hashes.get(fileKey(file));
+        if (read?.hash !== hash) continue;
+        equal.add(key);
+        if (read.etag !== undefined) store.set(key, { file: fileKey(file), etag: read.etag, hash });
+      }
+    }, signal);
+  }
+  return compared.map((entry) => (equal.has(entry.key) ? { ...entry, difference: 'same' as const } : entry));
 }
 
 /** Whether an activation would change something. */

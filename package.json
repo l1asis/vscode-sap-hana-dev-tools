@@ -2399,7 +2399,8 @@
       {
         "command": "hanasql.activateInRepository",
         "title": "Activate",
-        "category": "SAP HANA Repository"
+        "category": "SAP HANA Repository",
+        "icon": "$(cloud-upload)"
       },
       {
         "command": "hanasql.checkInRepository",
@@ -2425,6 +2426,59 @@
         "command": "hanasql.deleteFromRepository",
         "title": "Delete…",
         "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.compareWithRepository",
+        "title": "Compare with Repository",
+        "category": "SAP HANA Repository",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "hanasql.downloadPackage",
+        "title": "Download Package…",
+        "category": "SAP HANA Repository",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "hanasql.updateFromRepository",
+        "title": "Update from Repository…",
+        "category": "SAP HANA Repository",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "hanasql.downloadRepositoryFiles",
+        "title": "Download",
+        "category": "SAP HANA Repository",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "hanasql.openRepositoryFile",
+        "title": "Open",
+        "category": "SAP HANA Repository"
+      },
+      {
+        "command": "hanasql.refreshRepository",
+        "title": "Refresh",
+        "category": "SAP HANA Repository",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "hanasql.updateComparison",
+        "title": "Update from Repository…",
+        "category": "SAP HANA Repository",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "hanasql.refreshComparison",
+        "title": "Refresh",
+        "category": "SAP HANA Repository",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "hanasql.closeComparison",
+        "title": "Close",
+        "category": "SAP HANA Repository",
+        "icon": "$(close)"
       }
     ],
     "submenus": [
@@ -2448,17 +2502,31 @@
           "group": "1_change@3"
         },
         {
+          "command": "hanasql.compareWithRepository",
+          "group": "2_get@1"
+        },
+        {
+          "command": "hanasql.updateFromRepository",
+          "when": "explorerResourceIsFolder",
+          "group": "2_get@2"
+        },
+        {
+          "command": "hanasql.downloadPackage",
+          "when": "explorerResourceIsFolder",
+          "group": "2_get@3"
+        },
+        {
           "command": "hanasql.regenerateInRepository",
-          "group": "2_more@1"
+          "group": "3_more@1"
         },
         {
           "command": "hanasql.activateInactiveFiles",
-          "group": "2_more@2"
+          "group": "3_more@2"
         },
         {
           "command": "hanasql.deleteFromRepository",
           "when": "!explorerResourceIsFolder",
-          "group": "3_delete@1"
+          "group": "4_delete@1"
         }
       ],
       "commandPalette": [
@@ -2516,6 +2584,42 @@
         },
         {
           "command": "hanasql.newArtifactHere",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.compareWithRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.downloadPackage",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.updateFromRepository",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.openRepositoryFile",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.refreshRepository",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.updateComparison",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.refreshComparison",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.closeComparison",
           "when": "false"
         }
       ],
@@ -2601,6 +2705,21 @@
           "command": "hanasql.addConnection",
           "when": "view == hanasql.connections",
           "group": "navigation@1"
+        },
+        {
+          "command": "hanasql.updateComparison",
+          "when": "view == hanasql.repositoryComparison",
+          "group": "navigation@1"
+        },
+        {
+          "command": "hanasql.refreshComparison",
+          "when": "view == hanasql.repositoryComparison",
+          "group": "navigation@2"
+        },
+        {
+          "command": "hanasql.closeComparison",
+          "when": "view == hanasql.repositoryComparison",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -2638,6 +2757,96 @@
           "command": "hanasql.removeConnection",
           "when": "view == hanasql.connections && viewItem == connection",
           "group": "3_change@2"
+        },
+        {
+          "command": "hanasql.downloadPackage",
+          "when": "view == hanasql.connections && viewItem == repositoryPackage",
+          "group": "inline@1"
+        },
+        {
+          "command": "hanasql.refreshRepository",
+          "when": "view == hanasql.connections && viewItem =~ /^repositoryPackages?$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "hanasql.compareWithRepository",
+          "when": "view == hanasql.connections && viewItem == repositoryPackage",
+          "group": "1_get@1"
+        },
+        {
+          "command": "hanasql.updateFromRepository",
+          "when": "view == hanasql.connections && viewItem == repositoryPackage",
+          "group": "1_get@2"
+        },
+        {
+          "command": "hanasql.downloadPackage",
+          "when": "view == hanasql.connections && viewItem == repositoryPackage",
+          "group": "1_get@3"
+        },
+        {
+          "command": "hanasql.refreshRepository",
+          "when": "view == hanasql.connections && viewItem =~ /^repositoryPackages?$/",
+          "group": "2_view@1"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "view == hanasql.connections && viewItem == repositoryFile",
+          "group": "inline@1"
+        },
+        {
+          "command": "hanasql.openRepositoryFile",
+          "when": "view == hanasql.connections && viewItem == repositoryFile",
+          "group": "1_get@1"
+        },
+        {
+          "command": "hanasql.compareWithRepository",
+          "when": "view == hanasql.connections && viewItem == repositoryFile",
+          "group": "1_get@2"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "view == hanasql.connections && viewItem == repositoryFile",
+          "group": "1_get@3"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-\\w+|remote)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "hanasql.activateInRepository",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-(both|local)|local|inactive)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "hanasql.openRepositoryFile",
+          "when": "view == hanasql.repositoryComparison && viewItem != status",
+          "group": "1_view@1"
+        },
+        {
+          "command": "hanasql.compareWithRepository",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-\\w+|inactive)$/",
+          "group": "1_view@2"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-\\w+|remote)$/",
+          "group": "2_get@1"
+        },
+        {
+          "command": "hanasql.checkInRepository",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-(both|local)|local|inactive)$/",
+          "group": "3_change@1"
+        },
+        {
+          "command": "hanasql.activateInRepository",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-(both|local)|local|inactive)$/",
+          "group": "3_change@2"
+        },
+        {
+          "command": "hanasql.saveToRepository",
+          "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-(both|local)|local)$/",
+          "group": "3_change@3"
         }
       ]
     },
@@ -2655,6 +2864,11 @@
         {
           "id": "hanasql.connections",
           "name": "Connections"
+        },
+        {
+          "id": "hanasql.repositoryComparison",
+          "name": "Compare with Repository",
+          "when": "hanasql.repositoryComparison"
         }
       ]
     },
@@ -2662,7 +2876,7 @@
       {
         "view": "hanasql.connections",
         "when": "!(config.hanasql.connections =~ /name/)",
-        "contents": "With a connection to a SAP HANA database, you can check and activate files in the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)"
+        "contents": "With a connection to a SAP HANA database, you can download, check and activate files of the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)"
       }
     ],
     "configurationDefaults": {

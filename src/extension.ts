@@ -24,6 +24,12 @@ import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-
 import { ConnectionView } from './connectivity/vscode-connection-view';
 import { Connections } from './connectivity/vscode-connections';
 import { RepositoryCommands } from './connectivity/vscode-repository';
+import { RepositoryAccess } from './connectivity/vscode-repository-access';
+import { sessionComparison } from './connectivity/vscode-repository-comparison';
+import { RepositoryDocuments } from './connectivity/vscode-repository-documents';
+import { PackageFinder } from './connectivity/vscode-repository-files';
+import { PackageCommands } from './connectivity/vscode-repository-packages';
+import { RepositoryTree } from './connectivity/vscode-repository-tree';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -256,6 +262,10 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(registerNewFolderWatch(log));
   const connections = new Connections(context, languageIds, log);
   const connectionView = new ConnectionView(connections);
+  const repository = new RepositoryAccess(context.storageUri, connections, log);
+  const repositoryDocuments = new RepositoryDocuments();
+  const repositoryTree = new RepositoryTree(repository);
+  const packageFinder = new PackageFinder(sessionSchemaIndex);
   context.subscriptions.push(
     output,
     xsjsVirtual,
@@ -282,7 +292,13 @@ export function activate(context: vscode.ExtensionContext): void {
     connections,
     connectionView,
     connectionView.register(),
-    new RepositoryCommands(context.storageUri, connections, languageIds, sessionSchemaIndex, log),
+    connectionView.add(repositoryTree),
+    repository,
+    repositoryDocuments,
+    repositoryTree,
+    sessionComparison().register(),
+    new RepositoryCommands(repository, packageFinder, repositoryDocuments, sessionComparison(), languageIds),
+    new PackageCommands(repository, packageFinder, repositoryDocuments, repositoryTree, sessionComparison(), log),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')
     ),
