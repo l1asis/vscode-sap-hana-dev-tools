@@ -1,0 +1,320 @@
+/** The connections without VS Code (`docs/specs/connectivity/connections.md`): settings, secrets, failures and the choice per file. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { activeConnection, statusOf } from '../src/connectivity/connection-choice';
+import { ConnectionError, failureOf, LoginTimeoutError, toConnectionError, type ConnectionFailure } from '../src/connectivity/connection-error';
+import {
+  addressOf,
+  credentialKey,
+  parseConnection,
+  parseHost,
+  parsePort,
+  portOf,
+  readConnections,
+  toSetting,
+  updatedSetting,
+  usedKeys,
+  type Connection,
+} from '../src/connectivity/connection-settings';
+import { CredentialStore, SECRET_KEY, type Secrets } from '../src/connectivity/credential-store';
+import { connectHdb, type HdbOptions } from '../src/connectivity/hdb-driver';
+import { openConnection } from '../src/connectivity/open-connection';
+import { SqlError } from '../src/connectivity/sql';
+import { standInSql } from './helpers/live-stand-ins';
+import { REPO_ROOT } from './helpers/conformance';
+
+const DEV = { name: 'DEV', host: 'dev.test', port: 30015, user: 'TESTER', role: 'development' };
+const FULL = {
+  name: 'QAS', host: 'qas.test', instanceNumber: '07', database: 'T1', user: 'TESTER', schema: 'S', role: 'test',
+  tls: { validateCertificate: false, caFile: '/ca.pem', certificateHost: 'real.test' },
+  proxy: { type: 'socks5', host: 'proxy.test', port: 1080, user: 'P' },
+};
+const connection = (raw: unknown): Connection => {
+  const parsed = parseConnection(raw);
+  assert.ok(!('problem' in parsed), JSON.stringify(parsed));
+  return parsed;
+};
+
+// ---- settings (§1)
+
+test('connections: an entry becomes a connection, with TLS on and the certificate checked by default', () => {
+  assert.deepEqual(connection(DEV).tls, { enabled: true, validateCertificate: true });
+  assert.equal(connection({ ...DEV, name: ' DEV ', database: '' }).name, 'DEV');
+  assert.equal(connection({ ...DEV, database: '' }).database, undefined);
+  for (const raw of [DEV, FULL]) assert.deepEqual(toSetting(connection(raw)), raw);
+});
+
+test('connections: an entry that breaks a rule gives the reason', () => {
+  const cases: [unknown, RegExp][] = [
+    ['DEV', /not an object/],
+    [{ ...DEV, name: ' ' }, /"name" is missing/],
+    [{ ...DEV, host: 5 }, /"host" must be a text/],
+    [{ ...DEV, user: undefined }, /"user" is missing/],
+    [{ ...DEV, role: undefined }, /"role" must be one of/],
+    [{ ...DEV, role: 'prod' }, /"role" must be one of/],
+    [{ ...DEV, port: undefined }, /"port" or "instanceNumber" is missing/],
+    [{ ...DEV, instanceNumber: '00' }, /both/],
+    [{ ...DEV, port: '30015' }, /"port" must be a number/],
+    [{ ...DEV, port: 65536 }, /"port" must be a number/],
+    [{ ...DEV, port: undefined, instanceNumber: 0 }, /two digits in quotes/],
+    [{ ...DEV, tls: false }, /"tls" must be an object/],
+    [{ ...DEV, tls: { validateCertificate: 'no' } }, /"tls\.validateCertificate" must be true or false/],
+    [{ ...DEV, port: 443, tls: { enabled: false } }, /443 always uses TLS/],
+    [{ ...DEV, proxy: { type: 'ftp' } }, /"proxy\.type"/],
+    [{ ...DEV, proxy: { type: 'http', host: 'p.test' } }, /"proxy\.port"/],
+  ];
+  for (const [raw, problem] of cases) {
+    const parsed = parseConnection(raw);
+    assert.match('problem' in parsed ? parsed.problem : 'no problem', problem, JSON.stringify(raw));
+  }
+});
+
+test('connections: the workspace hides the user connection of the same name, and counts only when it is trusted', () => {
+  const lists = { user: [DEV, FULL, DEV, {}], workspace: [{ ...DEV, host: 'other.test' }] };
+  const shown = (trusted: boolean): string[] => readConnections(lists, trusted).map((e) => `${e.place} ${e.index} ${e.label} ${e.connection?.host ?? e.problem}`);
+  const invalid = ['user 2 DEV another entry has the same name', 'user 3 Entry 4 "name" is missing'];
+  assert.deepEqual(shown(true), ['workspace 0 DEV other.test', 'user 1 QAS qas.test', ...invalid]);
+  assert.deepEqual(shown(false), ['user 0 DEV dev.test', 'user 1 QAS qas.test', ...invalid]);
+  assert.deepEqual(readConnections({ user: undefined, workspace: 'x' }, true), []);
+});
+
+test('connections: a changed entry keeps the keys that the extension does not know', () => {
+  const before = { ...FULL, note: 'mine' };
+  assert.deepEqual(updatedSetting(before, connection(DEV)), { ...DEV, note: 'mine' });
+});
+
+test('connections: the port follows from the instance number and the database', () => {
+  assert.equal(portOf({ instanceNumber: '07' }), 30715);
+  assert.equal(portOf({ instanceNumber: '07', database: 'T1' }), 30713);
+  assert.equal(portOf({ port: 30041, database: 'T1' }), 30041);
+  assert.equal(addressOf(connection(FULL)), 'qas.test:30713 / T1');
+  assert.equal(addressOf(connection({ ...DEV, host: '::1' })), '[::1]:30015');
+});
+
+test('connections: typed hosts and ports', () => {
+  assert.deepEqual(parseHost(' db.test '), { host: 'db.test' });
+  assert.deepEqual(parseHost('db.test:443'), { host: 'db.test', port: 443 });
+  assert.deepEqual(parseHost('[::1]:30015'), { host: '::1', port: 30015 });
+  assert.deepEqual(parseHost('fe80::1'), { host: 'fe80::1' });
+  for (const typed of ['', 'https://db.test', 'a b', 'db.test:', 'db.test:0', 'db.test:70000', 'db.test/x']) assert.equal(parseHost(typed), undefined, typed);
+  assert.deepEqual(parsePort('00'), { instanceNumber: '00' });
+  assert.deepEqual(parsePort('443'), { port: 443 });
+  for (const typed of ['', '7', '70000', '3x15', '-443']) assert.equal(parsePort(typed), undefined, typed);
+});
+
+test('connections: the schema in package.json has the keys that are read, and marks a password', () => {
+  const { contributes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  const { items } = contributes.configuration.flatMap((g: { properties: object }) => Object.entries(g.properties)).find(([name]: [string]) => name === 'hanasql.connections')[1];
+  assert.deepEqual(Object.keys(items.properties).sort(), [...Object.keys(FULL), 'port'].sort());
+  assert.deepEqual(Object.keys(items.properties.tls.properties).sort(), ['caFile', 'certificateHost', 'enabled', 'validateCertificate']);
+  assert.deepEqual(Object.keys(items.properties.proxy.properties).sort(), Object.keys(FULL.proxy).sort());
+  for (const schema of [items, items.properties.tls, items.properties.proxy]) assert.equal(schema.additionalProperties, false);
+});
+
+// ---- secrets (§2)
+
+const memory = (): Secrets & { value?: string } => ({
+  value: undefined,
+  async get() {
+    return this.value;
+  },
+  async store(key, value) {
+    assert.equal(key, SECRET_KEY);
+    this.value = value;
+  },
+  async delete() {
+    this.value = undefined;
+  },
+});
+
+test('secrets: another host, user, proxy or TLS option gets no password, another name does', () => {
+  const key = credentialKey(connection(DEV));
+  assert.equal(credentialKey(connection({ ...DEV, name: 'X', role: 'productive', schema: 'S', host: 'DEV.test' })), key);
+  const others = [
+    { host: 'evil.test' }, { port: 30041 }, { user: 'tester' }, { database: 'T1' }, { tls: { enabled: false } }, { tls: { validateCertificate: false } },
+    { tls: { caFile: '/x' } }, { tls: { certificateHost: 'evil.test' } }, { proxy: { type: 'http', host: 'evil.test', port: 80 } },
+  ];
+  for (const other of others) assert.notEqual(credentialKey(connection({ ...DEV, ...other })), key, JSON.stringify(other));
+});
+
+test('secrets: they are set, forgotten and deleted one by one', async () => {
+  const secrets = memory();
+  const store = new CredentialStore(secrets);
+  await Promise.all([store.set('a', 'user', { password: '1' }), store.set('a', 'user', { proxyPassword: '2' }), store.set('b', 'user', { password: '3' })]);
+  assert.deepEqual(await store.get('a'), { password: '1', proxyPassword: '2' });
+  await store.forget('a', 'password');
+  assert.deepEqual(await store.get('a'), { password: undefined, proxyPassword: '2' });
+  await store.forget('a', 'proxyPassword');
+  await store.delete('b');
+  assert.equal(secrets.value, undefined, 'nothing is left');
+  secrets.value = '{broken';
+  assert.deepEqual(await new CredentialStore(secrets).get('a'), { password: undefined, proxyPassword: undefined });
+});
+
+test('secrets: the cleanup deletes only what no connection of its settings uses', async () => {
+  const store = new CredentialStore(memory());
+  for (const [key, scope] of [['kept', 'user'], ['gone', 'user'], ['elsewhere', 'workspace B']]) await store.set(key, scope, { password: key });
+  await store.prune(['user', 'workspace A'], new Set(['kept']));
+  assert.deepEqual(await Promise.all(['kept', 'gone', 'elsewhere'].map(async (key) => (await store.get(key)).password)), ['kept', undefined, 'elsewhere']);
+});
+
+test('secrets: right after a change it does not trust an old value of the storage', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  let old: string | undefined;
+  const store = new CredentialStore({ get: async () => old, store: async () => undefined, delete: async () => undefined });
+  await store.set('a', 'user', { password: '1' });
+  assert.equal((await store.get('a')).password, '1');
+  old = JSON.stringify({ a: { password: '1', scope: 'user' } });
+  await store.delete('a');
+  assert.equal((await store.get('a')).password, undefined);
+  // later the storage decides, because another window can have changed it
+  t.mock.timers.tick(5_000);
+  assert.equal((await store.get('a')).password, '1');
+});
+
+test('secrets: a user connection that the workspace hides still uses its password', () => {
+  const other = { ...DEV, host: 'other.test' };
+  assert.deepEqual(usedKeys({ user: [DEV, {}], workspace: [other] }), new Set([DEV, other].map((raw) => credentialKey(connection(raw)))));
+});
+
+// ---- opening and failures (§3)
+
+const opening = (host: string, reason: string): Error => Object.assign(new Error(`Could not connect to any host: [ ${host}:30015 - ${reason} ]`), { code: 'EHDBOPENCONN' });
+
+test('failures: codes of the database and the driver, and the texts of both TLS libraries', () => {
+  const cases: [unknown, ConnectionFailure][] = [
+    ...([[10, 'credentials'], [362, 'schema'], [414, 'password-change'], [415, 'deactivated'], [416, 'locked'], [488, 'database'], [663, 'client-refused'], [4321, 'tls-required'], [258, 'other']] as const)
+      .map(([code, kind]): [unknown, ConnectionFailure] => [new SqlError(code, 'x'), kind]),
+    [new LoginTimeoutError(30), 'timeout'],
+    [Object.assign(new Error('x'), { code: 'EHDBCLOSE' }), 'no-answer'],
+    ...([
+      ['self-signed certificate in certificate chain', 'certificate-untrusted'],
+      ['self signed certificate', 'certificate-untrusted'],
+      ['unable to verify the first certificate; if the root CA is installed locally, try other options', 'certificate-untrusted'],
+      ['unable to get local issuer certificate', 'certificate-untrusted'],
+      ['certificate has expired', 'certificate-expired'],
+      ["Hostname/IP does not match certificate's altnames: Host: a.test. is not in the cert's altnames: DNS:b.test", 'certificate-host'],
+      ['write EPROTO 1:error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER', 'tls-unsupported'],
+      ['getaddrinfo ENOTFOUND db.test', 'unknown-host'],
+      ['connect ETIMEDOUT 192.0.2.1:30015', 'unreachable'],
+      ['', 'unreachable'],
+      ['No initialization reply received within 5 sec', 'no-answer'],
+      ['ERR_NETWORK_PROXY_AUTH_USERPASS_REJECT', 'proxy-login'],
+      ['ERR_NETWORK_PROXY_CONNECT_CONN_REFUSED', 'proxy'],
+      ['something new', 'other'],
+    ] as const).map(([reason, kind]): [unknown, ConnectionFailure] => [opening('db.test', reason), kind]),
+    // the name of a host decides nothing
+    [opening('ENOTFOUND-certificate-has-expired.test', 'connect ECONNREFUSED 192.0.2.1:30015'), 'unreachable'],
+  ];
+  for (const [error, kind] of cases) assert.equal(failureOf(error), kind, String(error));
+});
+
+test('failures: every message names the connection and says what to do', () => {
+  const kinds = [10, 362, 414, 415, 416, 488, 663, 4321].map((code) => new SqlError(code, 'x'));
+  const messages = [...kinds, opening('h', ''), opening('h', 'getaddrinfo ENOTFOUND h'), opening('h', 'certificate has expired'), opening('h', 'EPROTO')].map((e) => toConnectionError(e, connection(DEV)));
+  for (const { message } of messages) assert.match(message, /^DEV: .+\. .+\.$/);
+  assert.equal(new Set(messages.map((m) => m.message)).size, messages.length);
+  assert.match(toConnectionError(opening('h', 'connect ECONNREFUSED'), connection(FULL)).message, /the proxy proxy\.test:1080/);
+  assert.equal(toConnectionError(new Error('made up'), connection(DEV)).message, 'DEV: made up');
+});
+
+test('opening: the options of a connection reach the driver', async () => {
+  const seen: HdbOptions[] = [];
+  const connect = async (options: HdbOptions) => (seen.push(options), standInSql([]));
+  const caFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hanasql-ca-')), 'ca.pem');
+  try {
+    fs.writeFileSync(caFile, '-----BEGIN CERTIFICATE-----\n');
+    await openConnection(connection({ ...FULL, tls: { ...FULL.tls, caFile } }), { password: 'a', proxyPassword: 'b' }, {}, connect);
+    await openConnection(connection({ ...DEV, tls: { enabled: false, caFile: '/not/read.pem' } }), { password: 'a' }, {}, connect);
+  } finally {
+    fs.rmSync(path.dirname(caFile), { recursive: true });
+  }
+  assert.deepEqual(seen, [
+    {
+      host: 'qas.test', port: 30713, database: 'T1', user: 'TESTER', password: 'a', schema: 'S',
+      tls: { ca: '-----BEGIN CERTIFICATE-----\n', certificateHost: 'real.test', validateCertificate: false },
+      proxy: { ...FULL.proxy, password: 'b' },
+    },
+    { host: 'dev.test', port: 30015, database: undefined, user: 'TESTER', password: 'a', schema: undefined, tls: false, proxy: undefined },
+  ]);
+});
+
+test('opening: a file without a certificate is an error of the settings, and nothing connects', async () => {
+  const connect = () => assert.fail('connected');
+  for (const [caFile, reason] of [['ca.pem', /absolute path/], [path.join(os.tmpdir(), 'hanasql-no-such-file.pem'), /cannot be read/], [path.join(REPO_ROOT, 'package.json'), /no certificate/]] as const) {
+    await assert.rejects(openConnection(connection({ ...DEV, tls: { caFile } }), {}, {}, connect), (e) => e instanceof ConnectionError && e.kind === 'settings' && reason.test(e.message));
+  }
+});
+
+/** Runs `run` while the driver gives a client that answers each statement with `reply`. */
+async function withClient(reply: (sql: string) => unknown, run: (log: string[]) => Promise<void>): Promise<void> {
+  const hdb = require('hdb') as { createClient: unknown };
+  const before = hdb.createClient;
+  const log: string[] = [];
+  const done = (callback: (error: null) => void): void => callback(null);
+  hdb.createClient = (options: Record<string, unknown>) => {
+    log.push(`trace ${options.dynatrace} ${options.openTelemetry}`);
+    return {
+      on: () => undefined,
+      connect: done,
+      setClientInfo: (key: string) => log.push(key),
+      exec: (sql: string, callback: (error: unknown, rows?: unknown) => void) => {
+        log.push(sql);
+        const answer = reply(sql);
+        if (answer instanceof Error) callback(answer);
+        else callback(null, answer);
+      },
+      disconnect: done,
+      end: () => log.push('end'),
+    };
+  };
+  try {
+    await run(log);
+  } finally {
+    hdb.createClient = before;
+  }
+}
+
+test('opening: the first statement sets the schema, without tracing', async () => {
+  const options: HdbOptions = { host: 'h', port: 1, user: 'U', password: 'p', tls: false };
+  await withClient(() => [], async (log) => {
+    await connectHdb({ ...options, schema: 'A"B' });
+    await connectHdb(options);
+    assert.deepEqual(log, ['trace false false', 'APPLICATION', 'SET SCHEMA "A""B"', 'trace false false', 'APPLICATION', 'SELECT * FROM SYS.DUMMY']);
+  });
+});
+
+test('opening: a password that has to be changed is found by the first statement, which ends the session', async () => {
+  await withClient(() => Object.assign(new Error('x'), { code: 414 }), async (log) => {
+    await assert.rejects(openConnection(connection(DEV), { password: 'p' }), (e) => e instanceof ConnectionError && e.kind === 'password-change');
+    assert.equal(log.at(-1), 'end');
+  });
+});
+
+// ---- the connection of an editor (§5)
+
+test('choice: the file wins over the default, and a choice that is gone does not fall back to it', () => {
+  const entries = readConnections({ user: [DEV, FULL], workspace: [] }, true);
+  const active = (chosen?: string, byDefault?: string): string | undefined => {
+    const found = activeConnection(entries, chosen, byDefault);
+    return found && `${found.connection.name} ${found.from}`;
+  };
+  assert.equal(active('DEV', 'QAS'), 'DEV file');
+  assert.equal(active(undefined, 'QAS'), 'QAS default');
+  assert.equal(active('GONE', 'QAS'), undefined);
+  assert.equal(active(), undefined);
+});
+
+test('status: a productive connection and weak TLS are marked', () => {
+  const status = (raw: object) => statusOf({ connection: connection(raw), from: 'file' });
+  assert.deepEqual([statusOf(undefined).text, statusOf(undefined).productive], ['$(database) Select Connection', false]);
+  assert.deepEqual([status(DEV).text, status(DEV).productive], ['$(database) DEV', false]);
+  const productive = status({ ...FULL, role: 'productive', name: 'P$(x)' });
+  assert.equal(productive.productive, true);
+  assert.equal(productive.text, '$(database) P$\u200b(x) (productive) $(unlock)');
+  assert.match(productive.tooltip, /Warning: the certificate is not checked/);
+  assert.match(status({ ...DEV, tls: { enabled: false } }).tooltip, /Warning: not encrypted/);
+});
