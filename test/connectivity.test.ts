@@ -1,0 +1,278 @@
+/** The access to a SAP HANA system, with stand-ins (`docs/specs/connectivity/live-access.md`). No test needs a system. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
+import { readDatabaseInfo } from '../src/connectivity/database-info';
+import { HdiError, readContainerStatus } from '../src/connectivity/hdi-container';
+import { createHttpClient } from '../src/connectivity/node-http';
+import { readRestApiInfo, RestInfoError, REST_INFO_PATH, type RestInfoFailure } from '../src/connectivity/rest-info';
+import { SqlError } from '../src/connectivity/sql';
+import { REPO_ROOT } from './helpers/conformance';
+import { standInHttp, standInSql, type HttpReply } from './helpers/live-stand-ins';
+import { connectHdb, openSession, type HdbClient } from './live/hdb-connection';
+import { readLiveSettings } from './live/settings';
+
+// ---- database (§2)
+
+test('database info: reads the row of M_DATABASE', async () => {
+  const sql = standInSql([{ match: /FROM SYS\.M_DATABASE$/, rows: [{ SYSTEM_ID: 'TST', DATABASE_NAME: 'UNIT', VERSION: '9.10.011.12' }] }]);
+  assert.deepEqual(await readDatabaseInfo(sql), { systemId: 'TST', databaseName: 'UNIT', version: '9.10.011.12' });
+  assert.equal(sql.statements.length, 1);
+});
+
+test('database info: no row is an error, and an error of the database keeps its code', async () => {
+  await assert.rejects(readDatabaseInfo(standInSql([{ match: /M_DATABASE/, rows: [] }])), /no row/);
+  const refused = standInSql([{ match: /M_DATABASE/, error: new SqlError(258, 'refused by the stand-in') }]);
+  await assert.rejects(readDatabaseInfo(refused), (e) => e instanceof SqlError && e.code === 258);
+});
+
+// ---- REST Info API (§3)
+
+const INFO = { DeliveryUnit: { name: 'HANA_DT_BASE', version: '7', version_sp: '8', version_patch: '9' }, Commands: [REST_INFO_PATH, '/made/up'] };
+const infoReply = (reply: Partial<HttpReply>) => standInHttp([{ path: REST_INFO_PATH, ...reply }]);
+
+test('REST info: reads the version and the commands', async () => {
+  const client = infoReply({ body: JSON.stringify(INFO) });
+  assert.deepEqual(await readRestApiInfo(client), { version: '7.8.9', commands: [REST_INFO_PATH, '/made/up'] });
+  assert.deepEqual(client.requests, [{ method: 'GET', path: REST_INFO_PATH, headers: { 'Orion-Version': '1.0' } }]);
+});
+
+test('REST info: each failure has its reason', async () => {
+  const cases: [Partial<HttpReply>, RestInfoFailure][] = [
+    [{ status: 401 }, 'login'],
+    [{ status: 302, headers: { location: '/login' } }, 'login'],
+    [{ status: 200, headers: { 'x-sap-login-page': '/login' }, body: '<html></html>' }, 'login'],
+    [{ status: 403 }, 'privilege'],
+    [{ status: 404 }, 'missing'],
+    [{ status: 500 }, 'response'],
+    [{ status: 200, body: '<html></html>' }, 'response'],
+    [{ status: 200, body: 'null' }, 'response'],
+    [{ status: 200, body: JSON.stringify({ DeliveryUnit: { name: 'OTHER' } }) }, 'response'],
+  ];
+  for (const [reply, reason] of cases) {
+    await assert.rejects(
+      readRestApiInfo(infoReply(reply)),
+      (e) => e instanceof RestInfoError && e.reason === reason && e.status === reply.status,
+      JSON.stringify(reply),
+    );
+  }
+});
+
+// ---- HDI container (§4)
+
+const hdiReply = (returnCode: number, messages: Record<string, unknown>[] = [], files: Record<string, unknown>[] = []) =>
+  standInSql([{ match: /^CALL .*"STATUS"\(/, result: { output: { RETURN_CODE: returnCode, REQUEST_ID: '9007199254740993' }, tables: [messages, files] } }]);
+
+test('HDI status: returns the changed files and the messages', async () => {
+  const sql = hdiReply(
+    1,
+    [{ SEVERITY: 'WARNING', MESSAGE_CODE: 42, MESSAGE: 'made up', PATH: 'src/a.hdbtable', LOCATION: '3:7' }],
+    [{ PATH: 'src/a.hdbtable', STATUS: 'M' }],
+  );
+  assert.deepEqual(await readContainerStatus(sql, 'UNIT'), {
+    requestId: '9007199254740993',
+    messages: [{ severity: 'WARNING', code: '42', message: 'made up', path: 'src/a.hdbtable', location: '3:7' }],
+    files: [{ path: 'src/a.hdbtable', status: 'M' }],
+  });
+  assert.deepEqual(sql.statements, ['CALL "UNIT#DI"."STATUS"(_SYS_DI.T_NO_FILESFOLDERS, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?, ?)']);
+});
+
+test('HDI status: the container name cannot leave its quotes', async () => {
+  const sql = hdiReply(0);
+  await readContainerStatus(sql, 'A"."B');
+  assert.match(sql.statements[0], /^CALL "A""\.""B#DI"\."STATUS"\(/);
+});
+
+test('HDI status: a negative return code is an error with its messages', async () => {
+  const messages = [
+    { SEVERITY: 'INFO', MESSAGE: 'first', PATH: null },
+    { SEVERITY: 'ERROR', MESSAGE: 'second', PATH: null },
+  ];
+  await assert.rejects(readContainerStatus(hdiReply(-1, messages), 'UNIT'), (e) => {
+    assert.ok(e instanceof HdiError);
+    assert.deepEqual([e.returnCode, e.message, e.messages.length, e.messages[0].path], [-1, 'second', 2, '']);
+    return true;
+  });
+  // -2 comes without messages, and a call without a return code did not succeed
+  await assert.rejects(readContainerStatus(hdiReply(-2), 'UNIT'), /return code -2/);
+  const nothing = standInSql([{ match: /^CALL/, result: { output: {}, tables: [] } }]);
+  await assert.rejects(readContainerStatus(nothing, 'UNIT'), HdiError);
+});
+
+// ---- stand-ins (§7)
+
+test('stand-ins: an unexpected statement or request fails, and so does a closed connection', async () => {
+  const sql = standInSql([{ match: /DUMMY/, rows: [] }]);
+  await assert.rejects(sql.query('SELECT 1 FROM OTHER'), /no rows for: SELECT 1 FROM OTHER/);
+  await assert.rejects(sql.call('CALL DUMMY()'), /no result/);
+  await sql.close();
+  assert.equal(sql.closed, true);
+  await assert.rejects(sql.query('SELECT * FROM DUMMY'), /closed/);
+  await assert.rejects(infoReply({}).request({ method: 'PUT', path: REST_INFO_PATH }), /no reply for: PUT/);
+});
+
+// ---- HTTP client (§1.1), against a server on this computer
+
+const withServer = async (listener: http.RequestListener, run: (url: string) => Promise<void>): Promise<void> => {
+  const server = http.createServer(listener);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+};
+const LOGIN = { user: 'UNIT', password: 'pä:ss' };
+
+test('HTTP client: sends credentials, path, headers and body, and returns any status', async () => {
+  await withServer(
+    (request, response) => {
+      let body = '';
+      request.setEncoding('utf8');
+      request.on('data', (chunk: string) => (body += chunk));
+      request.on('end', () => {
+        const { method, url, headers } = request;
+        response.writeHead(409, { 'X-Made-Up': 'yes' });
+        response.end(JSON.stringify([method, url, headers.authorization, headers['orion-version'], headers['content-length'], body]));
+      });
+    },
+    async (url) => {
+      const client = createHttpClient({ url: `${url}/base/`, ...LOGIN });
+      const response = await client.request({ method: 'PUT', path: '/a?b=c', headers: { 'Orion-Version': '1.0' }, body: 'ü' });
+      assert.equal(response.status, 409);
+      assert.equal(response.headers['x-made-up'], 'yes');
+      const authorization = `Basic ${Buffer.from('UNIT:pä:ss').toString('base64')}`;
+      assert.deepEqual(JSON.parse(response.body), ['PUT', '/base/a?b=c', authorization, '1.0', '2', 'ü']);
+    },
+  );
+});
+
+test('HTTP client: does not follow a redirect', async () => {
+  let requests = 0;
+  await withServer(
+    (_request, response) => {
+      requests++;
+      response.writeHead(302, { location: '/login' }).end();
+    },
+    async (url) => assert.equal((await createHttpClient({ url, ...LOGIN }).request({ method: 'GET', path: '/' })).status, 302),
+  );
+  assert.equal(requests, 1);
+});
+
+test('HTTP client: a request without a complete response rejects', async () => {
+  await withServer(
+    () => undefined,
+    (url) => assert.rejects(createHttpClient({ url, ...LOGIN, timeout: 50 }).request({ method: 'GET', path: '/' }), /No response within 0\.05 seconds/),
+  );
+  await withServer(
+    (_request, response) => {
+      response.writeHead(200, { 'content-length': '10' });
+      response.write('half', () => response.destroy());
+    },
+    (url) => assert.rejects(createHttpClient({ url, ...LOGIN, timeout: 5000 }).request({ method: 'GET', path: '/' }), /aborted/),
+  );
+});
+
+test('HTTP client: refuses addresses that could leak the credentials', async () => {
+  assert.throws(() => createHttpClient({ url: 'http://a:b@host.test', ...LOGIN }), /must not contain/);
+  assert.throws(() => createHttpClient({ url: 'ftp://host.test', ...LOGIN }), /http:/);
+  await assert.rejects(createHttpClient({ url: 'http://host.test', ...LOGIN }).request({ method: 'GET', path: '@other.test/' }), /slash/);
+});
+
+// ---- SQL driver (§1.2)
+
+/** A client with the callbacks of the driver. `replies` holds the arguments of the callback of each statement. */
+const fakeClient = (replies: Readonly<Record<string, unknown[]>>, connectError?: unknown) => {
+  const log: string[] = [];
+  const reply = (sql: string, callback: (...args: any[]) => void) => callback(...(replies[sql] ?? [new Error(`unexpected: ${sql}`)]));
+  const client: HdbClient = {
+    on: (event) => log.push(`on ${event}`),
+    connect: (callback) => (log.push('connect'), callback(connectError)),
+    exec: (sql, callback) => (log.push('exec'), reply(sql, callback)),
+    prepare: (sql, callback) => {
+      log.push('prepare');
+      callback(null, {
+        exec: (values, done) => (log.push(`run ${JSON.stringify(values)}`), reply(sql, done)),
+        drop: (done) => (log.push('drop'), done(null)),
+      });
+    },
+    disconnect: (callback) => (log.push('disconnect'), callback(null)),
+    end: () => log.push('end'),
+  };
+  return { client, log };
+};
+
+test('hdb: runs statements directly, with parameters and as calls', async () => {
+  const { client, log } = fakeClient({ q: [null, [{ A: 1 }]], p: [null, [{ A: 2 }]], c: [null, { R: 0 }, [{ B: 1 }], []] });
+  const connection = await openSession(client);
+  assert.deepEqual(await connection.query('q'), [{ A: 1 }]);
+  assert.deepEqual(await connection.query('p', [5]), [{ A: 2 }]);
+  assert.deepEqual(await connection.call('c'), { output: { R: 0 }, tables: [[{ B: 1 }], []] });
+  await connection.close();
+  assert.deepEqual(log, ['on error', 'connect', 'exec', 'prepare', 'run [5]', 'drop', 'prepare', 'run []', 'drop', 'disconnect', 'end']);
+});
+
+test('hdb: an error of the database becomes a SqlError, and the statement is dropped', async () => {
+  const refused = Object.assign(new Error('refused'), { code: 258 });
+  const { client, log } = fakeClient({ c: [refused] });
+  const connection = await openSession(client);
+  await assert.rejects(connection.call('c'), (e) => e instanceof SqlError && e.code === 258 && e.message === 'refused');
+  assert.equal(log.at(-1), 'drop');
+});
+
+test('hdb: a failed login is tried once and ends the connection', async () => {
+  const { client, log } = fakeClient({}, Object.assign(new Error('wrong'), { code: 10 }));
+  await assert.rejects(openSession(client), (e) => e instanceof SqlError && e.code === 10);
+  assert.deepEqual(log, ['on error', 'connect', 'end']);
+});
+
+test('hdb: the real driver loads and reports a closed port', async () => {
+  // a port that was free a moment ago
+  let port = 0;
+  await withServer(() => undefined, async (url) => void (port = Number(new URL(url).port)));
+  await assert.rejects(connectHdb({ host: '127.0.0.1', port, ...LOGIN, tls: false }), (e) => e instanceof Error && !(e instanceof SqlError) && /ECONNREFUSED/.test(e.message));
+});
+
+// ---- settings of the live tests (§6)
+
+test('live settings: nothing is set without variables, and an empty value counts as missing', () => {
+  for (const env of [{}, { HANA_TEST_HOST: 'db.test', HANA_TEST_PORT: '', HANA_TEST_USER: '', HANA_TEST_PASSWORD: '' }]) {
+    assert.ok(Object.values(readLiveSettings(env)).every((value) => value === undefined));
+  }
+});
+
+test('live settings: TLS is on unless it is turned off, and the developer stands in for the other users', () => {
+  const env = { HANA_TEST_HOST: 'db.test', HANA_TEST_PORT: '39015', HANA_TEST_USER: 'DEV', HANA_TEST_PASSWORD: 'one' };
+  const settings = readLiveSettings(env);
+  assert.deepEqual(settings.sql, { host: 'db.test', port: 39015, tls: true });
+  assert.deepEqual([settings.xscUser, settings.hdiUser, settings.unprivileged], [settings.developer, settings.developer, undefined]);
+  assert.equal(readLiveSettings({ ...env, HANA_TEST_TLS: 'False' }).sql?.tls, false);
+  assert.equal(readLiveSettings({ ...env, HANA_TEST_TLS: '0' }).sql?.tls, true);
+  const hdi = readLiveSettings({ ...env, HANA_TEST_HDI_USER: 'HDI', HANA_TEST_HDI_PASSWORD: 'two' });
+  assert.deepEqual([hdi.hdiUser, hdi.xscUser], [{ user: 'HDI', password: 'two' }, hdi.developer]);
+});
+
+test('live settings: half a login and a wrong port are errors that show no value', () => {
+  assert.throws(() => readLiveSettings({ HANA_TEST_XSC_PASSWORD: 'secret' }), (e) => e instanceof Error && /HANA_TEST_XSC_USER/.test(e.message) && !/secret/.test(e.message));
+  assert.throws(() => readLiveSettings({ HANA_TEST_HOST: 'db.test', HANA_TEST_PORT: '39015x' }), /port number/);
+});
+
+// ---- offline and packaging
+
+test('the live tests are not part of npm test, and the driver is not part of the package', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  assert.match(pkg.scripts.test, / out\/test\/\*\.test\.js$/);
+  assert.match(pkg.scripts['test:live'], / out\/test\/live\/\*\.test\.js$/);
+  assert.equal(pkg.dependencies.hdb, undefined);
+  const importers = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) return importers(file);
+      return /(?:from|import|require)\s*\(?\s*['"]hdb['"]/.test(fs.readFileSync(file, 'utf8')) ? [file] : [];
+    });
+  assert.deepEqual(importers(path.join(REPO_ROOT, 'src')), []);
+});
