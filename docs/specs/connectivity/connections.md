@@ -64,6 +64,7 @@ The object says that the connection also leads to the XS Classic repository ([xs
 | :--- | :--- | :--- |
 | `url` | `String` | `https://<host>:43<nn>` |
 | `user` | `String` | `user` of the connection, with the same password |
+| `activateOnSave` | `Boolean` | `false`. `true` activates files in the repository when they are saved (`xsc-repository.md` §8.6) |
 
 - `<nn>` is `instanceNumber`, or the digits of a `port` of the form `3<nn><xx>`. With any other port, `url` is required.
 - `url` starts with `https://` or `http://`, and can have a path. A user, password, query or fragment in it is an error.
@@ -196,6 +197,8 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 | those of §3.4 | The errors of Node.js, by code or wording | The same, for the address of XS Classic |
 
 The password of the connection is **not** deleted after `xsc-login`: the database may accept it.
+
+The commands of the repository (`xsc-repository.md` §8) use one session for each key of §2. It is given up when the login is refused, or when no connection has the key any more.
 
 ---
 
