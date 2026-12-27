@@ -259,6 +259,7 @@ test('activation: a name with a percent sign means no other file', async () => {
     assert.equal((await repository.activate([encoded, single], { change: { byFile } })).ok, true);
     assert.deepEqual(server.inactive(), ['TESTER||unit/pAq.txt']);
     assert.deepEqual([...(await repository.changeListsOf([encoded, single, letter])).keys()], ['unit/p%41q.txt', 'unit/100%.txt']);
+    assert.deepEqual([...(await repository.readMany([encoded, letter, single])).values()].map(({ content }) => content.toString()), ['p%41q.txt', 'pAq.txt', '100%.txt']);
   });
 });
 
@@ -269,7 +270,7 @@ test('activation: a result without single findings is the finding, also with sta
 
 test('answers of another server are errors', async () => {
   const repository = new Repository({ request: async () => ({ status: 200, headers: {}, body: Buffer.from('<html></html>') }) });
-  for (const call of [repository.list('unit'), repository.read(FILE), repository.write(FILE, ''), repository.activate([FILE]), repository.tracksChanges()]) {
+  for (const call of [repository.list('unit'), repository.read(FILE), repository.write(FILE, ''), repository.activate([FILE]), repository.tracksChanges(), repository.readMany([FILE]), repository.versions(FILE)]) {
     await assert.rejects(call, failsWith('response'));
   }
 });
@@ -380,12 +381,15 @@ test('repository root: the setting wins over the namespaces, which win over the 
   const declaring = extractSchemaContent({ text: 'namespace demo.sales;\nentity C { key ID : Integer; };', languageId: 'hdbdd', file: `${root}/src/demo/sales/C.hdbdd`, root, path: 'src/demo/sales/C.hdbdd' });
   const guess = new SchemaIndex();
   assert.deepEqual(guess.repositoryPackage(root, ['src', 'demo']), { name: 'src.demo', from: 'folder' });
+  assert.equal(guess.packageRoot(root), undefined);
   guess.set('c', declaring);
   assert.deepEqual(guess.repositoryPackage(root, ['src', 'demo']), { name: 'demo', from: 'namespaces' });
+  assert.deepEqual(guess.packageRoot(root), ['src']);
   const set = new SchemaIndex(new Map([[root, ['src', 'demo']]]));
   set.set('c', declaring);
   assert.deepEqual(set.repositoryPackage(root, ['src', 'demo', 'sales']), { name: 'sales', from: 'setting' });
   assert.equal(set.packageOfFolder(root, ['src', 'demo', 'sales']), 'sales');
+  assert.deepEqual(set.packageRoot(root), ['src', 'demo']);
   // outside of the root there is no package; names for completion keep the whole path
   assert.equal(set.repositoryPackage(root, ['docs', 'demo', 'x']), undefined);
   assert.equal(set.packageOfFolder(root, ['docs', 'demo', 'x']), 'docs.demo.x');

@@ -24,11 +24,13 @@ import {
   deleteFile,
   messageOf,
   needsActivation,
+  readFiles,
   saveFiles,
   type LocalFile,
   type OperationOptions,
 } from '../../src/connectivity/repository-sync';
 import type { VersionRecord } from '../../src/connectivity/version-store';
+import { comparePackages, downloadPlan, localSystem, withLineEnds, type LocalPackages } from '../../src/connectivity/repository-packages';
 import { rangeOfFinding } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
@@ -329,6 +331,63 @@ test('live: an activation reports the objects that depend on a file, a check doe
     assert.deepEqual(marked(await checkFiles(repository, [wrong], { change }), [wrong]), ['T.hdbtable:5:NOTYPE']);
     // the view first: nothing else depends on it
     assert.deepEqual([await remove(view), await remove(table('B'))], [OK, OK]);
+  });
+});
+
+test('live: packages are listed, read in bulk and compared, and old versions can be read', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ repository, name, local, activate, remove }) => {
+    const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    const contents = new Map<string, Buffer>([
+      ['a.txt', Buffer.from('ä\nb\n')],
+      ['pic.png', bytes],
+      ['ü #x%+.txt', Buffer.from('x')],
+      ['p%41q.txt', Buffer.from('percent')],
+      ['pAq.txt', Buffer.from('letter')],
+      ['empty.txt', Buffer.alloc(0)],
+      ...Array.from({ length: 60 }, (_, i): [string, Buffer] => [`file_${i}.txt`, Buffer.from(`text ${i}\n`)]),
+    ]);
+    assert.deepEqual(await activate([...contents].map(([file, content]) => ({ ...local(file, ''), content }))), OK);
+    assert.deepEqual(await activate([local('a.txt', 'two\n')]), OK);
+    await repository.write({ package: name, name: 'a.txt' }, 'inactive\n');
+
+    // every version, the newest first
+    const { current, versions } = await repository.versions({ package: name, name: 'a.txt' });
+    assert.deepEqual([current.active, current.version, versions.map(({ version }) => version)], [false, 3, [2, 1]]);
+    assert.ok(versions.every(({ activatedAt, activatedBy, deleted }) => Number(activatedAt) > 1e12 && activatedBy === settings.xscUser!.user.toUpperCase() && !deleted));
+    assert.deepEqual((await repository.read({ package: name, name: 'a.txt' }, 1)).content, contents.get('a.txt'));
+
+    // all files with a few requests, byte by byte
+    const { files } = await repository.list(name, -1);
+    const read = new Map<string, Buffer>();
+    await readFiles(repository, files, 'active', (found) => found.forEach((entry) => read.set(entry.file.name, entry.read.content)));
+    assert.deepEqual(new Map([...read].sort()), new Map([...new Map([...contents, ['a.txt', Buffer.from('two\n')]])].sort()));
+    // one file that is gone does not refuse the others
+    const few: string[] = [];
+    await readFiles(repository, [files[0], { package: name, name: 'none.txt' }], 'current', (found) => void few.push(...found.map(({ file }) => file.name)));
+    assert.deepEqual(few, [files[0].name]);
+
+    // a workspace with the active contents, which has a line end of Windows and one change
+    const disk = new Map(contents);
+    disk.set('a.txt', withLineEnds(Buffer.from('inactive\n'), Buffer.from('x\r\n')));
+    disk.set('pic.png', Buffer.from('mine'));
+    disk.delete('empty.txt');
+    const records = new Map<string, VersionRecord>();
+    const store = { get: (key: string) => records.get(key), set: (key: string, record: VersionRecord | undefined) => void (record ? records.set(key, record) : records.delete(key)) };
+    const workspace = (): LocalPackages => ({
+      system: localSystem('linux'),
+      files: [...disk].map(([file, content]) => ({ ...local(file, ''), content })),
+      keyOf: (file) => file.name,
+      read: async (file) => disk.get(file.name),
+    });
+    const compare = async (): Promise<string[]> => (await comparePackages(repository, [name], workspace(), store)).differences.map(({ file, status, note }) => `${file.name} ${status}${note ? ` ${note}` : ''}`);
+    assert.deepEqual(await compare(), ['a.txt inactive', 'empty.txt remote', 'pic.png changed-both unknown']);
+    const plan = downloadPlan((await comparePackages(repository, [name], workspace(), store)).differences);
+    assert.deepEqual([plan.create.length, plan.overwrite.length], [1, 1]);
+    // the user gives the inactive version up, or somebody deletes a file
+    assert.deepEqual(await activate([local('a.txt', 'inactive\n')]), OK);
+    disk.set('file_1.txt', Buffer.from('mine'));
+    assert.deepEqual(await remove(local('file_2.txt', 'text 2\n')), OK);
+    assert.deepEqual((await compare()).filter((line) => line.startsWith('file')), ['file_1.txt changed-local', 'file_2.txt changed-remote deleted-remote']);
   });
 });
 
