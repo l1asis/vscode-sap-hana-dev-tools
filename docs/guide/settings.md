@@ -11,6 +11,7 @@ This page explains every setting of the extension: what it does, which values it
 | [XSJS](#xsjs) | JavaScript features and the dialect of XSJS files |
 | [Workspace analysis](#workspace-analysis) | Which files are read and checked |
 | [Database diagram](#database-diagram) | The lines and the size of the diagram |
+| [Connections](#connections) | The SAP HANA databases that you connect to |
 
 ## Change a setting
 
@@ -50,7 +51,7 @@ VS Code keeps the workspace values in `.vscode/settings.json` in your project. C
 }
 ```
 
-A workspace with several folders keeps its values under `settings` in the `.code-workspace` file instead. There, only [`hanasql.analyze.workspace.exclude`](#hanasqlanalyzeworkspaceexclude) can also be set for a single folder.
+A workspace with several folders keeps its values under `settings` in the `.code-workspace` file instead. There, only [`hanasql.analyze.workspace.exclude`](#hanasqlanalyzeworkspaceexclude) and [`hanasql.defaultConnection`](#hanasqldefaultconnection) can also be set for a single folder.
 
 ## Formatter
 
@@ -1235,3 +1236,45 @@ Where a line ends: at the side of the `"box"`, or at the row of the `"column"` t
 **Type:** number · **Default:** `1000` · **Values:** `1` or more
 
 The most objects that a diagram draws. When there are [more](database-diagram.md#many-objects), it asks you to filter, or to draw them all. Up to about 2000 is practical.
+
+## Connections
+
+[Connections to SAP HANA](connections.md) explains how to add, test and select a connection.
+
+### `hanasql.connections`
+
+**Type:** array of objects · **Default:** `[]`
+
+The databases, without their passwords. **SAP HANA: Add Connection…** and **SAP HANA: Edit Connection…** write this setting for you. The lists of the user and the workspace settings add up.
+
+```json
+"hanasql.connections": [
+  {
+    "name": "DEV",
+    "host": "hana-dev.example.com",
+    "instanceNumber": "00",
+    "database": "HDB",
+    "user": "DEVELOPER",
+    "role": "development",
+    "tls": { "caFile": "/etc/ssl/company-ca.pem" }
+  }
+]
+```
+
+| Key | Value |
+| :--- | :--- |
+| `name`, `host`, `user` | Required. The host has no port |
+| `port` or `instanceNumber` | One of the two: a number, or two digits in quotes |
+| `role` | Required: `"development"`, `"test"` or `"productive"` |
+| `database` | The tenant database. Leave it out for SAP HANA Cloud |
+| `schema` | The schema for names without one |
+| `tls` | `enabled` and `validateCertificate`, both `true` by default, `caFile` and `certificateHost`. See [Encryption](connections.md#encryption) |
+| `proxy` | `type` (`"http"` or `"socks5"`), `host`, `port` and `user` |
+
+An entry with a mistake is not used. The lists of the commands show it with the reason.
+
+### `hanasql.defaultConnection`
+
+**Type:** string · **Default:** `""`
+
+The name of the connection for files that have [none of their own](connections.md#select-a-connection-for-a-file). When it is empty, you select a connection for each file.

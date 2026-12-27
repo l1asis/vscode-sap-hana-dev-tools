@@ -11,11 +11,11 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 * **User guide:** a getting started page, every rule explained, troubleshooting, and the migration of an example project from XS Classic to HDI.
 * **Tutorial:** learn SQLScript and SAP HANA in chapters with exercises and solutions. It starts once the extension can run SQL.
 
-### Phase 4: Live Connection to SAP HANA (next)
+### Phase 4: Live Connection to SAP HANA (in progress)
 
 Everything that works offline today keeps working without a connection.
 
-* **Connection manager:** connect to SAP HANA databases and HDI containers. Passwords stay in the secret storage of VS Code, never in settings.
+* **Connections to HDI containers:** read the login from a service binding or a service key.
 * **XS Classic repository:** check, save and activate files from the editor, with the errors on their lines. Download packages and compare them with your workspace.
 * **HDI deployment:** deploy a file or folder to an HDI container from the editor, with the build messages on the files.
 * **Catalog explorer:** browse the schemas and objects of the connected database.
@@ -76,3 +76,7 @@ These ideas are looked into first and may not be built:
 * [Calculation view graph](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/calculation-view-graph) with the path of each column.
 * [Migration](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/migration) between XS Classic and HDI, and hints for SAP HANA Cloud.
 * [New artifacts and snippets](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/new-artifacts) from templates.
+
+### Phase 4: Live Connection to SAP HANA
+
+* [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases, with a role, encryption and the password in the secret storage of VS Code.
