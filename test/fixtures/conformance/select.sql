@@ -303,6 +303,9 @@ ORDER BY id;
 -- @case numbers that end with their point
 SELECT (1. + 0.05 * discount) AS factor, 2.E3 AS thousands FROM orders WHERE rate > 1.;
 
+-- @case numbers that start with their point, after a keyword
+SELECT .5 AS half, CASE WHEN rate > .5 THEN .25 ELSE .75 END AS share FROM orders WHERE rate BETWEEN .5 AND .7;
+
 -- @case association paths with a filter in parentheses, of quoted names
 SELECT o."ID", o."ITEMS"[ ( "STATE" = 'N' ) ]."PRODUCT"[ ( "PRICE" > 200 ) ]."NAME" AS "productName" FROM "app::orders" AS o;
 
