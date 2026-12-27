@@ -71,13 +71,20 @@ test('live: the API of the HDI container answers', { skip: missing('sql', 'conta
   t.diagnostic(`changed files in the container: ${status.files.length}`);
 });
 
-test('live: the REST Info API refuses a user without the role', { skip: missing('xscUrl', 'unprivileged') }, async (t) => {
-  await assert.rejects(readRestApiInfo(restClient(settings.unprivileged!)), (error) => {
+test('live: the REST Info API refuses an unknown user', { skip: missing('xscUrl') }, async (t) => {
+  // a name that no system has: a wrong password for a real user could lock that user
+  const unknown = { user: 'VSC_LIVE_TEST_NO_SUCH_USER', password: 'none' };
+  await assert.rejects(readRestApiInfo(restClient(unknown)), (error) => {
     assert.ok(error instanceof RestInfoError, String(error));
-    assert.ok(error.reason === 'login' || error.reason === 'privilege', error.message);
+    assert.equal(error.reason, 'login', error.message);
     t.diagnostic(`refused as "${error.reason}" with HTTP ${error.status}`);
     return true;
   });
+});
+
+test('live: the REST Info API does not check the role of the user', { skip: missing('xscUrl', 'unprivileged') }, async () => {
+  const info = await readRestApiInfo(restClient(settings.unprivileged!));
+  assert.ok(info.commands.includes(REST_INFO_PATH));
 });
 
 test('live: the HDI container refuses a user without privileges', { skip: missing('sql', 'container', 'unprivileged') }, async (t) => {
