@@ -430,6 +430,7 @@ Completion in a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file offer
 | `id : Integer \|` | `not null`, `null`, `default`, and in `.hdbcds` the `generated` clauses |
 | `} technical \|` | `configuration` |
 | `service { "T" as "Items" \|` | the clauses that can follow the name, in the order of `grammars/xsodata.md` §5 |
+| `service { \| }` | `entity`, `association`; `annotations` and `settings` only after the service (`grammars/xsodata.md` §5.1) |
 | `sql object "a::T" : \|` | the privileges on objects |
 | `package a.b : \|` | the `REPO.*` privileges |
 | `system privilege : \|` | nothing: names of the system |

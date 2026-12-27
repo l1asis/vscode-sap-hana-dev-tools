@@ -32,7 +32,7 @@
 | Multiplicity Literal | `"(?:1\|0\.\.1\|1\.\.\*\|\*)"` | `constant.other.multiplicity.xsodata` | `[XSC]` `[XSA]` | Follows `multiplicity` keyword |
 | Exit / Repository Target | `"[^"\n]*(?:::|\.xsjslib)[^"\n]*"` | `entity.name.type.object.xsodata` | `[XSC]` `[XSA]` | Repository object (`pkg::obj`) or XSJS exit (`pkg:file.xsjslib::func`) |
 | Integer Literal | `(?<![\w.])-?\d+\b` | `constant.numeric.xsodata` | `[XSC]` `[XSA]` | Used in `limits max_records = <int>, max_expanded_records = <int>` |
-| Statement Terminator | `;` | `punctuation.terminator.statement.xsodata` | `[XSC]` `[XSA]` | Terminates `entity`, `association`, `annotations`, and `settings` entries |
+| Statement Terminator | `;` | `punctuation.terminator.statement.xsodata` | `[XSC]` `[XSA]` | Ends each entry of the `service`, `annotations` and `settings` blocks. None after the `}` of these blocks (§5) |
 | Comma Separator | `,` | `punctuation.separator.comma.xsodata` | `[XSC]` `[XSA]` | Separates columns, navigation entries, aggregates, events, hints, and limits |
 | Schema Accessor | `.` | `punctuation.accessor.xsodata` | `[XSC]` | Separates `"SCHEMA"."OBJECT"` for catalog objects |
 | Assignment Operator | `=` | `keyword.operator.assignment.xsodata` | `[XSC]` `[XSA]` | Used in `limits max_records = 1000` |
@@ -94,6 +94,7 @@ The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
 | `with referential constraint` | Checked at activation, and part of `$metadata`. |
 | `using`, `events` | `using` replaces the generic change. Order: `before`, `using`, `after`, `precommit`, `postcommit`; the last one cannot stop the request. |
 | `annotations` | Directly after the `service` block. |
+| `settings` | After the `service` block and its `annotations`, not inside of the service. |
 | `support null` | Allows `null` in `$filter`, which is an error otherwise. |
 | `hints` | Default `NO_CALC_VIEW_UNFOLDING`; any own hint, and `null`, replaces it. |
 | `limits` | Defaults: `max_records` 1000, `max_expanded_records` 10000. A larger result is an error (400). |
@@ -124,7 +125,7 @@ quote                  := '"' ;
 
 body                   := '{' content '}' ;
 content                := entry [content] ;
-entry                  := ( entity | association | settings ) ';' ;
+entry                  := ( entity | association ) ';' ;
 
 (* Entity Set Definition *)
 entity                 := object [entityset] [with] [keys] [concurrencytoken]
@@ -235,6 +236,25 @@ limitassignment        := ( 'max_records' | 'max_expanded_records' ) '=' integer
 integer_literal        := digit { digit } ;
 ```
 
+### 5.1 Place of `annotations` and `settings`
+
+> Source: SAP HANA Developer Guide, "OData Nullable Properties", "OData Configurable Cache Settings"
+> Source: SAP HANA Developer Guide, "OData Service Definition Language Syntax (XS Advanced)"
+> Source: @sap/xsodata@8.5.0 (npm): lib/grammars/xsodata.peg § definition, servicebody, entry, settings
+
+A file is one `service` block, then at most one `annotations` block, then at most one `settings` block. No `;` follows the `}` of any of them.
+
+| Form | `[XSA]` | `[XSC]` |
+| :--- | :--- | :--- |
+| `service { ... } settings { ... }` | valid | valid: the form of the guides |
+| `service { ... } settings { ... };` | error: only blanks and comments can follow the block | not documented |
+| `service { ... settings { ... } }`, with or without a `;` after the block | error: an entry of the service is an entity set or an association | not documented, and not confirmed on a system |
+| `service { ... } settings { ... } annotations { ... }` | error: `annotations` stands before `settings` | not documented |
+
+- The syntax in the guides has `annotations`, but no `settings`. The place of `settings` comes from the examples of the guides and from the parser of `[XSA]`, which has the same rule in the versions 3.0.0, 4.7.0 and 8.5.0.
+- Completion offers `settings` and its block only after the `service` block.
+- A block inside of the service is not part of this grammar. Hover, completion inside of the block and the formatter still read it, and no check reports it. The formatter keeps a `;` after such a block as it is written (§6 rule 1).
+
 ---
 
 ## 6. Canonical Formatting Rules (Phase 2)
@@ -243,7 +263,9 @@ integer_literal        := digit { digit } ;
 
 1. **Block Openers & Closers:**
    - `service [namespace "..."] {`, `annotations {`, and `settings {` open an indentation block (`+1` indent) with `{` on the header line after a single space.
-   - `}` closes the block (`-1` indent) on its own line without a trailing `;`. Empty blocks format as `{}` (`service {}`).
+   - `}` closes the block (`-1` indent) on its own line. Empty blocks format as `{}` (`service {}`).
+   - A `;` after the `}` of a top-level block is removed: no `;` can stand there (§5.1).
+   - A `;` after the `}` of a block inside of the service stays, and a missing one is not added: that form is not confirmed (§5.1). Comments between the two follow the `;`.
    - Separate consecutive top-level blocks (`service`, `annotations`, `settings`) with a blank line.
 2. **`entity` Exposures & Line Wrapping:**
    - Each `entity` entry inside `service { ... }` starts at indent level `+1` and ends with `;`.
