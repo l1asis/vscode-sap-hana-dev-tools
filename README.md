@@ -194,7 +194,7 @@ Renamed or HDI-unsupported XS Classic suffixes (`.searchruleset`, `.hdbtablefunc
 
 ## Roadmap & Feedback
 
-Coming next: a live connection to SAP HANA, to activate XS Classic files and deploy to HDI from the editor, browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
+You can already save and test [connections to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections). Coming next: activate XS Classic files and deploy to HDI from the editor, browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 
@@ -205,6 +205,8 @@ Distributed under the MIT License. See [LICENSE](./LICENSE) for more information
 The database diagram and the calculation view graph are laid out with the layered engine of [Mermaid](https://github.com/mermaid-js/mermaid) (MIT License), which the extension ships with its license notice.
 
 The toolbars of both show icons of [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft Corporation, licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) (the icon font) and the MIT License (its style sheet). The extension ships them unchanged, with both licenses.
+
+Connections use the [SAP HANA Database Client for Node](https://github.com/SAP/node-hdb) (Apache License 2.0), which the extension ships unchanged with its dependencies `iconv-lite`, `safer-buffer` and `lz4-wasm-nodejs`, all with their licenses.
 
 ### Disclaimer & Trademark Notice
 

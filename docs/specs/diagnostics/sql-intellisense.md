@@ -289,7 +289,7 @@ A card shows a syntax line only where it applies. So the catalog says for every 
 - **All uses:** when the card shows some of the uses of a word, the link *Show all &lt;n&gt; uses* stands before the last line. It shows the card again with the syntax lines of all uses under *All &lt;n&gt; uses*, in the order of the catalog. In a GraphScript body the list has the forms of the region, too. A word with one use and a place without a known use have no link. The list stays until the document changes or the pointer rests on another word with several uses.
   - The link runs `hanasql.showKeywordUses` (`src/sql/vscode-keyword-uses.ts`), the only command that the card trusts. VS Code shows the hover at the cursor only, so the command puts the cursor on the word, asks for the card again and puts the cursor back. A document that has changed since then gets no card.
   - An HTML element that opens (`<details>`) is no replacement: VS Code sets the height and the scroll range of a card when it draws it, so an opened list would be cut off and could not be scrolled. The API for a `+` button on a card is a proposal, which a published extension cannot use.
-  - VS Code 1.75 to 1.77 drop a card that trusts only some commands, and up to 1.85 the hover command moves the focus to an open card instead of asking for a new one. In these versions the list is on the card from the start.
+  - Up to VS Code 1.85 the hover command moves the focus to an open card instead of asking for a new one. In these versions the list is on the card from the start.
 - The marker line of a `.hdbmigrationtable` section (`== version = 2`) ends a statement: a statement starts after it.
 - **Completion** documentation always has all forms and the description of the word.
 

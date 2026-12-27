@@ -10,7 +10,7 @@ This project began with the wish for a more flexible, modern way to work on SAP 
 
 VS Code does not know these files on its own: a `.hdbprocedure` or `.hdbdd` opens as plain text, and many mistakes show up only when you deploy. This extension finds many of them while you type.
 
-It works offline on the files of your workspace, without a database connection. So it also suits an exported XS Classic repository that you want to read, clean up or migrate.
+It works offline on the files of your workspace. A [connection](connections.md) to a database is optional. So it also suits an exported XS Classic repository that you want to read, clean up or migrate.
 
 ## Install
 
@@ -53,6 +53,12 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | Page | What it covers |
 | :--- | :--- |
 | [Migration between XS Classic and HDI](migration.md) | Conversions in both directions and hints for code that HDI or SAP HANA Cloud rejects |
+
+## Connect to a database
+
+| Page | What it covers |
+| :--- | :--- |
+| [Connections to SAP HANA](connections.md) | Add, test and select connections, passwords, encryption and error messages |
 
 ## Look up a setting
 

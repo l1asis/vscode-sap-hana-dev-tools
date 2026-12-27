@@ -1,0 +1,143 @@
+/** The failures of opening a connection, and what to do about each (`docs/specs/connectivity/connections.md` §3.4). */
+import { addressOf, type Connection } from './connection-settings';
+import { SqlError } from './sql';
+
+export type ConnectionFailure =
+  | 'credentials'
+  | 'password-change'
+  | 'deactivated'
+  | 'locked'
+  | 'client-refused'
+  | 'database'
+  | 'schema'
+  | 'tls-required'
+  | 'tls-unsupported'
+  | 'certificate-untrusted'
+  | 'certificate-expired'
+  | 'certificate-host'
+  | 'unknown-host'
+  | 'unreachable'
+  | 'no-answer'
+  | 'timeout'
+  | 'proxy'
+  | 'proxy-login'
+  | 'settings'
+  | 'other';
+
+/** A connection could not be opened. The message is for the user; `cause` has the error of the driver. */
+export class ConnectionError extends Error {
+  constructor(
+    readonly kind: ConnectionFailure,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'ConnectionError';
+  }
+}
+
+/** The driver did not end the login in time. */
+export class LoginTimeoutError extends Error {
+  constructor(seconds: number) {
+    super(`No login within ${seconds} seconds`);
+    this.name = 'LoginTimeoutError';
+  }
+}
+
+const BY_DATABASE_CODE: Readonly<Record<number, ConnectionFailure>> = {
+  10: 'credentials',
+  362: 'schema',
+  414: 'password-change',
+  415: 'deactivated',
+  416: 'locked',
+  488: 'database',
+  663: 'client-refused',
+  4321: 'tls-required',
+};
+
+const BY_DRIVER_CODE: Readonly<Record<string, ConnectionFailure>> = {
+  EHDBTIMEOUT: 'no-answer',
+  EHDBINIT: 'no-answer',
+  EHDBCLOSE: 'no-answer',
+};
+
+/** In this order: the text of a certificate problem can also hold the words of a later pattern. */
+const BY_WORDING: readonly (readonly [RegExp, ConnectionFailure])[] = [
+  [/ERR_NETWORK_PROXY_AUTH_USERPASS_REJECT|ERR_NETWORK_PROXY_CONNECT_FAIL: 407/, 'proxy-login'],
+  [/ERR_NETWORK_(?:HTTP_)?PROXY_/, 'proxy'],
+  [/certificate has expired|certificate is not yet valid|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID/i, 'certificate-expired'],
+  [/does not match certificate's altnames|ERR_TLS_CERT_ALTNAME_INVALID/i, 'certificate-host'],
+  [/self[- ]signed certificate|unable to (?:get (?:local )?issuer certificate|verify the first certificate)|SELF_SIGNED_CERT|UNABLE_TO_/i, 'certificate-untrusted'],
+  [/before secure TLS connection was established|EPROTO|wrong version number|SSL routines|packet length too long/i, 'tls-unsupported'],
+  [/only secure connections are allowed/i, 'tls-required'],
+  [/ENOTFOUND|EAI_AGAIN/, 'unknown-host'],
+  [/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|ECONNRESET/, 'unreachable'],
+  [/No initialization reply|Invalid initialization reply|Connection closed/, 'no-answer'],
+];
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The kind of an error of the driver or the database. */
+export function failureOf(error: unknown): ConnectionFailure {
+  if (error instanceof ConnectionError) return error.kind;
+  if (error instanceof SqlError) return BY_DATABASE_CODE[error.code] ?? 'other';
+  if (error instanceof LoginTimeoutError) return 'timeout';
+  const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+  if (code in BY_DRIVER_CODE) return BY_DRIVER_CODE[code];
+  // the driver puts the address in front of the reason; the name of a host must not decide the kind
+  const reason = /^Could not connect to any host: \[ .*?:\d+ - (.*) \]$/s.exec(messageOf(error))?.[1] ?? messageOf(error);
+  if (code === 'EHDBOPENCONN' && !reason.trim()) return 'unreachable';
+  return BY_WORDING.find(([pattern]) => pattern.test(reason))?.[1] ?? 'other';
+}
+
+function adviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {
+  const { user, database, schema, proxy, tls } = connection;
+  // with a proxy, only its address is resolved and connected here
+  const target = proxy ? `the proxy ${proxy.host}:${proxy.port}` : addressOf({ ...connection, database: undefined });
+  switch (kind) {
+    case 'credentials':
+      return `The user ${user} or the password is wrong. Enter the password again. More failed logins lock the user.`;
+    case 'password-change':
+      return `The user ${user} has to change the password first. Change it in another tool with ALTER USER, then connect with the new one.`;
+    case 'deactivated':
+      return `The user ${user} is deactivated. Ask an administrator of the database.`;
+    case 'locked':
+      return `The user ${user} is locked after too many failed logins. Wait until the lock ends, or ask an administrator. Don't try again before.`;
+    case 'client-refused':
+      return `The user ${user} is not allowed to connect from this computer. Ask an administrator of the database.`;
+    case 'database':
+      return `The database ${database ?? ''} does not exist. Check the name of the tenant database.`;
+    case 'schema':
+      return `The schema ${schema ?? ''} does not exist, or ${user} may not use it. Check the default schema.`;
+    case 'tls-required':
+      return 'The database accepts only encrypted connections. Turn TLS on.';
+    case 'tls-unsupported':
+      return `${target} does not answer with TLS. Check the port. Turn TLS off only if the server does not support it.`;
+    case 'certificate-untrusted':
+      return `The certificate of the server comes from an unknown authority. ${tls.caFile ? 'Check the file with the certificate authority.' : 'Choose the file with the certificate authority of the system.'}`;
+    case 'certificate-expired':
+      return 'The certificate of the server has expired or is not valid yet. Ask an administrator to renew it, and check the clock of this computer.';
+    case 'certificate-host':
+      return `The certificate of the server is not for ${tls.certificateHost ?? connection.host}. Check the host. For a tunnel, enter the host name of the certificate.`;
+    case 'unknown-host':
+      return `The host ${proxy ? proxy.host : connection.host} was not found. Check the name, and whether you need a VPN.`;
+    case 'unreachable':
+      return `${target} cannot be reached. Check the host, the port, and whether you need a VPN.`;
+    case 'no-answer':
+      return `${target} answers, but not as a SAP HANA database. Check that the port is the SQL port${tls.enabled ? '' : ', and whether the server needs TLS'}.`;
+    case 'timeout':
+      return `${target} did not answer in time. Check the host, the port, and whether you need a VPN.`;
+    case 'proxy':
+      return `The proxy ${proxy?.host}:${proxy?.port} did not open the connection. Check its type and address, and whether it allows this host.`;
+    case 'proxy-login':
+      return `The proxy ${proxy?.host}:${proxy?.port} refused the login. Enter its password again.`;
+    default:
+      return messageOf(error);
+  }
+}
+
+/** `error` as a `ConnectionError` that names the connection and says what to do. */
+export function toConnectionError(error: unknown, connection: Connection): ConnectionError {
+  const kind = failureOf(error);
+  return new ConnectionError(kind, `${connection.name}: ${adviceFor(kind, connection, error)}`, { cause: error });
+}

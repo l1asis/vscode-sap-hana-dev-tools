@@ -8,16 +8,16 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readDatabaseInfo } from '../../src/connectivity/database-info';
 import { readContainerStatus } from '../../src/connectivity/hdi-container';
+import { connectHdb } from '../../src/connectivity/hdb-driver';
 import { createHttpClient } from '../../src/connectivity/node-http';
 import { readRestApiInfo, RestInfoError, REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
-import { connectHdb } from './hdb-connection';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 
 const envFile = path.join(REPO_ROOT, '.env.live');
-// Node.js has the function since 20.12, the installed types do not. Variables that are set already win over the file.
-if (fs.existsSync(envFile)) (process as unknown as { loadEnvFile(file: string): void }).loadEnvFile(envFile);
+// variables that are set already win over the file
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const settings = readLiveSettings(process.env);
 const ca = settings.caFile === undefined ? undefined : fs.readFileSync(settings.caFile, 'utf8');
@@ -42,7 +42,7 @@ const missing = (...needed: (keyof typeof NAMES)[]): string | false => {
 const sessions = new Map<string, Promise<SqlConnection>>();
 const session = (login: Login): Promise<SqlConnection> => {
   let open = sessions.get(login.user);
-  if (!open) sessions.set(login.user, (open = connectHdb({ ...settings.sql!, ...login, ca })));
+  if (!open) sessions.set(login.user, (open = connectHdb({ ...settings.sql!, ...login, tls: settings.sql!.tls && { ca } })));
   return open;
 };
 

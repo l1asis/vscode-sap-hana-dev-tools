@@ -3,7 +3,7 @@
  *
  * The fixture workspace is copied to a temporary directory first, because the tests edit, create and delete its
  * files and write its settings. `VSCODE_TEST_VERSION` picks the VS Code build (`stable` by default, `insiders`, or a
- * version such as `1.75.0`).
+ * version such as `1.82.0`).
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -48,6 +48,7 @@ async function main(): Promise<void> {
       version: process.env.VSCODE_TEST_VERSION || 'stable',
       extensionDevelopmentPath: ROOT,
       extensionTestsPath: path.join(__dirname, 'index.js'),
+      extensionTestsEnv: { HANASQL_TEST_USER_DATA: userData },
       launchArgs: [
         workspace,
         '--disable-extensions',

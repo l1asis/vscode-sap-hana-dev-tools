@@ -21,6 +21,7 @@ import { registerSqlIntelliSense, sessionObjectReferences, sessionSchemaIndex } 
 import { registerSqlSemanticTokens } from './sql/semantic-tokens';
 import { registerNewArtifact } from './artifacts/vscode-new-artifact';
 import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-graph';
+import { Connections } from './connectivity/vscode-connections';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -242,6 +243,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const documentSelector: vscode.DocumentFilter[] = ARTIFACT_FORMATTER_LANGUAGES.map((language) => ({ language }));
   const rangeSelector: vscode.DocumentFilter[] = SQL_LANGUAGES.map((language) => ({ language }));
   const xsjsSelector: vscode.DocumentFilter[] = XSJS_LANGUAGES.map((language) => ({ language }));
+  const languages = (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? [];
 
   // first: providers and the analyzer read the mode (xsjs-language-service.md §6.1)
   context.subscriptions.push(registerTargetPlatformTracker());
@@ -259,19 +261,18 @@ export function activate(context: vscode.ExtensionContext): void {
     registerXsjsImportFeatures(xsjsSelector),
     registerXsjsTypeScriptPlugin(),
     registerXsjsContentMapper(context),
-    ...registerSqlIntelliSense(
-      (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []
-    ),
+    ...registerSqlIntelliSense(languages),
     registerSqlSemanticTokens(sessionSchemaIndex()),
     registerXsjsEntityFeatures(xsjsSelector, sessionSchemaIndex()),
     ...registerAnalyzerFeatures(
-      (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? [],
+      languages,
       sessionSchemaIndex(),
       sessionObjectReferences()
     ),
     ...registerDatabaseDiagram(context.extensionUri, sessionSchemaIndex),
     ...registerCalculationViewGraph(context.extensionUri, sessionSchemaIndex),
     ...registerNewArtifact(sessionSchemaIndex),
+    new Connections(context, new Set(languages.map(({ id }) => id)), (line) => output?.appendLine(line)),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')
     ),
