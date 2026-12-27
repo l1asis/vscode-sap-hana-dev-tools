@@ -22,6 +22,7 @@ import { registerSqlSemanticTokens } from './sql/semantic-tokens';
 import { registerNewArtifact } from './artifacts/vscode-new-artifact';
 import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-graph';
 import { Connections } from './connectivity/vscode-connections';
+import { RepositoryCommands } from './connectivity/vscode-repository';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -245,10 +246,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const xsjsSelector: vscode.DocumentFilter[] = XSJS_LANGUAGES.map((language) => ({ language }));
   const languages = (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? [];
 
+  const languageIds = new Set(languages.map(({ id }) => id));
+  const log = (line: string): void => output?.appendLine(line);
+
   // first: providers and the analyzer read the mode (xsjs-language-service.md §6.1)
   context.subscriptions.push(registerTargetPlatformTracker());
   context.subscriptions.push(registerXsjsModeTracker());
-  context.subscriptions.push(registerNewFolderWatch((line) => output?.appendLine(line)));
+  context.subscriptions.push(registerNewFolderWatch(log));
+  const connections = new Connections(context, languageIds, log);
   context.subscriptions.push(
     output,
     xsjsVirtual,
@@ -272,7 +277,8 @@ export function activate(context: vscode.ExtensionContext): void {
     ...registerDatabaseDiagram(context.extensionUri, sessionSchemaIndex),
     ...registerCalculationViewGraph(context.extensionUri, sessionSchemaIndex),
     ...registerNewArtifact(sessionSchemaIndex),
-    new Connections(context, new Set(languages.map(({ id }) => id)), (line) => output?.appendLine(line)),
+    connections,
+    new RepositoryCommands(context.storageUri, connections, languageIds, sessionSchemaIndex, log),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')
     ),

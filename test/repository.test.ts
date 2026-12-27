@@ -175,8 +175,11 @@ test('files: a change is inactive until it is activated', async () => {
     assert.deepEqual(JSON.parse(String(server.lastHeaders().sapbackpack)), { Activate: false });
     assert.equal(first.active, false);
     assert.deepEqual(await repository.activate([FILE]), { ok: true, findings: [] });
-    assert.deepEqual(await repository.read(FILE), { etag: first.etag, active: true, deleted: false, content: Buffer.from('one') });
-    await repository.write(FILE, 'two', first.etag);
+    const { etag, ...activated } = await repository.read(FILE);
+    assert.deepEqual(activated, { active: true, deleted: false, version: 1, activatedBy: 'TESTER', content: Buffer.from('one') });
+    assert.notEqual(etag, first.etag);
+    await assert.rejects(repository.write(FILE, 'two', { etag: first.etag }), failsWith('changed'));
+    await repository.write(FILE, 'two', { etag });
     assert.equal((await repository.read(FILE)).content.toString(), 'two');
     assert.equal((await repository.read(FILE, 'active')).content.toString(), 'one');
     await repository.delete(FILE, { activate: false });
@@ -188,8 +191,8 @@ test('files: a change is inactive until it is activated', async () => {
 test('files: a change of another version is refused', async () => {
   await withRepository({}, async ({ repository }) => {
     const { etag } = await repository.write(FILE, 'one');
-    await repository.write(FILE, 'two', etag);
-    await assert.rejects(repository.write(FILE, 'three', etag), failsWith('changed'));
+    await repository.write(FILE, 'two', { etag });
+    await assert.rejects(repository.write(FILE, 'three', { etag }), failsWith('changed'));
     await assert.rejects(repository.delete(FILE, { activate: true, etag }), failsWith('changed'));
     assert.equal((await repository.read(FILE)).content.toString(), 'two');
   });
@@ -197,13 +200,14 @@ test('files: a change of another version is refused', async () => {
 
 test('files: a list gives the packages and the version of each file', async () => {
   await withRepository({ packages: ['unit', 'unit.sub', 'unit.sub.deep', 'other'] }, async ({ repository }) => {
-    const { etag } = await repository.write(FILE, 'one');
+    await repository.write(FILE, 'one');
     await repository.write({ package: 'unit.sub', name: 'b.txt' }, 'b');
     await repository.activate([FILE]);
     const { packages, files } = await repository.list('unit', 2);
     assert.deepEqual(packages, ['unit.sub', 'unit.sub.deep']);
     assert.deepEqual(files.map((f) => `${f.package}/${f.name} ${f.active}`), ['unit.sub/b.txt false', 'unit/a.txt true']);
-    assert.equal(files[1].etag, etag);
+    assert.equal(files[1].etag, (await repository.state(FILE)).etag);
+    assert.deepEqual(files.map((f) => f.version), [1, 1]);
     assert.deepEqual((await repository.list('')).packages, ['unit']);
   });
 });
@@ -268,6 +272,12 @@ test('privileges: the missing one is named', async () => {
     await assert.rejects(repository.write(FILE, 'x'), (error) => failsWith('privilege', /REPO\.EDIT_NATIVE_OBJECTS on the package unit\./)(error) && (error as RestError).package === 'unit');
     await assert.rejects(repository.createPackage('new'), failsWith('privilege', /REPO\.MAINTAIN_NATIVE_PACKAGES on the root of the repository/));
   }, 'NOPRIV');
+});
+
+test('privileges: a system privilege has no package', async () => {
+  const body = { CheckResult: { error_code: 555, error_msg: "User 'X' has no authorization, privilege: 'REPO.MODIFY_CHANGE'!" } };
+  const repository = new Repository({ request: async () => ({ status: 555, headers: {}, body: Buffer.from(JSON.stringify(body)) }) });
+  await assert.rejects(repository.activate([FILE]), (error) => failsWith('privilege', /the privilege REPO\.MODIFY_CHANGE\. Ask/)(error) && (error as RestError).package === undefined);
 });
 
 // ---- opening for a connection (connections.md §3.5)

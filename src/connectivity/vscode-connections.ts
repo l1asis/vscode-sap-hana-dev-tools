@@ -39,6 +39,9 @@ const TARGET: Readonly<Record<Place, vscode.ConfigurationTarget>> = {
   workspace: vscode.ConfigurationTarget.Workspace,
 };
 
+/** An entry of the settings with a valid connection. */
+export type PickedConnection = ConnectionEntry & { readonly connection: Connection };
+
 /** Where the secrets for one login come from, and what happens to them after it. */
 interface CredentialSource {
   get(): Promise<Credentials>;
@@ -65,6 +68,8 @@ const nameIn = (raw: unknown): unknown => (typeof raw === 'object' && raw !== nu
 export class Connections implements vscode.Disposable {
   private readonly store: CredentialStore;
   private readonly status = vscode.window.createStatusBarItem('hanasql.connection', vscode.StatusBarAlignment.Right, 100);
+  /** The sessions for the repositories, by the key of the secrets. They stay open for the next command. */
+  private readonly repositories = new Map<string, OpenRepository>();
   /** The choices for unsaved documents, which end with them. */
   private readonly untitled = new Map<string, string>();
   private readonly disposables: vscode.Disposable[];
@@ -92,6 +97,8 @@ export class Connections implements vscode.Disposable {
       vscode.workspace.onDidCloseTextDocument((document) => this.untitled.delete(document.uri.toString())),
       vscode.workspace.onDidGrantWorkspaceTrust(refresh),
       vscode.workspace.onDidChangeConfiguration((event) => {
+        // changes in the settings by hand as well
+        if (event.affectsConfiguration(`${SECTION}.${LIST}`)) for (const key of this.repositories.keys()) if (!usedKeys(this.lists()).has(key)) this.repositories.delete(key);
         if (event.affectsConfiguration(`${SECTION}.${LIST}`) || event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) refresh();
       }),
     ];
@@ -172,7 +179,9 @@ export class Connections implements vscode.Disposable {
   /** Deletes the secrets of a connection that was changed or removed, unless another one has the same key. */
   private async drop(connection: Connection): Promise<void> {
     const key = credentialKey(connection);
-    if (!usedKeys(this.lists()).has(key)) await this.store.delete(key);
+    if (usedKeys(this.lists()).has(key)) return;
+    this.repositories.delete(key);
+    await this.store.delete(key);
   }
 
   /** Deletes the secrets of connections that were removed in the settings by hand. */
@@ -226,6 +235,47 @@ export class Connections implements vscode.Disposable {
     const password = known[kind] ?? (await this.askPassword(connection, `Password of ${access?.user} for XS Classic at ${access?.url}`));
     if (!password) return undefined;
     return this.attempt(connection, source, { [kind]: password }, (credentials, signal) => openRepository(connection, credentials, signal));
+  }
+
+  /** The XS Classic repository of a connection, with one login for all commands. `undefined` when the user cancels. */
+  async repositoryOf({ connection, place }: PickedConnection): Promise<OpenRepository | undefined> {
+    this.needTrust(connection);
+    const key = credentialKey(connection);
+    const open = this.repositories.get(key) ?? (await this.loginToRepository(connection, this.stored(connection, place)));
+    if (open) this.repositories.set(key, open);
+    return open;
+  }
+
+  /** The server refused a login that worked before: the next command logs in again, with another password when XS Classic has its own. */
+  async refuseRepository(connection: Connection): Promise<void> {
+    const key = credentialKey(connection);
+    this.repositories.delete(key);
+    if (xsClassicOf(connection)?.ownUser) await this.store.forget(key, 'xscPassword');
+  }
+
+  /**
+   * The connection with XS Classic for a command on files. Asks when no file has one; the answer is kept for a single
+   * file. `undefined` when the user cancels.
+   */
+  async xsClassicFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
+    const names = [...new Set(uris.flatMap((uri) => this.activeFor(uri)?.connection.name ?? []))];
+    if (names.length > 1) throw new Error(`the files have different connections: ${names.join(', ')}. Choose files with the same one.`);
+    const entries = this.entries().filter((entry): entry is PickedConnection => entry.connection !== undefined);
+    if (names.length) {
+      const picked = entries.find(({ connection }) => connection.name === names[0])!;
+      if (!xsClassicOf(picked.connection)) throw new Error(`${names[0]} has no XS Classic address. Add it with SAP HANA: Edit Connection…`);
+      return picked;
+    }
+    const usable = entries.filter(({ connection }) => xsClassicOf(connection));
+    if (!usable.length) throw new Error('no connection has an XS Classic address. Add one with SAP HANA: Add Connection…');
+    const item = await vscode.window.showQuickPick(this.itemsOf(usable), { title: 'SAP HANA: Connection for the XS Classic Repository', matchOnDescription: true });
+    if (!item) return undefined;
+    const { entry } = item;
+    if (uris.length === 1) {
+      await this.choose(uris[0], entry.connection.name);
+      this.showStatus();
+    }
+    return entry;
   }
 
   private needTrust({ name }: Connection): void {
@@ -324,7 +374,7 @@ export class Connections implements vscode.Disposable {
     }
   }
 
-  private itemsOf(entries: readonly ConnectionEntry[]): (vscode.QuickPickItem & { entry: ConnectionEntry })[] {
+  private itemsOf<T extends ConnectionEntry>(entries: readonly T[]): (vscode.QuickPickItem & { entry: T })[] {
     return entries.map((entry) => {
       const { connection, label, problem, place } = entry;
       const where = place === 'workspace' ? 'workspace settings' : 'user settings';
@@ -340,7 +390,7 @@ export class Connections implements vscode.Disposable {
   }
 
   /** Lets the user pick a connection. An entry with a problem leads to the settings. */
-  private async withPicked(title: string, run: (entry: ConnectionEntry & { readonly connection: Connection }) => Promise<void>): Promise<void> {
+  private async withPicked(title: string, run: (entry: PickedConnection) => Promise<void>): Promise<void> {
     const entries = this.entries();
     if (entries.length === 0) {
       const add = 'Add Connection';
@@ -351,7 +401,7 @@ export class Connections implements vscode.Disposable {
     if (picked) await this.runOrOpenSettings(picked.entry, run);
   }
 
-  private async runOrOpenSettings(entry: ConnectionEntry, run: (entry: ConnectionEntry & { readonly connection: Connection }) => Promise<void>): Promise<void> {
+  private async runOrOpenSettings(entry: ConnectionEntry, run: (entry: PickedConnection) => Promise<void>): Promise<void> {
     const { connection } = entry;
     if (connection) await run({ ...entry, connection });
     else await vscode.commands.executeCommand(entry.place === 'user' ? 'workbench.action.openSettingsJson' : 'workbench.action.openWorkspaceSettingsFile');
@@ -463,7 +513,7 @@ export class Connections implements vscode.Disposable {
     this.showStatus();
   }
 
-  private async test(entry: ConnectionEntry & { readonly connection: Connection }): Promise<void> {
+  private async test(entry: PickedConnection): Promise<void> {
     await this.tryOut(entry.connection, this.stored(entry.connection, entry.place), () => this.edit(entry));
   }
 

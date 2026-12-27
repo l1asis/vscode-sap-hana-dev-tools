@@ -65,12 +65,12 @@ export function restErrorOf(response: HttpResponse): RestError {
   const code = typeof result.error_code === 'number' ? result.error_code : undefined;
   const message = [result.error_msg, json.Message].find((text): text is string => typeof text === 'string' && text !== '');
   const details = { status, code };
-  if (code === NO_PRIVILEGE) {
-    const named = /privilege: '([^']+)', package: '([^']+)'/.exec(message ?? '');
+  const named = /has no authorization, privilege: '([^']+)'(?:, package: '([^']+)')?/.exec(message ?? '');
+  if (code === NO_PRIVILEGE || named) {
     if (!named) return new RestError('privilege', message ?? 'A privilege is missing.', details);
     const [, privilege, name] = named;
-    const where = name === ROOT_PACKAGE ? 'the root of the repository' : `the package ${name}`;
-    return new RestError('privilege', `You need the privilege ${privilege} on ${where}. Ask an administrator of the database.`, { ...details, privilege, package: name });
+    const where = name === undefined ? '' : name === ROOT_PACKAGE ? ' on the root of the repository' : ` on the package ${name}`;
+    return new RestError('privilege', `You need the privilege ${privilege}${where}. Ask an administrator of the database.`, { ...details, privilege, package: name });
   }
   if (status === 403) return new RestError('privilege', message ?? 'The server refuses the user.', details);
   if (status === 404) return new RestError('not-found', `${message ?? 'Not found'}. It does not exist, or you need the privilege REPO.READ on its package.`, details);

@@ -138,7 +138,7 @@ async function askProxy(title: string, current: ProxyOptions | undefined): Promi
   return proxyPassword === undefined ? undefined : { proxy, proxyPassword: proxyPassword || undefined };
 }
 
-/** Asks for the address of XS Classic. The user of it stays. */
+/** Asks for the address of XS Classic. Its other values stay. */
 async function askXsClassic(title: string, connection: Connection): Promise<{ xsClassic?: XsClassicOptions } | undefined> {
   const { xsClassic: current } = connection;
   const byDefault = defaultXsClassicUrl(connection);
@@ -152,7 +152,7 @@ async function askXsClassic(title: string, connection: Connection): Promise<{ xs
   });
   if (picked === undefined) return undefined;
   if (picked === none) return {};
-  if (picked === standard) return { xsClassic: { user: current?.user } };
+  if (picked === standard) return { xsClassic: { ...current, url: undefined } };
   const typed = await ask(title, {
     value: current?.url ?? byDefault,
     prompt: 'Address of the XS Classic server',
@@ -168,7 +168,7 @@ async function askXsClassic(title: string, connection: Connection): Promise<{ xs
     const detail = 'Everyone on the way to the server can read the password. Use this only inside of an encrypted tunnel.';
     if (!(await confirm(`Connect to XS Classic of ${connection.name} without encryption?`, detail, 'Use HTTP'))) return undefined;
   }
-  return { xsClassic: { url: parsed.url, user: current?.user } };
+  return { xsClassic: { ...current, url: parsed.url } };
 }
 
 async function pickCaFile(title: string, current: string | undefined): Promise<{ caFile?: string } | undefined> {
@@ -299,6 +299,18 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
               run: async () => {
                 const typed = await ask(title, { value: c.xsClassic?.user, prompt: 'Leave it empty for the user and password of the connection.' });
                 return typed === undefined ? undefined : { ...change({ xsClassic: { ...c.xsClassic, user: typed.trim() || undefined } }), xscPassword: undefined };
+              },
+            },
+          ]
+        : []),
+      ...(c.xsClassic
+        ? [
+            {
+              label: 'Activate on save',
+              description: c.xsClassic.activateOnSave ? 'on: saving a file changes the repository for all users' : 'off',
+              run: async () => {
+                const { activateOnSave, ...others } = c.xsClassic ?? {};
+                return change({ xsClassic: activateOnSave ? others : { ...others, activateOnSave: true } });
               },
             },
           ]

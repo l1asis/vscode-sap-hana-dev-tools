@@ -24,6 +24,8 @@ export interface XsClassicOptions {
   readonly url?: string;
   /** Another user than the one of the connection, with a password of its own. */
   readonly user?: string;
+  /** Files are activated when the user saves them; missing when they are not. */
+  readonly activateOnSave?: true;
 }
 
 /** A connection without its secrets. It has a port or an instance number, never both. */
@@ -87,9 +89,9 @@ const requiredText = (raw: Raw, key: string, at = ''): string => {
   if (value === undefined) throw new Problem(`"${at}${key}" is missing`);
   return value;
 };
-const flag = (raw: Raw, key: string, at: string): boolean => {
+const flag = (raw: Raw, key: string, at: string, byDefault = true): boolean => {
   const value = raw[key];
-  if (isMissing(value)) return true;
+  if (isMissing(value)) return byDefault;
   if (typeof value !== 'boolean') throw new Problem(`"${at}${key}" must be true or false`);
   return value;
 };
@@ -138,7 +140,7 @@ function parseXsClassic(raw: Raw | undefined, connection: Connection): XsClassic
   const parsed = typed === undefined ? undefined : parseXsClassicUrl(typed);
   if (parsed && 'problem' in parsed) throw new Problem(`"xsClassic.url" ${parsed.problem}`);
   if (!parsed && !defaultXsClassicUrl(connection)) throw new Problem('"xsClassic.url" is missing, because the port does not show the instance number');
-  return { url: parsed?.url, user: text(raw, 'user', 'xsClassic.') };
+  return { url: parsed?.url, user: text(raw, 'user', 'xsClassic.'), ...(flag(raw, 'activateOnSave', 'xsClassic.', false) ? { activateOnSave: true } : {}) };
 }
 
 function parse(raw: unknown): Connection {
