@@ -598,7 +598,7 @@ export class SchemaIndex {
     objects: IndexedObject[];
     byName: Map<string, IndexedObject[]>;
     configs: Map<string, SynonymTarget>;
-    roots: Map<string, number>;
+    roots: Map<string, readonly string[]>;
     /** What a file declares -> the object that the index gives for it. */
     built: Map<IndexedObject, IndexedObject>;
     /** The views whose columns are still to be worked out, with what their files declare. */
@@ -792,7 +792,7 @@ export class SchemaIndex {
     const objects: IndexedObject[] = [];
     const byName = new Map<string, IndexedObject[]>();
     const configs = new Map<string, SynonymTarget>();
-    const roots = new Map<string, number>();
+    const roots = new Map<string, readonly string[]>();
     const built = new Map<IndexedObject, IndexedObject>();
     const views: NonNullable<SchemaIndex['cache']>['views'] = new Map();
     const types = this.cdsTypes();
@@ -820,7 +820,7 @@ export class SchemaIndex {
       if (ns && first) {
         const folders = foldersOf(first.path);
         const key = first.root;
-        if (!roots.has(key) && namespaceEndsFolders(ns, folders)) roots.set(key, folders.length - ns.split('.').length);
+        if (!roots.has(key) && namespaceEndsFolders(ns, folders)) roots.set(key, folders.slice(0, folders.length - ns.split('.').length));
       }
     }
     this.cache = { objects, byName, configs, roots, built, views };
@@ -1052,8 +1052,13 @@ export class SchemaIndex {
   repositoryPackage(root: string, folders: readonly string[]): RepositoryPackage | undefined {
     const set = this.packageRoots.get(root);
     if (set) return set.every((folder, i) => folder === folders[i]) ? { name: folders.slice(set.length).join('.'), from: 'setting' } : undefined;
-    const drop = this.build().roots.get(root);
-    return { name: folders.slice(Math.min(drop ?? 0, folders.length)).join('.'), from: drop === undefined ? 'folder' : 'namespaces' };
+    const found = this.build().roots.get(root);
+    return { name: folders.slice(Math.min(found?.length ?? 0, folders.length)).join('.'), from: found ? 'namespaces' : 'folder' };
+  }
+
+  /** The folders from a workspace folder to the root of its packages; `undefined` when neither the setting nor a namespace says it. */
+  packageRoot(root: string): readonly string[] | undefined {
+    return this.packageRoots.get(root) ?? this.build().roots.get(root);
   }
 
   /** Every object a reference matches (§3.2), in file order. The objects of scripts only when no artifact matches. */

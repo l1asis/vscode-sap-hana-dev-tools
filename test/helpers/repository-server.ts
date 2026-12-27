@@ -72,6 +72,13 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
   /** By user, workspace and file: nobody else sees them. */
   const inactive = new Map<string, Version>();
   const active = new Map<string, Version>();
+  /** The active versions of each file so far, the oldest first. */
+  const history = new Map<string, Version[]>();
+  const activateVersion = (key: string, version: Version): void => {
+    if (version.deleted) active.delete(key);
+    else active.set(key, version);
+    history.set(key, [...(history.get(key) ?? []), version]);
+  };
   const lists = new Map<string, ChangeList>();
   const listOfFile = new Map<string, string>();
   const regenerated: string[] = [];
@@ -176,8 +183,7 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
       const byFile = new Map(((pack.ChangeIdList ?? []) as { Path: string; ChangeId: string }[]).map(({ Path, ChangeId }) => [Path, ChangeId]));
       for (const key of keys) {
         const version = inactive.get(own(key))!;
-        if (version.deleted) active.delete(key);
-        else active.set(key, { ...version, etag: String(++clock), user });
+        activateVersion(key, { ...version, etag: String(++clock), user });
         inactive.delete(own(key));
         if (options.changeTracking) listOfFile.set(key, byFile.get(key) ?? (pack.ChangeId as string | undefined) ?? created!);
       }
@@ -187,7 +193,13 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
 
   const answer = (request: http.IncomingMessage, body: Buffer, user: string): [number, object | Buffer | undefined, Record<string, string>?] => {
     const url = new URL(request.url ?? '', 'http://stand-in');
-    const pack = JSON.parse(String(request.headers.sapbackpack ?? '{}')) as Record<string, any>;
+    let pack: Record<string, any>;
+    try {
+      // as the real server does: the names in this header are decoded
+      pack = JSON.parse(String(request.headers.sapbackpack ?? '{}'), (key, value: unknown) => (typeof value === 'string' && (key === 'Name' || key === 'Path') ? decodeURIComponent(value) : value)) as Record<string, any>;
+    } catch {
+      return [556, failure(556, 'made up: malformed name')];
+    }
     if (options.missing || !url.pathname.startsWith(BASE)) return [404, Buffer.from('<html>made up</html>')];
     const path = url.pathname.slice(BASE.length);
     if (path === '/info') return [200, { DeliveryUnit: { name: 'HANA_DT_BASE', version: '1', version_sp: '2', version_patch: '3' }, Commands: [] }];
@@ -197,6 +209,23 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
     const parts = decodeURIComponent(path).split('&')[0].split('/').filter(Boolean).slice(1);
     const last = parts.at(-1) ?? '';
 
+    const part = (type: string, content: Buffer): Buffer => Buffer.concat([Buffer.from(`--B0\r\nContent-Type: ${type}\r\nContent-Length: ${content.length}\r\n\r\n`), content, Buffer.from('\r\n')]);
+    const multipart = (meta: unknown, contents: readonly Buffer[]): [number, Buffer, Record<string, string>] => [
+      200,
+      Buffer.concat([part('application/json', Buffer.from(JSON.stringify(meta))), ...contents.map((content) => part('text/plain', content)), Buffer.from('--B0--\r\n')]),
+      { 'content-type': 'multipart/form-data; boundary=B0' },
+    ];
+
+    if (pack.MassTransfer && request.method === 'GET') {
+      const wanted = (pack.MassTransferData as { Pkg: string; Name: string }[]).map(({ Pkg, Name }) => `${Pkg}/${Name}`);
+      const found = wanted.map((key) => ({ key, version: pack.Active ? active.get(key) : inactive.get(own(key)) ?? active.get(key) }));
+      const gone = found.find(({ key, version }) => !version || !mayUse(user, key.slice(0, key.lastIndexOf('/')).replace(/\//g, '.')));
+      if (gone) return [404, failure(404, `File not found: ${gone.key}`)];
+      return multipart(
+        found.map(({ key, version }) => ({ ...metaOf(key, version!, version === active.get(key)), RunLocation: `/${key}` })),
+        found.map(({ version }) => version!.content),
+      );
+    }
     if (pack.MassTransfer) return answerActivation(pack, user, own);
 
     if (!last.includes('.')) {
@@ -236,7 +265,8 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
     const key = parts.join('/');
     const name = parts.slice(0, -1).join('.');
     const mine = inactive.get(own(key));
-    const shown = pack.Active ? active.get(key) : mine ?? active.get(key);
+    const past = typeof pack.Version === 'number' && active.has(key) ? history.get(key)?.find(({ number }) => number === pack.Version) : undefined;
+    const shown = typeof pack.Version === 'number' ? past : pack.Active ? active.get(key) : mine ?? active.get(key);
     const current = shown?.deleted ? undefined : shown;
     const wanted = request.headers['if-match'];
     if (wanted !== undefined && wanted !== current?.etag) return [412, failure(412, 'Precondition failed')];
@@ -248,28 +278,30 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
       const content = !utf8 ? body : Buffer.from(body.toString(isUtf8Type ? 'utf8' : 'latin1').replace(/\r\n/g, '\n'));
       const etag = String(++clock);
       if (pack.Activate !== false) {
-        active.set(key, { content, etag, user, number: (active.get(key)?.number ?? 0) + 1 });
+        activateVersion(key, { content, etag, user, number: (history.get(key)?.at(-1)?.number ?? 0) + 1 });
         inactive.delete(own(key));
         return [200, metaOf(key, active.get(key)!, true), { etag }];
       }
       // a version that is too old stays so
-      const version = { content, etag, user, number: mine?.number ?? (active.get(key)?.number ?? 0) + 1 };
+      const version = { content, etag, user, number: mine?.number ?? (history.get(key)?.at(-1)?.number ?? 0) + 1 };
       inactive.set(own(key), version);
       return [200, metaOf(key, version, false), { etag }];
     }
-    if (request.method === 'GET' && url.searchParams.get('parts') === 'meta' && shown && mayUse(user, name)) return [200, metaOf(key, shown, shown === active.get(key))];
+    if (request.method === 'GET' && url.searchParams.get('parts') === 'meta' && shown && mayUse(user, name)) {
+      const meta = metaOf(key, shown, shown === active.get(key)) as { SapBackPack: object };
+      const versions = [...(history.get(key) ?? [])].reverse().map((version) => ({ Version: version.number, ActivatedAt: Number(version.etag), ActivatedBy: version.user, IsDeletion: version.deleted === true }));
+      return [200, pack.Versions ? { ...meta, SapBackPack: { ...meta.SapBackPack, Versions: versions } } : meta];
+    }
     if (!current || !mayUse(user, name)) return [404, failure(404, `File not found: ${key}`)];
     if (request.method === 'DELETE') {
       if (pack.Activate !== false) {
-        active.delete(key);
+        activateVersion(key, { content: Buffer.alloc(0), etag: String(++clock), user, number: active.get(key)!.number + 1, deleted: true });
         inactive.delete(own(key));
       } else if (active.has(key)) inactive.set(own(key), { content: Buffer.alloc(0), etag: String(++clock), user, number: mine?.number ?? active.get(key)!.number + 1, deleted: true });
       else inactive.delete(own(key));
       return [204, undefined];
     }
-    const meta = Buffer.from(JSON.stringify(metaOf(key, current, current === active.get(key))));
-    const part = (type: string, content: Buffer): Buffer => Buffer.concat([Buffer.from(`--B0\r\nContent-Type: ${type}\r\nContent-Length: ${content.length}\r\n\r\n`), content, Buffer.from('\r\n')]);
-    return [200, Buffer.concat([part('application/json', meta), part('text/plain', current.content), Buffer.from('--B0--\r\n')]), { 'content-type': 'multipart/form-data; boundary=B0' }];
+    return multipart(metaOf(key, current, current === active.get(key)), [current.content]);
   };
 
   const listener: http.RequestListener = (request, response) => {

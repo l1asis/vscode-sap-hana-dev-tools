@@ -72,6 +72,8 @@ export class Connections implements vscode.Disposable {
   private readonly status = vscode.window.createStatusBarItem('hanasql.connection', vscode.StatusBarAlignment.Right, 100);
   /** The sessions for the repositories, by the key of the secrets. They stay open for the next command. */
   private readonly repositories = new Map<string, OpenRepository>();
+  /** The logins under way: a command and the view can need the same one. */
+  private readonly openings = new Map<string, Promise<OpenRepository | undefined>>();
   /** The choices for unsaved documents, which end with them. */
   private readonly untitled = new Map<string, string>();
   private readonly changed = new vscode.EventEmitter<void>();
@@ -259,7 +261,14 @@ export class Connections implements vscode.Disposable {
   async repositoryOf({ connection, place }: PickedConnection): Promise<OpenRepository | undefined> {
     this.needTrust(connection);
     const key = credentialKey(connection);
-    const open = this.repositories.get(key) ?? (await this.loginToRepository(connection, this.stored(connection, place)));
+    const known = this.repositories.get(key);
+    if (known) return known;
+    let opening = this.openings.get(key);
+    if (!opening) {
+      opening = this.loginToRepository(connection, this.stored(connection, place)).finally(() => this.openings.delete(key));
+      this.openings.set(key, opening);
+    }
+    const open = await opening;
     if (open) this.repositories.set(key, open);
     return open;
   }

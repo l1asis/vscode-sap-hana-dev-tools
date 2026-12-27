@@ -13,8 +13,14 @@ const FILES = `${REST_API}/file`;
 /** Names a file in maps and messages: `<package>/<name>`. */
 export const fileKey = (file: RepositoryFile): string => `${file.package}/${file.name}`;
 
-/** The path of a file in the requests about change lists. */
-export const changePath = (file: RepositoryFile): string => `${file.package.split('.').join('/')}/${file.name}`;
+/** The path of a file as the answers have it: `<a/b>/<name>`. */
+export const pathOf = (file: RepositoryFile): string => `${file.package.split('.').join('/')}/${file.name}`;
+
+/** A name for the header `SapBackPack`. The server decodes it: without this, `%41` in a name would mean the file with an `A`. */
+const forHeader = (name: string): string => name.replace(/%/g, '%25');
+
+/** The path of a file in the header, for the requests about change lists. */
+export const changePath = (file: RepositoryFile): string => forHeader(pathOf(file));
 
 /** Why `name` is no package; `undefined` when it is one. */
 export function packageProblem(name: string): string | undefined {
@@ -47,5 +53,5 @@ export function filePath(file: RepositoryFile): string {
 /** The file as the header `SapBackPack` names it. */
 export function massTransferEntry(file: RepositoryFile): { Pkg: string; Name: string; Dir: false } {
   check(fileProblem(file.name) ?? packageProblem(file.package));
-  return { Pkg: file.package.split('.').join('/'), Name: file.name, Dir: false };
+  return { Pkg: file.package.split('.').join('/'), Name: forHeader(file.name), Dir: false };
 }
