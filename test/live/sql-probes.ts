@@ -218,6 +218,34 @@ export const SQL_PROBES: readonly Probe[] = [
     ],
   },
   {
+    name: 'the variable of a loop over a range',
+    spec: 'type-rules.md §5',
+    statements: [
+      LOG,
+      [block('FOR i IN 1..3 DO BREAK; END FOR;'), 1287],
+      [block('FOR i IN REVERSE 1..3 DO BREAK; END FOR;'), 1287],
+      ['CREATE PROCEDURE @UNDECLARED AS BEGIN FOR i IN 1..3 DO BREAK; END FOR; END', 1287],
+      // no declaration before the loop
+      [block('FOR i IN 1..3 DO DECLARE i INTEGER; BREAK; END FOR;'), 1287],
+      [block('BEGIN DECLARE i INTEGER; END;', 'FOR i IN 1..3 DO BREAK; END FOR;'), 1287],
+      [block('DECLARE "i" INTEGER;', 'FOR i IN 1..3 DO BREAK; END FOR;'), 1287],
+      // a declaration in the same block or one around it, a parameter, a cursor loop
+      [block('DECLARE i INTEGER;', 'IF 1 = 1 THEN FOR i IN 1..3 DO BREAK; END FOR; END IF;'), 'ok'],
+      ['CREATE PROCEDURE @PARAMETER (IN i INTEGER) AS BEGIN FOR i IN 1..3 DO BREAK; END FOR; END', 'ok'],
+      ['CREATE PROCEDURE @SECTION AS i INTEGER; BEGIN FOR i IN 1..3 DO BREAK; END FOR; END', 'ok'],
+      [block('DECLARE CURSOR c FOR SELECT 1 AS n FROM DUMMY;', 'FOR r AS c DO BREAK; END FOR;'), 'ok'],
+      // the places of a declaration
+      [block('DECLARE x INTEGER = 1;', 'x = 2;', 'DECLARE i INTEGER;', 'FOR i IN 1..3 DO BREAK; END FOR;'), 257],
+      [block('DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;', 'DECLARE i INTEGER;', 'FOR i IN 1..3 DO BREAK; END FOR;'), 257],
+      [block('DECLARE x INTEGER = 1;', 'x = 2;', 'BEGIN DECLARE i INTEGER; FOR i IN 1..3 DO BREAK; END FOR; END;'), 'ok'],
+      // the loop writes the declared variable
+      [logged(':i', 'DECLARE i INTEGER = 7;', 'FOR i IN 1..3 DO CONTINUE; END FOR;'), 'ok'],
+      ...log(3),
+      [logged(':i', 'DECLARE i INTEGER = 7;', 'FOR i IN 1..3 DO i = 9; END FOR;'), 'ok'],
+      ...log(9),
+    ],
+  },
+  {
     name: 'the length of names',
     spec: 'type-rules.md §25.1',
     statements: [

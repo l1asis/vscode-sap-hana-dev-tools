@@ -36,6 +36,9 @@ test('block snippets: every entry starts with its trigger and has one final tab 
     assert.equal(s.body.match(/\$0/g)?.length, 1, `${s.label}: one $0`);
     assert.doesNotMatch(previewBlockSnippet(s.body), /\$/, s.label);
     assert.ok(s.note.length > 0, s.label);
+    for (const body of [s.declares?.inDeclarations, s.declares?.inStatements]) {
+      if (body !== undefined) assert.equal(body.match(/\$0/g)?.length, 1, `${s.label}: one $0`);
+    }
   }
   assert.equal(new Set(BLOCK_SNIPPETS.map((s) => s.label)).size, BLOCK_SNIPPETS.length, 'labels are unique');
 });
@@ -56,6 +59,40 @@ test('block snippets: each inserted block has no syntax diagnostics and the form
     assert.deepEqual(syntax.map((d) => `${d.ruleId} ${d.message}`), [], `${s.label}:\n${host}`);
     assert.equal(format(host, {}, { tabSize: 4, insertSpaces: true }), host, s.label);
   }
+});
+
+test('block snippets: FOR … IN declares its variable, unless one is visible (HANA-LINT-405)', () => {
+  const LOOP = 'FOR ${1:i} IN ${2:1}..${3:10} DO\n\t$0\nEND FOR;';
+  const FIRST = `DECLARE \${1:i} INTEGER;\n${LOOP}`;
+  const BLOCK = 'BEGIN\n\tDECLARE ${1:i} INTEGER;\n\tFOR ${1:i} IN ${2:1}..${3:10} DO\n\t\t$0\n\tEND FOR;\nEND;';
+  const cases: readonly (readonly [string, string])[] = [
+    ['DO BEGIN\n    f|\nEND;\n', FIRST],
+    ['DO BEGIN\n    DECLARE x INT = 0;\n    f|\nEND;\n', FIRST],
+    // each branch and loop body takes declarations of its own
+    ['DO BEGIN\n    DECLARE x INT = 0;\n    x = 1;\n    IF :x = 1 THEN\n        f|\n    END IF;\nEND;\n', FIRST],
+    ['DO BEGIN\n    DECLARE x INT = 0;\n    x = 1;\n    f|\nEND;\n', BLOCK],
+    ['DO BEGIN\n    DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;\n    f|\nEND;\n', BLOCK],
+    ['DO BEGIN\n    DECLARE i INT;\n    f|\nEND;\n', LOOP],
+    ['DO BEGIN\n    DECLARE i INT;\n    BEGIN\n        f|\n    END;\nEND;\n', LOOP],
+    ['CREATE PROCEDURE p (IN i INT) AS\nBEGIN\n    f|\nEND;\n', LOOP],
+    // another name, a block that has ended
+    ['DO BEGIN\n    DECLARE "i" INT;\n    f|\nEND;\n', FIRST],
+    ['DO BEGIN\n    BEGIN\n        DECLARE i INT;\n    END;\n    f|\nEND;\n', BLOCK],
+  ];
+  for (const [code, body] of cases) {
+    const item = complete(code).find((c) => c.label === 'FOR … IN … END FOR');
+    assert.equal(item?.insertText, body, code);
+    assert.equal(item?.filterText, 'FOR');
+    // the inserted code has no finding, and the formatter keeps its loop
+    const indent = /( *)f\|/.exec(code)![1];
+    const inserted = previewBlockSnippet(body.replace('$0', 'CONTINUE;')).replace(/\t/g, '    ').replaceAll('\n', `\n${indent}`);
+    const text = code.replace('f|', inserted);
+    const found = analyzeDocument({ text, languageId: 'hanasql' }).filter((d) => d.severity === 'error');
+    assert.deepEqual(found.map((d) => `${d.ruleId} ${d.message}`), [], text);
+    if (text.startsWith('DO')) assert.equal(format(text, {}, { tabSize: 4, insertSpaces: true }), text);
+  }
+  const lower = complete('DO BEGIN\n  f|\nEND;', { keywordCase: 'lower' }).find((c) => c.label === 'for … in … end for');
+  assert.equal(lower?.insertText, 'declare ${1:i} integer;\nfor ${1:i} in ${2:1}..${3:10} do\n\t$0\nend for;');
 });
 
 test('block snippets: the EXIT handler keeps RESIGNAL, so it does not hide the error (HANA-LINT-001)', () => {

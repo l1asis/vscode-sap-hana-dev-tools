@@ -270,6 +270,7 @@ test('HANA-LINT-404: hiding in nested scopes, IF branches, loops and names of tw
   const text = [
     'CREATE PROCEDURE p_scopes (IN iv_n INT, OUT ev_n INT) AS lv_h INT; BEGIN',
     '  DECLARE lv_a INT;',
+    '  DECLARE i INT;',
     '  DECLARE iv_n INT;', // a parameter's name: not decided by the reference
     '  DECLARE lv_h INT;', // a header declaration's name: not decided either
     '  DECLARE CURSOR c_rows FOR SELECT id FROM orders;',
@@ -285,7 +286,7 @@ test('HANA-LINT-404: hiding in nested scopes, IF branches, loops and names of tw
     '    DECLARE lv_b INT;',
     '  END IF;',
     '  FOR i IN 1 .. 3 DO',
-    '    DECLARE i INT;', // hides the loop variable
+    '    DECLARE i INT;', // hides the variable of the loop
     '    DECLARE lv_a INT;',
     '  END FOR;',
     '  WHILE :ev_n < 3 DO',
@@ -329,7 +330,7 @@ test('HANA-LINT-405: a value that is no table assigned to an undeclared name', (
     '  i = 4;', // 19 the loop has ended
     'END;',
   ].join('\n');
-  assert.deepEqual(writes(text), ['405 lv_s@3', '405 lv_m@4', '405 lv_k@5', '405 lv_d@6', '405 la@7', '405 lv_q@8', '405 lv_c@9', '405 lv_r@10', '405 "lv_x"@11', '405 lv_inner@15', '405 i@19']);
+  assert.deepEqual(writes(text), ['405 lv_s@3', '405 lv_m@4', '405 lv_k@5', '405 lv_d@6', '405 la@7', '405 lv_q@8', '405 lv_c@9', '405 lv_r@10', '405 "lv_x"@11', '405 lv_inner@15', '405 i@16', '405 i@19']);
   assert.deepEqual(writes(text, { rules: { 'HANA-LINT-405': 'off' } }), []);
   assert.deepEqual(writes(text, { syntax: false }), []);
   // headerless HDI procedure
@@ -364,6 +365,7 @@ test('HANA-LINT-405: declared names, implicit table variables, fields and librar
   const text = [
     'CREATE PROCEDURE p_ok (IN iv INT, OUT ev INT, OUT et TABLE (n INT), INOUT cv INT) AS lv_h INT; BEGIN',
     '  DECLARE lv INT;',
+    '  DECLARE i INT;',
     '  DECLARE la INT ARRAY;',
     '  DECLARE lr ROW (n INT);',
     '  DECLARE CURSOR c_rows FOR SELECT n FROM t;',
