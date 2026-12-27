@@ -13,7 +13,7 @@ import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
 import { macroBranches } from './macro-branches';
-import { checkODataBlocks } from './odata-blocks';
+import { checkODataBlocks, checkODataKeywordCase } from './odata-blocks';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade, endKindWord, isCaseJoinAt, isGeneratedRowEnd, isIdentityCaseAt } from './sql-lexical';
 import { createClauseHooks, isJoinCardinalityAt, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
@@ -5582,7 +5582,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       }
     }
     // an open string, comment or bracket hides where the blocks end
-    if (diagnostics.length === 0) diagnostics.push(...checkODataBlocks(text, tokens));
+    if (diagnostics.length === 0) diagnostics.push(...checkODataBlocks(text, tokens), ...checkODataKeywordCase(tokens));
     return diagnostics;
   }
 
