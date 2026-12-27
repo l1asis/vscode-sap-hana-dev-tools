@@ -333,13 +333,20 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
 
   /**
    * Indexes an open document that the index does not hold: its text counts, also when its file was away for a moment.
-   * Not that of a file that is gone, which stays open for a while, unless it has unsaved changes (§4.2).
+   * Without unsaved changes, the objects of a file that is gone are removed instead: the document stays open for a while,
+   * and the event that says so may never come (§4.2).
    */
   const readOpen = async (doc: vscode.TextDocument): Promise<void> => {
     const key = doc.uri.toString();
-    if (current.has(key) || (!doc.isDirty && (await typeNow(doc.uri)) === undefined)) return;
+    const gone = !doc.isDirty && (await typeNow(doc.uri)) === undefined;
     // it may have closed or changed meanwhile
-    if (!doc.isClosed && !current.has(key)) indexDocument(doc);
+    if (doc.isClosed) return;
+    if (!gone || doc.isDirty) {
+      if (!current.has(key)) indexDocument(doc);
+      return;
+    }
+    deleteFile(key);
+    diskFiles.delete(key);
   };
 
   /** Reads a closed workspace file again (§4.2). `read`: its bytes, when they were read ahead. */

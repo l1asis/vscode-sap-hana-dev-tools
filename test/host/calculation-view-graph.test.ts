@@ -321,7 +321,8 @@ class Views {
     const edit = new vscode.WorkspaceEdit();
     for (const uri of this.files) edit.deleteFile(uri, { ignoreIfNotExists: true });
     await vscode.workspace.applyEdit(edit);
-    remove(this.folder.fsPath, { force: true });
+    // Windows can keep the folder locked for longer than `remove` tries (seen on VS Code 1.82)
+    await eventually(() => remove(this.folder.fsPath, { force: true }));
     await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => this.files.some((u) => u.toString() === d.uri.toString())), 'the files are closed'));
     await forgotten();
   }

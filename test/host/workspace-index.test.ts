@@ -892,12 +892,30 @@ interface RenameStep {
   readonly to: vscode.Uri;
 }
 
+/**
+ * Runs `give` and returns the edit it gives with the file renames in it, which `entries()` leaves out. The API does not
+ * read them back, and the private fields have other names in each version of VS Code, so the calls that fill the edit count.
+ */
+async function withFileRenames(give: () => Thenable<vscode.WorkspaceEdit>): Promise<{ edit: vscode.WorkspaceEdit; files: RenameStep[] }> {
+  const files = new Map<vscode.WorkspaceEdit, RenameStep[]>();
+  const proto = vscode.WorkspaceEdit.prototype;
+  const renameFile = proto.renameFile;
+  proto.renameFile = function (this: vscode.WorkspaceEdit, from, to, ...rest) {
+    files.set(this, [...(files.get(this) ?? []), { from, to }]);
+    return renameFile.call(this, from, to, ...rest);
+  };
+  try {
+    const edit = await give();
+    return { edit, files: files.get(edit) ?? [] };
+  } finally {
+    proto.renameFile = renameFile;
+  }
+}
+
 /** The text edits and file renames that the rename provider gives for the first `needle` in `relative`. */
 async function renameEdits(relative: string, needle: string, name: string): Promise<{ texts: [vscode.Uri, vscode.TextEdit[]][]; files: RenameStep[] }> {
   const { doc, position } = await positionIn(relative, needle);
-  const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, name);
-  // `entries()` leaves the file operations out
-  const files = (edit as unknown as { _edits: Partial<RenameStep>[] })._edits.filter((e): e is RenameStep => !!e.from && !!e.to);
+  const { edit, files } = await withFileRenames(() => vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, name));
   return { texts: edit.entries().filter(([, edits]) => edits.length > 0), files };
 }
 
@@ -1148,6 +1166,15 @@ test('a late event of the watcher does not bring a deleted file back, though its
       writeFile(file, text);
       reportWatcherEvent(kind, uri);
       await eventually(() => assert.equal(indexed(), true, `the ${kind} event indexes the file again`));
+
+      // VS Code may report nothing else for a file that is gone, as when its folder is made and moved away at once
+      remove(uri.fsPath);
+      reportWatcherEvent(kind, uri);
+      await eventually(() => assert.equal(indexed(), false, `the ${kind} event removes the file that is gone`));
+      assert.equal(isOpenFile(file), true);
+      writeFile(file, text);
+      reportWatcherEvent(kind, uri);
+      await eventually(() => assert.equal(indexed(), true, `the ${kind} event indexes the file once more`));
     }
   } finally {
     dropWatcherEvents(false);
