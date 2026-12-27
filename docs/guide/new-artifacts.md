@@ -57,7 +57,7 @@ SQL completion also lists whole blocks, right after the keywords. Type `if` in a
 
 There are blocks for:
 
-- loops: `WHILE`, `FOR` over a range or a cursor, and `LOOP`
+- loops: `WHILE`, `FOR` over a range or a cursor, and `LOOP`. The one over a range comes with the declaration of its variable
 - nested blocks, autonomous transactions and parallel execution
 - cursor and condition declarations, handlers and `SIGNAL`
 - `MERGE INTO`, `WITH`, `DO BEGIN … END` and `CASE` expressions

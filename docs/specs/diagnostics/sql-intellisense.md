@@ -766,7 +766,7 @@ Names compare normalized: an undelimited identifier upper-cased, a delimited one
 
 **Broken blocks.** While code is edited, a block may lack its head or its end. A `FOR` at the start of a statement opens its block also when the head does not read (`FOR i 1 .. 3 DO`, `FOR IN 1 .. 3 DO`); it declares the loop variable when the head has a name, and an `IN`, `AS` or `DO`. Without any of these, what follows the `FOR` is the body. A cursor at the place of `<cursor>` is read as one (§8.3 row 8), also when the `AS` is missing (`FOR r c DO`). `END IF`, `END FOR`, `END WHILE` and `END LOOP` close the innermost open block of their kind, together with the unclosed blocks in it. Where none of that kind is open, they close nothing, and the body goes on. A plain `END` in place of one of them is read as the end of a `BEGIN`, so it may end the body.
 
-**Loop variable with the name of a visible symbol.** The reference's `FOR` example declares the loop variable's name first and reads it after `END FOR`, without stating whether the loop variable is that same variable. The resolver therefore links the loop variable to the visible symbol: one symbol, renamed together. That keeps the code's meaning under either reading. Only when no symbol of that name is visible is the loop variable a symbol of its own.
+**Loop variable with the name of a visible symbol.** The variable of a range loop is the visible variable of that name: on SAP HANA 2.0 SPS 08 it keeps the last value after `END FOR`, and an assignment in the body changes it. The resolver therefore links the two: one symbol, renamed together. It does the same for the row variable of a cursor loop. Only when no symbol of that name is visible is the loop variable a symbol of its own. For a range loop, SAP HANA rejects that (`undeclaredLoops`, `type-rules.md` `HANA-LINT-405`), but hover, rename and completion work in the loop all the same.
 
 **Transition rows and tables.** A row is read by its fields (`:new_row.id`), a table like a table variable (`FROM :new_tab`). Both have the columns of the trigger's table or view; completion, hover and definition after `:new_row.` take them from the workspace index (`workspace-index.md` §6.3), and the type model does, too (`type-rules.md` §6.2). The names `OLD` and `NEW` are allowed (`NEW ROW NEW`).
 
@@ -824,7 +824,7 @@ Never an occurrence: a name after `.` (`t.lv_x`, `:lr_row.lv_x`: a column or row
 | a loop variable of the new name would become linked to the renamed symbol (§8.2) | `The loop variable '<new>' at line <n> would become the renamed variable.` |
 | the new name changes how a statement parses (an unreserved keyword in that position, such as `DO` after `WHILE`), so an occurrence no longer resolves | `'<new>' would change how line <n> is read.` |
 
-When several apply, the message is chosen in this order: same block, loop variable, inner block, hides an outer symbol, changes how a line is read. Within one cause, the first line wins. The loop variable row comes before the hiding rows because linking a loop variable also changes where its uses in the loop resolve (§8.5).
+When several apply, the message is chosen in this order: same block, loop variable, inner block, hides an outer symbol, changes how a line is read. Within one cause, the first line wins. The loop variable row comes before the hiding rows because linking a loop variable also changes where its uses in the loop resolve.
 
 **Edits.** Definite occurrences are replaced and keep their `:` prefix. The others are added with `WorkspaceEditEntryMetadata.needsConfirmation = true`, which opens the Refactor Preview:
 
@@ -845,7 +845,8 @@ A rename whose edits are all definite is applied at once.
 CREATE PROCEDURE p_tally (IN iv_limit INT, OUT ov_sum INT) AS
 BEGIN
   DECLARE lv_sum INT = 0;              -- (A) declaration
-  FOR i IN 1 .. :iv_limit DO           -- loop variable i
+  DECLARE i INT;
+  FOR i IN 1 .. :iv_limit DO           -- the variable i
     DECLARE lv_sum INT = 10;           -- (B) hides (A) inside the loop
     lv_sum = :lv_sum + :i;             -- (B) write, (B) read, i read
   END FOR;
@@ -856,13 +857,13 @@ END;
 ```
 
 - Renaming (A) to `lv_total` edits its declaration, the `INTO` target and the `:lv_sum` that sets `ov_sum`. The `WHERE` occurrence waits for confirmation in the Refactor Preview, and the loop lines keep `lv_sum`.
-- Renaming (A) to `i` is refused: the loop variable `i` would become linked to (A).
-- Renaming (B) to `i` is refused: (B) would hide the loop variable at `:i`.
+- Renaming (A) to `i` is refused: the block already declares `i`.
+- Renaming (B) to `i` is refused: (B) would hide the variable `i` at `:i`.
 - Renaming (B) to `lv_total` edits only the two loop lines.
 
 ### 8.6 Implementation
 
-- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2. It also lists the names declared twice in one scope (`duplicates`) and the assignment targets that name no visible symbol and get a value that is no table (`undeclaredWrites`), the reads of names that no symbol of the routine has (`undeclaredReads`), and the condition names of `SIGNAL`, `RESIGNAL` and handler condition lists that name no visible symbol, with the conditions visible there (`undeclaredConditions`), for `type-rules.md` `HANA-LINT-404` – `406`; the later declaration still hides the earlier one for rename. `assignments` lists every assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` with its target symbol, operator and value, for the kind check of `type-rules.md` §9. `cursorFlows` lists, for each body that uses cursors, its cursor statements with the blocks, branches, handlers and exits around them, in text order, for `type-rules.md` §26 and §27. These lists, the inserts and the calls include those of an `SQL FUNCTION`, each with that function as its `routine`; `sqlFunctions` lists the functions apart from `routines`.
+- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2. It also lists the names declared twice in one scope (`duplicates`) and the assignment targets that name no visible symbol and get a value that is no table (`undeclaredWrites`), the reads of names that no symbol of the routine has (`undeclaredReads`), the range loops whose variable no visible symbol declares, with the place for its declaration (`undeclaredLoops`), and the condition names of `SIGNAL`, `RESIGNAL` and handler condition lists that name no visible symbol, with the conditions visible there (`undeclaredConditions`), for `type-rules.md` `HANA-LINT-404` – `406`; the later declaration still hides the earlier one for rename. `assignments` lists every assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` with its target symbol, operator and value, for the kind check of `type-rules.md` §9. `cursorFlows` lists, for each body that uses cursors, its cursor statements with the blocks, branches, handlers and exits around them, in text order, for `type-rules.md` §26 and §27. These lists, the inserts and the calls include those of an `SQL FUNCTION`, each with that function as its `routine`; `sqlFunctions` lists the functions apart from `routines`.
 - The queries on top of it (`prepareSqlScriptRename`, `renameSqlScriptSymbol`, `findSqlScriptReferences`, `findSqlScriptDefinition`, `findSqlScriptHighlights`) are pure too, in `src/analyzer/sqlscript-rename.ts`, and return offsets, edits and the messages of §8.4.
 - The conflict check of §8.4 resolves only the outermost routine of the symbol again: the symbol is not visible outside it, and a new name cannot move its end, since the words that open or close a block are reserved. The whole text is resolved for a member of a library, which sees the library variables, and for a routine that does not read the same on its own (other occurrences, kinds or symbols). Edits, refusals and line numbers are the same either way. The routine's own symbol table is kept with that of the text, since the naming rules (`naming-conventions.md` §5) check the rename of every name they report.
 - The providers live in `src/sql/providers.ts` next to completion and hover, and only map offsets to `vscode` ranges.
@@ -1425,7 +1426,7 @@ Listed in completion order. `…` in a label stands for the parts to fill in. In
 | `IF … ELSEIF` | statement | `IF <bool_expr> THEN` / tab stop / `ELSEIF <bool_expr> THEN` / `$0` / `END IF;` |
 | `IF … ELSEIF … ELSE` | statement | the two above combined, `ELSE` last |
 | `WHILE … END WHILE` | statement | `WHILE <bool_expr> DO` / `$0` / `END WHILE;` |
-| `FOR … IN … END FOR` | statement | `FOR <i> IN <1>..<10> DO` / `$0` / `END FOR;` |
+| `FOR … IN … END FOR` | statement | `FOR <i> IN <1>..<10> DO` / `$0` / `END FOR;`, with the declaration of `<i>` (see _Choices_) |
 | `FOR … AS cursor` | statement | `FOR <r> AS <cursor_name> DO` / `$0` / `END FOR;` |
 | `LOOP … END LOOP` | statement | `LOOP` / `IF <bool_expr> THEN` / `BREAK;` / `END IF;` / `$0` / `END LOOP;` |
 | `BEGIN … END` | statement | `BEGIN` / `$0` / `END;` |
@@ -1446,6 +1447,14 @@ Listed in completion order. `…` in a label stands for the parts to fill in. In
 
 - **`ELSEIF`** is one word in SQLScript, so the labels spell it that way. More `ELSEIF` branches are added by hand.
 - **`LOOP`** has no condition of its own and ends only by `BREAK` or `RETURN`, so the snippet brings an exit test with it.
+- **`FOR … IN`** needs a declared variable (`type-rules.md` `HANA-LINT-405`), so the snippet brings the declaration where it is valid. The second `<i>` mirrors the first:
+
+  | At the cursor | Inserted code |
+  | :--- | :--- |
+  | a variable or parameter `i` is visible | the loop alone |
+  | the block is in its declarations (§9.2) | `DECLARE <i> INTEGER;` / `FOR <i> IN <1>..<10> DO` / `$0` / `END FOR;` |
+  | the block has handlers or statements | `BEGIN` / `DECLARE <i> INTEGER;` / the loop / `END;`, a block of its own |
+
 - **Cursor and condition declarations** are separate from the loop or `SIGNAL` that uses them. `HANA-SYN-028` (`syntax-rules.md`) wants every declaration before the handlers and the executable statements of its block, so a combined "declare and loop" snippet would be wrong anywhere after the first statement.
 - **`EXIT HANDLER`** keeps `RESIGNAL;` after the cursor, so the error still reaches the caller and `HANA-LINT-001` (`performance-rules.md`) does not fire. To swallow the error on purpose, delete it.
 - **`CASE`** is offered only as an expression. SQLScript in the SAP HANA database has no `CASE` statement: no guide documents an `END CASE` for it, only the Data Lake Relational Engine.

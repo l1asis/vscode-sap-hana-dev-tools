@@ -161,7 +161,7 @@ A QuickFix adds the `:`.
 ### Declarations
 
 - A name that is declared twice in one block, declaration section or parameter list (`HANA-LINT-404`). A nested block may hide a name of the block around it.
-- A value for a variable that nothing declares, or a read of one (`HANA-LINT-405`). An assignment from a query, a table function or another table variable is a declaration of its own.
+- A value for a variable that nothing declares, or a read of one (`HANA-LINT-405`). An assignment from a query, a table function or another table variable is a declaration of its own. The variable of a loop over a range (`FOR i IN 1..3 DO`) needs a declaration too, and a QuickFix adds it.
 - A condition in `SIGNAL`, `RESIGNAL` or a handler that nothing declares (`HANA-LINT-406`), with a QuickFix for a misspelled one.
 
 ### Values in the wrong place
