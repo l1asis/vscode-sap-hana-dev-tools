@@ -363,13 +363,14 @@ The name reader does not read GraphScript bodies. In R bodies no word has a card
 
 ### 2.14 Code Blocks of the Cards `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
-The code blocks of hover, completion documentation and signature help name one of three languages. VS Code finds the language of a block by its aliases in `package.json`.
+The code blocks of hover, completion documentation and signature help name one of these languages. VS Code finds the language of a block by its aliases in `package.json`.
 
 | Block | Language | Function in `src/sql/card-text.ts` |
 | :--- | :--- | :--- |
 | SQL or SQLScript code: objects, columns, variables, calls, block snippets | `hanasql` | `sqlBlock` |
 | Syntax lines with the notation of §2.10: keywords, functions, libraries, AFL procedures | `hanasql-syntax` (`grammars/sql-sqlscript.md` §3.5) | `syntaxBlock` |
 | Syntax lines of CDS, OData services and Classic roles (§2.15) | `hana-artifact-syntax` | `artifactSyntaxBlock` |
+| Blocks of CDS, OData services and Classic roles (§9.5) | the language of the file | `artifactBlock` |
 
 A block never names the language `sql`: the grammar of VS Code for it reads `[name]` as a quoted name and `]]` as an escaped bracket, so words in optional parts lose their color.
 
@@ -440,6 +441,7 @@ Completion in a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file offer
 - **Expressions of CDS:** the words that can stand at the place, `$projection` in a `mixin`, `$user` and `$env` in an access policy, `$parameters` in a view with parameters. SQL functions are not offered.
 - **Names of the file:** VS Code offers the words of a file only when no provider has an item. Where an expression can start with a name, the names of the file are therefore part of the list, after the keywords, unless `editor.wordBasedSuggestions` is `off`.
 - **Item:** the label is the words from the cursor on; the detail is the whole phrase, or the kind when the two are the same. The documentation is the card of §2.15. The item replaces the word at the cursor with its `@`, `#` or `$` and its dots (`REPO.READ`). Only items that start with the typed text are offered.
+- **Blocks:** after the keywords, whole clauses that start with one of them (§9.5).
 - **Nothing** in comments, strings, quoted names and numbers, and in a JSON `.hdbrole`, which has the completion of §2.4.
 - **Trigger characters:** `@`, `#`, `$`, `:` and `.`.
 
@@ -1409,7 +1411,7 @@ The logic is `findTypeDefinitions(text, offset, index, file)` in `src/sql/type-d
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "MERGE INTO Statement (Data Manipulation)", "SELECT Statement (Data Manipulation)" (`<with_clause>`), "Expressions" § Case Expressions
 > Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "Conditionals" … "Break and Continue", "Anonymous Block", "Define Cursor", "Looping Over Result Sets", "Autonomous Transaction", "DECLARE EXIT HANDLER" … "SIGNAL and RESIGNAL", "Explicit Parallel Execution" (QRC 3/2026, same syntax as the Platform topics)
 
-SQL completion also offers whole blocks: a control structure with its closing words, a declaration, a handler, or a statement or expression of several clauses. Each one is offered only where its code is valid, so picking it never adds a syntax diagnostic. The code is in `src/sql/block-snippets.ts`, the completion item in `getSqlCompletions` (`src/sql/intellisense-core.ts`).
+SQL completion also offers whole blocks: a control structure with its closing words, a declaration, a handler, or a statement or expression of several clauses. Each one is offered only where its code is valid, so picking it never adds a syntax diagnostic. The code is in `src/sql/block-snippets.ts`, the completion item in `getSqlCompletions` (`src/sql/intellisense-core.ts`). The blocks of CDS, OData services and Classic roles are in §9.5.
 
 ### 9.1 Snippets
 
@@ -1501,6 +1503,40 @@ The position comes from a walk over the code tokens before the typed word. It fo
 - case modes;
 - each context of §9.2 positive and negative: unclosed bodies, headerless and library routines, declarations and handlers after statements, each branch and nested block, top level and artifacts, `CASE` expressions, `THEN` / `ELSE` of a `CASE`, after `END`, parentheses, conditions, strings, comments, `.`, `::`;
 - the setting.
+
+### 9.5 Blocks of CDS, OData Services and Classic Roles `[XSC]` `[XSA]` `[HDI]`
+
+Completion of keywords in `.hdbcds`, `.hdbdd`, `.xsodata` and Classic `.hdbrole` files (§2.16) also offers whole blocks. The code is in `src/sql/artifact-block-snippets.ts`, the completion item in `getKeywordCompletions` (`src/sql/keyword-completion.ts`). The grammars are `grammars/cds.md` §4, `grammars/xsodata.md` §5 and `artifacts/hdbrole-formatting.md` §1.
+
+The notation is that of §9.1. `<a | b>` is a choice whose first value is the default. The part in the last column is the end of the code.
+
+| Files | Label | Keyword | Inserted code | End |
+| :--- | :--- | :--- | :--- | :--- |
+| CDS | `view … as select from … { }` | `view` | `view <MyView> as select from <MyEntity> {` / `key <id>,` / `<name>` / `}` | `;` |
+| CDS | `Association to … on …` | `Association` | `Association[<0..* \| 0..1 \| 1>] to <Items> on <items>.<order_id> = <id>` | `;` |
+| CDS | `mixin { } into { }` | `mixin` | `mixin {` / `<items> : Association[<0..* \| 0..1 \| 1>] to <Items> on <items>.<order_id> = $projection.<id>;` / `} into` | `{` / `<id>,` / `<items>` / `}` |
+| CDS | `technical configuration { }` | `technical configuration` | `technical configuration {` / `<column store \| row store>;` / `}` | `;` |
+| `.hdbcds` | `generated … as identity (…)` | `generated always as identity` | `generated <always \| by default> as identity (start with <1> increment by <1>)` | `;` |
+| `.hdbcds` | `AccessPolicy … { role … { } }` | `AccessPolicy` | `AccessPolicy <MyPolicy> {` / `role <MyRole> {` / `grant select on <MyView> where <region> = '<EMEA>';` / `};` / `}` | `;` |
+| `.xsodata` | `association … principal … dependent …` | `association` | `association "<OrderItems>"` / `principal "<Orders>"("<ID>") multiplicity "<1 \| 0..1 \| 1..* \| *>"` / `dependent "<Items>"("<ORDER_ID>") multiplicity "<* \| 1..* \| 0..1 \| 1>"` | `;` |
+| `.xsodata` | `navigates (… as …)` | `navigates` | `navigates ("<OrderItems>" as "<Items>")` | |
+| `.xsodata` | `create using …`, `update using …`, `delete using …` | `create`, `update`, `delete` | `create using "<my.pkg::create_row>"` | |
+| `.xsodata` | `create events (…)`, `update events (…)`, `delete events (…)` | `create`, `update`, `delete` | `create events (before "<my.pkg::check_row>", after "<my.pkg::log_row>")` | |
+| `.xsodata` | `settings { }` | `settings` | `settings {` / `<support null \| content cache-control "no-store" \| limits max_records = 1000>;` / `}` | |
+| `.hdbrole` | `catalog sql object "…"."…": …;` | `catalog sql object` | `catalog sql object "<MY_SCHEMA>"."<MY_TABLE>": <SELECT>` | `;` |
+| `.hdbrole` | `package …: REPO.READ;` | `package` | `package <my.pkg>: <REPO.READ>` | `;` |
+
+- **Place:** a block is offered exactly where §2.16 offers its keyword from the first word on, with the card of the block's clause. So it is never offered for a new name, after the first words of its keyword (`technical |`), or for the same word with another meaning (`extend view`). A block whose keyword only `.hdbcds` files have is offered only there.
+- **End:** the end is left out when the code after the cursor, without blanks and comments, starts with the same sign. `id : Integer |;` keeps its one `;`, and `select from Orders | { id }` its one element list.
+- **Item:** kind, insert text and preview as in §9.3. The label and the code have the keywords as §2.16 writes them; `hanasql.format.keywordCase` does not change them. The filter text is the keyword. The item replaces the same range as the keywords.
+- **Order:** sort prefix `3~NN`, after the keywords of the place (`3_…`) and before the types `hana.*` and the names of the file.
+- **Detail:** `CDS block`, `OData service block` or `Classic role block`.
+- **Documentation:** the inserted code with its defaults as a code block in the language of the file (§2.14), then one sentence.
+- **Setting:** `hanasql.sql.blockSnippets` turns these blocks off, too. The keywords stay as they are.
+- **Layout:** with its defaults, the formatter keeps the inserted code as it is, and the code has no syntax diagnostic.
+- **Left out:** single keywords and their short options (`key`, `not null`, `create forbidden`), skeletons of whole files (`artifacts/artifact-templates.md` §5) and calls of SQL functions.
+
+**Tests** (`test/artifact-block-snippets.test.ts`): each block with its defaults and with every value of its choices has no `HANA-SYN-*` diagnostic and stays unchanged under the formatter; places of each block, positive and negative; at every place of the test files, a block comes only with its keyword; kinds of files; order, range, end, preview and setting. `test/host/keyword-completion.test.ts` inserts a block in VS Code.
 
 ## 10. String Literal Refactors: Split and Join `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 

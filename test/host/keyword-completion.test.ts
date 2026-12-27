@@ -44,6 +44,52 @@ test('completion offers no keyword for a new name, and keeps the names of the fi
   assert.ok(types.includes('Amount') && types.includes('Decimal'), types.join(', '));
 });
 
+test('completion offers blocks, and VS Code inserts them with their tab stops', async () => {
+  const cases: [string, string, string, string][] = [
+    [
+      'hdbdd',
+      'view V as select from Orders |;',
+      'mixin { } into { }',
+      'view V as select from Orders mixin {\n    items : Association[0..*] to Items on items.order_id = $projection.id;\n} into {\n    id,\n    items\n};',
+    ],
+    [
+      'xsodata',
+      'service {\n    asso|\n}',
+      'association … principal … dependent …',
+      'service {\n    association "OrderItems"\n        principal "Orders"("ID") multiplicity "1"\n        dependent "Items"("ORDER_ID") multiplicity "*";\n}',
+    ],
+    ['hdbrole', 'role a::R {\n    pack|;\n}', 'package …: REPO.READ;', 'role a::R {\n    package my.pkg: REPO.READ;\n}'],
+  ];
+  for (const [language, marked, label, expected] of cases) {
+    const item = await eventually(async () => {
+      const found = (await itemsAt(language, marked)).filter((i) => labelOf(i) === label);
+      assert.equal(found.length, 1, `${language}: ${marked}`);
+      return found[0];
+    });
+    assert.equal(item.kind, vscode.CompletionItemKind.Snippet);
+    assert.ok(item.insertText instanceof vscode.SnippetString);
+    const document = await vscode.workspace.openTextDocument({ language, content: marked.replace('|', '') });
+    const editor = await vscode.window.showTextDocument(document);
+    editor.options = { tabSize: 4, insertSpaces: true };
+    const range = item.range instanceof vscode.Range ? item.range : (item.range as { inserting: vscode.Range }).inserting;
+    assert.ok(await editor.insertSnippet(item.insertText, range));
+    assert.equal(document.getText().replace(/\r\n/g, '\n'), expected, label);
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  }
+});
+
+test('the setting turns the blocks off, and the keywords stay', async () => {
+  const config = vscode.workspace.getConfiguration('hanasql');
+  const labels = async (): Promise<string[]> => (await itemsAt('hdbrole', 'role a::R { | }')).map(labelOf);
+  await config.update('sql.blockSnippets', false, vscode.ConfigurationTarget.Global);
+  try {
+    await eventually(async () => assert.ok(!(await labels()).includes('package …: REPO.READ;')));
+    assert.ok((await labels()).includes('package'));
+  } finally {
+    await config.update('sql.blockSnippets', undefined, vscode.ConfigurationTarget.Global);
+  }
+});
+
 test('a function in CDS has the card of SQL, and an element with its name that of the element', async () => {
   const content = 'entity E { key id : Integer; left : String(9); }; view V as select from E { left, upper(left) as up };';
   const cardsAt = async (word: string): Promise<string[]> => {

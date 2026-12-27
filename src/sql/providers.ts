@@ -276,13 +276,14 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
   ];
 }
 
-/** Completion of the keywords of CDS, OData services and Classic roles (sql-intellisense.md §2.16). */
+/** Completion of the keywords (sql-intellisense.md §2.16) and blocks (§9.5) of CDS, OData services and Classic roles. */
 function registerKeywordCompletion(): vscode.Disposable {
   const provider: vscode.CompletionItemProvider = {
     provideCompletionItems(document, position, token) {
       if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const words = vscode.workspace.getConfiguration('editor', document).get<string | boolean>('wordBasedSuggestions');
-      const items = getKeywordCompletions(document.languageId, document.getText(), document.offsetAt(position)).filter(
+      const blocks = vscode.workspace.getConfiguration('hanasql').get<boolean>('sql.blockSnippets', true);
+      const items = getKeywordCompletions(document.languageId, document.getText(), document.offsetAt(position), blocks).filter(
         (c) => c.kind !== 'text' || (words !== false && words !== 'off')
       );
       return items.length > 0 ? items.map((c) => toCompletionItem(document, c)) : undefined;

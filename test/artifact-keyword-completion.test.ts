@@ -23,10 +23,10 @@ function complete(languageId: string, marked: string): { readonly items: readonl
   return { items: getKeywordCompletions(languageId, text, offset), text };
 }
 
-/** The keywords that are offered, without the primitive types. */
+/** The keywords that are offered, without the primitive types and the blocks. */
 const keywords = (languageId: string, marked: string): string[] =>
   complete(languageId, marked)
-    .items.filter((i) => i.kind !== 'text' && i.kind !== 'type')
+    .items.filter((i) => i.kind !== 'text' && i.kind !== 'type' && i.kind !== 'snippet')
     .map((i) => i.label);
 const typesAt = (languageId: string, marked: string): string[] => complete(languageId, marked).items.flatMap((i) => (i.kind === 'type' ? [i.label] : []));
 const namesAt = (languageId: string, marked: string): string[] => complete(languageId, marked).items.flatMap((i) => (i.kind === 'text' ? [i.label] : []));

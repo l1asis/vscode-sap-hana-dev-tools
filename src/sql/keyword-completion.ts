@@ -6,6 +6,7 @@
 import { cdsTokenize } from '../formatter/cds';
 import { roleTokenize } from '../formatter/hdbrole';
 import { xsodataTokenize } from '../formatter/xsodata';
+import { artifactBlockCompletions } from './artifact-block-snippets';
 import { cdsKeywordOptions } from './cds-keywords';
 import type { SqlCompletionCandidate } from './intellisense-core';
 import { artifactKeywords, cardOf } from './keyword-cards';
@@ -87,9 +88,10 @@ const SORT: Readonly<Record<string, string>> = { type: '2', keyword: '3', proper
 
 /**
  * The keywords that can stand at `offset`, each with the text of its card. Where a name of the file can stand as well, its
- * names follow as `text`: without them, the keywords would hide the words that VS Code offers by itself.
+ * names follow as `text`: without them, the keywords would hide the words that VS Code offers by itself. Between them stand
+ * the blocks that start with one of the keywords (§9.5), unless `blocks` is `false`.
  */
-export function getKeywordCompletions(languageId: string, text: string, offset: number): readonly SqlCompletionCandidate[] {
+export function getKeywordCompletions(languageId: string, text: string, offset: number, blocks = true): readonly SqlCompletionCandidate[] {
   const found = optionsAt(languageId, text, offset);
   if (!found) return [];
   const { prefix, start, end } = found.place;
@@ -113,8 +115,10 @@ export function getKeywordCompletions(languageId: string, text: string, offset: 
       ...range,
     });
   }
-  if (!found.names || out.size === 0 || typed.includes('.')) return [...out.values()];
-  return [...out.values(), ...namesOf(languageId, text, start).filter((name) => matches(name) && !out.has(name)).map((name) => nameItem(name, range))];
+  const items = [...out.values()];
+  if (blocks) items.push(...artifactBlockCompletions(languageId, found.options, typed, text.slice(end)).map((item) => ({ ...item, ...range })));
+  if (!found.names || out.size === 0 || typed.includes('.')) return items;
+  return [...items, ...namesOf(languageId, text, start).filter((name) => matches(name) && !out.has(name)).map((name) => nameItem(name, range))];
 }
 
 const nameItem = (name: string, range: { readonly replaceStart: number; readonly replaceEnd: number }): SqlCompletionCandidate => ({

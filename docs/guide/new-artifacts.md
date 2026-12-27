@@ -64,7 +64,28 @@ There are blocks for:
 
 Each block is only offered where its code is valid. Declarations don't appear after the first statement, and `DO` doesn't appear inside a body. Keywords follow `hanasql.format.keywordCase`.
 
-Set `hanasql.sql.blockSnippets` to `false` to turn the blocks off.
+Set `hanasql.sql.blockSnippets` to `false` to turn all blocks off, also those of the next section.
+
+## Blocks in CDS, OData services and classic roles
+
+These files have blocks, too. Type the first word, such as `asso` in a service, and pick the block after the keyword:
+
+```xsodata
+association "OrderItems"
+    principal "Orders"("ID") multiplicity "1"
+    dependent "Items"("ORDER_ID") multiplicity "*";
+```
+
+`Tab` goes from name to name. Where only a few values are possible, such as `"1"` or `"*"`, a list opens.
+
+| File | Blocks |
+| :--- | :--- |
+| CDS models | `view … as select from`, `Association to … on`, `mixin { } into { }`, `technical configuration { }` |
+| `.hdbcds` only | `generated … as identity`, `AccessPolicy` with a role |
+| OData services | `association`, `navigates`, `settings { }`, and `create`, `update` and `delete` with `using` or `events` |
+| Classic roles | `catalog sql object`, `package` |
+
+A block appears only where its first keyword can stand. A `;` that already follows the cursor is not added again.
 
 ## Learn more
 

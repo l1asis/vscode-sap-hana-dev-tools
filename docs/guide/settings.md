@@ -1158,7 +1158,7 @@ CALL p_load(id: 1, et_rows: lt_rows);
 
 **Type:** boolean · **Default:** `true`
 
-Offers whole [blocks](new-artifacts.md#blocks-in-sql-completion) in completion, such as `IF … END IF` when you type `if`. With `false`, completion offers only the single keywords.
+Offers whole [blocks](new-artifacts.md#blocks-in-sql-completion) in completion, such as `IF … END IF` when you type `if` in a procedure, or an association in an [OData service](new-artifacts.md#blocks-in-cds-odata-services-and-classic-roles). With `false`, completion offers only the single keywords.
 
 ## XSJS
 

@@ -14,6 +14,9 @@ export const syntaxBlock = (lines: readonly string[]): string => block('hanasql-
 /** Syntax lines of CDS, OData services and Classic roles, with placeholders (`<name>`), as a code block. */
 export const artifactSyntaxBlock = (lines: readonly string[]): string => block('hana-artifact-syntax', lines.join('\n'));
 
+/** Code of a CDS, OData service or role file as a code block; `languageId` is the language of the file. */
+export const artifactBlock = (languageId: string, code: string): string => block(languageId, code);
+
 /** The most characters of a comment in the column list of an object. */
 const SHORT = 60;
 
