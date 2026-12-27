@@ -43,7 +43,7 @@ test('REST info: reads the version and the commands', async () => {
 test('REST info: each failure has its reason', async () => {
   const cases: [Partial<HttpReply>, RestInfoFailure][] = [
     [{ status: 401 }, 'login'],
-    [{ status: 302, headers: { location: '/login' } }, 'login'],
+    [{ status: 303, headers: { location: '/login' } }, 'login'],
     [{ status: 200, headers: { 'x-sap-login-page': '/login' }, body: '<html></html>' }, 'login'],
     [{ status: 403 }, 'privilege'],
     [{ status: 404 }, 'missing'],

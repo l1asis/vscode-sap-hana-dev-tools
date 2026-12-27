@@ -31,7 +31,7 @@ export async function readRestApiInfo(client: HttpClient): Promise<RestApiInfo> 
     throw new RestInfoError('login', status, `The SAP HANA REST API asks for a login (HTTP ${status}). Check the user and password.`);
   }
   if (status === 403) {
-    throw new RestInfoError('privilege', status, 'The user may not use the SAP HANA REST API. Grant the role sap.hana.xs.dt.base::restapi.');
+    throw new RestInfoError('privilege', status, 'The server refuses the user. The role for the SAP HANA REST API is sap.hana.xs.dt.base::restapi.');
   }
   if (status === 404) {
     throw new RestInfoError('missing', status, `The server has no SAP HANA REST API. Check the address and the delivery unit ${DELIVERY_UNIT}.`);

@@ -96,11 +96,19 @@ A request that changes something also needs an `X-CSRF-Token`. This one does not
 | Response | Reason | Meaning |
 | :--- | :--- | :--- |
 | 401, a redirect (3xx), or a header `x-sap-login-page` | `login` | The server asks for a login: the credentials are wrong, or it does not accept basic authentication |
-| 403 | `privilege` | The user lacks the role `sap.hana.xs.dt.base::restapi` |
+| 403 | `privilege` | The server refuses the user |
 | 404 | `missing` | The system has no delivery unit `HANA_DT_BASE`, or the address leads to another database |
 | any other status, or a body that is not the JSON above | `response` | Something else answered |
 
-The guides document the header `x-sap-login-page` and the role. They don't say which status a missing role or a missing login has: 401, 403 and the redirect are the general meaning of these codes in HTTP, **not confirmed on a system**. A user without the role may get `login` or `privilege`.
+The guides document the header `x-sap-login-page` and the role `sap.hana.xs.dt.base::restapi`, but no status for a missing login or role. SAP HANA 2.0 SPS 08 (2.00.089.06) with `HANA_DT_BASE` 1.3.27 answers:
+
+| Request | Response |
+| :--- | :--- |
+| Basic authentication with a valid user | 200 |
+| No login, an unknown user or a wrong password | 303 to `/sap/hana/xs/formLogin/login.html`, so `login` |
+| A valid user without the role | 200 with the full answer |
+
+So a success of the Info API shows that the login works, and nothing about privileges. The File API does not ask for the role either: `REPO.READ` on a package is enough to list it, and a user without any package privilege gets 404 for the root. 401 and 403 are read by their general meaning in HTTP.
 
 ---
 
@@ -181,7 +189,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 | `HANA_TEST_XSC_USER`, `HANA_TEST_XSC_PASSWORD` | | Another user for the REST API |
 | `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container |
 | `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
-| `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Refusals | A user without the privileges |
+| `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Missing privileges | A user without the role and the privileges |
 
 A user of the REST API or of the container counts only together with its password. One without the other is an error, so that a password is never tried with the wrong user.
 
@@ -190,7 +198,8 @@ A user of the REST API or of the container counts only together with its passwor
 | Database | One row with a version (§2) |
 | REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
 | HDI container | A return code of 0 or 1 (§4) |
-| REST Info API without the role | `login` or `privilege` |
+| REST Info API with an unknown user | `login` (§3). The user name does not exist, so no user can be locked |
+| REST Info API without the role | The same answer as for the developer (§3) |
 | HDI container without privileges | A `SqlError` |
 
 ## 7. Stand-ins

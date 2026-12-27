@@ -247,11 +247,12 @@ A file is one `service` block, then at most one `annotations` block, then at mos
 | Form | `[XSA]` | `[XSC]` |
 | :--- | :--- | :--- |
 | `service { ... } settings { ... }` | valid | valid: the form of the guides |
-| `service { ... } settings { ... };` | error: only blanks and comments can follow the block | not documented |
-| `service { ... settings { ... } }`, with or without a `;` after the block | error: an entry of the service is an entity set or an association | not documented, and not confirmed on a system |
-| `service { ... } settings { ... } annotations { ... }` | error: `annotations` stands before `settings` | not documented |
+| `service { ... } settings { ... };` | error: only blanks and comments can follow the block | error |
+| `service { ... settings { ... } }`, with or without a `;` after the block | error: an entry of the service is an entity set or an association | error |
+| `service { ... } settings { ... } annotations { ... }` | error: `annotations` stands before `settings` | error |
 
 - The syntax in the guides has `annotations`, but no `settings`. The place of `settings` comes from the examples of the guides and from the parser of `[XSA]`, which has the same rule in the versions 3.0.0, 4.7.0 and 8.5.0.
+- `[XSC]`: SAP HANA 2.0 SPS 08 (2.00.089.06) rejects each error of the table with a syntax error when the file is activated, and a `;` after the `service` or `annotations` block too. `service`, `annotations`, `settings` in this order is valid.
 - Completion offers `settings` and its block only after the `service` block.
 - A block inside of the service is not part of this grammar. Hover, completion inside of the block and the formatter still read it, and no check reports it. The formatter keeps a `;` after such a block as it is written (§6 rule 1).
 
@@ -265,7 +266,7 @@ A file is one `service` block, then at most one `annotations` block, then at mos
    - `service [namespace "..."] {`, `annotations {`, and `settings {` open an indentation block (`+1` indent) with `{` on the header line after a single space.
    - `}` closes the block (`-1` indent) on its own line. Empty blocks format as `{}` (`service {}`).
    - A `;` after the `}` of a top-level block is removed: no `;` can stand there (§5.1).
-   - A `;` after the `}` of a block inside of the service stays, and a missing one is not added: that form is not confirmed (§5.1). Comments between the two follow the `;`.
+   - A `;` after the `}` of a block inside of the service stays, and a missing one is not added: the form is an error with and without it (§5.1). Comments between the two follow the `;`.
    - Separate consecutive top-level blocks (`service`, `annotations`, `settings`) with a blank line.
 2. **`entity` Exposures & Line Wrapping:**
    - Each `entity` entry inside `service { ... }` starts at indent level `+1` and ends with `;`.
