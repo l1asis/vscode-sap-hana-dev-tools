@@ -141,7 +141,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 | `deactivated` | 415 | Ask an administrator |
 | `locked` | 416 | Wait or ask an administrator, and don't try again before |
 | `client-refused` | 663 | Ask an administrator |
-| `database` | 488 | Check the name of the tenant database |
+| `database` | 488, or the text `general error: database '<name>' not connected` | Check the name of the tenant database |
 | `schema` | 362 of the first statement | Check the default schema |
 | `tls-required` | 4321 | Turn TLS on |
 | `tls-unsupported` | The TLS handshake fails before the certificate | Check the port, or turn TLS off for a server without it |
@@ -158,6 +158,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 | `other` | Anything else | The text of the driver or the database |
 
 - The driver puts the errors of opening a socket into one text, `Could not connect to any host: [ <host>:<port> - <message> ]`, and drops their codes. They are recognized by the system error code or the wording in `<message>`. Node.js and VS Code use different TLS libraries: both write the reasons of a certificate in the same words, apart from a hyphen in "self-signed".
+- SAP HANA 2.0 SPS 08 (2.00.089.06) answers an unknown tenant database before the login, on the port of the system database and of a tenant. The driver puts that answer into the same text, without a code. A tenant that exists but is stopped does not give this answer: the connection is reset or times out.
 - When a host name has several addresses and all of them fail, Node.js gives an error with an empty message.
 - With a proxy, `unknown-host` and `unreachable` name the proxy: only its address is resolved and connected here.
 - A code of the database wins over the wording.

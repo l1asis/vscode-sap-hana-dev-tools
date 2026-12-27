@@ -63,6 +63,8 @@ const BY_DRIVER_CODE: Readonly<Record<string, ConnectionFailure>> = {
 
 /** In this order: the text of a certificate problem can also hold the words of a later pattern. */
 const BY_WORDING: readonly (readonly [RegExp, ConnectionFailure])[] = [
+  // SAP HANA looks up the tenant database before the login, and the driver drops the code of that answer
+  [/^general error: database '.*' not connected$/s, 'database'],
   [/ERR_NETWORK_PROXY_AUTH_USERPASS_REJECT|ERR_NETWORK_PROXY_CONNECT_FAIL: 407/, 'proxy-login'],
   [/ERR_NETWORK_(?:HTTP_)?PROXY_/, 'proxy'],
   [/certificate has expired|certificate is not yet valid|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID/i, 'certificate-expired'],

@@ -204,6 +204,10 @@ test('failures: codes of the database and the driver, and the texts of both TLS 
       ['No initialization reply received within 5 sec', 'no-answer'],
       ['ERR_NETWORK_PROXY_AUTH_USERPASS_REJECT', 'proxy-login'],
       ['ERR_NETWORK_PROXY_CONNECT_CONN_REFUSED', 'proxy'],
+      ["general error: database 'NO_TENANT' not connected", 'database'],
+      // the name of a database decides nothing either
+      ["general error: database 'ENOTFOUND' not connected", 'database'],
+      ['general error: something else', 'other'],
       ['something new', 'other'],
     ] as const).map(([reason, kind]): [unknown, ConnectionFailure] => [opening('db.test', reason), kind]),
     // the name of a host decides nothing
@@ -219,6 +223,10 @@ test('failures: every message names the connection and says what to do', () => {
   assert.equal(new Set(messages.map((m) => m.message)).size, messages.length);
   assert.match(toConnectionError(opening('h', 'connect ECONNREFUSED'), connection(FULL)).message, /the proxy proxy\.test:1080/);
   assert.equal(toConnectionError(new Error('made up'), connection(DEV)).message, 'DEV: made up');
+  assert.equal(
+    toConnectionError(opening('h', "general error: database 'T1' not connected"), connection(FULL)).message,
+    `${FULL.name}: The database T1 does not exist. Check the name of the tenant database.`,
+  );
 });
 
 test('opening: the options of a connection reach the driver', async () => {
