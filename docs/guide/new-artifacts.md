@@ -85,7 +85,7 @@ association "OrderItems"
 | OData services | `association`, `navigates`, `settings { }`, and `create`, `update` and `delete` with `using` or `events` |
 | Classic roles | `catalog sql object`, `package` |
 
-A block appears only where its first keyword can stand. A `;` that already follows the cursor is not added again.
+A block appears only where its first keyword can stand: `settings { }`, for example, only after the `service` block. A `;` that already follows the cursor is not added again.
 
 ## Learn more
 

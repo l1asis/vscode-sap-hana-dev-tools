@@ -161,7 +161,7 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
   },
   settings: {
     syntax: ['settings { support null; content cache-control "<directives>"; limits max_records = <n>; }'],
-    text: 'Settings of the whole service.',
+    text: 'Settings of the whole service. The block stands after the `service` block and its `annotations`.',
   },
   'support null': {
     syntax: ['support null;'],
@@ -261,7 +261,8 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
   }
 
   private entry(): void {
-    if (this.take('settings')) this.block(() => this.setting());
+    // `settings` stands after the service (xsodata.md §5.1): one in here is read, but not offered
+    if (this.take('settings', 'settings', false)) this.block(() => this.setting());
     else if (this.take('association')) this.association();
     else {
       this.take('entity');
