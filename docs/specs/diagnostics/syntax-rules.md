@@ -50,6 +50,7 @@
 | `HANA-SYN-044` | `warning` | `syntax` | SQL, SQLScript, headerless HDI DDL, Classic KV embedded SQL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `TOP` or `ORDER BY` in a correlated subquery (SAP HANA SQL error 309) |
 | `HANA-SYN-045` | `error` | `syntax` | SQL, SQLScript, headerless HDI DDL, Classic KV embedded SQL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Reserved word used as an unquoted name in a declaration (variable, cursor, condition, parameter, loop variable, column), with QuickFix |
 | `HANA-SYN-046` | `error` | `syntax` | SQL, SQLScript, headerless HDI DDL, Classic KV embedded SQL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Data type that SAP HANA does not have (`MONEY`, `UUID`) in a column definition, an inline `TABLE (...)` or `CAST` (SAP HANA SQL error 264) |
+| `HANA-SYN-047` | `error` | `syntax` | `.xsodata` | `[XSC]` `[XSA]` | `settings` or `annotations` block inside of the `service` block, `annotations` after `settings`, or a `;` after one of the three blocks (with QuickFixes) |
 | `HANA-SYN-043` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbtrigger` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Dynamic SQL binding error (`EXEC` / `EXECUTE IMMEDIATE`): mixed `?` and `:<var>` parameters, `?` vs `USING` count, unbound `:<var>`, a table variable in both `INTO` and `USING` |
 | `HANA-SYN-042` | `error` | `syntax` | SQL, SQLScript, headerless HDI DDL (`.hdbview`, `.hdbtable`, `.hdbsequence`, ...), `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Unconsumed token at a clause or expression boundary (double alias, adjacent operands, trailing garbage) found by the consuming clause and Pratt expression parsers; clause-keyword typos reported as `HANA-SYN-021` with QuickFix |
 | `HANA-SYN-030` | `error` | `syntax` | `.xsjs`, `.xsjslib` | `[XSC]` `[XSA]` | Unterminated JS string literal (`'...'`, `"..."`), template literal (`` `...` ``), line regex literal, or block comment (`/* ... */`) |
@@ -1426,6 +1427,35 @@ A heuristic diagnostic at the token the parser reported is the same mistake: the
   > Source: SAP HANA Smart Data Integration: Modeling Guide for SAP HANA Web-based Development Workbench, "Oracle to SAP HANA Data Type Mapping", "Microsoft SQL Server to SAP HANA Data Type Mapping", "Camel Informix to SAP HANA Data Type Mapping", "Data Type Mapping" (`INT2`, `INT4`)
 - **Examples (reported):** `CREATE COLUMN TABLE invoices (id INTEGER, total MONEY);`, `ALTER TABLE invoices ADD (token UUID);`, `SELECT CAST(total AS MONEY) FROM invoices;`
 - **Examples (valid):** `CREATE COLUMN TABLE invoices (id INTEGER, total DECIMAL(19, 4), booked DATETIME);`, `CREATE PROCEDURE p (IN lines invoice_lines) AS BEGIN END;`
+
+---
+
+### `HANA-SYN-047` — Misplaced Block or Extra `;` in an OData Service
+
+> Source: SAP HANA Developer Guide, "OData Service Definition Language Syntax (XS Advanced)", "OData Nullable Properties", "OData Configurable Cache Settings"
+> Source: @sap/xsodata@8.5.0 (npm): lib/grammars/xsodata.peg § definition, servicebody, entry, settings
+
+- **Severity:** `error`. The service cannot be activated `[XSC]` or parsed `[XSA]`.
+- **Target Extension:** `.xsodata`. The order of the blocks is `docs/specs/grammars/xsodata.md` §5.1.
+- **Triggers:**
+  1. A `settings` or `annotations` block inside of the `service` block, with or without a `;` after it.
+  2. An `annotations` block after the `settings` block.
+  3. A `;` after a `service`, `annotations` or `settings` block of the top level, also with comments between the two. Each `;` is a finding.
+- **Confirmed on:** SAP HANA 2.0 SPS 08 (2.00.089.06) `[XSC]`, which answers each form with error 40136, a syntax error, when the file is activated.
+- **Not reported:**
+  - a file with an open string, comment or bracket (`HANA-SYN-001` – `003`) or a misspelled `service` (`HANA-SYN-021`): the ends of its blocks are not certain;
+  - what follows the first token at the top level that belongs to no block;
+  - a block before the service, a second block of the same name, a block inside of `annotations` or `settings`, and a `;` without an entry inside of the service. SAP HANA rejects these forms too.
+- **Diagnostic Span & Message:** the keyword of the block, or the `;`. `The 'settings' block cannot stand inside of the service. It follows the 'service' block.`, `The 'annotations' block cannot follow the 'settings' block. It stands before it.`, `No ';' can follow the 'service' block.`
+- **QuickFixes (preferred):**
+  - `Move 'settings' after the service`: behind the `annotations` block when the file has one. `Move 'annotations' after the service`: directly behind the service.
+  - `Move 'annotations' before 'settings'`: directly behind the service.
+  - `Remove ';'`.
+  - A moved block leaves its `;` behind, which is removed, and loses the indentation it had. It gets a blank line before it, or a space when other code follows on the same line. Comments inside of the block move with it, comments around it stay.
+  - No move is offered when the file has a second block of the same name, since only one can stand.
+- **Formatter:** it removes the `;` of trigger 3 and keeps the blocks where they are (`xsodata.md` §6 rule 1).
+- **Examples (reported):** `service { settings { support null; } }`, `service { } settings { support null; } annotations { enable OData4SAP; }`, `service { };`
+- **Example (valid):** `service { } annotations { enable OData4SAP; } settings { support null; }`
 
 ---
 

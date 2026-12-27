@@ -24,7 +24,7 @@
 
 | Token Class | Pattern / Delimiter | TextMate Scope | Platform | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| Line Comment | `//.*$` | `comment.line.double-slash.xsodata` | `[XSC]` `[XSA]` | Single-line comment |
+| Line Comment | `//.*$` | `comment.line.double-slash.xsodata` | `[XSC]` `[XSA]` | Single-line comment. `[XSC]`: SAP HANA 2.0 SPS 08 rejects the file when no line break follows a comment on its last line |
 | Block Comment | `/* ... */` | `comment.block.xsodata` | `[XSC]` `[XSA]` | Multi-line block comment |
 | Double-Quoted Identifier / String | `"..."` | `variable.other.quoted-identifier.xsodata` | `[XSC]` `[XSA]` | Used for namespaces, repository/catalog object names, entity set aliases, column lists, association names, exit targets, and cache-control values |
 | Single-Quoted String | `'...'` | `string.quoted.single.xsodata` | `[XSC]` `[XSA]` | Tolerated in non-strict files |
@@ -250,11 +250,13 @@ A file is one `service` block, then at most one `annotations` block, then at mos
 | `service { ... } settings { ... };` | error: only blanks and comments can follow the block | error |
 | `service { ... settings { ... } }`, with or without a `;` after the block | error: an entry of the service is an entity set or an association | error |
 | `service { ... } settings { ... } annotations { ... }` | error: `annotations` stands before `settings` | error |
+| `service { ... annotations { ... } }`, with or without a `;` after the block | error: as for `settings` | error |
 
 - The syntax in the guides has `annotations`, but no `settings`. The place of `settings` comes from the examples of the guides and from the parser of `[XSA]`, which has the same rule in the versions 3.0.0, 4.7.0 and 8.5.0.
-- `[XSC]`: SAP HANA 2.0 SPS 08 (2.00.089.06) rejects each error of the table with a syntax error when the file is activated, and a `;` after the `service` or `annotations` block too. `service`, `annotations`, `settings` in this order is valid.
+- `[XSC]`: SAP HANA 2.0 SPS 08 (2.00.089.06) rejects each error of the table with a syntax error when the file is activated, and a `;` after the `service` or `annotations` block too. It also rejects a block before the service and a second block of the same name. `service`, `annotations`, `settings` in this order is valid, also with comments between the blocks.
 - Completion offers `settings` and its block only after the `service` block.
-- A block inside of the service is not part of this grammar. Hover, completion inside of the block and the formatter still read it, and no check reports it. The formatter keeps a `;` after such a block as it is written (§6 rule 1).
+- `HANA-SYN-047` (`diagnostics/syntax-rules.md`) reports each error of the table, with QuickFixes that move the block and remove the `;`.
+- A block inside of the service is not part of this grammar. Hover, completion inside of the block and the formatter still read it. The formatter keeps a `;` after such a block as it is written (§6 rule 1).
 
 ---
 
@@ -290,5 +292,7 @@ A file is one `service` block, then at most one `annotations` block, then at mos
 ---
 
 ## 7. Checks
+
+`diagnostics/syntax-rules.md` (`HANA-SYN-047`): the order of the blocks and a `;` after them (§5.1).
 
 `diagnostics/odata-rules.md` (`HANA-LINT-701` – `704`): the columns of an entity set, an association and a link table against the workspace index, the lengths of the column lists that an association joins, key columns without a property, and a second property list.
