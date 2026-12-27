@@ -292,7 +292,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-412` | error | — |
 | [`SUM_LINES.hdbprocedure`](types/SUM_LINES.hdbprocedure) | `HANA-LINT-413` | warning | `Replace '"app.sales::TT_ORDER_LINS"' with '"app.sales::TT_ORDER_LINES"'` |
 | [`PRICE_LIST.hdbfunction`](types/PRICE_LIST.hdbfunction) | `HANA-LINT-414` | error | `Return the column as "ItemName"`<br>`Return the column as NET_PRICE` |
-| [`PRICE_LIST.hdbfunction`](types/PRICE_LIST.hdbfunction) | `HANA-LINT-414` | warning | — |
 | [`SPLIT_LINES.hdbprocedure`](types/SPLIT_LINES.hdbprocedure) | `HANA-LINT-414` | error | — |
 | [`OPEN_LINES.hdbprocedure`](types/OPEN_LINES.hdbprocedure) | `HANA-LINT-414` | error | — |
 | [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-414` | error | `Return the column as COUNTED` |
@@ -324,7 +323,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`zone-labels.sql`](types/zone-labels.sql) | `HANA-LINT-427` | warning | — |
 | [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-408` | error | — |
 | [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-412` | error | — |
-| [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-412` | warning | — |
 | [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-420` | error | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-801` | warning | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-802` | warning | — |

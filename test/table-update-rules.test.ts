@@ -86,12 +86,12 @@ test('HANA-LINT-408 / 412: the values of UPDATE', () => {
   assert.deepEqual(spans("UPDATE \"app::parcels\" SET zones = 'north';"), ['415 zones']);
 });
 
-test('HANA-LINT-412: a column set twice is a warning, with and without the index', () => {
+test('HANA-LINT-412: a column set twice, with and without the index', () => {
   for (const options of [INDEXED, {}]) {
-    assert.deepEqual(findings('UPDATE missing SET weight = 1, WEIGHT = 2 WHERE id = 1;', options), ['?412 WEIGHT: Column WEIGHT is set twice in this SET clause: only one of the values can count.']);
-    assert.deepEqual(spans('UPDATE missing m SET m.a = 1, b = 1, "A" = 2, a = 3;', options), ['?412 "A"', '?412 a']);
-    assert.deepEqual(spans('UPDATE missing SET a = x.b, a = 2 FROM missing, x;', options), ['?412 a']);
-    assert.deepEqual(spans('MERGE INTO missing m USING x ON m.id = x.id WHEN MATCHED THEN UPDATE SET m.a = 1, a = 2;', options), ['?412 a']);
+    assert.deepEqual(findings('UPDATE missing SET weight = 1, WEIGHT = 2 WHERE id = 1;', options), ['412 WEIGHT: Column WEIGHT is set twice in this SET clause.']);
+    assert.deepEqual(spans('UPDATE missing m SET m.a = 1, b = 1, "A" = 2, a = 3;', options), ['412 "A"', '412 a']);
+    assert.deepEqual(spans('UPDATE missing SET a = x.b, a = 2 FROM missing, x;', options), ['412 a']);
+    assert.deepEqual(spans('MERGE INTO missing m USING x ON m.id = x.id WHEN MATCHED THEN UPDATE SET m.a = 1, a = 2;', options), ['412 a']);
     silent(
       [
         'UPDATE missing SET a = 1, "a" = 2;',
@@ -103,7 +103,7 @@ test('HANA-LINT-412: a column set twice is a warning, with and without the index
       options
     );
   }
-  assert.deepEqual(spans('UPDATE "app::parcels" SET weight = 1, weight = 300;'), ['?412 weight', '408 300']);
+  assert.deepEqual(spans('UPDATE "app::parcels" SET weight = 1, weight = 300;'), ['412 weight', '408 300']);
 });
 
 test('HANA-LINT-408 / 412: UPDATE ... FROM, when the changed table is certain', () => {

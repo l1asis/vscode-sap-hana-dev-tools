@@ -110,7 +110,7 @@ The features that connect to SAP HANA are tested twice. `npm test` uses stand-in
 npm run test:live
 ```
 
-Without a connection every live test is skipped, and the output names the missing variables. The tests only read, except for one: it creates a package in the test package of the XS Classic repository, and deletes it at the end. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
+Without a connection every live test is skipped, and the output names the missing variables. The tests only read, with two exceptions. One creates a package in the test package of the XS Classic repository, and deletes it at the end. The probes, which run only with `HANA_TEST_PROBES=true`, check how SAP HANA treats statements that the guides don't settle: they create tables and routines in the developer's schema and drop them again. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
 
 ### Test system
 
@@ -256,6 +256,9 @@ HANA_TEST_HDI_PASSWORD=
 
 HANA_TEST_NOPRIV_USER=NO_RIGHTS
 HANA_TEST_NOPRIV_PASSWORD=
+
+# The probes, which create tables and routines in the developer's schema
+HANA_TEST_PROBES=
 ```
 
 * Connect to the SQL port of the tenant itself. The system database would send the driver to an address that a tunnel does not reach.

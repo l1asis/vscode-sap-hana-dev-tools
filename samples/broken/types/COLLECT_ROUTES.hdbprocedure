@@ -1,4 +1,4 @@
--- HANA-LINT-426: a cursor that is fetched before it is opened, and one that is opened twice.
+-- HANA-LINT-426: a cursor that is fetched before it is opened, and, as a warning, one that is opened twice.
 PROCEDURE "app.tours::COLLECT_ROUTES" (IN iv_depot INTEGER, OUT ov_routes INTEGER)
   LANGUAGE SQLSCRIPT
   SQL SECURITY INVOKER

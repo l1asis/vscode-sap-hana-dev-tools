@@ -20,6 +20,9 @@ SELECT d.door_id, d.size_cm
   FROM locker_doors AS d
   INNER JOIN locker_sizes AS D ON d.door_id = D.door_id;
 
+-- no column carries the name of the table: a warning
+SELECT COUNT(*) AS pairs FROM locker_doors CROSS JOIN locker_doors;
+
 SELECT COUNT(*) AS pairs
   FROM locker_doors
   INNER JOIN locker_doors ON locker_doors.door_id = locker_doors.door_id;

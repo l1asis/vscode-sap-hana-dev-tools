@@ -47,7 +47,9 @@ test('HANA-LINT-424: what counts as a character', () => {
   // a doubled quote stands for one, and the delimiters do not count
   assert.deepEqual(reported(`DROP TABLE "${name(126)}""";`), []);
   assert.deepEqual(reported(`DROP TABLE "${name(127)}""";`), [`"${name(127)}"""`]);
-  // a character outside the basic plane is one
+  // a character outside the basic plane is one, but has six bytes
+  assert.deepEqual(reported(`DROP TABLE "${'😀'.repeat(21)}";`), []);
+  assert.match(findings(`DROP TABLE "${'😀'.repeat(22)}";`)[0].message, /^This name has 22 characters, but 132 bytes\./);
   assert.equal(findings(`DROP TABLE "${'😀'.repeat(127)}";`)[0].severity, 'warning');
   assert.equal(findings(`DROP TABLE "${'😀'.repeat(128)}";`)[0].severity, 'error');
 });
@@ -58,7 +60,7 @@ test('HANA-LINT-424: 127 bytes are a warning, except for Cloud alone', () => {
   assert.deepEqual(findings(table('ü'.repeat(63) + 'x')), []);
   const [found] = findings(table('ü'.repeat(64)));
   assert.equal(found.severity, 'warning');
-  assert.equal(found.message, 'This name has 64 characters, but 128 bytes in UTF-8. SAP HANA Platform may allow only 127 bytes.');
+  assert.equal(found.message, 'This name has 64 characters, but 128 bytes. SAP HANA Platform allows at most 127 bytes in most names.');
   assert.deepEqual(findings(table('表'.repeat(42))), []);
   assert.equal(findings(table('表'.repeat(43)))[0].severity, 'warning');
   assert.equal(findings(table('表'.repeat(128)))[0].severity, 'error');
@@ -80,7 +82,8 @@ test('HANA-LINT-424: an alias has 128 characters', () => {
   for (const form of forms) {
     assert.deepEqual(reported(form(q(name(128)))), [], form('<128>'));
     const [found, ...more] = findings(form(q(name(129))));
-    assert.equal(found?.message, 'This alias has 129 characters. SAP HANA allows at most 128.', form('<129>'));
+    assert.equal(found?.message, 'This alias has 129 characters. The limit is 128.', form('<129>'));
+    assert.equal(found.severity, 'warning');
     assert.deepEqual(more, []);
     // the limit of an alias has no bytes
     assert.deepEqual(reported(form(q('ü'.repeat(128)))), [], form('<ü>'));
@@ -92,6 +95,9 @@ test('HANA-LINT-424: an alias has 128 characters', () => {
 test('HANA-LINT-424: routines, variables and namespaces', () => {
   assert.deepEqual(reported(`CREATE PROCEDURE ${name(128)} () AS BEGIN SELECT 1 FROM dummy; END;`), [name(128)]);
   assert.deepEqual(reported(`DO BEGIN\n  DECLARE ${name(128)} INTEGER = 1;\n  SELECT :${name(128)} FROM dummy;\nEND;`), [name(128), name(128)]);
+  // SAP HANA accepts a longer variable
+  const variable = findings(`DO BEGIN\n  DECLARE ${name(128)} INTEGER = 1;\n  ${name(128)} = 2;\nEND;`);
+  assert.deepEqual(variable.map((d) => [d.severity, d.message]), [0, 1].map(() => ['warning', 'This name has 128 characters. The limit is 127.']));
   // a name with its namespace is one name
   const inSpace = `app.db::${name(119)}`;
   assert.deepEqual(reported(`TABLE "${inSpace}" ("ID" INTEGER)`, 'hdbtable'), []);

@@ -119,10 +119,10 @@ test('more or fewer columns', () => {
   ].map((m) => m.replace(/^id/, 'SELECT')));
 });
 
-test('the declared names in another order are a warning without a QuickFix', () => {
+test('the declared names in another order have no QuickFix', () => {
   const text = fn('RETURN SELECT id, net_price, title AS "ItemName" FROM items;');
   assert.deepEqual(findings(text), [
-    'warning net_price: This query returns the declared columns in another order: ID, NET_PRICE, "ItemName". The function declares ID, "ItemName", NET_PRICE.',
+    'net_price: This query returns the declared columns in another order: ID, NET_PRICE, "ItemName". The function declares ID, "ItemName", NET_PRICE.',
   ]);
   assert.deepEqual(diagnostics(text)[0].fixes, []);
 });
@@ -132,7 +132,7 @@ test('an OUT table parameter, with = and :=', () => {
     `ItemName: This query returns column ITEMNAME where parameter 'et' declares "ItemName". An unquoted name is stored in upper case.`,
     `SELECT: This query returns 2 columns, and parameter 'et' declares 3. Not returned: "ItemName".`,
   ]);
-  assert.match(findings(proc('et = SELECT net_price, id, "ItemName" FROM items;'))[0], /^warning net_price: .* Parameter 'et' declares ID, "ItemName", NET_PRICE\.$/);
+  assert.match(findings(proc('et = SELECT net_price, id, "ItemName" FROM items;'))[0], /^net_price: .* Parameter 'et' declares ID, "ItemName", NET_PRICE\.$/);
   assert.equal(findings(`DO (OUT et TABLE (a INT) => ?) BEGIN et = SELECT 1 FROM dummy; END;`).length, 1);
 });
 
@@ -172,7 +172,7 @@ test('a returned table variable: one finding on the reference', () => {
     `:lt: The columns of table variable 'lt' are not those that the function declares. Not declared: ITEMNAME. Not returned: "ItemName".`,
   ]);
   assert.deepEqual(findings(fn('"Lt" = SELECT 1 AS b, 2 AS a FROM dummy;\nRETURN :"Lt";', 'TABLE (a INT, b INT)')), [
-    `warning :"Lt": Table variable '"Lt"' has the declared columns in another order: B, A. The function declares A, B.`,
+    `:"Lt": Table variable '"Lt"' has the declared columns in another order: B, A. The function declares A, B.`,
   ]);
   assert.deepEqual(findings(fn(`DECLARE lt ${TABLE};\nRETURN :lt;`)), []);
 });
@@ -188,7 +188,7 @@ test('a table variable assigned to an OUT table parameter: one finding on the re
     `:"Lt": Table variable '"Lt"' has 1 column, and parameter 'et' declares 2. Not returned: B.`,
   ]);
   assert.deepEqual(findings(proc('lt = SELECT 1 AS b, 2 AS a FROM dummy;\net = :lt;', two)), [
-    `warning :lt: Table variable 'lt' has the declared columns in another order: B, A. Parameter 'et' declares A, B.`,
+    `:lt: Table variable 'lt' has the declared columns in another order: B, A. Parameter 'et' declares A, B.`,
   ]);
   // an input table, a declared variable, and each assignment of several
   assert.deepEqual(findings(proc('et = :it;', `IN it TABLE (a INT, "b" INT), ${two}`)).length, 1);
