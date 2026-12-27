@@ -2360,23 +2360,41 @@
       },
       {
         "command": "hanasql.addConnection",
-        "title": "SAP HANA: Add Connection…"
+        "title": "Add Connection…",
+        "category": "SAP HANA",
+        "icon": "$(add)"
       },
       {
         "command": "hanasql.editConnection",
-        "title": "SAP HANA: Edit Connection…"
+        "title": "Edit Connection…",
+        "category": "SAP HANA",
+        "icon": "$(edit)"
       },
       {
         "command": "hanasql.removeConnection",
-        "title": "SAP HANA: Remove Connection…"
+        "title": "Remove Connection…",
+        "category": "SAP HANA"
       },
       {
         "command": "hanasql.testConnection",
-        "title": "SAP HANA: Test Connection…"
+        "title": "Test Connection…",
+        "category": "SAP HANA",
+        "icon": "$(plug)"
       },
       {
         "command": "hanasql.selectConnection",
-        "title": "SAP HANA: Select Connection for This File…"
+        "title": "Select Connection for This File…",
+        "category": "SAP HANA"
+      },
+      {
+        "command": "hanasql.useConnection",
+        "title": "Use Connection for Active File",
+        "category": "SAP HANA"
+      },
+      {
+        "command": "hanasql.copyConnectionAddress",
+        "title": "Copy Connection Address",
+        "category": "SAP HANA"
       },
       {
         "command": "hanasql.activateInRepository",
@@ -2444,6 +2462,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "hanasql.useConnection",
+          "when": "false"
+        },
         {
           "command": "hanasql.activateInRepository",
           "when": "config.hanasql.connections =~ /\"xsClassic\"/"
@@ -2573,8 +2595,76 @@
           "command": "hanasql.newArtifact",
           "group": "file"
         }
+      ],
+      "view/title": [
+        {
+          "command": "hanasql.addConnection",
+          "when": "view == hanasql.connections",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "hanasql.testConnection",
+          "when": "view == hanasql.connections && viewItem == connection",
+          "group": "inline@1"
+        },
+        {
+          "command": "hanasql.editConnection",
+          "when": "view == hanasql.connections && viewItem =~ /^(connection|invalidConnection)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "hanasql.useConnection",
+          "when": "view == hanasql.connections && viewItem == connection",
+          "group": "1_use@1"
+        },
+        {
+          "command": "hanasql.testConnection",
+          "when": "view == hanasql.connections && viewItem == connection",
+          "group": "1_use@2"
+        },
+        {
+          "command": "hanasql.copyConnectionAddress",
+          "when": "view == hanasql.connections && viewItem == connection",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "hanasql.editConnection",
+          "when": "view == hanasql.connections && viewItem =~ /^(connection|invalidConnection)$/",
+          "group": "3_change@1"
+        },
+        {
+          "command": "hanasql.removeConnection",
+          "when": "view == hanasql.connections && viewItem == connection",
+          "group": "3_change@2"
+        }
       ]
     },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "hanasql",
+          "title": "SAP HANA",
+          "icon": "images/activity-bar.svg"
+        }
+      ]
+    },
+    "views": {
+      "hanasql": [
+        {
+          "id": "hanasql.connections",
+          "name": "Connections"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "hanasql.connections",
+        "when": "!(config.hanasql.connections =~ /name/)",
+        "contents": "With a connection to a SAP HANA database, you can check and activate files in the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)"
+      }
+    ],
     "configurationDefaults": {
       "[hanasql]": {
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
