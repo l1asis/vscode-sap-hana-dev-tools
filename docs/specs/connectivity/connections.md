@@ -2,8 +2,8 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form)
-**Tests:** `test/connections.test.ts`, `test/hdb-driver.test.ts`, `test/host/connections.test.ts`. The live tests of `live-access.md` §6 open their sessions with the same driver file.
+**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form), `src/connectivity/connection-node.ts` and `src/connectivity/vscode-connection-view.ts` (view)
+**Tests:** `test/connections.test.ts`, `test/hdb-driver.test.ts`, `test/host/connections.test.ts`, `test/host/connections-view.test.ts`. The live tests of `live-access.md` §6 open their sessions with the same driver file.
 
 The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-access.md` §1.
 
@@ -119,7 +119,7 @@ The driver is loaded when the first connection opens, never at activation.
 - `caFile` is an absolute path or starts with `~/`, and holds at least one certificate in PEM format.
 - Without `caFile`, the authorities are those of Node.js, and those of the operating system when VS Code adds them.
 - The driver always uses TLS on port 443. `enabled: false` with this port is an error of the settings.
-- The form asks before `enabled` or `validateCertificate` is turned off. The status bar, its tooltip, the list of connections and the result of a test show that it is off.
+- The form asks before `enabled` or `validateCertificate` is turned off. The status bar, its tooltip, the list of connections, the view (§6) and the result of a test show that it is off.
 
 ### 3.2 Proxy
 
@@ -211,6 +211,7 @@ The commands of the repository (`xsc-repository.md` §8) use one session for eac
 | `hanasql.removeConnection` | SAP HANA: Remove Connection… | Asks, then removes the entry and its password |
 | `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it. With `xsClassic`, it then opens the repository (§3.5). This shows that the login works, and nothing about privileges |
 | `hanasql.selectConnection` | SAP HANA: Select Connection for This File… | Chooses the connection of the editor (§5), also a new one, or clears the choice |
+| `hanasql.copyConnectionAddress` | SAP HANA: Copy Connection Address | Copies the address (§6.2) |
 
 - The form is a list of the options with their values. It saves only with **Save**; leaving it with changes asks first.
 - The port prompt takes two digits as an instance number and more as a port. A host can be pasted with its port (`host:port`, `[<IPv6>]:port`).
@@ -240,3 +241,63 @@ A choice whose connection is gone counts as no connection, **not** as the defaul
 An open lock follows the name when TLS or the validation of the certificate is off. The tooltip has the user, address, role and TLS state, and whether the connection is the choice of the file or the default. A click runs `hanasql.selectConnection`.
 
 The item shows which connection a feature will use. It does not mean that a session is open.
+
+---
+
+## 6. View
+
+The container **SAP HANA** in the activity bar has the view **Connections** (`hanasql.connections`). It shows the same entries as the lists of the commands (§1), also in an untrusted workspace, and reads nothing but the settings.
+
+### 6.1 Nodes
+
+| Node | Shown | `contextValue` |
+| :--- | :--- | :--- |
+| Place: **Workspace Settings**, **User Settings** | Once the workspace has an entry; the places without entries are left out. Expanded | `place` |
+| Connection | Below its place, or at the top while only the user has entries | `connection` |
+| Entry that breaks a rule of §1 | At its position in the list | `invalidConnection` |
+
+The order is the one of the settings, with the workspace first. The list follows every change of `hanasql.connections` and the trust of the workspace.
+
+| Connection | Icon | Color | Description after the name |
+| :--- | :--- | :--- | :--- |
+| `development`, `test` | `database` | | `<role> · <address>` |
+| `productive` | `database` | `errorForeground` | `productive · <address>` |
+| Weak TLS (§3.1) | `unlock` | `list.warningForeground`, or the one of `productive` | `<role> · <warning> · <address>` |
+| Breaks a rule | `warning` | `list.warningForeground` | `not valid: <reason>` |
+
+- No state is told by the color alone.
+- The tooltip has the lines of the status bar (§5) without the last one.
+- The label for screen readers has the name, the role, the warning, the user and the address.
+- Without an entry, the view says what a connection is for, with a button for `hanasql.addConnection`. The text depends on the setting too, so it does not appear for a moment while the extension starts.
+
+### 6.2 Actions
+
+| Action | Command | Where |
+| :--- | :--- | :--- |
+| Add | `hanasql.addConnection` | Title of the view |
+| Test | `hanasql.testConnection` | Row and context menu |
+| Edit | `hanasql.editConnection` | Row and context menu. For an entry that breaks a rule, also a click or `Enter`: it opens the settings |
+| Use for the active file | `hanasql.useConnection` | Context menu |
+| Copy the address | `hanasql.copyConnectionAddress` | Context menu |
+| Remove | `hanasql.removeConnection` | Context menu |
+
+- A command of a node gets the node as its argument, and does not ask for the connection. Without one, as from the Command Palette, it asks.
+- `hanasql.useConnection` makes the choice of `hanasql.selectConnection` (§5) without a list. The Command Palette has only the latter.
+- The copied address is `<host>:<port>` without the tenant database, as the prompt for the host takes it (§4).
+- Every action on a row is in the context menu as well, which the keyboard opens.
+
+### 6.3 Nodes of other features
+
+A feature adds nodes below the connections with `ConnectionView.add(source)`:
+
+| Member of `source` | Rule |
+| :--- | :--- |
+| `hasNodes(entry)` | Whether the connection can be expanded. It reads the settings only and opens no session |
+| `nodes(entry)` | The nodes below the connection. It may open a session |
+| `onDidChange` | Optional. The view asks for all visible nodes again |
+
+A node (`ViewNode`) is a `TreeItem` with an optional `children()`. The nodes of several sources follow each other in the order in which they were added.
+
+- **Showing the view opens no session.** Connections are always collapsed at first, so `nodes` runs only after the user has expanded one.
+- The `id` of a connection holds its place, its name and the key of §2. After a change of the address or the login, the connection is collapsed again, and nothing logs in without the user.
+- VS Code asks for the nodes of an expanded connection again after every change of the list. A source keeps what it has read. **After a failed or cancelled login it does not log in again by itself**: it shows a node with the reason and a command to try again.
