@@ -24,7 +24,7 @@ The checks run on open files. To check a whole project, see [Analyze a whole wor
 | [Configuration parameters](#configuration-parameters) | `HANA-LINT-201` – `206` | `hanasql.analyze.syntax` |
 | [Table data](#table-data) | `HANA-LINT-501` – `507` | `hanasql.analyze.syntax` |
 | [HDI build plug-ins](#hdi-build-plug-ins) | `HANA-LINT-601` – `603` | `hanasql.analyze.syntax` |
-| [OData services](#odata-services) | `HANA-LINT-701` – `704` | `hanasql.analyze.syntax` |
+| [OData services](#odata-services) | `HANA-LINT-701` – `704`, `HANA-SYN-047` | `hanasql.analyze.syntax` |
 | [Calculation views](#calculation-views) | `HANA-LINT-101` – `108` | `hanasql.analyze.calculationView` |
 | [File names](#file-names) | `HANA-LINT-301`, `302` | `hanasql.analyze.fileNameConvention` for `302` |
 | [XSJS libraries](#xsjs-libraries) | `HANA-LINT-010` | none of its own |
@@ -394,7 +394,7 @@ Files without a `.hdiconfig` at or above their folder, such as XS Classic packag
 
 ## OData services
 
-`HANA-LINT-701` – `704` · `hanasql.analyze.syntax`
+`HANA-LINT-701` – `704`, `HANA-SYN-021`, `HANA-SYN-047` · `hanasql.analyze.syntax`
 
 In an `.xsodata` service, these rules report:
 
@@ -402,6 +402,8 @@ In an `.xsodata` service, these rules report:
 - association ends with a different number of columns (`HANA-LINT-702`)
 - a key column that the property list leaves out (`HANA-LINT-703`, a warning with a QuickFix)
 - a second `with` or `without` list (`HANA-LINT-704`)
+- a `settings` or `annotations` block in the wrong place or given twice, and a `;` after a block or without an entry (`HANA-SYN-047`). QuickFixes move the block to its place and remove the `;`
+- a keyword in the wrong letter case, such as `SERVICE` (`HANA-SYN-021`), with a QuickFix
 
 Tables, views and CDS entities are found through synonyms too. An object that is not in the workspace, or whose columns are not certain, such as a calculation view, is not checked.
 

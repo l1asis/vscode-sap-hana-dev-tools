@@ -37,6 +37,7 @@ import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
+import { DOUBLE_BLOCK_FORMS, KEYWORD_TEXTS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS } from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 import { SQL_PROBES, type Answer } from './sql-probes';
 
@@ -331,6 +332,37 @@ test('live: an activation reports the objects that depend on a file, a check doe
     assert.deepEqual(marked(await checkFiles(repository, [wrong], { change }), [wrong]), ['T.hdbtable:5:NOTYPE']);
     // the view first: nothing else depends on it
     assert.deepEqual([await remove(view), await remove(table('B'))], [OK, OK]);
+  });
+});
+
+test('live: an OData service is activated only with its blocks in order', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ local, activate }) => {
+    // the empty service creates the package
+    assert.deepEqual(await activate([local('a.xsodata', 'service { }')]), OK);
+    const activated = async (forms: readonly string[]): Promise<string[]> => {
+      const out: string[] = [];
+      // a `//` comment needs a line break after it
+      for (const form of forms) if ((await activate([local('b.xsodata', `${form}\n`)])).ok) out.push(form);
+      return out;
+    };
+    assert.deepEqual(await activated(VALID_BLOCK_FORMS), VALID_BLOCK_FORMS);
+    assert.deepEqual(await activated([...REJECTED_BLOCK_FORMS, ...DOUBLE_BLOCK_FORMS].map(([form]) => form)), []);
+  });
+});
+
+test('live: the keywords of an OData service are case-sensitive', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ local, activate }) => {
+    for (const text of KEYWORD_TEXTS) {
+      const { findings } = await activate([local('a.xsodata', text)]);
+      assert.ok(!findings.some((finding) => /Syntax error/.test(messageOf(finding))), text);
+    }
+    for (const { form, at } of WRONG_CASE_FORMS) {
+      const { ok, findings } = await activate([local('a.xsodata', form)]);
+      assert.equal(ok, false, form);
+      // at the word, or at the one before it when both are read together, as `key and` is
+      const before = form.slice(0, at).trimEnd().search(/\S+$/);
+      assert.ok([at, before].some((k) => messageOf(findings[0]) === `Syntax error at line: 1, column: ${k + 1}.`), `${form}: ${messageOf(findings[0])}`);
+    }
   });
 });
 
