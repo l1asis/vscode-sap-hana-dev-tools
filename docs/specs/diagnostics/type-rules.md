@@ -31,7 +31,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 ## 1. Principles
 
 1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type that the index or a statement of the text gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
-2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1; `HANA-LINT-412` on a column set twice, §13.5), and one that an object of the database may prevent (`HANA-LINT-427`, §28.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
+2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one that only some statements or releases reject (`HANA-LINT-418` on a name for two tables, §19.1; `HANA-LINT-424` on aliases and bytes, §25.1; `HANA-LINT-426` on a second `OPEN`, §27.1), and one that an object of the database may prevent (`HANA-LINT-427`, §28.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
 5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` and `HANA-LINT-420` read the queries that `HANA-LINT-415` reads (§20.2, §21.2). `HANA-LINT-422` reads the table definitions that `HANA-LINT-417` reads, and `.hdbconstraint` files (§23.2).
@@ -52,21 +52,21 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, in a routine body or at the top level of a script (§11.5), whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
-| `HANA-LINT-412` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert into a table variable or a table, the one of `MERGE INTO` included, that does not fit its columns: more or fewer values than columns, a query that returns another number of columns (tables), a column list that names one twice or, for a table variable, one it does not have, a value whose type does not convert to its column's. A value of `SET` whose type does not convert to its column's. A column that one `SET` clause sets twice is a `Warning`. |
+| `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert into a table variable or a table, the one of `MERGE INTO` included, that does not fit its columns: more or fewer values than columns, a query that returns another number of columns (tables), a column list that names one twice or, for a table variable, one it does not have, a value whose type does not convert to its column's. A value of `SET` whose type does not convert to its column's. A column that one `SET` clause sets twice. |
 | `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
-| `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
+| `HANA-LINT-414` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. Also the declared names in another order. |
 | `HANA-LINT-415` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column name in the select list, the `WHERE` clause or an `ON` condition of a query, or a column that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` or `DELETE` names in the table it changes (§16.2), that none of the tables it may read has, when the columns of all of them are known. |
 | `HANA-LINT-416` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a user-defined function of the same file or of the workspace schema index, a table function in a `FROM` clause or a scalar function in an expression, in a routine, view or script (§17.2), whose arguments do not fit its parameters: too many or too few, a named argument the function does not have or that is given twice, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-417` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A data type with a length, precision or scale outside the limits of the type: in a column definition, a table type, the declaration of a routine or a `CAST`. |
-| `HANA-LINT-418` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name that one statement gives twice: an alias of a `FROM` clause, a column of a table, table type or view, a constraint of a table, an association. A table named twice in a `FROM` clause without an alias is a `Warning`. |
+| `HANA-LINT-418` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name that one statement gives twice: an alias of a `FROM` clause, a column of a table, table type or view, a constraint of a table, an association. A name that two tables of a `FROM` clause share is a `Warning` while no column carries it. |
 | `HANA-LINT-419` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column in the select list, `HAVING` or `ORDER BY` of a query with `GROUP BY` or an aggregate function that is neither grouped nor inside an aggregate function. |
 | `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON`, `GROUP BY` or a value of `UPDATE ... SET` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
 | `HANA-LINT-421` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column without a qualifier that several tables of the query have, in the select list, `ON`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY` of a query, or in the `ON` condition of `MERGE INTO`. |
 | `HANA-LINT-422` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A foreign key whose columns do not match the referenced ones in number, whose referenced columns are no primary key or unique key of the referenced table, or that names none for a table without a primary key. |
 | `HANA-LINT-423` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A second primary key of a table (a `Warning` when a later statement of a script adds it), a `UNIQUE` constraint on a temporary table that takes none, more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, more than 1,000 in any other primary key. |
-| `HANA-LINT-424` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name with more than 127 characters, or an alias with more than 128. A name with more than 127 bytes in UTF-8, but not more characters, is a `Warning`, unless SAP HANA Cloud is the only target platform. |
+| `HANA-LINT-424` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name with more than 127 characters, or an alias with more than 128. An alias, a variable, and a name with more than 127 bytes, but not more characters, are a `Warning`; the bytes count unless SAP HANA Cloud is the only target platform. |
 | `HANA-LINT-425` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop over a name that is no cursor or is not declared, a `FETCH` into another number of variables than the cursor's query has columns, and a `DECLARE CURSOR` for another statement than a query or for a name alone. |
-| `HANA-LINT-426` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | `OPEN` of a cursor that is open on every path to it, and `FETCH` from one that is open on none. A `FOR` loop over an open cursor is a `Warning`. |
+| `HANA-LINT-426` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | `FETCH` from a cursor that is open on no path to it. `OPEN` of one that is open on every path is a `Warning`. |
 | `HANA-LINT-427` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | The literal `NULL` as the value of a `NOT NULL` column or a column of the primary key, in the `VALUES` of `INSERT`, `UPSERT` and `REPLACE` or in `UPDATE ... SET`. |
 
 ## 3. Writes
@@ -786,7 +786,8 @@ A table variable, an array and a scalar are all read as `:<name>`, so a mix-up s
 
 - The array row is a closed list: "Multi-valued Data Types" names every function and expression an array supports, and the array topics of the SQLScript Reference add `CONCAT`, routine arguments and values in queries. Arithmetic and comparison operators are not among them.
 - An assignment whose whole value is a query binds a table variable, also when the query stands in parentheses. With a declared scalar as its target SAP HANA rejects it (`ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE`). A query that is one operand of a larger expression is a scalar subquery and valid.
-- A table variable is read by position only with a column (`:lt.<column>[<index>]`). The guides give no read of a whole row by position.
+- A table variable is read by position only with a column (`:lt.<column>[<index>]`). The guides give no read of a whole row by position, and 2.0 SPS 08 rejects it with 1291, also for a `ROW` variable or another table variable as the target.
+- **Two arrays.** The array row lists no comparison. In an expression of SQLScript, 2.0 SPS 08 rejects one (7, a feature that is not supported). In a SQL statement it compares two arrays, variables and columns alike, with every comparison operator. An array next to a scalar is 266 in both, and so is an array in `COALESCE`, `IFNULL` and `NULLIF`.
 
 ### 9.2 Known Kinds
 
@@ -855,6 +856,8 @@ Only a call of a `SYS` function written without a qualifier is checked. A user-d
 | 8 | A cursor read as `:<name>`, or as a bare name in an expression outside a SQL statement, but not after `LIKE` | a cursor |
 
 **Row 1, `=`.** The `=` or `:=` of an assignment or of a `DECLARE` default is no comparison: row 6 checks the value. `=>` binds a named argument. For an array, `=` is also how `UPDATE ... SET <column> = :la` passes a value, so an array next to `=` is reported only when the comparison follows `IF`, `ELSEIF`, `WHILE`, `WHEN`, `WHERE`, `ON`, `HAVING`, `AND`, `OR` or `NOT` with nothing but its left operand in between.
+
+**Row 1, arrays in a SQL statement.** There an array is reported next to a comparison operator only when the other operand is certainly a scalar: a literal, a scalar variable, a column of a known type. Another column may be an array (§9.1).
 
 **Row 4, `FROM`.** `FROM` is a table position when the word before it at the same parenthesis level is reached from `SELECT` without another `FROM`, or is `DELETE`. `EXTRACT(YEAR FROM :lv)`, `TRIM(... FROM :lv)`, `SUBSTRING(:lv FROM 2)` and `IS [NOT] DISTINCT FROM :lv` are not. A name after a comma of the `FROM` list is not checked.
 
@@ -955,7 +958,7 @@ Not a target: an array, table or row as a whole, a named type, `LIKE` (unless th
 
 - **Hour 24.** The `TIME` text allows hours 0 to 24, the table of time formats 0 to 23. Hour 24 is not reported.
 - **Session formats.** A session may put day and month, or the parts of a time, in another order. A date is reported only when it is none with its second and third part read either way (`'2024-13-45'`, `'2024-02-30'`), a time only when a part is above 59 or no part can be the hour. `'2024-13-12'` (13 December with the parts swapped) is not reported.
-- **Length.** The guides give `n` as the maximum length of a string or binary type, and the error code for a value that is too large, but no statement on a SQLScript variable that gets a longer value. `HANA-LINT-408` reports it: the value cannot be what the declaration says. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding. The length of a library variable is not checked (rows 6 and 7): its value is kept in a session variable, and "Limitations in the SQLScript Code Analyzer" § Library Variables Not Supported shows a library that assigns a longer string to a `VARCHAR` variable.
+- **Length.** The guides give `n` as the maximum length of a string or binary type, but no statement on a SQLScript variable that gets a longer value. On 2.0 SPS 08 the assignment fails with 359 when the routine runs, as a default, from a literal, a variable or `SELECT ... INTO`, spaces at the end included. The default of a parameter fails with 336 when the routine is created, a value for a column with 274. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding. The length of a library variable is not checked (rows 6 and 7): its value is kept in a session variable, and "Limitations in the SQLScript Code Analyzer" § Library Variables Not Supported shows a library that assigns a longer string to a `VARCHAR` variable.
 - **Scale.** A number with more decimal places than a `DECIMAL(p, s)` target is rounded, so it is not reported. For a string with too many decimal places the guides give one example, with an integer target; a `DECIMAL(p, s)` target is not reported.
 - **Rounding up.** `999.995` for `DECIMAL(5, 2)` may round to a value with one digit more. Only the digits as written are counted.
 - **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). No rule reports a literal for a `BOOLEAN` target, or a boolean literal for another target, until a live SAP HANA database settles it.
@@ -1283,7 +1286,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 | 4 | Fewer values | the value list | the same |
 | 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
 | 6 | Tables only (§13.4): a query that returns more or fewer columns than the table has, or than the column list names | the first `SELECT` of the query | `"app::orders" has 3 columns, and this query returns 2.` / `The column list names 2 columns, and this query returns 3.` |
-| 7 | `SET` only (§13.5): a column that one `SET` clause sets again | the second name | `Column weight is set twice in this SET clause: only one of the values can count.` |
+| 7 | `SET` only (§13.5): a column that one `SET` clause sets again | the second name | `Column weight is set twice in this SET clause.` |
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
@@ -1390,7 +1393,7 @@ INSERT INTO "other::missing" VALUES (1);                          -- no finding:
 
 **Read with care:**
 
-- **A column set twice.** The guides give 272 (`ERR_SQL_DPLC_COLUMN`) no statement, and no source shows it, or another error, for `SET` (`EXTERNAL_SOURCES.md` S22). SAP HANA may accept the statement, but one of the two values is lost. So row 7 is a `warning`.
+- **A column set twice.** The guides give 272 (`ERR_SQL_DPLC_COLUMN`) no statement (`EXTERNAL_SOURCES.md` S22). 2.0 SPS 08 raises it for `UPDATE`, with a `FROM` clause and of a table variable included, and for the `SET` of `MERGE INTO`, also when both values are equal.
 - **Too large a value.** An SAP Community question shows 274 (`ERR_SQL_INS_LARGE_VALUE`) for an `UPDATE ... SET` (S22). No source shows the codes for `MERGE INTO`; the values must fit the same columns.
 
 **Not reported:** `SET (<columns>) = (<query>)` and `SET (<query>)`; a column with more parts than `a.c` or another qualifier, also for row 7; the names of columns in the values, whose types are not compared; a column that is set by two branches of `MERGE INTO`; the cases that §13.4 does not check.
@@ -1400,7 +1403,7 @@ CREATE COLUMN TABLE parcels (id INTEGER PRIMARY KEY, zone NVARCHAR(2), weight TI
 
 UPDATE parcels SET zone = 'north' WHERE id = 1;           -- HANA-LINT-408: 5 characters for NVARCHAR(2)
 UPDATE parcels SET due = CURRENT_TIME WHERE id = 1;       -- HANA-LINT-412: TIME does not convert to DATE
-UPDATE parcels SET weight = 1, weight = 2 WHERE id = 1;   -- HANA-LINT-412, a warning: weight is set twice
+UPDATE parcels SET weight = 1, weight = 2 WHERE id = 1;   -- HANA-LINT-412: weight is set twice
 UPDATE p SET p.weight = 300 FROM parcels AS p, arrivals AS a
   WHERE p.id = a.id;                                      -- HANA-LINT-408: outside 0 to 255
 MERGE INTO parcels AS p USING arrivals AS a ON p.id = a.id
@@ -1506,7 +1509,7 @@ A table function declares the table it returns, and a procedure the table of eac
 
 **Read with care:**
 
-- **Order.** The guides do not say whether the declared names in another order are accepted. They are a `warning`, not an `error` (§1 rule 2).
+- **Order.** The guides do not say whether the declared names in another order are accepted. 2.0 SPS 08 rejects them with 1306 when it creates the routine: it compares the name at each position, for `RETURN`, for an `OUT` table parameter and for a declared table variable. In a set operation the first query gives the names.
 - **Types** are not compared: the default for a different length is a warning of SAP HANA itself.
 
 ### 15.2 Checked Results
@@ -1540,7 +1543,7 @@ SAP HANA names an expression without an alias itself. The guides do not say how,
 ### 15.4 `HANA-LINT-414` — Returned Columns Differ from the Declared Table
 
 - **Trigger:** a result of §15.2 whose columns (§15.3) and declared columns are both known in full, in one of the rows below.
-- **Severity:** `error`; row 6 `warning`.
+- **Severity:** `error`.
 
 | # | Finding | Span | Message |
 | :--- | :--- | :--- | :--- |
@@ -1572,7 +1575,7 @@ BEGIN
   ELSEIF 1 = 3 THEN
     RETURN SELECT id, title AS "ItemName" FROM "app::items";              -- HANA-LINT-414: 2 columns, 3 declared
   ELSEIF 1 = 4 THEN
-    RETURN SELECT title AS "ItemName", id, price AS net_price FROM "app::items";  -- HANA-LINT-414 as a warning: the order
+    RETURN SELECT title AS "ItemName", id, price AS net_price FROM "app::items";  -- HANA-LINT-414: the order
   ELSEIF 1 = 5 THEN
     RETURN :lt_ids;                               -- HANA-LINT-414: 1 column, 3 declared
   END IF;
@@ -1621,7 +1624,8 @@ END;
 **Read with care:**
 
 - **Aliases.** The guides do not say which clauses may read an alias of the select list. A name that is such an alias is not reported.
-- **`LATERAL`.** The guides do not say whether a subquery in the `FROM` clause may read the tables next to it without `LATERAL`. The rule takes it that it may not.
+- **`LATERAL`.** The guides do not say whether a subquery in the `FROM` clause may read the tables next to it without `LATERAL`. On 2.0 SPS 08 it may not: 260, with and without a qualifier, after a comma and after `JOIN`. The tables of a query around the `FROM` clause can be read.
+- **Where 260 is raised.** 2.0 SPS 08 raises it for a name in each clause of §16.2, in each statement that changes a table, and when it creates a routine, also in a branch that never runs.
 - **`UPDATE ... FROM`.** The guides do not say which of the tables of the `FROM` clause a name of `SET` or `WHERE` may read. Such an `UPDATE` is not checked; its subqueries are.
 - **`MERGE INTO` branches.** The guides do not say which of the two tables the condition after `WHEN [NOT] MATCHED AND`, the right side of `SET` and the `VALUES` of a branch may read. They are not checked; their subqueries are.
 
@@ -1929,7 +1933,12 @@ SAP HANA stores an unquoted name in upper case and a quoted one as written, so `
 
 **Read with care:**
 
-- **A table named twice.** 387 (`ERR_SQL_AMBG_TABLE`) reads like the error for `FROM t, t`, but the guides give only its name, and no source shows a statement that raises it (`EXTERNAL_SOURCES.md` S13). Either way no qualifier can tell the two tables apart, so a column of one of them is ambiguous (268, `ERR_SQL_AMBG_COLUMN`). The finding is a `warning` and names no code.
+- **One name for two tables.** The guides give only the names of 271 and 387 (`ERR_SQL_AMBG_TABLE`), and no source shows a statement (`EXTERNAL_SOURCES.md` S13). On 2.0 SPS 08:
+  - `FROM t, t` and `FROM t AS x, u AS x` are accepted while no column carries the name: `SELECT COUNT(*)`, or a column that only one of the tables has. A column that both have is 268 (`ERR_SQL_AMBG_COLUMN`);
+  - a column with the name (`x.id`) or `x.*` is 387, in every clause of the query;
+  - 271 is raised when the later item is a subquery, and for an alias given twice in `UPDATE ... FROM`.
+
+  So the finding is an `error` in the last two cases, else a `warning`.
 - **The select list of a view.** 335 (`ERR_SQL_EXST_ALIAS`) reads like the error for an alias given twice there, and again no source shows a statement that raises it. A view needs a different name for each column, as a table does; SAP Community reports 272 for a view whose select list reads a column of the same name from two tables. Items without an alias are therefore checked, too: `SELECT a.id, b.id`.
 - **Other queries.** A query that defines no view or table may return two columns of one name. Whether a derived table, a `WITH` query or a table variable may have them is not stated, so none of them is checked.
 
@@ -1949,13 +1958,13 @@ SAP HANA stores an unquoted name in upper case and a quoted one as written, so `
 ### 19.3 `HANA-LINT-418` — Name Given Twice
 
 - **Trigger:** a name at a position of §19.2 that an earlier name of the same row and statement has. A third one is reported, too.
-- **Severity:** `error`; row 2 `warning`.
+- **Severity:** `error`. Rows 1 and 2 `warning`, but `error` when a column of the query carries the name (`x.id`, `x.*`), and in row 1 also when the later item is a subquery or the statement an `UPDATE` (§19.1). The subqueries of the query do not count for this.
 - **Span:** the later name. In row 2 the name of the table with its schema.
 
 | Row | Code | Message |
 | ---: | :--- | :--- |
-| 1 | 271 | `Duplicate alias 'o': 'orders' in this FROM clause already has it.` For a derived table or join: `an item in parentheses` |
-| 2 | — | `'orders' is named twice in this FROM clause without an alias, so its columns are ambiguous. Give one of the two an alias.` |
+| 1 | 271, 387 | `Duplicate alias 'o': 'orders' in this FROM clause already has it.` For a derived table or join: `an item in parentheses` |
+| 2 | 387 | `'orders' is named twice in this FROM clause without an alias, so its columns are ambiguous. Give one of the two an alias.` |
 | 3 | 272 | `Duplicate column 'ID': column 1 of the list, 'id', has the same name.` In a key-value file without the name of the first column, which is the same |
 | 4 | 272 | `Duplicate column 'id': 'c.id' in the select list of this view already gives the name. Give one of the two another alias.` |
 | 5 | 457 | `Duplicate constraint name 'uq_code': an earlier constraint of this table, 'UQ_CODE', has the same name.` |
@@ -1974,7 +1983,7 @@ CREATE COLUMN TABLE couriers (
 );
 
 SELECT c.id FROM couriers AS c JOIN stops AS C ON c.id = c.courier_id;   -- HANA-LINT-418 on the second alias
-SELECT COUNT(*) FROM couriers, couriers;                                 -- HANA-LINT-418, a warning
+SELECT COUNT(*) FROM couriers, couriers;                                 -- HANA-LINT-418, a warning: no column carries the name
 SELECT c.id FROM couriers AS c
   WHERE EXISTS (SELECT 1 FROM stops AS c WHERE c.day = CURRENT_DATE);    -- no finding: two FROM clauses
 
@@ -2100,7 +2109,7 @@ SELECT c.id, (SELECT MAX(o.amount) + c.credit FROM orders AS o WHERE o.customer_
 
 **Read with care:**
 
-- **Codes.** The guides give the names of the codes and no statement that raises them. The messages of the rule name no code. By an SAP Community question, an unknown qualifier gives 260 (`EXTERNAL_SOURCES.md` S15), so 263 may stand for more than the rule reports.
+- **Codes.** The guides give the names of the codes and no statement that raises them. The messages of the rule name no code. An unknown qualifier gives 260 on 2.0 SPS 08, as in an SAP Community question (`EXTERNAL_SOURCES.md` S15), so 263 stands for something else.
 - **`SET`.** An SAP Community question shows 275 for a `SUM` in the `SET` of an `UPDATE ... FROM` (S22). `SET` computes one value for each changed row, so the rule takes it that no aggregate function may stand there. No source covers the branches of `MERGE INTO`, which are not checked.
 - **Nested aggregate functions.** 278 suggests that they need a `GROUP BY`, 279 that they are never allowed. An SAP Community question shows 279 for `SUM(COUNT(...))` without `GROUP BY`; no source shows a query with one. So one function inside another is reported only without `GROUP BY`; a third level is reported always, since both names rule it out.
 - **Set operators.** The guides state the equal number of columns for unions. They say nothing about `INTERSECT` and `EXCEPT`, which are not checked. No source names the code.
@@ -2416,14 +2425,16 @@ CREATE GLOBAL TEMPORARY ROW TABLE picks (id INTEGER UNIQUE);     -- no finding: 
 
 **Read with care:**
 
-- **Bytes or characters.** The guides of SAP HANA Platform contradict each other, and no source shows a name with characters of several bytes at the limit (`EXTERNAL_SOURCES.md` S19). More than 127 characters break both readings and are an `error`. A name between the two is a `warning`, and none when Cloud is the only target platform.
-- **Characters.** A character is a Unicode code point, so an emoji counts as one.
+- **Bytes or characters.** The guides of SAP HANA Platform contradict each other (`EXTERNAL_SOURCES.md` S19). 2.0 SPS 08 counts bytes for the names of tables and routines and for `CREATE TABLE ... AS` (286), for the columns of a view (8), and for those of `CREATE TABLE`, `CREATE TYPE` and `RETURNS` (129, an internal error). It accepts a longer name in `ALTER TABLE ... ADD` and for an index. So more than 127 characters are an `error`, and a name with more bytes only is a `warning`, and none when Cloud is the only target platform.
+- **Counting.** A character is a Unicode code point, so an emoji counts as one. In bytes it counts six: SAP HANA stores it as two units of three bytes.
+- **Aliases and variables.** 2.0 SPS 08 accepts an alias of any length for a column of a query, also one that a query around it reads. The alias of a table and the name of a `WITH` query have at most 127 characters, whatever their bytes. A scalar variable, a parameter and a cursor may be longer, too. An alias over the limit of the guides and a variable over 127 characters are therefore a `warning`.
 
 ### 25.2 Names
 
 Every name that a statement defines or uses: a word without quotes, a quoted name without its delimiters and with `""` as one character, a variable without its `:`. `app.db::VANS` without quotes is one name.
 
 - **Aliases.** A name is an alias when the text gives it after `AS`, or right after an expression or a table. All its uses then have the limit of an alias.
+- **Variables.** A name is one of a variable when the text reads it as `:<name>` or declares it. All its uses count as such.
 - **No names:** the parts of a remote object after `AT <remote source>`, whose limits are those of the remote database; the word after `PASSWORD`; the keys of a JSON object (`{"key": 1}`); a quoted name that is not closed or runs over several lines (`HANA-SYN-001`).
 
 The files are all files with SQL: the SQL files of §1 item 5, every HDI file with a DDL statement, and the SQL of Classic `.hdbview` and `.hdbsequence` files. Of a Classic `.hdbtable` or `.hdbstructure`: the names of the schema, the columns and the indexes, and the columns of keys and indexes `[XSC]`.
@@ -2431,9 +2442,9 @@ The files are all files with SQL: the SQL files of §1 item 5, every HDI file wi
 ### 25.3 `HANA-LINT-424` — Name Too Long
 
 - **Trigger:** a name of §25.2 over its limit.
-- **Severity:** `error`; `warning` for bytes.
+- **Severity:** `error`; `warning` for bytes, aliases and variables.
 - **Span:** the name.
-- **Message:** `This name has 131 characters. SAP HANA allows at most 127.`, `This alias has 130 characters. SAP HANA allows at most 128.`, `This name has 70 characters, but 140 bytes in UTF-8. SAP HANA Platform may allow only 127 bytes.`
+- **Message:** `This name has 131 characters. SAP HANA allows at most 127.`, `This alias has 130 characters. The limit is 128.`, for a variable `This name has 131 characters. The limit is 127.`, `This name has 70 characters, but 140 bytes. SAP HANA Platform allows at most 127 bytes in most names.`
 - **QuickFix:** none. The new name is the author's choice.
 - **Not reported:** an alias of 128 characters that becomes the column of a view or table; the catalog name that XS Classic builds from the package and the file name; CDS files; calculation views; statements in a string of dynamic SQL.
 
@@ -2525,8 +2536,9 @@ END;
 
 **Read with care:**
 
-- **`CLOSE` of a cursor that is not open.** The text of 1354 names only the fetch, and no guide says that `CLOSE` fails (`EXTERNAL_SOURCES.md` S20). It is not reported.
-- **A `FOR` loop over an open cursor.** The loop opens the cursor, which is what 1304 is about, but no source shows that a loop raises it. It is a `warning`.
+- **`CLOSE` of a cursor that is not open.** The text of 1354 names only the fetch (`EXTERNAL_SOURCES.md` S20), and 2.0 SPS 08 accepts the `CLOSE`. It is not reported.
+- **`OPEN` of an open cursor.** The guides have 1304 for it, but 2.0 SPS 08 raises no error: the next `FETCH` reads the first row again. The finding is a `warning`.
+- **A `FOR` loop over an open cursor.** 2.0 SPS 08 raises no error: the loop reads every row from the first one, and closes the cursor. It is not reported (§1 rule 2).
 
 ### 27.2 The State of a Cursor
 
@@ -2548,13 +2560,12 @@ A cursor is closed where its declaration ends. `OPEN` opens it, `CLOSE` closes i
 | Row | Code | Reported | Severity | Message |
 | ---: | ---: | :--- | :--- | :--- |
 | 1 | 1354 | `FETCH` from a closed cursor | `error` | `Cursor 'c_stops' is not open at this FETCH: open it first with OPEN c_stops.` |
-| 2 | 1304 | `OPEN` of an open cursor | `error` | `Cursor 'c_stops' is already open at this OPEN: close it first with CLOSE c_stops.` |
-| 3 | — | `FOR ... AS` over an open cursor | `warning` | `Cursor 'c_stops' is already open, and this FOR loop opens it, too: remove the OPEN, or close the cursor first.` |
+| 2 | 1304 | `OPEN` of an open cursor | `warning` | `Cursor 'c_stops' is already open: this OPEN fails, or starts again at the first row. Close the cursor first with CLOSE c_stops.` |
 
 - **Span:** the name of the cursor. After a finding of row 1 the state is unknown, so one missing `OPEN` gives one finding and not one for each `FETCH`.
 - **QuickFix:** none. Where the `OPEN` or `CLOSE` belongs is the author's choice.
 - **Not reported:**
-  - `CLOSE` of a cursor that is not open, and a cursor that is never closed;
+  - `CLOSE` of a cursor that is not open, `FOR ... AS` over an open one, and a cursor that is never closed;
   - 1304 or 1354 in a routine that names the code after `SQL_ERROR_CODE`, since it expects the error;
   - a routine with a name of §26.2 rows 1 and 2, or with a block or cursor statement that does not read;
   - the cases of the last item of §26.3.
@@ -2566,7 +2577,7 @@ BEGIN
   DECLARE CURSOR c_stops FOR SELECT stop_id FROM stops;
   FETCH c_stops INTO lv_stop;               -- HANA-LINT-426: not open yet
   OPEN c_stops;
-  OPEN c_stops;                             -- HANA-LINT-426: open already
+  OPEN c_stops;                             -- HANA-LINT-426, a warning: open already
   IF :iv_mode = 1 THEN
     CLOSE c_stops;
   END IF;
@@ -2590,7 +2601,7 @@ END;
 
 **Read with care:**
 
-- **Triggers.** No guide says whether SAP HANA checks the constraint before or after a `BEFORE` trigger has run (`EXTERNAL_SOURCES.md` S21). A trigger may therefore replace the `NULL`, and it may exist only in the database. The rule is a `warning` (§1 rule 2).
+- **Triggers.** No guide says whether SAP HANA checks the constraint before or after a `BEFORE` trigger has run (`EXTERNAL_SOURCES.md` S21). 2.0 SPS 08 checks it afterwards, for inserts and updates: a trigger may replace the `NULL`, and it may exist only in the database. The rule is a `warning` (§1 rule 2).
 - **Generated columns.** No guide says what a written `NULL` does in an identity column. It may stand for the next value, so it is not reported.
 - **Dropped keys.** No guide says whether the columns of a dropped primary key stay `NOT NULL`. They count as columns that take `NULL` (`workspace-index.md` §2.10).
 

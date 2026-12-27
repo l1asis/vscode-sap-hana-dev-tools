@@ -17,6 +17,8 @@ export interface LiveSettings {
   readonly xscUser?: Login;
   readonly hdiUser?: Login;
   readonly unprivileged?: Login;
+  /** Whether the probes may create objects in the schema of the developer. */
+  readonly probes?: true;
 }
 
 export function readLiveSettings(env: Readonly<Record<string, string | undefined>>): LiveSettings {
@@ -42,5 +44,6 @@ export function readLiveSettings(env: Readonly<Record<string, string | undefined
     xscUser: login('XSC_') ?? developer,
     hdiUser: login('HDI_') ?? developer,
     unprivileged: login('NOPRIV_'),
+    probes: get('PROBES')?.toLowerCase() === 'true' ? true : undefined,
   };
 }

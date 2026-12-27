@@ -83,8 +83,8 @@ test('HANA-LINT-407: an array next to an operator, as a condition and as a scala
     '  lv_count = :la_ids + 1;', // 9 arithmetic
     '  IF :la_ids = :la_more THEN lv_count = 1; END IF;', // 10 `=` in a condition, both sides
     '  IF :lv_count = 1 OR :la_ids = 2 THEN lv_count = 1; END IF;', // 11 after OR
-    '  SELECT id INTO lv_count FROM orders WHERE ids <> :la_ids;', // 12 a comparison other than `=`
-    '  SELECT id INTO lv_count FROM orders WHERE ids = :la_ids;', // 13 `=` after WHERE
+    '  SELECT id INTO lv_count FROM orders WHERE :lv_count <> :la_ids;', // 12 a comparison with a scalar in a query
+    '  SELECT id INTO lv_count FROM orders WHERE :la_ids = 1;', // 13 the same with a literal
     '  IF :la_ids THEN lv_count = 1; END IF;', // 14 a condition by itself
     '  lv_count = LENGTH(:la_ids);', // 15 a scalar function
     '  lv_count = CASE WHEN :la_ids > 0 THEN 1 ELSE 0 END;' // 16 a comparison in CASE
@@ -95,6 +95,25 @@ test('HANA-LINT-407: an array next to an operator, as a condition and as a scala
     "'la_ids' is an array and cannot be used as a scalar value. Read an element with :la_ids[<index>], or use CARDINALITY(:la_ids)."
   );
   assert.equal(messageAt(text, 15), "LENGTH takes no array: 'la_ids' is an array.");
+});
+
+test('HANA-LINT-407: a SQL statement compares arrays, an expression of SQLScript does not', () => {
+  const text = body(
+    '  SELECT id INTO lv_count FROM orders WHERE :la_ids = :la_more;',
+    '  SELECT id INTO lv_count FROM orders WHERE ids <> :la_ids AND o.ids = :la_ids;', // a column may be an array
+    '  SELECT CASE WHEN :la_ids = :la_more THEN 1 ELSE 0 END INTO lv_count FROM dummy;',
+    '  DELETE FROM orders WHERE ids = :la_ids;',
+    '  UPDATE orders SET id = 1 WHERE :la_ids = ids;',
+    '  IF EXISTS (SELECT 1 FROM orders WHERE ids = :la_ids) THEN lv_count = 1; END IF;'
+  );
+  assert.deepEqual(kinds(text), []);
+  const failing = body(
+    '  WHILE :la_ids = :la_more DO lv_count = 1; END WHILE;', // 9
+    '  IF (SELECT COUNT(*) FROM orders) > 1 AND :la_ids <> :la_more THEN lv_count = 1; END IF;', // 10 after a query
+    '  IF :lv_count = 1 THEN lv_count = CASE WHEN :la_ids = :la_more THEN 1 ELSE 0 END; END IF;', // 11
+    '  SELECT id INTO lv_count FROM orders WHERE ids = :la_ids + 1;' // 12 arithmetic
+  );
+  assert.deepEqual(kinds(failing), ['la_ids@9', 'la_more@9', 'la_ids@10', 'la_more@10', 'la_ids@11', 'la_more@11', 'la_ids@12']);
 });
 
 test('HANA-LINT-407: what the guides allow for a table variable and an array is silent', () => {

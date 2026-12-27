@@ -250,8 +250,7 @@ test('HANA-LINT-426: messages, severities and spans', () => {
     findings(text, 'HANA-LINT-426').map((d) => [d.severity, d.message, text.slice(d.start, d.end), d.fixes.length]),
     [
       ['error', "Cursor 'c' is not open at this FETCH: open it first with OPEN c.", 'c', 0],
-      ['error', "Cursor 'c' is already open at this OPEN: close it first with CLOSE c.", 'c', 0],
-      ['warning', "Cursor 'c' is already open, and this FOR loop opens it, too: remove the OPEN, or close the cursor first.", 'c', 0],
+      ['warning', "Cursor 'c' is already open: this OPEN fails, or starts again at the first row. Close the cursor first with CLOSE c.", 'c', 0],
     ]
   );
 });
@@ -318,7 +317,9 @@ test('HANA-LINT-426: FOR loops over a cursor', () => {
     ['FOR r AS c DO FETCH c INTO a, b; END FOR;', []],
     ['FOR r AS c DO OPEN c; END FOR;', []],
     ['FOR r AS d(1) DO FOR s AS d(2) DO n = 1; END FOR; END FOR;', []],
-    ['OPEN d(1); FOR r AS d(1) DO n = 1; END FOR;', ['AS d 1']],
+    // the loop starts an open cursor again, and closes it
+    ['OPEN d(1); FOR r AS d(1) DO n = 1; END FOR;', []],
+    ['OPEN c; FOR r AS c DO n = 1; END FOR; FETCH c INTO a, b;', ['FETCH c 1']],
     ['OPEN c; CLOSE c; FOR r AS c DO n = 1; END FOR;', []],
     // left before the last row
     ['FOR r AS c DO BREAK; END FOR; FETCH c INTO a, b;', []],

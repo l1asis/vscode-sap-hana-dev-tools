@@ -24,19 +24,38 @@ const messages = (text: string, languageId = 'hanasql'): string[] => findings(te
 test('HANA-LINT-418: aliases of one FROM clause', () => {
   const cases: [string, string[]][] = [
     ['SELECT 1 FROM orders o JOIN items O ON o.id = O.id;', ['error tems |O']],
-    ['SELECT 1 FROM orders AS o, items AS "O";', ['error s AS |"O"']],
+    ['SELECT 1 FROM orders AS o, items AS "O";', ['warning s AS |"O"']],
     ['SELECT 1 FROM orders AS o, (SELECT id FROM items) AS o;', ['error ) AS |o']],
     ['SELECT 1 FROM orders AS o, LATERAL (SELECT 1 AS n FROM DUMMY) o;', ['error MMY) |o']],
-    ['SELECT 1 FROM orders AS f, open_days(1) AS f;', ['error ) AS |f']],
-    ['SELECT 1 FROM a x JOIN b x ON 1 = 1 JOIN c x ON 1 = 1;', ['error IN b |x', 'error IN c |x']],
+    ['SELECT 1 FROM orders AS f, open_days(1) AS f;', ['warning ) AS |f']],
+    ['SELECT 1 FROM a x JOIN b x ON 1 = 1 JOIN c x ON 1 = 1;', ['warning IN b |x', 'warning IN c |x']],
     // a join in parentheses belongs to the clause around it
-    ['SELECT 1 FROM (a x JOIN b y ON 1 = 1) JOIN c x ON 1 = 1;', ['error IN c |x']],
-    ['SELECT 1 FROM (a x JOIN b x ON 1 = 1) AS j;', ['error IN b |x']],
+    ['SELECT 1 FROM (a x JOIN b y ON 1 = 1) JOIN c x ON 1 = 1;', ['warning IN c |x']],
+    ['SELECT 1 FROM (a x JOIN b x ON 1 = 1) AS j;', ['warning IN b |x']],
     ['UPDATE orders SET state = 1 FROM orders, items i JOIN stock i ON 1 = 1 WHERE orders.id = 1;', ['error tock |i']],
     // each query is read, at any depth
     ['SELECT (SELECT MAX(x.a) FROM a x, b x) AS m FROM c x;', ['error x, b |x']],
     ['WITH q AS (SELECT x.a FROM a x, b x) SELECT a FROM q x;', ['error x, b |x']],
     ['SELECT a FROM t x UNION ALL SELECT x.a FROM t x, u x;', ['error x, u |x']],
+  ];
+  for (const [text, expected] of cases) assert.deepEqual(at(text), expected, text);
+});
+
+test('HANA-LINT-418: an alias or table twice is an error where a column carries the name', () => {
+  const cases: [string, string[]][] = [
+    ['SELECT id, code FROM orders AS o, items AS o;', ['warning s AS |o']],
+    ['SELECT o.* FROM orders AS o, items AS o;', ['error s AS |o']],
+    ['SELECT id FROM orders AS o, items AS o ORDER BY o.id;', ['error s AS |o']],
+    ['SELECT orders.id FROM orders, orders;', ['error ers, |orders']],
+    ['SELECT id FROM items, orders, orders WHERE items.id = 1;', ['warning ers, |orders']],
+    // the schema of a table is no qualifier
+    ['SELECT id FROM o.orders AS o, o.items AS o;', ['warning s AS |o']],
+    // another query
+    ['SELECT id FROM orders AS o, items AS o WHERE EXISTS (SELECT o.id FROM stock AS o);', ['warning s AS |o']],
+    ['SELECT id FROM orders AS o, items AS o; SELECT o.id FROM stock AS o;', ['warning s AS |o']],
+    // a subquery that comes second
+    ['SELECT id FROM (SELECT id FROM items) AS o, orders AS o;', ['warning s AS |o']],
+    ['SELECT id FROM orders AS o, (SELECT code FROM items) AS o;', ['error ) AS |o']],
   ];
   for (const [text, expected] of cases) assert.deepEqual(at(text), expected, text);
 });

@@ -41,6 +41,11 @@ Rules for the compiler-grade, machine-actionable specifications in `docs/specs/`
 
    Do not use outside sources to add detail where the guides already give a clear answer.
 
+   **A running system** answers what the guides leave open, by a probe (`connectivity/live-access.md` §6.1). It wins over every source of the table below for its own release and platform only:
+   - Write the answer with the release (`On 2.0 SPS 08`), next to what the guides say. The other platforms keep the reading of the guides until a probe has run there.
+   - Every answer that a rule builds on has a probe in the repository. State facts only: codes, results and limits, never the text of a message.
+   - A finding stays an `error` only when SAP HANA rejects the statement. When the guides document an error that a release does not raise, it is a `warning`.
+
    **Sources, strongest first:**
 
    | Tier | Source | Pinned by |

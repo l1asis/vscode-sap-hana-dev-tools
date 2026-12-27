@@ -6,7 +6,7 @@ CREATE COLUMN TABLE scanned_pallets (id INTEGER, bay NVARCHAR(2), boxes INTEGER)
 UPDATE pallet_moves SET bay = 'south', boxes = 'full' WHERE id = 1;
 UPDATE m SET m.moved_on = CURRENT_TIME FROM pallet_moves AS m, scanned_pallets AS s WHERE s.id = m.id;
 
--- a column set twice: a warning
+-- a column set twice
 UPDATE pallet_moves SET boxes = 4, bay = 'B1', boxes = 5 WHERE id = 2;
 
 -- a total needs a subquery

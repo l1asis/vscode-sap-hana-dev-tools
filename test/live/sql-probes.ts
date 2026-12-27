@@ -1,0 +1,224 @@
+/**
+ * Statements that show what SAP HANA does where the guides say nothing, or two things. Each one holds the answer of
+ * SAP HANA 2.0 SPS 08 `[XSC]` `[XSA]` `[HDI]`, which the rules of `docs/specs/diagnostics/type-rules.md` build on.
+ * How they run: `docs/specs/connectivity/live-access.md` §6.1.
+ */
+
+/** An error code, the rows of a query, or `'ok'` for a statement that only has to work. */
+export type Answer = number | 'ok' | readonly Readonly<Record<string, unknown>>[];
+
+export interface Probe {
+  /** The question. */
+  readonly name: string;
+  /** Where the specs state the answer. */
+  readonly spec: string;
+  /** The statements in order. `@NAME` is an object of the probe: a table, view, routine or trigger. */
+  readonly statements: readonly (readonly [sql: string, answer: Answer])[];
+}
+
+const block = (...lines: string[]): string => `DO BEGIN ${lines.join(' ')} END`;
+/** A block that writes the value `<value>` to `@LOG`; a block returns no rows. */
+const logged = (value: string, ...lines: string[]): string => block(...lines, `INSERT INTO @LOG VALUES (${value});`);
+const LOG = ['CREATE COLUMN TABLE @LOG (V INTEGER)', 'ok'] as const;
+/** The rows of `@LOG`, which is empty afterwards. */
+const log = (...values: number[]): [string, Answer][] => [
+  ['SELECT V FROM @LOG ORDER BY V', values.map((V) => ({ V }))],
+  ['DELETE FROM @LOG', 'ok'],
+];
+
+const ARRAYS = 'DECLARE a INTEGER ARRAY = ARRAY(1, 2); DECLARE b INTEGER ARRAY = ARRAY(1, 2); DECLARE n INTEGER;';
+const CURSOR = 'DECLARE v INTEGER = 0; DECLARE w INTEGER; DECLARE CURSOR c FOR SELECT N FROM @NUMBERS ORDER BY N;';
+const NUMBERS: readonly (readonly [string, Answer])[] = [
+  ['CREATE COLUMN TABLE @NUMBERS (N INTEGER)', 'ok'],
+  ['INSERT INTO @NUMBERS VALUES (1)', 'ok'],
+  ['INSERT INTO @NUMBERS VALUES (2)', 'ok'],
+];
+const TABLES: readonly (readonly [string, Answer])[] = [
+  ['CREATE COLUMN TABLE @ONE (N INTEGER, M INTEGER)', 'ok'],
+  ['CREATE COLUMN TABLE @TWO (K INTEGER)', 'ok'],
+  ['INSERT INTO @ONE VALUES (1, 2)', 'ok'],
+  ['INSERT INTO @TWO VALUES (1)', 'ok'],
+];
+
+export const SQL_PROBES: readonly Probe[] = [
+  {
+    name: 'a string longer than the declared length of a variable',
+    spec: 'type-rules.md §10.2',
+    statements: [
+      [block("DECLARE v VARCHAR(3) = 'ABCD';"), 359],
+      [block('DECLARE v NVARCHAR(3);', "v = 'ABCD';"), 359],
+      [block("DECLARE v NVARCHAR(3) = 'ABC ';"), 359],
+      [block('DECLARE v NVARCHAR(3);', "SELECT 'ABCD' INTO v FROM DUMMY;"), 359],
+      [block("DECLARE v VARBINARY(2) = X'001122';"), 359],
+      [block("DECLARE v ALPHANUM(3) = 'ABCD';"), 359],
+      ["CREATE PROCEDURE @DEFAULTS (IN i NVARCHAR(3) DEFAULT 'ABCD') LANGUAGE SQLSCRIPT AS BEGIN SELECT :i AS I FROM DUMMY; END", 336],
+      ['CREATE COLUMN TABLE @SHORT (A NVARCHAR(3))', 'ok'],
+      ["INSERT INTO @SHORT VALUES ('ABCD')", 274],
+    ],
+  },
+  {
+    name: 'a row of a table variable, read by position',
+    spec: 'type-rules.md §9.1',
+    statements: [
+      [block('lt = SELECT 1 AS A FROM DUMMY;', 'SELECT :lt[1] FROM DUMMY;'), 1291],
+      [block('DECLARE v INTEGER;', 'lt = SELECT 1 AS A FROM DUMMY;', 'v = :lt[1];'), 1291],
+      [block('DECLARE lt TABLE (A INTEGER);', 'DECLARE r ROW LIKE :lt;', 'lt[1] = (1);', 'r = :lt[1];'), 1291],
+      [block('DECLARE v INTEGER;', 'lt = SELECT 1 AS A FROM DUMMY;', 'v = :lt.A[1];'), 'ok'],
+    ],
+  },
+  {
+    name: 'two arrays compared, and an array in a function that takes any type',
+    spec: 'type-rules.md §9.1',
+    statements: [
+      LOG,
+      ['CREATE COLUMN TABLE @LISTS (I INTEGER, X INTEGER ARRAY)', 'ok'],
+      ['INSERT INTO @LISTS VALUES (1, ARRAY(1, 2))', 'ok'],
+      [block(ARRAYS, 'IF :a = :b THEN n = 1; END IF;'), 7],
+      [block(ARRAYS, 'n = CASE WHEN :a = :b THEN 1 ELSE 0 END;'), 7],
+      [block(ARRAYS, 'IF :a = 1 THEN n = 1; END IF;'), 266],
+      [block(ARRAYS, 'a = COALESCE(:a, :b);'), 266],
+      [block(ARRAYS, 'a = IFNULL(:a, :b);'), 266],
+      // a SQL statement compares them
+      [logged(':n', ARRAYS, 'SELECT COUNT(*) INTO n FROM DUMMY WHERE :a = :b;'), 'ok'],
+      ...log(1),
+      [logged(':n', ARRAYS, 'SELECT COUNT(*) INTO n FROM DUMMY WHERE :a <> :b;'), 'ok'],
+      ...log(0),
+      [logged(':n', ARRAYS, 'SELECT COUNT(*) INTO n FROM @LISTS WHERE X = :a;'), 'ok'],
+      ...log(1),
+      [block(ARRAYS, 'SELECT COUNT(*) INTO n FROM @LISTS WHERE I = :a;'), 266],
+    ],
+  },
+  {
+    name: 'returned columns with the declared names in another order',
+    spec: 'type-rules.md §15.1',
+    statements: [
+      ['CREATE FUNCTION @ROWS () RETURNS TABLE (A INTEGER, B INTEGER) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS B, 2 AS A FROM DUMMY; END', 1306],
+      ['CREATE FUNCTION @ROWS () RETURNS TABLE (A INTEGER, B INTEGER) LANGUAGE SQLSCRIPT AS BEGIN lt = SELECT 1 AS B, 2 AS A FROM DUMMY; RETURN :lt; END', 1306],
+      ['CREATE PROCEDURE @OUTPUT (OUT r TABLE (A INTEGER, B INTEGER)) LANGUAGE SQLSCRIPT AS BEGIN r = SELECT 1 AS B, 2 AS A FROM DUMMY; END', 1306],
+      [block('DECLARE lt TABLE (A INTEGER, B INTEGER);', 'lt = SELECT 1 AS B, 2 AS A FROM DUMMY;'), 1306],
+      // the first query of a set operation names the columns
+      ['CREATE FUNCTION @ROWS () RETURNS TABLE (A INTEGER, B INTEGER) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS A, 2 AS B FROM DUMMY UNION ALL SELECT 3 AS B, 4 AS A FROM DUMMY; END', 'ok'],
+      ['SELECT A, B FROM @ROWS() ORDER BY A', [{ A: 1, B: 2 }, { A: 3, B: 4 }]],
+    ],
+  },
+  {
+    name: 'a column that no table of the statement has',
+    spec: 'type-rules.md §16.1',
+    statements: [
+      ...TABLES,
+      ['SELECT NOPE FROM @ONE', 260],
+      ['SELECT N FROM @ONE WHERE NOPE = 1', 260],
+      ['SELECT N FROM @ONE AS o JOIN @TWO AS t ON o.N = t.NOPE', 260],
+      [block('lt = SELECT 1 AS N FROM DUMMY;', 'SELECT NOPE FROM :lt;'), 260],
+      ['INSERT INTO @ONE (NOPE) VALUES (1)', 260],
+      ['UPDATE @ONE SET NOPE = 1', 260],
+      ['DELETE FROM @ONE WHERE NOPE = 1', 260],
+      ['MERGE INTO @ONE AS o USING @TWO AS t ON o.NOPE = t.K WHEN MATCHED THEN UPDATE SET o.N = 1', 260],
+      ['MERGE INTO @ONE AS o USING @TWO AS t ON o.N = t.K WHEN MATCHED THEN UPDATE SET o.NOPE = 1', 260],
+      ['MERGE INTO @ONE AS o USING @TWO AS t ON o.N = t.K WHEN NOT MATCHED THEN INSERT (NOPE) VALUES (1)', 260],
+      // also where the routine never gets to
+      ['CREATE PROCEDURE @UNREACHED LANGUAGE SQLSCRIPT AS BEGIN IF 1 = 2 THEN SELECT NOPE FROM @ONE; END IF; END', 260],
+      // a qualifier that names no table
+      ['SELECT x.N FROM @ONE AS o', 260],
+    ],
+  },
+  {
+    name: 'a subquery in FROM that reads the table next to it',
+    spec: 'type-rules.md §16.1',
+    statements: [
+      ...TABLES,
+      ['SELECT * FROM @ONE AS o, (SELECT K FROM @TWO WHERE K = N) AS d', 260],
+      ['SELECT * FROM @ONE AS o, (SELECT K FROM @TWO WHERE K = o.N) AS d', 260],
+      ['SELECT * FROM @ONE AS o JOIN (SELECT K FROM @TWO WHERE K = o.N) AS d ON 1 = 1', 260],
+      ['SELECT * FROM @ONE AS o, LATERAL (SELECT K FROM @TWO WHERE K = o.N) AS d', [{ N: 1, M: 2, K: 1 }]],
+      ['SELECT N FROM @ONE AS o WHERE EXISTS (SELECT 1 FROM (SELECT K FROM @TWO WHERE K = o.N) AS d)', [{ N: 1 }]],
+    ],
+  },
+  {
+    name: 'one name for two tables of a FROM clause',
+    spec: 'type-rules.md §19.1',
+    statements: [
+      ...TABLES,
+      ['SELECT COUNT(*) AS C FROM @ONE, @ONE', [{ C: 1 }]],
+      ['SELECT N FROM @ONE, @ONE', 268],
+      ['SELECT @ONE.N FROM @ONE, @ONE', 387],
+      ['SELECT N, K FROM @ONE AS x, @TWO AS x', [{ N: 1, K: 1 }]],
+      ['SELECT x.N FROM @ONE AS x, @TWO AS x', 387],
+      ['SELECT N FROM @ONE AS x JOIN @TWO AS x ON x.N = x.K', 387],
+      ['SELECT N FROM @ONE AS x, @TWO AS x ORDER BY x.N', 387],
+      ['SELECT N FROM @ONE AS x, (SELECT K FROM @TWO) AS x', 271],
+      ['SELECT N, K FROM (SELECT N FROM @ONE) AS x, @TWO AS x', [{ N: 1, K: 1 }]],
+      ['UPDATE @ONE SET N = 1 FROM @ONE, @TWO AS x, @TWO AS x', 271],
+    ],
+  },
+  {
+    name: 'a column that one statement sets twice',
+    spec: 'type-rules.md §13.5',
+    statements: [
+      ...TABLES,
+      ['UPDATE @ONE SET N = 7, N = 8', 272],
+      ['UPDATE @ONE AS o SET o.N = 7, N = 7', 272],
+      ['UPDATE @ONE SET N = 7, N = 8 FROM @ONE, @TWO WHERE N = K', 272],
+      ['MERGE INTO @ONE AS o USING @TWO AS t ON o.N = t.K WHEN MATCHED THEN UPDATE SET o.M = 7, o.M = 8', 272],
+      [block('DECLARE lt TABLE (N INTEGER);', 'INSERT INTO :lt VALUES (1);', 'UPDATE :lt SET N = 1, N = 2;'), 272],
+      ['INSERT INTO @ONE (N, N) VALUES (1, 2)', 272],
+    ],
+  },
+  {
+    name: 'a NULL that a BEFORE trigger replaces',
+    spec: 'type-rules.md §28.1',
+    statements: [
+      ['CREATE COLUMN TABLE @PARCELS (ID INTEGER PRIMARY KEY, Z NVARCHAR(5) NOT NULL)', 'ok'],
+      ['INSERT INTO @PARCELS VALUES (1, NULL)', 287],
+      ["INSERT INTO @PARCELS VALUES (NULL, 'a')", 287],
+      ["CREATE TRIGGER @FILL BEFORE INSERT ON @PARCELS REFERENCING NEW ROW r FOR EACH ROW BEGIN IF :r.Z IS NULL THEN r.Z = 'new'; END IF; IF :r.ID IS NULL THEN r.ID = 9; END IF; END", 'ok'],
+      ['INSERT INTO @PARCELS VALUES (1, NULL)', 'ok'],
+      ["INSERT INTO @PARCELS VALUES (NULL, 'a')", 'ok'],
+      ['UPDATE @PARCELS SET Z = NULL', 287],
+      ["CREATE TRIGGER @REFILL BEFORE UPDATE ON @PARCELS REFERENCING NEW ROW r FOR EACH ROW BEGIN IF :r.Z IS NULL THEN r.Z = 'set'; END IF; END", 'ok'],
+      ['UPDATE @PARCELS SET Z = NULL WHERE ID = 1', 'ok'],
+      ['SELECT ID, Z FROM @PARCELS ORDER BY ID', [{ ID: 1, Z: 'set' }, { ID: 9, Z: 'a' }]],
+    ],
+  },
+  {
+    name: 'a cursor that is open already, or not open',
+    spec: 'type-rules.md §27.1',
+    statements: [
+      LOG,
+      ...NUMBERS,
+      // a loop starts at the first row and closes the cursor
+      [logged(':v', CURSOR, 'OPEN c;', 'FETCH c INTO w;', 'FOR r AS c DO v = :v * 10 + r.N; END FOR;'), 'ok'],
+      ...log(12),
+      [logged(':v', CURSOR, 'OPEN c;', 'FOR r AS c DO v = 1; END FOR;', 'IF c::ISCLOSED THEN v = 2; END IF;'), 'ok'],
+      ...log(2),
+      // so does a second OPEN
+      [logged(':v', CURSOR, 'OPEN c;', 'FETCH c INTO w;', 'OPEN c;', 'FETCH c INTO v;'), 'ok'],
+      ...log(1),
+      [block(CURSOR, 'CLOSE c;', 'OPEN c;', 'CLOSE c;', 'CLOSE c;'), 'ok'],
+      [block(CURSOR, 'FETCH c INTO v;'), 1354],
+      [block(CURSOR, 'FOR r AS c DO FOR s AS c DO v = 1; END FOR; END FOR;'), 1354],
+    ],
+  },
+  {
+    name: 'the length of names',
+    spec: 'type-rules.md §25.1',
+    statements: [
+      ...TABLES,
+      [`CREATE COLUMN TABLE @LONG1 ("${'A'.repeat(127)}" INTEGER)`, 'ok'],
+      [`CREATE COLUMN TABLE @LONG2 ("${'A'.repeat(128)}" INTEGER)`, 286],
+      // 126 and 128 bytes; an emoji has six
+      [`CREATE COLUMN TABLE @LONG3 ("${'é'.repeat(63)}" INTEGER)`, 'ok'],
+      [`CREATE COLUMN TABLE @LONG4 ("${'é'.repeat(64)}" INTEGER)`, 129],
+      [`CREATE COLUMN TABLE @LONG5 ("${'😀'.repeat(21)}" INTEGER)`, 'ok'],
+      [`CREATE COLUMN TABLE @LONG6 ("${'😀'.repeat(22)}" INTEGER)`, 129],
+      [`CREATE COLUMN TABLE "@LONG${'é'.repeat(60)}" (N INTEGER)`, 286],
+      [`CREATE TABLE @LONG7 AS (SELECT K AS "${'é'.repeat(64)}" FROM @TWO)`, 286],
+      [`CREATE VIEW @LONG8 AS SELECT K AS "${'é'.repeat(64)}" FROM @TWO`, 8],
+      // aliases and variables
+      [`SELECT K AS "${'A'.repeat(200)}" FROM @TWO`, 'ok'],
+      [`SELECT K FROM @TWO AS "${'é'.repeat(127)}"`, 'ok'],
+      [`SELECT K FROM @TWO AS "${'A'.repeat(128)}"`, 286],
+      [block(`DECLARE ${'A'.repeat(200)} INTEGER = 1;`), 'ok'],
+    ],
+  },
+];

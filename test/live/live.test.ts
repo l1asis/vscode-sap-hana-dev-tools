@@ -17,9 +17,10 @@ import { packagePath } from '../../src/connectivity/repository-names';
 import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
-import { SqlError, type SqlConnection } from '../../src/connectivity/sql';
+import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
+import { SQL_PROBES, type Answer } from './sql-probes';
 
 const envFile = path.join(REPO_ROOT, '.env.live');
 // variables that are set already win over the file
@@ -37,6 +38,7 @@ const NAMES = {
   xscUser: 'HANA_TEST_USER and HANA_TEST_PASSWORD',
   hdiUser: 'HANA_TEST_USER and HANA_TEST_PASSWORD',
   unprivileged: 'HANA_TEST_NOPRIV_USER and HANA_TEST_NOPRIV_PASSWORD',
+  probes: 'HANA_TEST_PROBES=true',
 } as const satisfies Partial<Record<keyof LiveSettings, string>>;
 
 /** The reason to skip a test, or `false` when all of `needed` is set. */
@@ -210,3 +212,45 @@ test('live: the repository keeps, versions and activates files', { skip: missing
   }
   assert.ok(!(await repository.list(settings.xscPackage!)).packages.includes(top), 'the package is gone');
 });
+
+// ---- probes (§6.1) ---------------------------------------------------------------------------------------------------
+
+/** The objects of the probes. Each view, routine and trigger is dropped before the tables that it reads. */
+const PROBE_OBJECTS = [
+  ['TRIGGER', 'SYS.TRIGGERS', 'TRIGGER_NAME'],
+  ['VIEW', 'SYS.VIEWS', 'VIEW_NAME'],
+  ['PROCEDURE', 'SYS.PROCEDURES', 'PROCEDURE_NAME'],
+  ['FUNCTION', 'SYS.FUNCTIONS', 'FUNCTION_NAME'],
+  ['TABLE', 'SYS.TABLES', 'TABLE_NAME'],
+] as const;
+
+/** Drops what the probes created: the objects whose names start with `prefix`, in the schema of the user. */
+async function dropProbeObjects(connection: SqlConnection, prefix: string): Promise<void> {
+  for (const [kind, view, column] of PROBE_OBJECTS) {
+    const rows = await connection.query(`SELECT SCHEMA_NAME, ${column} AS NAME FROM ${view} WHERE SCHEMA_NAME = CURRENT_SCHEMA AND LEFT(${column}, ${prefix.length}) = '${prefix}'`);
+    for (const { SCHEMA_NAME, NAME } of rows) await connection.query(`DROP ${kind} ${delimited(String(SCHEMA_NAME))}.${delimited(String(NAME))}`);
+  }
+}
+
+for (const { name, spec, statements } of SQL_PROBES) {
+  test(`live: probe: ${name}`, { skip: missing('sql', 'developer', 'probes') }, async () => {
+    const connection = await session(settings.developer!);
+    const prefix = `PROBE_${randomBytes(4).toString('hex').toUpperCase()}_`;
+    const answers: [string, Answer][] = [];
+    try {
+      for (const [sql, expected] of statements) {
+        const answer = await connection.query(sql.replace(/@(?=[A-Z])/g, prefix)).then(
+          (rows): Answer => (expected === 'ok' ? 'ok' : rows.map((row) => ({ ...row }))),
+          (error: unknown): Answer => {
+            if (error instanceof SqlError) return error.code;
+            throw error;
+          }
+        );
+        answers.push([sql, answer]);
+      }
+    } finally {
+      await dropProbeObjects(connection, prefix);
+    }
+    assert.deepEqual(answers, statements.map(([sql, expected]) => [sql, expected]), `This system answers otherwise than ${spec} says`);
+  });
+}

@@ -177,7 +177,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- **The tests only read, except for the one of the repository.** It creates a package with a random name in `HANA_TEST_XSC_PACKAGE`, and deletes it at the end. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for the one of the repository and the probes.** The first creates a package with a random name in `HANA_TEST_XSC_PACKAGE`, and deletes it at the end. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -190,6 +190,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 | `HANA_TEST_XSC_PACKAGE` | Repository | A package in which the user may create, edit and activate native packages and files |
 | `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container |
 | `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
+| `HANA_TEST_PROBES` | Probes | `true` runs them (§6.1) |
 | `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Missing privileges | A user without the role and the privileges |
 
 A user of the REST API or of the container counts only together with its password. One without the other is an error, so that a password is never tried with the wrong user.
@@ -204,6 +205,16 @@ A user of the REST API or of the container counts only together with its passwor
 | REST Info API with an unknown user | `login` (§3). The user name does not exist, so no user can be locked |
 | REST Info API without the role | The same answer as for the developer (§3) |
 | HDI container without privileges | A `SqlError` |
+| Probes | The answers of §6.1 |
+
+### 6.1 Probes
+
+A probe answers a question that the guides leave open, or answer in two ways. `test/live/sql-probes.ts` holds them: the question, the section of the spec that states the answer, and statements with the answer of SAP HANA 2.0 SPS 08 (2.00.089.06) `[XSC]` `[XSA]` `[HDI]`. An answer is an error code, the rows of a query, or that the statement works.
+
+- **On request only:** a probe creates objects, so it runs only with `HANA_TEST_PROBES=true`, and never on a connection of the extension.
+- **In the schema of the developer**, which needs no further privilege. The names of the objects start with a random prefix. At the end, also after a failure, the test drops the objects with that prefix and no others.
+- **A failed probe is a finding:** the system answers otherwise than the release above. Record the answer with its release in the section that the test names.
+- A `DO` block returns no rows through the driver. A probe that needs a value from one writes it to a table of its own.
 
 ## 7. Stand-ins
 

@@ -32,6 +32,14 @@ interface Given {
   readonly label: string;
 }
 
+/** An alias or a table of a `FROM` clause. */
+interface FromName extends Given {
+  /** The name that a column of it carries. */
+  readonly qualifier: string;
+  /** An alias of a subquery. */
+  readonly derived?: boolean;
+}
+
 class DuplicateNames {
   readonly out: AnalyzerDiagnostic[] = [];
 
@@ -41,7 +49,7 @@ class DuplicateNames {
   ) {}
 
   /** Reports each of `names` whose key an earlier one has; `message` gets the name as written and the first one. */
-  private report<T extends Given>(names: readonly T[], message: (written: string, first: T) => string, severity: DiagnosticSeverityLevel = 'error'): void {
+  private report<T extends Given>(names: readonly T[], message: (written: string, first: T) => string, severityOf: (name: T) => DiagnosticSeverityLevel = () => 'error'): void {
     const seen = new Map<string, T>();
     for (const name of names) {
       const first = seen.get(name.key);
@@ -50,7 +58,7 @@ class DuplicateNames {
         continue;
       }
       const { start, end } = name;
-      this.out.push({ ruleId: 'HANA-LINT-418', category: 'lint', severity, message: message(this.text.slice(start, end), first), start, end, fixes: [] });
+      this.out.push({ ruleId: 'HANA-LINT-418', category: 'lint', severity: severityOf(name), message: message(this.text.slice(start, end), first), start, end, fixes: [] });
     }
   }
 
@@ -62,8 +70,13 @@ class DuplicateNames {
     code.forEach((_, k) => {
       if (code[k - 1]?.text === '.') return;
       const word = up(code[k]);
-      const from = word === 'SELECT' && !isPrivilegeSelect(code, k) ? readSelect(code, k).from : word === 'UPDATE' ? this.updateFrom(k) : undefined;
-      if (from) this.fromClause(from[0], from[1]);
+      if (word === 'SELECT' && !isPrivilegeSelect(code, k)) {
+        const { from, next } = readSelect(code, k);
+        if (from) this.fromClause(from[0], from[1], [k, next]);
+      } else if (word === 'UPDATE') {
+        const from = this.updateFrom(k);
+        if (from) this.fromClause(from[0], from[1], [k, this.statementEnd(k)], true);
+      }
     });
   }
 
@@ -86,22 +99,40 @@ class DuplicateNames {
     return from >= 0 ? [from, i] : undefined;
   }
 
-  private fromClause(a: number, b: number): void {
+  /** The `FROM` clause `[a, b)` of the query or `UPDATE` in `scope`. */
+  private fromClause(a: number, b: number, scope: readonly [number, number], update = false): void {
     // a query without the `;` before the next one, while it is typed
     const next = findTop(this.code, a, b, 'SELECT');
-    const aliases: Given[] = [];
-    const tables: Given[] = [];
+    const aliases: FromName[] = [];
+    const tables: FromName[] = [];
     this.collect(a, next >= 0 ? next : b, aliases, tables);
-    this.report(aliases, (written, { label }) => `Duplicate alias ${quoted(written)}: ${label} in this FROM clause already has it.`);
+    // SAP HANA rejects the alias of a subquery and in an UPDATE at once, any other one where a column carries it (§19.1)
+    const read = this.qualifiers(scope, a, next >= 0 ? next : b);
+    this.report(
+      aliases,
+      (written, { label }) => `Duplicate alias ${quoted(written)}: ${label} in this FROM clause already has it.`,
+      ({ qualifier, derived }) => (update || derived || read.has(qualifier) ? 'error' : 'warning')
+    );
     this.report(
       tables,
       (written) => `${quoted(written)} is named twice in this FROM clause without an alias, so its columns are ambiguous. Give one of the two an alias.`,
-      'warning'
+      ({ qualifier }) => (read.has(qualifier) ? 'error' : 'warning')
     );
   }
 
+  /** The names before the `.` of a column in the query `[from, to)`, without its subqueries and the tables of its `FROM` clause `[a, b)`. */
+  private qualifiers([from, to]: readonly [number, number], a: number, b: number): Set<string> {
+    const { code } = this;
+    const out = new Set<string>();
+    for (let k = from; k < to; k++) {
+      if (code[k].text === '(' && isQuery(code, k + 1, closeOf(code, k))) k = closeOf(code, k);
+      else if (isName(code[k]) && code[k + 1]?.text === '.' && code[k - 1]?.text !== '.' && !(k >= a && k < b && startsTable(code, k, a))) out.add(normalizeNamePart(code[k].text));
+    }
+    return out;
+  }
+
   /** The aliases of the items of `[a, b)`, and the tables without one. */
-  private collect(a: number, b: number, aliases: Given[], tables: Given[]): void {
+  private collect(a: number, b: number, aliases: FromName[], tables: FromName[]): void {
     const { code } = this;
     for (const [s, e] of fromItems(code, a, b).items) {
       const first = up(code[s]) === 'LATERAL' ? s + 1 : s;
@@ -115,16 +146,16 @@ class DuplicateNames {
           continue;
         }
         // an aliased join hides the names in it
-        this.fromClause(first + 1, close);
+        this.fromClause(first + 1, close, [first + 1, close]);
       }
       const [source] = readSource(code, s, e);
       if (source?.alias && source.name !== undefined) {
         const label = group ? 'an item in parentheses' : quoted(this.itemName(first));
-        aliases.push({ key: source.name, ...source.alias, label });
+        aliases.push({ key: source.name, ...source.alias, label, qualifier: source.name, derived: group && isQuery(code, first + 1, close) });
       } else if (source && !group && (source.variable !== undefined || (source.ref && !source.call))) {
         const { schema, name } = source.ref ?? { name: `:${source.name}` };
         const label = this.itemName(first);
-        tables.push({ key: JSON.stringify([schema ?? null, name]), start: code[first].start, end: code[first].start + label.length, label });
+        tables.push({ key: JSON.stringify([schema ?? null, name]), start: code[first].start, end: code[first].start + label.length, label, qualifier: name });
       }
     }
   }
@@ -245,6 +276,10 @@ class DuplicateNames {
 }
 
 const quoted = (name: string): string => `'${name}'`;
+
+/** Whether the name at `k` in the `FROM` clause that starts at `a` begins the name of a table. */
+const startsTable = (code: readonly Token[], k: number, a: number): boolean =>
+  k === a || code[k - 1].text === ',' || code[k - 1].text === '(' || up(code[k - 1]) === 'JOIN' || up(code[k - 1]) === 'LATERAL';
 
 /** `true` for an item without an alias that is a word such as `NULL` or `CURRENT_DATE`: its column has no name of its own. */
 function isValueWord(code: readonly Token[], [s, e]: readonly [number, number], item: SelectItem & { readonly kind: 'column' }): boolean {

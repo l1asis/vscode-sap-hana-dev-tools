@@ -2,7 +2,7 @@
  * `HANA-LINT-424`: a name that is longer than SAP HANA allows `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Reads every name of a SQL or SQLScript text, and the names of a Classic key-value `.hdbtable` / `.hdbstructure`. An
- * identifier has at most 127 characters, or 127 bytes by one guide of SAP HANA Platform; an alias has 128 characters.
+ * identifier has at most 127 characters, on SAP HANA Platform 127 bytes; the guides give an alias 128 characters.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §25. Pure TypeScript on the token stream, no `vscode` import.
  */
@@ -20,7 +20,7 @@ import type { AnalyzerDiagnostic } from './types';
 /** The limits of "System Limitations" (§25.1). */
 const NAME_LIMIT = 127;
 const ALIAS_LIMIT = 128;
-/** The fewest UTF-16 units of a name with more than {@link NAME_LIMIT} bytes: a unit has at most three. */
+/** The fewest UTF-16 units of a name with more than {@link NAME_LIMIT} bytes: a unit has at most three (§25.1). */
 const SHORTEST = Math.ceil((NAME_LIMIT + 1) / 3);
 
 /** A name without its quotes, at its place in the text. */
@@ -28,21 +28,23 @@ interface Name {
   readonly value: string;
   readonly start: number;
   readonly end: number;
-  readonly alias?: boolean;
+  /** SAP HANA accepts a longer one in some places. */
+  readonly loose?: 'alias' | 'variable';
 }
 
-const utf8Length = (text: string): number => Buffer.byteLength(text, 'utf8');
+/** The bytes of `text` as SAP HANA counts them: a character outside the basic plane is two units of three bytes. */
+const byteLength = (text: string): number => Buffer.byteLength(text, 'utf8') + 2 * (text.length - [...text].length);
 
 /** The finding for `name`, or `undefined` when it is short enough. */
-function check({ value, start, end, alias }: Name, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic | undefined {
+function check({ value, start, end, loose }: Name, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic | undefined {
   const characters = [...value].length;
-  const limit = alias ? ALIAS_LIMIT : NAME_LIMIT;
+  const limit = loose === 'alias' ? ALIAS_LIMIT : NAME_LIMIT;
   const finding = (severity: 'error' | 'warning', message: string): AnalyzerDiagnostic => ({ ruleId: 'HANA-LINT-424', category: 'lint', severity, message, start, end, fixes: [] });
-  if (characters > limit) return finding('error', `This ${alias ? 'alias' : 'name'} has ${characters} characters. SAP HANA allows at most ${limit}.`);
-  if (alias || !targetsOnPremise(platforms)) return undefined;
-  const bytes = utf8Length(value);
+  if (characters > limit) return finding(loose ? 'warning' : 'error', `This ${loose === 'alias' ? 'alias' : 'name'} has ${characters} characters. ${loose ? 'The limit is' : 'SAP HANA allows at most'} ${limit}.`);
+  if (loose || !targetsOnPremise(platforms)) return undefined;
+  const bytes = byteLength(value);
   if (bytes <= NAME_LIMIT) return undefined;
-  return finding('warning', `This name has ${characters} characters, but ${bytes} bytes in UTF-8. SAP HANA Platform may allow only ${NAME_LIMIT} bytes.`);
+  return finding('warning', `This name has ${characters} characters, but ${bytes} bytes. SAP HANA Platform allows at most ${NAME_LIMIT} bytes in most names.`);
 }
 
 /** Whether the name at `k` gives an alias: after `AS`, or right after an expression or a table. */
@@ -94,17 +96,18 @@ function longNames(text: string, code: readonly Token[]): Name[] {
       }
     }
   });
-  return withAliases(code, out);
+  return withUses(code, out);
 }
 
-/** Marks the names that the text gives as an alias somewhere: a use of one does not say what it names. */
-function withAliases(code: readonly Token[], names: readonly (Name & { readonly at: number })[]): Name[] {
-  const candidates = names.filter((n) => utf8Length(n.value) > NAME_LIMIT);
+/** Marks the names that the text gives as an alias or reads as a variable somewhere: another use does not say what it names. */
+function withUses(code: readonly Token[], names: readonly (Name & { readonly at: number })[]): Name[] {
+  const candidates = names.filter((n) => byteLength(n.value) > NAME_LIMIT);
   if (candidates.length === 0) return [];
   const key = (value: string, quoted: boolean): string => (quoted ? value : value.toUpperCase());
   const keyOf = (n: Name & { readonly at: number }): string => key(n.value, code[n.at].type === 'qident');
   const aliases = new Set(candidates.filter((n) => isAlias(code, n.at)).map(keyOf));
-  return candidates.map((n) => (aliases.has(keyOf(n)) ? { ...n, alias: true } : n));
+  const variables = new Set(candidates.filter((n) => code[n.at].type === 'var' || up(code[n.at - 1]) === 'DECLARE').map(keyOf));
+  return candidates.map((n) => (aliases.has(keyOf(n)) ? { ...n, loose: 'alias' } : variables.has(keyOf(n)) ? { ...n, loose: 'variable' } : n));
 }
 
 /** Reports `HANA-LINT-424` in the SQL or SQLScript text `text`. */

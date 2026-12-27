@@ -359,11 +359,11 @@ class CursorChecker {
   // ---- HANA-LINT-426 (§27) -----------------------------------------------------------------------------------------
 
   private state(flow: SqlScriptCursorFlow, use: SqlScriptCursorUse, open: boolean): void {
-    if (open === (use.verb === 'FETCH') || namesErrorCode(this.code, flow.routine, open ? '1304' : '1354')) return;
+    // `CLOSE` and a `FOR` loop take a cursor in either state (§27.1)
+    if (use.verb !== (open ? 'OPEN' : 'FETCH') || namesErrorCode(this.code, flow.routine, open ? '1304' : '1354')) return;
     const name = this.text.slice(use.start, use.end);
     if (use.verb === 'FETCH') this.add('HANA-LINT-426', 'error', use, `Cursor '${name}' is not open at this FETCH: open it first with OPEN ${name}.`);
-    else if (use.verb === 'OPEN') this.add('HANA-LINT-426', 'error', use, `Cursor '${name}' is already open at this OPEN: close it first with CLOSE ${name}.`);
-    else this.add('HANA-LINT-426', 'warning', use, `Cursor '${name}' is already open, and this FOR loop opens it, too: remove the OPEN, or close the cursor first.`);
+    else this.add('HANA-LINT-426', 'warning', use, `Cursor '${name}' is already open: this OPEN fails, or starts again at the first row. Close the cursor first with CLOSE ${name}.`);
   }
 }
 
