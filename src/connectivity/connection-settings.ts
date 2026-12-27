@@ -19,6 +19,13 @@ export interface ProxyOptions {
   readonly user?: string;
 }
 
+/** The XS Classic repository of the system. What is missing has a default (§1.2). */
+export interface XsClassicOptions {
+  readonly url?: string;
+  /** Another user than the one of the connection, with a password of its own. */
+  readonly user?: string;
+}
+
 /** A connection without its secrets. It has a port or an instance number, never both. */
 export interface Connection {
   readonly name: string;
@@ -31,6 +38,7 @@ export interface Connection {
   readonly role: ConnectionRole;
   readonly tls: TlsOptions;
   readonly proxy?: ProxyOptions;
+  readonly xsClassic?: XsClassicOptions;
 }
 
 /** The settings that hold a connection. */
@@ -110,6 +118,29 @@ function parseProxy(raw: Raw | undefined): ProxyOptions | undefined {
   return { type: raw.type, host, port: raw.port, user: text(raw, 'user', 'proxy.') };
 }
 
+/** The address of an XS Classic server without a slash at the end, or what is wrong with it. */
+export function parseXsClassicUrl(typed: string): { readonly url: string } | { readonly problem: string } {
+  let url: URL;
+  try {
+    url = new URL(typed.trim());
+  } catch {
+    return { problem: 'must be an address, such as https://hana.example.com:4300' };
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return { problem: 'must start with https:// or http://' };
+  if (url.username || url.password) return { problem: 'must not contain a user or password' };
+  if (url.search || url.hash) return { problem: 'must not contain "?" or "#"' };
+  return { url: url.origin + url.pathname.replace(/\/+$/, '') };
+}
+
+function parseXsClassic(raw: Raw | undefined, connection: Connection): XsClassicOptions | undefined {
+  if (!raw) return undefined;
+  const typed = text(raw, 'url', 'xsClassic.');
+  const parsed = typed === undefined ? undefined : parseXsClassicUrl(typed);
+  if (parsed && 'problem' in parsed) throw new Problem(`"xsClassic.url" ${parsed.problem}`);
+  if (!parsed && !defaultXsClassicUrl(connection)) throw new Problem('"xsClassic.url" is missing, because the port does not show the instance number');
+  return { url: parsed?.url, user: text(raw, 'user', 'xsClassic.') };
+}
+
 function parse(raw: unknown): Connection {
   if (!isObject(raw)) throw new Problem('it is not an object');
   const name = requiredText(raw, 'name');
@@ -123,7 +154,7 @@ function parse(raw: unknown): Connection {
   if (!role) throw new Problem(`"role" must be one of ${ROLES.map((r) => `"${r}"`).join(', ')}`);
   const tls = parseTls(part(raw, 'tls'));
   if (!tls.enabled && port === TLS_ONLY_PORT) throw new Problem('port 443 always uses TLS, so "tls.enabled" cannot be false');
-  return {
+  const connection: Connection = {
     name,
     host,
     ...(isPort(port) ? { port } : { instanceNumber: instanceNumber as string }),
@@ -134,6 +165,8 @@ function parse(raw: unknown): Connection {
     tls,
     proxy: parseProxy(part(raw, 'proxy')),
   };
+  const xsClassic = parseXsClassic(part(raw, 'xsClassic'), connection);
+  return xsClassic ? { ...connection, xsClassic } : connection;
 }
 
 /** The connection of one element of the setting, or what is wrong with it. */
@@ -188,7 +221,7 @@ export function toSetting(connection: Connection): Record<string, unknown> {
 }
 
 /** The keys of the setting that the extension writes. Others in an entry are kept as they are. */
-const KEYS = ['name', 'host', 'port', 'instanceNumber', 'database', 'user', 'schema', 'role', 'tls', 'proxy'];
+const KEYS = ['name', 'host', 'port', 'instanceNumber', 'database', 'user', 'schema', 'role', 'tls', 'proxy', 'xsClassic'];
 
 /** The element `before` with the values of `connection`. */
 export function updatedSetting(before: unknown, connection: Connection): Record<string, unknown> {
@@ -206,9 +239,50 @@ export const addressOf = (connection: Connection): string => {
   return `${host}:${portOf(connection)}${connection.database ? ` / ${connection.database}` : ''}`;
 };
 
-/** What is less safe than the defaults; `undefined` for an encrypted connection with a validated certificate. */
-export const tlsWarning = ({ enabled, validateCertificate }: TlsOptions): string | undefined =>
-  !enabled ? 'not encrypted' : !validateCertificate ? 'the certificate is not checked' : undefined;
+/** The address of XS Classic when the settings have none (§1.2); `undefined` when the port does not show the instance number. */
+export function defaultXsClassicUrl({ host, port, instanceNumber }: Pick<Connection, 'host' | 'port' | 'instanceNumber'>): string | undefined {
+  const instance = instanceNumber ?? /^3(\d\d)\d\d$/.exec(String(port))?.[1];
+  return instance && `https://${host.includes(':') ? `[${host}]` : host}:43${instance}`;
+}
+
+export interface XsClassicAccess {
+  readonly url: string;
+  readonly user: string;
+  /** The user has a password of its own. */
+  readonly ownUser: boolean;
+  /** The host of the address, without the brackets of an IPv6 address. */
+  readonly host: string;
+  /** The host name that the certificate has to hold. The one of the connection counts for its host alone. */
+  readonly certificateHost?: string;
+}
+
+/** Where XS Classic is and who logs in; `undefined` for a connection without it. */
+export function xsClassicOf(connection: Connection): XsClassicAccess | undefined {
+  const { xsClassic, user, tls } = connection;
+  const url = xsClassic && (xsClassic.url ?? defaultXsClassicUrl(connection));
+  if (!url) return undefined;
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  return {
+    url,
+    user: xsClassic.user ?? user,
+    ownUser: xsClassic.user !== undefined && xsClassic.user !== user,
+    host,
+    certificateHost: host === connection.host.toLowerCase() ? tls.certificateHost : undefined,
+  };
+}
+
+export const isEncrypted = (url: string): boolean => /^https:/i.test(url);
+
+/** What is less safe than the defaults; `undefined` for encrypted access with a validated certificate. */
+export function tlsWarning(connection: Connection): string | undefined {
+  const { enabled, validateCertificate } = connection.tls;
+  const xsClassic = xsClassicOf(connection);
+  const warnings = [
+    ...(!enabled ? ['not encrypted'] : !validateCertificate ? ['the certificate is not checked'] : []),
+    ...(xsClassic && !isEncrypted(xsClassic.url) ? ['XS Classic is not encrypted'] : []),
+  ];
+  return warnings.join(', ') || undefined;
+}
 
 /** The parts of a connection that say who logs in where. */
 export const loginOf = (c: Connection): string =>
@@ -218,12 +292,15 @@ export const loginOf = (c: Connection): string =>
  * The key of the secrets of a connection (§2). It has everything that decides who receives the password, and not the
  * name: another connection with the same name does not get it.
  */
-export const credentialKey = (c: Connection): string =>
-  JSON.stringify([
+export const credentialKey = (c: Connection): string => {
+  const xsClassic = xsClassicOf(c);
+  return JSON.stringify([
     loginOf(c),
     [c.tls.enabled, c.tls.validateCertificate, c.tls.caFile ?? null, c.tls.certificateHost ?? null],
     c.proxy ? [c.proxy.type, c.proxy.host.toLowerCase(), c.proxy.port, c.proxy.user ?? null] : null,
+    ...(xsClassic ? [[xsClassic.url, xsClassic.user]] : []),
   ]);
+};
 
 /** Splits what the user typed as the host: `host`, `host:port`, `[<IPv6>]:port` or an IPv6 address. */
 export function parseHost(typed: string): { readonly host: string; readonly port?: number } | undefined {

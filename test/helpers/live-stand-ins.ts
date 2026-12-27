@@ -45,7 +45,8 @@ export function standInSql(replies: readonly SqlReply[]): StandInSql {
   };
 }
 
-export interface HttpReply extends Partial<HttpResponse> {
+export interface HttpReply extends Partial<Omit<HttpResponse, 'body'>> {
+  readonly body?: string;
   readonly method?: HttpRequest['method'];
   readonly path: string;
 }
@@ -63,7 +64,7 @@ export function standInHttp(replies: readonly HttpReply[]): StandInHttp {
       requests.push(request);
       const found = replies.find((r) => (r.method ?? 'GET') === request.method && r.path === request.path);
       if (!found) throw new Error(`The stand-in has no reply for: ${request.method} ${request.path}`);
-      return { status: found.status ?? 200, headers: found.headers ?? {}, body: found.body ?? '' };
+      return { status: found.status ?? 200, headers: found.headers ?? {}, body: Buffer.from(found.body ?? '') };
     },
   };
 }

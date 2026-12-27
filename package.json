@@ -3193,6 +3193,12 @@
             "default": true,
             "markdownDescription": "Read the tables, views, procedures and other objects of the workspace files in the background. Completion, navigation, the database diagram and many checks need them. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqlworkspaceindex)"
           },
+          "hanasql.repositoryRoot": {
+            "type": "string",
+            "scope": "resource",
+            "default": "",
+            "markdownDescription": "XS Classic: the folder where the packages start, relative to the workspace folder, such as `src`, or `.` for the workspace folder itself. Empty: it follows from the namespaces in your files. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlrepositoryroot)"
+          },
           "hanasql.sql.updateReferencesOnFileRename": {
             "type": "boolean",
             "default": true,
@@ -3498,6 +3504,22 @@
                     "user": {
                       "type": "string",
                       "description": "User of the proxy, when it asks for a login."
+                    }
+                  }
+                },
+                "xsClassic": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "The XS Classic repository of the system. Use {} for the default address and the user of the connection.",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "pattern": "^https?://",
+                      "description": "Address of the XS Classic server, such as https://hana.example.com:4300. The default follows from the host and the instance number."
+                    },
+                    "user": {
+                      "type": "string",
+                      "description": "Another user for XS Classic, with a password of its own."
                     }
                   }
                 }

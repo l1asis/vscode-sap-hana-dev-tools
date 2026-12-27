@@ -3,16 +3,21 @@ import * as vscode from 'vscode';
 import {
   addressOf,
   DEFAULT_TLS,
+  defaultXsClassicUrl,
+  isEncrypted,
   loginOf,
   parseConnection,
   parseHost,
   parsePort,
+  parseXsClassicUrl,
   ROLES,
   toSetting,
   type Connection,
   type ConnectionRole,
   type Place,
   type ProxyOptions,
+  xsClassicOf,
+  type XsClassicOptions,
 } from './connection-settings';
 import type { Credentials } from './credential-store';
 
@@ -29,6 +34,8 @@ export interface FormActions {
   test(draft: Draft): Promise<Draft>;
   /** Whether the password of the connection is stored already. */
   readonly hasPassword: boolean;
+  /** The same for the one of another user for XS Classic. */
+  readonly hasXscPassword: boolean;
 }
 
 const ROLE_TEXT: Readonly<Record<ConnectionRole, string>> = {
@@ -131,6 +138,39 @@ async function askProxy(title: string, current: ProxyOptions | undefined): Promi
   return proxyPassword === undefined ? undefined : { proxy, proxyPassword: proxyPassword || undefined };
 }
 
+/** Asks for the address of XS Classic. The user of it stays. */
+async function askXsClassic(title: string, connection: Connection): Promise<{ xsClassic?: XsClassicOptions } | undefined> {
+  const { xsClassic: current } = connection;
+  const byDefault = defaultXsClassicUrl(connection);
+  const none = { label: 'Not used' };
+  const standard = { label: byDefault ?? '', description: 'the default for the host and instance' };
+  const other = { label: 'Enter an address…' };
+  const picked = await vscode.window.showQuickPick(byDefault ? [standard, other, none] : [other, none], {
+    title,
+    placeHolder: 'The XS Classic server. A tenant database can have a host name of its own',
+    ignoreFocusOut: true,
+  });
+  if (picked === undefined) return undefined;
+  if (picked === none) return {};
+  if (picked === standard) return { xsClassic: { user: current?.user } };
+  const typed = await ask(title, {
+    value: current?.url ?? byDefault,
+    prompt: 'Address of the XS Classic server',
+    placeHolder: 'https://hana.example.com:4300',
+    validateInput: (value) => {
+      const parsed = parseXsClassicUrl(value);
+      return 'problem' in parsed ? `The address ${parsed.problem}.` : undefined;
+    },
+  });
+  const parsed = typed === undefined ? undefined : parseXsClassicUrl(typed);
+  if (!parsed || 'problem' in parsed) return undefined;
+  if (!isEncrypted(parsed.url) && parsed.url !== current?.url) {
+    const detail = 'Everyone on the way to the server can read the password. Use this only inside of an encrypted tunnel.';
+    if (!(await confirm(`Connect to XS Classic of ${connection.name} without encryption?`, detail, 'Use HTTP'))) return undefined;
+  }
+  return { xsClassic: { url: parsed.url, user: current?.user } };
+}
+
 async function pickCaFile(title: string, current: string | undefined): Promise<{ caFile?: string } | undefined> {
   const choose = 'Choose a file…';
   const none = 'No file';
@@ -189,6 +229,10 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
   const items = (): FormItem[] => {
     const { connection: c, place } = draft;
     const sameLogin = loginOf(c) === loginOf(first.connection);
+    const xsClassic = xsClassicOf(c);
+    const checksCertificate = c.tls.enabled || (!!xsClassic && isEncrypted(xsClassic.url));
+    const before = xsClassicOf(first.connection);
+    const sameXsClassic = xsClassic?.url === before?.url && xsClassic?.user === before?.user;
     return [
       { label: '$(check) Save', run: save },
       { label: '$(plug) Test Connection', run: () => actions.test(draft) },
@@ -238,13 +282,46 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
           return role && change({ role });
         },
       },
+      separator('Repository'),
+      {
+        label: 'XS Classic',
+        description: xsClassic ? `${isEncrypted(xsClassic.url) ? '' : '$(unlock) '}${xsClassic.url}` : c.xsClassic ? '$(warning) enter the address' : 'not used',
+        run: async () => {
+          const answer = await askXsClassic(title, c);
+          return answer && { ...change({ xsClassic: answer.xsClassic }), xscPassword: undefined };
+        },
+      },
+      ...(c.xsClassic
+        ? [
+            {
+              label: 'User for XS Classic',
+              description: c.xsClassic.user ?? 'the user of the connection',
+              run: async () => {
+                const typed = await ask(title, { value: c.xsClassic?.user, prompt: 'Leave it empty for the user and password of the connection.' });
+                return typed === undefined ? undefined : { ...change({ xsClassic: { ...c.xsClassic, user: typed.trim() || undefined } }), xscPassword: undefined };
+              },
+            },
+          ]
+        : []),
+      ...(xsClassic?.ownUser
+        ? [
+            {
+              label: 'Password for XS Classic',
+              description: draft.xscPassword ? 'entered' : sameXsClassic && actions.hasXscPassword ? 'stored' : 'asked when you connect',
+              run: async () => {
+                const typed = await askPassword(title, `Password of ${xsClassic.user}.`);
+                return typed === undefined ? undefined : { ...draft, xscPassword: typed || undefined };
+              },
+            },
+          ]
+        : []),
       separator('Encryption'),
       {
         label: 'TLS',
         description: c.tls.enabled ? 'on' : '$(unlock) off: the connection is not encrypted',
         run: async () => ({ ...draft, connection: await toggleTls(c, 'enabled') }),
       },
-      ...(c.tls.enabled
+      ...(checksCertificate
         ? [
             {
               label: 'Check the certificate',
@@ -253,7 +330,7 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
             },
           ]
         : []),
-      ...(c.tls.enabled && c.tls.validateCertificate
+      ...(checksCertificate && c.tls.validateCertificate
         ? [
             {
               label: 'Certificate authority',

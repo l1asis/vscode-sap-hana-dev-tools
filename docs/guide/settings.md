@@ -1126,6 +1126,20 @@ Reads the tables, views, procedures and other [objects of your files](intellisen
 
 [`hanasql.analyze.workspace.exclude`](#hanasqlanalyzeworkspaceexclude) leaves out single folders instead.
 
+### `hanasql.repositoryRoot`
+
+**Type:** string · **Default:** `""`
+
+The folder where the packages of the XS Classic repository start, relative to the workspace folder. Completion, hover and [new artifacts](new-artifacts.md#namespace) use it for the package of a file that doesn't name its own.
+
+| Value | Package of `src/demo/sales/ORDERS.hdbtable` |
+| :--- | :--- |
+| `"src"` | `demo.sales` |
+| `"."` | `src.demo.sales`: the packages start in the workspace folder |
+| `""` | It follows from files that declare a namespace, such as a `.hdbdd`. Without one, as with `"."` |
+
+Set it when the extension writes wrong package names. A path outside of the workspace folder is ignored.
+
 ### `hanasql.sql.updateReferencesOnFileRename`
 
 **Type:** boolean · **Default:** `true`
@@ -1270,6 +1284,7 @@ The databases, without their passwords. **SAP HANA: Add Connection…** and **SA
 | `schema` | The schema for names without one |
 | `tls` | `enabled` and `validateCertificate`, both `true` by default, `caFile` and `certificateHost`. See [Encryption](connections.md#encryption) |
 | `proxy` | `type` (`"http"` or `"socks5"`), `host`, `port` and `user` |
+| `xsClassic` | `url` and `user`, both optional. `{}` takes the defaults. See [XS Classic](connections.md#xs-classic) |
 
 An entry with a mistake is not used. The lists of the commands show it with the reason.
 

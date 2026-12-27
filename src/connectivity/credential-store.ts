@@ -3,7 +3,14 @@
 export interface Credentials {
   readonly password?: string;
   readonly proxyPassword?: string;
+  /** The password of another user for XS Classic. */
+  readonly xscPassword?: string;
 }
+
+const KINDS = ['password', 'proxyPassword', 'xscPassword'] as const satisfies readonly (keyof Credentials)[];
+
+/** Whether there is no secret at all. */
+export const isEmpty = (credentials: Credentials): boolean => KINDS.every((kind) => !credentials[kind]);
 
 /** The part of `vscode.SecretStorage` that this file uses. */
 export interface Secrets {
@@ -34,15 +41,15 @@ export class CredentialStore {
 
   /** The secrets for a `credentialKey`. */
   async get(key: string): Promise<Credentials> {
-    const { password, proxyPassword } = (await this.read())[key] ?? {};
-    return { password, proxyPassword };
+    const { password, proxyPassword, xscPassword } = (await this.read())[key] ?? {};
+    return { password, proxyPassword, xscPassword };
   }
 
   /** Sets the given secrets; the others of the connection stay. */
-  set(key: string, scope: string, { password, proxyPassword }: Credentials): Promise<void> {
+  set(key: string, scope: string, credentials: Credentials): Promise<void> {
     return this.change((all) => {
-      const before = all[key];
-      all[key] = { password: password ?? before?.password, proxyPassword: proxyPassword ?? before?.proxyPassword, scope };
+      const given = Object.fromEntries(KINDS.flatMap((kind) => (credentials[kind] === undefined ? [] : [[kind, credentials[kind]]])));
+      all[key] = { ...all[key], ...given, scope };
     });
   }
 
@@ -73,9 +80,7 @@ export class CredentialStore {
       const all = await this.read();
       const before = JSON.stringify(all);
       edit(all);
-      for (const [key, { password, proxyPassword }] of Object.entries(all)) {
-        if (password === undefined && proxyPassword === undefined) delete all[key];
-      }
+      for (const [key, stored] of Object.entries(all)) if (KINDS.every((kind) => stored[kind] === undefined)) delete all[key];
       const after = JSON.stringify(all);
       if (after === before) return;
       const value = after === '{}' ? undefined : after;

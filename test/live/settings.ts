@@ -8,6 +8,8 @@ export interface Login {
 export interface LiveSettings {
   readonly sql?: { readonly host: string; readonly port: number; readonly tls: boolean };
   readonly xscUrl?: string;
+  /** A package that the tests may write below. */
+  readonly xscPackage?: string;
   readonly container?: string;
   /** Path of a PEM file. */
   readonly caFile?: string;
@@ -33,6 +35,7 @@ export function readLiveSettings(env: Readonly<Record<string, string | undefined
   return {
     sql: host && port ? { host, port: Number(port), tls: get('TLS')?.toLowerCase() !== 'false' } : undefined,
     xscUrl: get('XSC_URL'),
+    xscPackage: get('XSC_PACKAGE'),
     container: get('HDI_CONTAINER'),
     caFile: get('CA'),
     developer,

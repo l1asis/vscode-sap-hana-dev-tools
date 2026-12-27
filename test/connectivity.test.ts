@@ -9,7 +9,8 @@ import { readDatabaseInfo } from '../src/connectivity/database-info';
 import { HdiError, readContainerStatus } from '../src/connectivity/hdi-container';
 import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
 import { createHttpClient } from '../src/connectivity/node-http';
-import { readRestApiInfo, RestInfoError, REST_INFO_PATH, type RestInfoFailure } from '../src/connectivity/rest-info';
+import { RestError, type RestFailure } from '../src/connectivity/rest-error';
+import { restApiInfoOf, REST_INFO_PATH, type RestApiInfo } from '../src/connectivity/rest-info';
 import { SqlError } from '../src/connectivity/sql';
 import { REPO_ROOT } from './helpers/conformance';
 import { standInHttp, standInSql, type HttpReply } from './helpers/live-stand-ins';
@@ -33,20 +34,20 @@ test('database info: no row is an error, and an error of the database keeps its 
 
 const INFO = { DeliveryUnit: { name: 'HANA_DT_BASE', version: '7', version_sp: '8', version_patch: '9' }, Commands: [REST_INFO_PATH, '/made/up'] };
 const infoReply = (reply: Partial<HttpReply>) => standInHttp([{ path: REST_INFO_PATH, ...reply }]);
+const readInfo = async (reply: Partial<HttpReply>): Promise<RestApiInfo> => restApiInfoOf(await infoReply(reply).request({ method: 'GET', path: REST_INFO_PATH }));
 
 test('REST info: reads the version and the commands', async () => {
-  const client = infoReply({ body: JSON.stringify(INFO) });
-  assert.deepEqual(await readRestApiInfo(client), { version: '7.8.9', commands: [REST_INFO_PATH, '/made/up'] });
-  assert.deepEqual(client.requests, [{ method: 'GET', path: REST_INFO_PATH, headers: { 'Orion-Version': '1.0' } }]);
+  assert.deepEqual(await readInfo({ body: JSON.stringify(INFO) }), { version: '7.8.9', commands: [REST_INFO_PATH, '/made/up'] });
 });
 
 test('REST info: each failure has its reason', async () => {
-  const cases: [Partial<HttpReply>, RestInfoFailure][] = [
+  const cases: [Partial<HttpReply>, RestFailure][] = [
     [{ status: 401 }, 'login'],
     [{ status: 303, headers: { location: '/login' } }, 'login'],
     [{ status: 200, headers: { 'x-sap-login-page': '/login' }, body: '<html></html>' }, 'login'],
     [{ status: 403 }, 'privilege'],
     [{ status: 404 }, 'missing'],
+    [{ status: 404, body: '{"Message": "made up"}' }, 'missing'],
     [{ status: 500 }, 'response'],
     [{ status: 200, body: '<html></html>' }, 'response'],
     [{ status: 200, body: 'null' }, 'response'],
@@ -54,8 +55,8 @@ test('REST info: each failure has its reason', async () => {
   ];
   for (const [reply, reason] of cases) {
     await assert.rejects(
-      readRestApiInfo(infoReply(reply)),
-      (e) => e instanceof RestInfoError && e.reason === reason && e.status === reply.status,
+      readInfo(reply),
+      (e) => e instanceof RestError && e.reason === reason && e.status === reply.status,
       JSON.stringify(reply),
     );
   }
@@ -146,7 +147,7 @@ test('HTTP client: sends credentials, path, headers and body, and returns any st
       assert.equal(response.status, 409);
       assert.equal(response.headers['x-made-up'], 'yes');
       const authorization = `Basic ${Buffer.from('UNIT:pä:ss').toString('base64')}`;
-      assert.deepEqual(JSON.parse(response.body), ['PUT', '/base/a?b=c', authorization, '1.0', '2', 'ü']);
+      assert.deepEqual(JSON.parse(response.body.toString()), ['PUT', '/base/a?b=c', authorization, '1.0', '2', 'ü']);
     },
   );
 });

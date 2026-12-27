@@ -11,8 +11,10 @@ import * as vscode from 'vscode';
 import { ConnectionError } from '../../src/connectivity/connection-error';
 import type { Connection, TlsOptions } from '../../src/connectivity/connection-settings';
 import { openConnection } from '../../src/connectivity/open-connection';
+import { openRepository } from '../../src/connectivity/open-repository';
 import { selfSigned } from '../helpers/certificates';
 import { hanaServer } from '../helpers/hana-server';
+import { repositoryServer } from '../helpers/repository-server';
 import { test } from './harness';
 
 const PASSWORD = 'Correct-Horse-7';
@@ -190,6 +192,66 @@ test('connections: a removed one loses its password', async () => {
   assert.deepEqual([seen.logins, seen.prompts.length], [[], 1]);
   await run('removeConnection', ['DEV2', 'Remove']);
   assert.deepEqual((await run('testConnection', [undefined])).messages, ['SAP HANA: there is no connection yet.']);
+});
+
+test('connections: XS Classic is added in the form and tested with the database', async () => {
+  const server = await repositoryServer({ users: { TESTER: PASSWORD, XSC: `${PASSWORD}-2` } });
+  const xsc = `Password of XSC for XS Classic at ${server.url}`;
+  try {
+    const added = await run('addConnection', [
+      'localhost:30015', 'TESTER', PASSWORD, 'development', 'XS',
+      'XS Classic', 'Enter an address', server.url, undefined, // no HTTP without the confirmation
+      'XS Classic', 'Enter an address', server.url, 'Use HTTP',
+      'Test Connection', 'Save',
+    ]);
+    assert.match(rowOf(added.picks[1], 'XS Classic') ?? '', /not used/);
+    assert.match(rowOf(added.picks[2], 'https://localhost:4300') ?? '', /default/);
+    assert.equal(added.messages.at(-1), 'SAP HANA: XS works: database UNIT, version 9.10.011.12. XS Classic works: SAP HANA REST API 1.2.3. Warning: XS Classic is not encrypted.');
+    assert.deepEqual(userList(), [{ ...DEV, name: 'XS', host: 'localhost', xsClassic: { url: server.url } }]);
+
+    // another user has a password of its own, which is asked for and stored
+    await run('editConnection', ['XS', 'User for XS Classic', 'XSC', 'Save']);
+    const refused = await run('testConnection', ['XS', 'wrong', 'Enter Password', `${PASSWORD}-2`]);
+    assert.deepEqual(refused.prompts, [xsc, xsc]);
+    assert.equal(refused.logins.length, 1, 'the database is not asked again');
+    assert.match(refused.messages[0], /XS, XS Classic: .*Enter the password again.* The login to the database works\.$/);
+    assert.deepEqual((await run('testConnection', ['XS'])).prompts, []);
+
+    // the password of the database is kept when only XS Classic refuses it
+    await run('editConnection', ['XS', 'User for XS Classic', '', 'Save']);
+    server.setPassword('TESTER', 'other');
+    server.expire();
+    const failed = await run('testConnection', ['XS', undefined]);
+    assert.match(failed.messages[0], /can lead to another database/);
+    assert.deepEqual((await run('testConnection', ['XS', undefined])).prompts, []);
+  } finally {
+    await server.close();
+    await run('removeConnection', ['XS', 'Remove']);
+  }
+});
+
+test('connections: HTTPS of XS Classic checks the certificate in VS Code', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanasql-ca-'));
+  const certificate = selfSigned('localhost');
+  const caFile = path.join(dir, 'ca.pem');
+  fs.writeFileSync(caFile, certificate.cert);
+  const server = await repositoryServer({ certificate });
+  const connection = (tls: Partial<TlsOptions>): Connection => ({
+    name: 'UNIT', host: 'localhost', port: 30015, user: 'TESTER', role: 'test',
+    tls: { enabled: true, validateCertificate: true, ...tls }, xsClassic: { url: server.url },
+  });
+  try {
+    await assert.rejects(openRepository(connection({}), { password: 'secret' }), (error) => error instanceof ConnectionError && error.kind === 'certificate-untrusted');
+    assert.deepEqual(server.log, []);
+    assert.equal((await openRepository(connection({ caFile }), { password: 'secret' })).info.version, '1.2.3');
+    const file = { package: 'unit', name: 'a.txt' };
+    const { repository } = await openRepository(connection({ validateCertificate: false }), { password: 'secret' });
+    await repository.write(file, 'ü');
+    assert.equal((await repository.read(file)).content.toString(), 'ü');
+  } finally {
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('connections: no password reaches the settings or the state of VS Code', async () => {

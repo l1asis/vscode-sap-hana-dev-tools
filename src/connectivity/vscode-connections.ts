@@ -13,14 +13,16 @@ import {
   tlsWarning,
   updatedSetting,
   usedKeys,
+  xsClassicOf,
   type Connection,
   type ConnectionEntry,
   type ConnectionLists,
   type Place,
 } from './connection-settings';
-import { CredentialStore, type Credentials } from './credential-store';
+import { CredentialStore, isEmpty, type Credentials } from './credential-store';
 import { readDatabaseInfo } from './database-info';
 import { openConnection } from './open-connection';
+import { openRepository, type OpenRepository } from './open-repository';
 import type { SqlConnection } from './sql';
 import { askNewConnection, showConnectionForm, type Draft, type FormActions } from './vscode-connection-form';
 
@@ -51,7 +53,12 @@ const REFUSED: Partial<Record<ConnectionError['kind'], keyof Credentials>> = {
   // the old password would be refused once it is changed
   'password-change': 'password',
   'proxy-login': 'proxyPassword',
+  'xsc-login': 'xscPassword',
 };
+
+/** The secret that a login was refused for. XS Classic says nothing about the password of the database. */
+const refusedBy = ({ kind }: ConnectionError, connection: Connection): keyof Credentials | undefined =>
+  kind === 'xsc-login' && !xsClassicOf(connection)?.ownUser ? undefined : REFUSED[kind];
 
 const nameIn = (raw: unknown): unknown => (typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name.trim() : undefined);
 
@@ -157,7 +164,7 @@ export class Connections implements vscode.Disposable {
   }
 
   private async keep(connection: Connection, place: Place, credentials: Credentials): Promise<void> {
-    if (!credentials.password && !credentials.proxyPassword) return;
+    if (isEmpty(credentials)) return;
     await this.context.globalState.update(HAS_PASSWORDS, true);
     await this.store.set(credentialKey(connection), this.scopeOf(place), credentials);
   }
@@ -185,49 +192,75 @@ export class Connections implements vscode.Disposable {
 
   // ---- opening ----------------------------------------------------------------------------------------------------
 
+  private askPassword(connection: Connection, prompt: string): Thenable<string | undefined> {
+    return vscode.window.showInputBox({
+      title: `SAP HANA: Connect to ${connection.name}`,
+      prompt,
+      password: true,
+      ignoreFocusOut: true,
+      validateInput: (typed) => (typed ? undefined : 'Enter the password.'),
+    });
+  }
+
   /**
    * Opens a session with one login, and asks for a missing password first. `undefined` when the user cancels; every other
    * failure is a `ConnectionError`. The caller closes the session.
    */
   private async login(connection: Connection, source: CredentialSource): Promise<SqlConnection | undefined> {
-    const { name, user, proxy } = connection;
-    if (!vscode.workspace.isTrusted) throw new ConnectionError('settings', `${name}: no connection is opened in Restricted Mode. Trust the workspace first.`);
+    const { user, proxy } = connection;
+    this.needTrust(connection);
     const known = await source.get();
-    const ask = (prompt: string): Thenable<string | undefined> =>
-      vscode.window.showInputBox({
-        title: `SAP HANA: Connect to ${name}`,
-        prompt,
-        password: true,
-        ignoreFocusOut: true,
-        validateInput: (typed) => (typed ? undefined : 'Enter the password.'),
-      });
-    const password = known.password ?? (await ask(`Password of ${user} at ${addressOf(connection)}`));
+    const password = known.password ?? (await this.askPassword(connection, `Password of ${user} at ${addressOf(connection)}`));
     if (!password) return undefined;
-    const proxyPassword = proxy?.user ? known.proxyPassword ?? (await ask(`Password of ${proxy.user} for the proxy ${proxy.host}:${proxy.port}`)) : undefined;
+    const proxyPassword = proxy?.user ? known.proxyPassword ?? (await this.askPassword(connection, `Password of ${proxy.user} for the proxy ${proxy.host}:${proxy.port}`)) : undefined;
     if (proxy?.user && !proxyPassword) return undefined;
+    return this.attempt(connection, source, { password, proxyPassword }, (credentials, signal) => openConnection(connection, credentials, { signal }));
+  }
 
-    const credentials = { password, proxyPassword };
+  /** As {@link login}, for the XS Classic repository of a connection. */
+  private async loginToRepository(connection: Connection, source: CredentialSource): Promise<OpenRepository | undefined> {
+    const access = xsClassicOf(connection);
+    this.needTrust(connection);
+    const known = await source.get();
+    const kind = access?.ownUser ? 'xscPassword' : 'password';
+    const password = known[kind] ?? (await this.askPassword(connection, `Password of ${access?.user} for XS Classic at ${access?.url}`));
+    if (!password) return undefined;
+    return this.attempt(connection, source, { [kind]: password }, (credentials, signal) => openRepository(connection, credentials, signal));
+  }
+
+  private needTrust({ name }: Connection): void {
+    if (!vscode.workspace.isTrusted) throw new ConnectionError('settings', `${name}: no connection is opened in Restricted Mode. Trust the workspace first.`);
+  }
+
+  /** One login with a progress that can be cancelled. Tells `source` what became of the secrets. */
+  private async attempt<T>(
+    connection: Connection,
+    source: CredentialSource,
+    credentials: Credentials,
+    open: (credentials: Credentials, signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined> {
+    const { name } = connection;
     try {
-      const session = await vscode.window.withProgress(
+      const opened = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `Connecting to ${name}…`, cancellable: true },
         async (_progress, token) => {
           const abort = new AbortController();
           const listener = token.onCancellationRequested(() => abort.abort(new vscode.CancellationError()));
           try {
-            return await openConnection(connection, credentials, { signal: abort.signal });
+            return await open(credentials, abort.signal);
           } finally {
             listener.dispose();
           }
         },
       );
       await source.accept(credentials);
-      return session;
+      return opened;
     } catch (error) {
       if (error instanceof vscode.CancellationError) return undefined;
       if (error instanceof ConnectionError) {
         const cause = error.cause instanceof Error ? error.cause.message : error.message;
         this.log(`Connection ${name}: ${error.kind}: ${cause}`);
-        const refused = REFUSED[error.kind];
+        const refused = refusedBy(error, connection);
         if (refused) await source.refuse(refused);
       }
       throw error;
@@ -236,34 +269,46 @@ export class Connections implements vscode.Disposable {
 
   /** Opens and closes a session and shows the result. Every new attempt is a click of the user. */
   private async tryOut(connection: Connection, source: CredentialSource, edit?: () => Promise<void>): Promise<void> {
+    /** What the database answered. It is not asked again when only XS Classic fails. */
+    let database: string | undefined;
     for (;;) {
       try {
-        const session = await this.login(connection, source);
-        if (session) await this.showDatabase(connection, session);
+        if (database === undefined) {
+          const session = await this.login(connection, source);
+          if (!session) return;
+          database = await this.describeDatabase(session);
+        }
+        const opened = connection.xsClassic && (await this.loginToRepository(connection, source));
+        this.showResult(connection, database, opened);
         return;
       } catch (error) {
         if (!(error instanceof ConnectionError)) throw error;
-        const again = error.kind in REFUSED ? 'Enter Password' : undefined;
+        const again = refusedBy(error, connection) ? 'Enter Password' : undefined;
         const change = edit ? 'Edit Connection' : undefined;
-        const picked = await vscode.window.showErrorMessage(`SAP HANA: ${error.message}`, ...[again, change].filter((button) => button !== undefined));
+        const text = `SAP HANA: ${error.message}${database === undefined ? '' : ' The login to the database works.'}`;
+        const picked = await vscode.window.showErrorMessage(text, ...[again, change].filter((button) => button !== undefined));
         if (picked === undefined) return;
         if (picked === change) return edit?.();
       }
     }
   }
 
-  private async showDatabase(connection: Connection, session: SqlConnection): Promise<void> {
-    let database: string;
+  /** Reads what the session leads to, and closes it. */
+  private async describeDatabase(session: SqlConnection): Promise<string> {
     try {
       const { databaseName, version } = await readDatabaseInfo(session);
-      database = `database ${databaseName}, version ${version}`;
+      return `database ${databaseName}, version ${version}`;
     } catch (error) {
-      database = `the version could not be read: ${error instanceof Error ? error.message : String(error)}`;
+      return `the version could not be read: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       await session.close();
     }
-    const warning = tlsWarning(connection.tls);
-    const text = `SAP HANA: ${connection.name} works: ${database}.`;
+  }
+
+  private showResult(connection: Connection, database: string, opened: OpenRepository | undefined): void {
+    const warning = tlsWarning(connection);
+    const xsClassic = opened ? ` XS Classic works: SAP HANA REST API ${opened.info.version}.` : connection.xsClassic ? ' XS Classic was not tested.' : '';
+    const text = `SAP HANA: ${connection.name} works: ${database}.${xsClassic}`;
     // not awaited: the form goes on
     if (warning) void vscode.window.showWarningMessage(`${text} Warning: ${warning}.`);
     else void vscode.window.showInformationMessage(text);
@@ -284,7 +329,7 @@ export class Connections implements vscode.Disposable {
       const { connection, label, problem, place } = entry;
       const where = place === 'workspace' ? 'workspace settings' : 'user settings';
       if (!connection) return { label: `$(warning) ${escapeIcons(label)}`, description: `not valid: ${problem}`, detail: `Open the ${where}`, entry };
-      const warning = tlsWarning(connection.tls);
+      const warning = tlsWarning(connection);
       return {
         label: escapeIcons(label),
         description: escapeIcons(`${connection.user} at ${addressOf(connection)}`),
@@ -336,6 +381,7 @@ export class Connections implements vscode.Disposable {
           get: async () => ({
             password: result.password ?? (refused.has('password') ? undefined : known.password),
             proxyPassword: result.proxyPassword ?? (refused.has('proxyPassword') ? undefined : known.proxyPassword),
+            xscPassword: result.xscPassword ?? (refused.has('xscPassword') ? undefined : known.xscPassword),
           }),
           accept: async (credentials) => void (result = { ...result, ...credentials }),
           refuse: async (which) => {
@@ -349,16 +395,20 @@ export class Connections implements vscode.Disposable {
         return result;
       },
       hasPassword: !!original?.stored.password,
+      hasXscPassword: !!original?.stored.xscPassword,
     };
   }
 
-  /** The stored secrets that still fit a changed connection: the same user and database, and the same proxy. */
+  /** The stored secrets that still fit a changed connection: the same user and database, the same proxy, and the same XS Classic. */
   private storedFor(connection: Connection, original?: { readonly connection: Connection; readonly stored: Credentials }): Credentials {
     if (!original) return {};
     const sameProxy = JSON.stringify(connection.proxy) === JSON.stringify(original.connection.proxy);
+    const [before, after] = [xsClassicOf(original.connection), xsClassicOf(connection)];
+    const sameXsClassic = before?.url === after?.url && before?.user === after?.user;
     return {
       password: loginOf(connection) === loginOf(original.connection) ? original.stored.password : undefined,
       proxyPassword: sameProxy ? original.stored.proxyPassword : undefined,
+      xscPassword: sameXsClassic ? original.stored.xscPassword : undefined,
     };
   }
 
@@ -383,7 +433,11 @@ export class Connections implements vscode.Disposable {
     // read again: a test in the form may have deleted a refused password
     const stored = this.storedFor(draft.connection, { connection, stored: await this.store.get(credentialKey(connection)) });
     await this.write(place, connection, draft.connection);
-    await this.keep(draft.connection, place, { password: draft.password ?? stored.password, proxyPassword: draft.proxyPassword ?? stored.proxyPassword });
+    await this.keep(draft.connection, place, {
+      password: draft.password ?? stored.password,
+      proxyPassword: draft.proxyPassword ?? stored.proxyPassword,
+      xscPassword: draft.xscPassword ?? stored.xscPassword,
+    });
     await this.drop(connection);
     if (draft.connection.name !== connection.name) await this.rename(connection.name, draft.connection.name);
     this.showStatus();

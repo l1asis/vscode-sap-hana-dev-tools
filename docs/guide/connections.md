@@ -24,7 +24,7 @@ The user needs no special privileges.
 
 Passwords are kept in the secret storage of VS Code, never in the settings. Leave the password empty to be asked when you connect.
 
-- A stored password belongs to one address and user. When the host, the port, the database, the user, the proxy or the encryption of a connection changes, it is not used any more. Changes of the encryption or the proxy in the list of **Edit Connection** keep it.
+- A stored password belongs to one address and user. When the host, the port, the database, the user, the proxy, the encryption or XS Classic changes in a connection, it is not used any more. Changes of the encryption, the proxy or XS Classic in the list of **Edit Connection** keep it.
 - When the database refuses a login, the stored password is deleted, and the next test asks for it. The extension never repeats a failed login by itself, because SAP HANA locks a user after several failures.
 
 ## Select a connection for a file
@@ -51,7 +51,18 @@ You can turn off TLS, or the check of the certificate, for a single connection. 
 
 ## Proxy
 
-Under **Proxy**, choose an HTTP or SOCKS5 proxy, with a user if it asks for a login. The proxy settings of VS Code are not used.
+Under **Proxy**, choose an HTTP or SOCKS5 proxy, with a user if it asks for a login. The proxy settings of VS Code are not used, except for [XS Classic](#xs-classic).
+
+## XS Classic
+
+A connection can also lead to the XS Classic repository of the system. Choose **XS Classic** in the list of the connection, and then the address. **Test Connection** then tries both logins. The coming features for XS Classic files use it.
+
+- **Address:** the default is `https://<host>:43<instance>`, such as `https://hana-dev.example.com:4300`. A tenant database usually has a host name of its own for XS Classic. The host name of the system leads to the system database, where the login fails. Ask an administrator for the address of your tenant.
+- **User:** the user and the password of the connection, or another user under **User for XS Classic**.
+- **Encryption:** HTTPS, with the same certificate options as the database. An address with `http://` is possible after a confirmation, and the status bar then shows an open lock.
+- **Proxy:** the proxy settings of VS Code, not the ones of the connection.
+
+The system needs the SAP HANA REST API, which comes with SAP HANA Platform as the delivery unit `HANA_DT_BASE`. To read and change packages, your user also needs privileges for them, such as `REPO.READ`. The test doesn't check these.
 
 ## When a connection fails
 
@@ -64,6 +75,8 @@ Under **Proxy**, choose an HTTP or SOCKS5 proxy, with a user if it asks for a lo
 | The server does not answer with TLS | Check the port. If the server has no TLS, turn it off |
 | The database accepts only encrypted connections | Turn TLS on |
 | The server answers, but not as a SAP HANA database | The port belongs to something else, such as the web server. Use the SQL port |
+| XS Classic: the server refused the login | Check the [address](#xs-classic): it can lead to another database of the system. The server also has to accept basic authentication |
+| XS Classic: the server has no SAP HANA REST API | Check the address, or ask an administrator to install `HANA_DT_BASE` |
 
 The **SAP HANA SQL** output channel has the original text of the error.
 
@@ -75,7 +88,7 @@ VS Code turns the extension off in Restricted Mode. No connection is opened in a
 
 ## What the database sees
 
-The extension opens a session only when you test a connection, and closes it at once. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
+The extension opens a session only when you test a connection, and closes it at once. A session of XS Classic ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
 
 ## Limits
 
