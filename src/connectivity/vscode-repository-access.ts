@@ -52,9 +52,19 @@ export async function pickFiles<T extends { readonly file: RepositoryFile }>(tit
   return chosen?.map(({ entry }) => entry);
 }
 
+/** Runs one task after another: each waits for the one before. */
+export function inTurn(): <T>(run: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (run) => {
+    const result = last.then(run);
+    last = result.catch(() => undefined);
+    return result;
+  };
+}
+
 export class RepositoryAccess implements vscode.Disposable {
-  /** The command that runs. The next one waits for it. */
-  private last: Promise<unknown> = Promise.resolve();
+  /** The commands run one after another. */
+  readonly locked = inTurn();
   private readonly versions: VersionFile;
   /** Documents that a command saves: they are not activated for it. */
   private readonly ownSaves = new Set<string>();
@@ -80,12 +90,6 @@ export class RepositoryAccess implements vscode.Disposable {
   isOwnSave = ({ uri }: vscode.TextDocument): boolean => this.ownSaves.has(uri.toString());
   recordsOf = (url: string): Promise<VersionStore> => this.versions.of(url);
   tellChange = (connection: Connection): void => this.changed.fire(connection);
-
-  locked<T>(run: () => Promise<T>): Promise<T> {
-    const result = this.last.then(run);
-    this.last = result.catch(() => undefined);
-    return result;
-  }
 
   async report(run: () => Promise<void>): Promise<void> {
     try {

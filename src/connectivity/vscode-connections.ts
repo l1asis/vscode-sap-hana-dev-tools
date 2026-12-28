@@ -382,18 +382,44 @@ export class Connections implements vscode.Disposable {
    * The connection with XS Classic for a command on files. Asks when no file has one; the answer is kept for a single
    * file. `undefined` when the user cancels.
    */
-  async xsClassicFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
+  xsClassicFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
+    return this.connectionFor(uris, (connection) => xsClassicOf(connection) !== undefined, {
+      what: 'an XS Classic address',
+      title: 'Connection for the XS Classic Repository',
+      add: 'Add it with SAP HANA: Edit Connection…',
+      addFirst: 'Add one with SAP HANA: Add Connection…',
+    });
+  }
+
+  /** As {@link xsClassicFor}, for the HDI container of a connection. */
+  hdiFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
+    return this.connectionFor(uris, (connection) => hdiOf(connection) !== undefined, {
+      what: 'an HDI container',
+      title: 'Connection with the HDI Container',
+      add: 'Select another one for the file, or add the container with SAP HANA: Add Connection from Service Binding…',
+      addFirst: 'Add one with SAP HANA: Add Connection from Service Binding…',
+    });
+  }
+
+  /** Logs in as the user of the HDI container. `undefined` when the user cancels. The caller closes the session. */
+  async hdiSessionOf({ connection: given, place }: PickedConnection): Promise<{ readonly session: SqlConnection; readonly connection: Connection } | undefined> {
+    const { connection, source } = this.ready(given, place, this.stored(given, place));
+    const session = await this.login(connection, source, 'hdi');
+    return session && { session, connection };
+  }
+
+  private async connectionFor(uris: readonly vscode.Uri[], isUsable: (connection: Connection) => boolean, { what, title, add, addFirst }: { readonly what: string; readonly title: string; readonly add: string; readonly addFirst: string }): Promise<PickedConnection | undefined> {
     const names = [...new Set(uris.flatMap((uri) => this.activeFor(uri)?.connection.name ?? []))];
     if (names.length > 1) throw new Error(`the files have different connections: ${names.join(', ')}. Choose files with the same one.`);
     const entries = this.entries().filter((entry): entry is PickedConnection => entry.connection !== undefined);
     if (names.length) {
       const picked = entries.find(({ connection }) => connection.name === names[0])!;
-      if (!xsClassicOf(picked.connection)) throw new Error(`${names[0]} has no XS Classic address. Add it with SAP HANA: Edit Connection…`);
+      if (!isUsable(picked.connection)) throw new Error(`the connection ${names[0]} does not have ${what}. ${add}`);
       return picked;
     }
-    const usable = entries.filter(({ connection }) => xsClassicOf(connection));
-    if (!usable.length) throw new Error('no connection has an XS Classic address. Add one with SAP HANA: Add Connection…');
-    const item = await vscode.window.showQuickPick(this.itemsOf(usable), { title: 'SAP HANA: Connection for the XS Classic Repository', matchOnDescription: true });
+    const usable = entries.filter(({ connection }) => isUsable(connection));
+    if (!usable.length) throw new Error(`no connection has ${what}. ${addFirst}`);
+    const item = await vscode.window.showQuickPick(this.itemsOf(usable), { title: `SAP HANA: ${title}`, matchOnDescription: true });
     if (!item) return undefined;
     const { entry } = item;
     if (uris.length === 1) {

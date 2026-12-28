@@ -48,6 +48,8 @@ export interface WorkspaceAnalysisHost {
   isOpen(uri: vscode.Uri): boolean;
   /** The options an open document at `uri` would get; `undefined` while `hanasql.analyze.enable` is `false`. */
   optionsFor(uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined;
+  /** Analyzes an open document now, without waiting for the pause after a change. */
+  refresh(document: vscode.TextDocument): void;
   /** The diagnostics of the open document at `uri`, or `undefined` when it is not open. */
   openResult(uri: vscode.Uri): readonly AnalyzerDiagnostic[] | undefined;
   /** The workspace schema index while `hanasql.sql.workspaceIndex` is `true`, else `undefined` (§3). */
@@ -60,8 +62,16 @@ export interface WorkspaceAnalysisHost {
   ): vscode.Diagnostic[];
 }
 
+/** A file with errors. */
+export interface FileErrors {
+  readonly uri: vscode.Uri;
+  readonly errors: number;
+}
+
 export interface WorkspaceAnalysis {
   readonly disposables: vscode.Disposable[];
+  /** Analyzes files that a command is about to use, and gives those with errors (§1.1). */
+  errorsIn(uris: readonly vscode.Uri[]): Promise<FileErrors[]>;
   /** A document closed; `true` when it keeps a workspace result, so its diagnostics stay (§4). */
   handleClose(doc: vscode.TextDocument): boolean;
   /** Settings, target platforms, XSJS mode or dialect, or `hanasql.sql.workspaceIndex` changed (§4). */
@@ -439,6 +449,43 @@ export function registerWorkspaceAnalysis(
     await analyze([{ folder, start }]);
   };
 
+  const errorsIn = async (uris: readonly vscode.Uri[]): Promise<FileErrors[]> => {
+    if (vscode.workspace.getConfiguration('hanasql.analyze').get('enable') === false) return [];
+    if (host.schemaIndex()) await host.indexBuilt();
+    const found: FileErrors[] = [];
+    for (const uri of uris) {
+      const folder = vscode.workspace.getWorkspaceFolder(uri);
+      const path = folder && relativeTo(folder, uri);
+      if (!folder || path === undefined) continue;
+      const key = uri.toString();
+      const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === key);
+      let diagnostics: readonly SummaryDiagnostic[];
+      if (document) {
+        host.refresh(document);
+        diagnostics = host.openResult(uri) ?? [];
+      } else {
+        const associations = vscode.workspace.getConfiguration(undefined, folder.uri).get('files.associations');
+        const languageId = createLanguageIndex(languages, { analyzerLanguages, associations })(path);
+        const options = languageId === undefined ? undefined : host.optionsFor(uri, languageId);
+        if (!options) continue;
+        const known = results.get(key);
+        const entry = known ?? { uri, folder, path, languageId: languageId!, diagnostics: [] };
+        const outcome = await analyzeFromDisk(entry, options);
+        if ('skip' in outcome) continue;
+        recordAnalysis(entry, outcome);
+        diagnostics = outcome.diagnostics;
+        // the errors stay in view, and a file without any is not kept for them
+        if (!known && diagnostics.some(({ severity }) => severity === 'error')) results.set(key, entry);
+        else if (!known && !isOpen(uri)) host.collection.delete(uri);
+        await yieldToEventLoop();
+      }
+      const errors = diagnostics.filter(({ severity }) => severity === 'error').length;
+      if (errors) found.push({ uri, errors });
+    }
+    ensureWatcher();
+    return found;
+  };
+
   /**
    * Background pass of §4: closed entries whose options key changed, or whose callee changed, are analyzed again. A
    * newer pass checks every entry, so it takes over what an older one did not reach.
@@ -512,6 +559,7 @@ export function registerWorkspaceAnalysis(
         },
       },
     ],
+    errorsIn,
     handleClose,
     inputsChanged,
     signaturesChanged,

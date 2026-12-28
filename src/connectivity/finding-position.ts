@@ -1,4 +1,4 @@
-/** Where in a file an error of the repository is (`docs/specs/connectivity/xsc-repository.md` §8.4). */
+/** Where in a file an error of the repository (`docs/specs/connectivity/xsc-repository.md` §8.4) or of an HDI container (`docs/specs/connectivity/hdi-deployment.md` §5.2) is. */
 import type { Finding } from './repository';
 
 /** A part of one line, in characters. Everything counts from 0. */
@@ -60,23 +60,67 @@ function namesIn(message: string): string[] {
   return [...quoted, ...plain.flatMap((name) => [name, name.slice(name.lastIndexOf('.') + 1)])].filter((name) => /\w{2}/.test(name));
 }
 
-/** The only place of `name` in the text, as a whole word. */
-function onlyPlace(lines: readonly string[], name: string): FindingRange | undefined {
-  let found: FindingRange | undefined;
-  for (const [line, text] of lines.entries()) {
-    for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
-      const end = at + name.length;
-      if ((WORD.test(name[0]) && WORD.test(text[at - 1] ?? '')) || (WORD.test(name.at(-1)!) && WORD.test(text[end] ?? ''))) continue;
-      if (found) return undefined;
-      found = { line, start: at, end };
-    }
+/** Where `name` starts in the text, as a whole word. */
+function placesOf(text: string, name: string): number[] {
+  const found: number[] = [];
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const isPart = (WORD.test(name[0]) && WORD.test(text[at - 1] ?? '')) || (WORD.test(name.at(-1)!) && WORD.test(text[at + name.length] ?? ''));
+    if (!isPart) found.push(at);
   }
   return found;
 }
 
+/** The only place of `name` in the text, as a whole word. */
+function onlyPlace(lines: readonly string[], name: string): FindingRange | undefined {
+  const [found, ...others] = lines.flatMap((text, line) => placesOf(text, name).map((start) => ({ line, start, end: start + name.length })));
+  return others.length ? undefined : found;
+}
+
+const linesOf = (text: string): string[] => text.split(/\r\n|\r|\n/);
+
+/** The only place of the first name in a message that has one. */
+function placeByName(lines: readonly string[], message: string): FindingRange | undefined {
+  for (const candidate of namesIn(message)) {
+    const place = onlyPlace(lines, candidate);
+    if (place) return place;
+  }
+  return undefined;
+}
+
+const HDI_LOCATION = /^(\d+):(\d+)(?:-(\d+))?$/;
+const HDI_STATEMENT = /\bline (\d+) col (\d+)/i;
+
+/** The quoted name that starts at `column`, else as {@link wordAt}. */
+function nameAt(lines: readonly string[], line: number, column: number): FindingRange {
+  const quoted = /^"(?:[^"]|"")+"/.exec(lines[line]?.slice(Math.max(column, 0)) ?? '');
+  return quoted ? { line, start: column, end: column + quoted[0].length } : wordAt(lines, line, column);
+}
+
+/** The place of a message of an HDI container in a file with the content `text`. */
+export function rangeOfHdiMessage({ location, message }: { readonly location: string; readonly message: string }, text: string): FindingRange {
+  const lines = linesOf(text);
+  const [, line, start, end] = (HDI_LOCATION.exec(location) ?? []).map(Number);
+  if (line > 0) {
+    const inLine = end > start && end - 1 <= (lines[line - 1]?.length ?? 0);
+    return inLine ? { line: line - 1, start: start - 1, end: end - 1 } : nameAt(lines, line - 1, start - 1);
+  }
+  const statement = HDI_STATEMENT.exec(message);
+  if (statement) {
+    const words = message.slice(0, statement.index);
+    // the statement has one line more than the file
+    for (const at of [Number(statement[1]) - 2, Number(statement[1]) - 1]) {
+      if (at < 0 || at >= lines.length) continue;
+      const place = nameAt(lines, at, Number(statement[2]) - 1);
+      const name = lines[at].slice(place.start, place.end).replace(/^"(.*)"$/, '$1');
+      if (name && placesOf(words, name).length) return place;
+    }
+  }
+  return placeByName(lines, message) ?? wholeLine(lines, 0);
+}
+
 /** The place of `finding` in the file `name` with the content `text`. */
 export function rangeOfFinding({ location, message }: Pick<Finding, 'location' | 'message'>, name: string, text: string): FindingRange {
-  const lines = text.split(/\r\n|\r|\n/);
+  const lines = linesOf(text);
   const suffix = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
   for (const source of [location, message]) {
     for (const { pattern, base, bytes, suffixes } of FORMS) {
@@ -90,9 +134,5 @@ export function rangeOfFinding({ location, message }: Pick<Finding, 'location' |
     const line = SQL_POSITION.test(source) ? undefined : LINE_ONLY.exec(source);
     if (line) return wholeLine(lines, Number(line[1]) - 1);
   }
-  for (const candidate of namesIn(message)) {
-    const place = onlyPlace(lines, candidate);
-    if (place) return place;
-  }
-  return wholeLine(lines, 0);
+  return placeByName(lines, message) ?? wholeLine(lines, 0);
 }

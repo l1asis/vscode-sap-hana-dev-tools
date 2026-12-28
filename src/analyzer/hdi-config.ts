@@ -80,7 +80,7 @@ export interface ContainerPlace {
 }
 
 /** The container that the file `key` is deployed into; `undefined` without a `.hdiconfig` at or above it. */
-export function containerOf(index: SchemaIndex, key: string): ContainerPlace | undefined {
+export function containerOf(index: { hdiConfigs(): { readonly size: number; has(folder: string): boolean } }, key: string): ContainerPlace | undefined {
   const configs = index.hdiConfigs();
   if (configs.size === 0) return undefined;
   const parts = key.split(/[\\/]/);

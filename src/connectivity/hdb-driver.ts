@@ -18,6 +18,8 @@ export interface HdbClient {
   setClientInfo(key: string, value: string): void;
   disconnect(callback: Callback<[]>): void;
   end(): void;
+  /** Closes the socket at once. The statements that wait fail. */
+  destroy(): void;
 }
 
 export interface HdbOptions {
@@ -171,10 +173,21 @@ export async function openSession(client: HdbClient): Promise<SqlConnection> {
     throw error;
   }
 
+  /** The statements that wait for an answer. */
+  let running = 0;
+  const answered = async <T extends unknown[]>(run: (callback: Callback<T>) => void): Promise<T> => {
+    running++;
+    try {
+      return await promised(run);
+    } finally {
+      running--;
+    }
+  };
+
   const execute = async (sql: string, parameters: readonly unknown[]): Promise<unknown[]> => {
     const [statement] = await promised<[HdbStatement]>((callback) => client.prepare(sql, callback));
     try {
-      return await promised((callback) => statement.exec(parameters, callback));
+      return await answered((callback) => statement.exec(parameters, callback));
     } finally {
       await promised((callback) => statement.drop(callback)).catch(() => undefined);
     }
@@ -182,7 +195,7 @@ export async function openSession(client: HdbClient): Promise<SqlConnection> {
 
   return {
     query: async (sql, parameters = []) => {
-      const [rows] = parameters.length ? await execute(sql, parameters) : await promised((callback) => client.exec(sql, callback));
+      const [rows] = parameters.length ? await execute(sql, parameters) : await answered((callback) => client.exec(sql, callback));
       return Array.isArray(rows) ? (rows as SqlRow[]) : [];
     },
     call: async (sql, parameters = []) => {
@@ -190,6 +203,8 @@ export async function openSession(client: HdbClient): Promise<SqlConnection> {
       return { output: (output ?? {}) as SqlRow, tables: tables as SqlRow[][] };
     },
     close: async () => {
+      // a statement can wait for a long time, and the driver would wait with it
+      if (running) return client.destroy();
       await promised((callback) => client.disconnect(callback)).catch(() => undefined);
       client.end();
     },
