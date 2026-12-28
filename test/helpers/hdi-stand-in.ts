@@ -39,6 +39,8 @@ export class HdiStandIn {
   problems: (deploy: readonly string[], undeploy: readonly string[]) => readonly Problem[] = () => [];
   /** How many looks a make takes. */
   duration = 1;
+  /** `LIST_DEPLOYED` has the hash only for files that are also work files, as the reference allows. */
+  hashesWorkFilesOnly = false;
   /** `CANCEL` never answers, as for a make that waits for a table. */
   cancelHangs = false;
   /** Refuses every call with this error of the database. */
@@ -112,7 +114,7 @@ export class HdiStandIn {
     const [, procedure, list] = new RegExp(`^CALL "${this.name}#DI"\\."(\\w+)"\\((.*)\\)$`).exec(sql) ?? [];
     if (!procedure) throw new Error(`The stand-in does not know: ${sql}`);
     const id = ++this.lastId;
-    const [first = [], second = []] = list.split(', ').map((name) => this.tables.get(name) ?? []);
+    const [first = [], second = [], , last = []] = list.split(', ').map((name) => this.tables.get(name) ?? []);
     const paths = first.map(([path]) => String(path));
     this.calls.push([procedure, ...paths].join(' '));
     const done = (rows: SqlRow[] = [], messages: SqlRow[] = []): SqlCallResult => ({ output: { RETURN_CODE: 0, REQUEST_ID: id }, tables: [messages, rows] });
@@ -133,10 +135,10 @@ export class HdiStandIn {
         }));
       }
       case 'LIST_DEPLOYED':
-        return done([...this.deployed.keys()].map((path) => ({ PATH: path })));
+        return done([...this.deployed].map(([path, content]) => ({ PATH: path, SHA256: this.hashesWorkFilesOnly && !this.work.has(path) ? null : sha(content) })));
       case 'READ_DEPLOYED': {
-        const content = this.deployed.get(paths[0]);
-        return content ? done([{ PATH: paths[0], CONTENT: content }]) : failed(8212757, `made up: ${paths[0]} is not there`);
+        const none = paths.find((path) => !this.deployed.has(path));
+        return none === undefined ? done(paths.map((path) => ({ PATH: path, CONTENT: this.deployed.get(path) }))) : failed(8212757, `made up: ${none} is not there`);
       }
       case 'GET_DEPENDENCIES':
         return done(first.flatMap(([, uri]) => (this.dependents[String(uri)] ?? []).map((name) => ({ OBJECT_NAME: uri, DEPENDENCY_NAME: name }))));
@@ -150,13 +152,13 @@ export class HdiStandIn {
         return done();
       }
       case 'MAKE_ASYNC':
-        return done([], [this.make(id, paths, second.map(([path]) => String(path)))]);
+        return done([], [this.make(id, paths, second.map(([path]) => String(path)), last.some(([key, value]) => key === 'simulate_make' && value === 'true'))]);
       default:
         throw new Error(`The stand-in has no procedure ${procedure}`);
     }
   }
 
-  private make(id: number, deploy: readonly string[], undeploy: readonly string[]): SqlRow {
+  private make(id: number, deploy: readonly string[], undeploy: readonly string[], simulate: boolean): SqlRow {
     const summary = this.say(id, 0, 'SUMMARY', 'INFO', 8214252, 'made up: preparing... ok');
     this.jobs.push({
       id, user: this.user, status: 'Make', left: this.duration, total: Math.max(this.duration, 2),
@@ -171,8 +173,10 @@ export class HdiStandIn {
           this.say(id, 0, 'SUMMARY', 'ERROR', 8214168, 'made up: the make failed');
           return;
         }
-        for (const path of deploy) this.deployed.set(path, this.work.get(path)!);
-        for (const path of undeploy) this.deployed.delete(path);
+        if (!simulate) {
+          for (const path of deploy) this.deployed.set(path, this.work.get(path)!);
+          for (const path of undeploy) this.deployed.delete(path);
+        }
         this.say(id, 0, 'SUMMARY', 'INFO', 8214167, 'made up: the make is ok');
       },
     });
