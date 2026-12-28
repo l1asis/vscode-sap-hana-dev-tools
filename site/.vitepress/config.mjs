@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vitepress';
-import { DOCS, REPO_ROOT, REPO_URL, REWRITES, SECTIONS, deadLinks, githubSlug, grammars, guideGroups, imageSizes, siteLinks } from './guide.mjs';
+import { DOCS, REPO_ROOT, REPO_URL, REWRITES, SECTIONS, deadLinks, githubSlug, grammars, guideGroups, imageSizes, siteLinks, themedPictures } from './guide.mjs';
 
 const BASE = '/vscode-sap-hana-dev-tools/';
 const DESCRIPTION = 'A free, open-source extension for Visual Studio Code: highlighting, formatting, error checking, completion, diagrams and migration help for SAP HANA files.';
@@ -48,6 +48,7 @@ export default defineConfig({
     config: (md) => {
       siteLinks(md, ref);
       imageSizes(md);
+      themedPictures(md);
     },
   },
 
