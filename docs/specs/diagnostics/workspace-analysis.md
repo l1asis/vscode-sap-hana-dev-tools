@@ -22,6 +22,10 @@ The analyzer normally runs on open documents only (`rule-suppression.md` §1). W
 - **`hanasql.analyze.enable` is `false`:** the message `SAP HANA analysis is turned off (hanasql.analyze.enable).` and nothing else.
 - **Running again** while an analysis runs cancels the running one as its Cancel button does (§4), and the new run starts from discovery.
 
+### 1.1 Files of another command
+
+A command that deploys files analyzes them first (`connectivity/hdi-deployment.md` §4.1), with the rules of §3 and without a limit or a summary. An open document is analyzed at once, without the pause after a change. The result of a closed file is kept as a workspace result (§4) only when it has a finding of the severity `error`, or when there was one before. With `hanasql.analyze.enable` set to `false`, nothing is analyzed and the command goes on.
+
 ---
 
 ## 2. File Discovery

@@ -43,7 +43,7 @@ A refused statement rejects with a `SqlError`: the `code` of the database (§5) 
 | with parameters | `client.prepare(sql, cb)`, `statement.exec(values, cb)`, `statement.drop()` | `cb(err, rows)` |
 | `CALL` | prepared, as above | `cb(err, scalars, table1, table2, ...)`; `scalars` is `{}` when there are none |
 
-A prepared statement is dropped after its use, also after an error. The extension ships the driver with its dependencies and their licenses. `src/connectivity/hdb-driver.ts` is the only file that loads it, when the first connection opens.
+A prepared statement is dropped after its use, also after an error. With several rows of parameters, `values` is an array of arrays, and all rows go to the server in one request. `close()` ends the socket at once while a statement waits for its answer, which then fails. The extension ships the driver with its dependencies and their licenses. `src/connectivity/hdb-driver.ts` is the only file that loads it, when the first connection opens.
 
 ---
 
@@ -145,8 +145,10 @@ A negative return code rejects with an `HdiError` that has the return code, the 
 
 | Table | Columns read |
 | :--- | :--- |
-| `TT_MESSAGES` | `SEVERITY`, `MESSAGE_CODE`, `MESSAGE`, `PATH`, `LOCATION` (`<line>:<column>`) |
+| `TT_MESSAGES` | `LEVEL`, `TYPE`, `SEVERITY`, `MESSAGE_CODE`, `MESSAGE`, `PATH`, `LOCATION` (`<line>:<column>`) |
 | `TT_FILESFOLDERS_STATUS` | `PATH`, `STATUS`: `A` added, `M` modified, `D` deleted |
+
+The calls that deploy files are in [hdi-deployment.md](hdi-deployment.md).
 
 **Privileges:** the ones in `_SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES`, which a container administrator grants with `GRANT_CONTAINER_API_PRIVILEGES`.
 
@@ -177,7 +179,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- **The tests only read, except for those of the repository and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for those of the repository, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -188,7 +190,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 | `HANA_TEST_XSC_URL` | REST | Address of the XS Classic server |
 | `HANA_TEST_XSC_USER`, `HANA_TEST_XSC_PASSWORD` | | Another user for the REST API |
 | `HANA_TEST_XSC_PACKAGE` | Repository | A package in which the user may create, edit and activate native packages and files |
-| `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container |
+| `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container. The deployment needs its build plug-ins (`CONFIGURE_LIBRARIES`) |
 | `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
 | `HANA_TEST_HDI_APP_USER`, `HANA_TEST_HDI_APP_PASSWORD` | Service binding | The application user of the container, with the default privileges for its schema and none for its API |
 | `HANA_TEST_PROBES` | Probes | `true` runs them (§6.1) |
@@ -202,6 +204,7 @@ A user of the REST API or of the container counts only together with its passwor
 | REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
 | HDI container | A return code of 0 or 1 (§4) |
 | Service binding | A `default-env.json` that is written by hand opens a session for each of its two users. The application user has the schema as its current one and gets error 258 from `STATUS`; the other one gets its answer (`service-bindings.md` §3) |
+| Deployment to the HDI container | Files are deployed, and skipped when they did not change. Errors have the positions of `hdi-deployment.md` §5.2, also in a dependent file. The plan of an undeployment has the dependent files and the objects. Skipped without a user of the container |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
 | Files of the workspace | Check, activation, deletion and the positions of errors, an inactive version that is used up or too old, and an error in a dependent object, as in `xsc-repository.md` §3.4, §3.5 and §8 |
 | OData services | Only the orders of the blocks that `xsodata.md` §5.1 calls valid are activated, and keywords only in the letter case of its §3 |
@@ -228,3 +231,5 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 - `standInSql(replies)` answers a statement with the first reply whose pattern fits: rows, the result of a call, or an error. A statement without a reply fails the test.
 - `standInHttp(replies)` does the same by method and path.
 - Both keep what they were asked for, so that a test can check it.
+
+`test/helpers/hdi-stand-in.ts` is a container with files, objects and makes. A test sets what the next make answers, and whether another one runs. It implements the calls and views of `hdi-deployment.md` §1.
