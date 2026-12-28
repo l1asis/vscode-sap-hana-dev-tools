@@ -69,7 +69,7 @@
       "patterns": [
         {
           "name": "constant.numeric.xsodata",
-          "match": "(?i)(?<![\\w.])\\d+(?:\\.\\d+)?[kmgtp]b\\b"
+          "match": "(?<![\\w.])\\d+(?:\\.\\d+)?[kKmMgGtTpP][Bb]\\b"
         },
         {
           "name": "constant.numeric.xsodata",
@@ -96,15 +96,15 @@
         },
         {
           "name": "support.function.aggregate.xsodata",
-          "match": "(?i)\\b(?:SUM|AVG|MIN|MAX|COUNT)\\b(?=\\s+of\\b)"
+          "match": "\\b(?:[Ss][Uu][Mm]|[Aa][Vv][Gg]|[Mm][Ii][Nn]|[Mm][Aa][Xx]|[Cc][Oo][Uu][Nn][Tt])\\b(?=\\s+[Oo][Ff]\\b)"
         },
         {
           "name": "keyword.control.xsodata",
-          "match": "(?i)\\b(?:service|namespace|as|keys|key|generate|local|navigates|from|create|update|delete|read|events|before|after|precommit|postcommit|using|with|without|forbidden|parameters|via|entity|results|property|aggregates|always|of|association|principal|dependent|multiplicity|over|referential|constraint|storage|no|annotations|enable|settings|support|null|limits|max_records|max_expanded_records|hints|concurrencytoken|metadata|content|cache-control|and|on|retain|order|expand|global|temporary|table|scopes|debug|admindata|add|skip|created|modified|by|at|max_body_size|noDimensionAnnoOnTextProperty|etag)\\b"
+          "match": "\\b(?:[Ss][Ee][Rr][Vv][Ii][Cc][Ee]|[Nn][Aa][Mm][Ee][Ss][Pp][Aa][Cc][Ee]|[Aa][Ss]|[Kk][Ee][Yy][Ss]|[Kk][Ee][Yy]|[Gg][Ee][Nn][Ee][Rr][Aa][Tt][Ee]|[Ll][Oo][Cc][Aa][Ll]|[Nn][Aa][Vv][Ii][Gg][Aa][Tt][Ee][Ss]|[Ff][Rr][Oo][Mm]|[Cc][Rr][Ee][Aa][Tt][Ee]|[Uu][Pp][Dd][Aa][Tt][Ee]|[Dd][Ee][Ll][Ee][Tt][Ee]|[Rr][Ee][Aa][Dd]|[Ee][Vv][Ee][Nn][Tt][Ss]|[Bb][Ee][Ff][Oo][Rr][Ee]|[Aa][Ff][Tt][Ee][Rr]|[Pp][Rr][Ee][Cc][Oo][Mm][Mm][Ii][Tt]|[Pp][Oo][Ss][Tt][Cc][Oo][Mm][Mm][Ii][Tt]|[Uu][Ss][Ii][Nn][Gg]|[Ww][Ii][Tt][Hh]|[Ww][Ii][Tt][Hh][Oo][Uu][Tt]|[Ff][Oo][Rr][Bb][Ii][Dd][Dd][Ee][Nn]|[Pp][Aa][Rr][Aa][Mm][Ee][Tt][Ee][Rr][Ss]|[Vv][Ii][Aa]|[Ee][Nn][Tt][Ii][Tt][Yy]|[Rr][Ee][Ss][Uu][Ll][Tt][Ss]|[Pp][Rr][Oo][Pp][Ee][Rr][Tt][Yy]|[Aa][Gg][Gg][Rr][Ee][Gg][Aa][Tt][Ee][Ss]|[Aa][Ll][Ww][Aa][Yy][Ss]|[Oo][Ff]|[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ii][Oo][Nn]|[Pp][Rr][Ii][Nn][Cc][Ii][Pp][Aa][Ll]|[Dd][Ee][Pp][Ee][Nn][Dd][Ee][Nn][Tt]|[Mm][Uu][Ll][Tt][Ii][Pp][Ll][Ii][Cc][Ii][Tt][Yy]|[Oo][Vv][Ee][Rr]|[Rr][Ee][Ff][Ee][Rr][Ee][Nn][Tt][Ii][Aa][Ll]|[Cc][Oo][Nn][Ss][Tt][Rr][Aa][Ii][Nn][Tt]|[Ss][Tt][Oo][Rr][Aa][Gg][Ee]|[Nn][Oo]|[Aa][Nn][Nn][Oo][Tt][Aa][Tt][Ii][Oo][Nn][Ss]|[Ee][Nn][Aa][Bb][Ll][Ee]|[Ss][Ee][Tt][Tt][Ii][Nn][Gg][Ss]|[Ss][Uu][Pp][Pp][Oo][Rr][Tt]|[Nn][Uu][Ll][Ll]|[Ll][Ii][Mm][Ii][Tt][Ss]|[Mm][Aa][Xx]_[Rr][Ee][Cc][Oo][Rr][Dd][Ss]|[Mm][Aa][Xx]_[Ee][Xx][Pp][Aa][Nn][Dd][Ee][Dd]_[Rr][Ee][Cc][Oo][Rr][Dd][Ss]|[Hh][Ii][Nn][Tt][Ss]|[Cc][Oo][Nn][Cc][Uu][Rr][Rr][Ee][Nn][Cc][Yy][Tt][Oo][Kk][Ee][Nn]|[Mm][Ee][Tt][Aa][Dd][Aa][Tt][Aa]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt]|[Cc][Aa][Cc][Hh][Ee]-[Cc][Oo][Nn][Tt][Rr][Oo][Ll]|[Aa][Nn][Dd]|[Oo][Nn]|[Rr][Ee][Tt][Aa][Ii][Nn]|[Oo][Rr][Dd][Ee][Rr]|[Ee][Xx][Pp][Aa][Nn][Dd]|[Gg][Ll][Oo][Bb][Aa][Ll]|[Tt][Ee][Mm][Pp][Oo][Rr][Aa][Rr][Yy]|[Tt][Aa][Bb][Ll][Ee]|[Ss][Cc][Oo][Pp][Ee][Ss]|[Dd][Ee][Bb][Uu][Gg]|[Aa][Dd][Mm][Ii][Nn][Dd][Aa][Tt][Aa]|[Aa][Dd][Dd]|[Ss][Kk][Ii][Pp]|[Cc][Rr][Ee][Aa][Tt][Ee][Dd]|[Mm][Oo][Dd][Ii][Ff][Ii][Ee][Dd]|[Bb][Yy]|[Aa][Tt]|[Mm][Aa][Xx]_[Bb][Oo][Dd][Yy]_[Ss][Ii][Zz][Ee]|[Nn][Oo][Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn][Aa][Nn][Nn][Oo][Oo][Nn][Tt][Ee][Xx][Tt][Pp][Rr][Oo][Pp][Ee][Rr][Tt][Yy]|[Ee][Tt][Aa][Gg])\\b"
         },
         {
           "name": "support.constant.odata4sap.xsodata",
-          "match": "(?i)\\bOData4SAP\\b"
+          "match": "\\b[Oo][Dd][Aa][Tt][Aa]4[Ss][Aa][Pp]\\b"
         }
       ]
     },

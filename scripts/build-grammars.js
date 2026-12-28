@@ -14,15 +14,16 @@ const fs = require('fs');
 const path = require('path');
 const { buildHanasqlGrammar } = require('./lib/hanasql-grammar');
 const { emitClausePhrases } = require('./lib/clause-phrases');
+const { grammarWithoutCaseOption } = require('./lib/letter-case');
 
 const OUT = path.join(__dirname, '..', 'syntaxes');
 const R = (re) => re.source;
-// case-insensitive: TextMate wants an inline (?i) prefix, regex flags are lost by .source
+// case-insensitive: regex flags are lost by .source; `write` turns (?i) into letter classes, which compile faster
 const RI = (re) => '(?i)' + re.source;
 /** Repo-relative path -> grammar JSON text; written (or checked) at the end. */
 const outputs = {};
 const write = (file, grammar) => {
-  outputs[`syntaxes/${file}.tmLanguage.json`] = JSON.stringify(grammar, null, 2) + '\n';
+  outputs[`syntaxes/${file}.tmLanguage.json`] = JSON.stringify(grammarWithoutCaseOption(grammar), null, 2) + '\n';
 };
 
 const hanasqlGrammar = buildHanasqlGrammar();

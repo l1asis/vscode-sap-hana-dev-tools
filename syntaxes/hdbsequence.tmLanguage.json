@@ -152,7 +152,7 @@
       "end": "\\\\\"|(?=\")"
     },
     "embedded-sql-hierarchy-call": {
-      "begin": "(?i)(?:\\b|(?<=\\\\[nrt]))(HIERARCHY_ANCESTORS_AGGREGATE|HIERARCHY_ANCESTORS|HIERARCHY_DESCENDANTS_AGGREGATE|HIERARCHY_DESCENDANTS|HIERARCHY_LEVELED|HIERARCHY_SIBLINGS|HIERARCHY_SPANTREE|HIERARCHY_TEMPORAL|HIERARCHY)\\s*(\\()",
+      "begin": "(?:\\b|(?<=\\\\[nNrRtT]))([Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Aa][Nn][Cc][Ee][Ss][Tt][Oo][Rr][Ss]_[Aa][Gg][Gg][Rr][Ee][Gg][Aa][Tt][Ee]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Aa][Nn][Cc][Ee][Ss][Tt][Oo][Rr][Ss]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Dd][Ee][Ss][Cc][Ee][Nn][Dd][Aa][Nn][Tt][Ss]_[Aa][Gg][Gg][Rr][Ee][Gg][Aa][Tt][Ee]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Dd][Ee][Ss][Cc][Ee][Nn][Dd][Aa][Nn][Tt][Ss]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Ll][Ee][Vv][Ee][Ll][Ee][Dd]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Ss][Ii][Bb][Ll][Ii][Nn][Gg][Ss]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Ss][Pp][Aa][Nn][Tt][Rr][Ee][Ee]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy]_[Tt][Ee][Mm][Pp][Oo][Rr][Aa][Ll]|[Hh][Ii][Ee][Rr][Aa][Rr][Cc][Hh][Yy])\\s*(\\()",
       "beginCaptures": {
         "1": {
           "name": "support.function.hanasql"

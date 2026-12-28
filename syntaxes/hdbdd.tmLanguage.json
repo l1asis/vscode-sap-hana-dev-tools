@@ -138,7 +138,7 @@
       }
     },
     "definition": {
-      "match": "(?i)\\b(?:(define|abstract|temporary)\\s+)*(context|entity|table\\s+type|type|view|aspect|annotation|enum|service)\\s+([A-Za-z_]\\w*)",
+      "match": "\\b(?:([Dd][Ee][Ff][Ii][Nn][Ee]|[Aa][Bb][Ss][Tt][Rr][Aa][Cc][Tt]|[Tt][Ee][Mm][Pp][Oo][Rr][Aa][Rr][Yy])\\s+)*([Cc][Oo][Nn][Tt][Ee][Xx][Tt]|[Ee][Nn][Tt][Ii][Tt][Yy]|[Tt][Aa][Bb][Ll][Ee]\\s+[Tt][Yy][Pp][Ee]|[Tt][Yy][Pp][Ee]|[Vv][Ii][Ee][Ww]|[Aa][Ss][Pp][Ee][Cc][Tt]|[Aa][Nn][Nn][Oo][Tt][Aa][Tt][Ii][Oo][Nn]|[Ee][Nn][Uu][Mm]|[Ss][Ee][Rr][Vv][Ii][Cc][Ee])\\s+([A-Za-z_]\\w*)",
       "captures": {
         "1": {
           "name": "storage.modifier.hdbdd"
@@ -153,14 +153,14 @@
     },
     "technical-configuration": {
       "name": "keyword.other.technical-configuration.hdbdd",
-      "match": "(?i)\\b(?:technical\\s+configuration|column\\s+store|row\\s+store|migration\\s+disabled|using\\s+(?:default|extended)\\s+storage|partition\\s+by\\s+(?:hash|range|roundrobin)|partitions|fuzzy\\s+search\\s+index|fulltext\\s+index|language\\s+column|language\\s+detection|mime\\s+type(?:\\s+column)?|phrase\\s+index\\s+ratio|search\\s+only|fast\\s+preprocess|text\\s+mining(?:\\s+configuration(?:\\s+overlay)?)?|text\\s+analysis|token\\s+separators|async|flush(?:\\s+queue)?|sync|group\\s+type|group\\s+subtype|group\\s+name|group\\s+set|no\\s+group|unload\\s+priority|(?:no\\s+)?auto\\s+merge|inverted\\s+(?:hash|value)\\s+index|unique\\s+index|index|unique|get_num_servers)\\b"
+      "match": "\\b(?:[Tt][Ee][Cc][Hh][Nn][Ii][Cc][Aa][Ll]\\s+[Cc][Oo][Nn][Ff][Ii][Gg][Uu][Rr][Aa][Tt][Ii][Oo][Nn]|[Cc][Oo][Ll][Uu][Mm][Nn]\\s+[Ss][Tt][Oo][Rr][Ee]|[Rr][Oo][Ww]\\s+[Ss][Tt][Oo][Rr][Ee]|[Mm][Ii][Gg][Rr][Aa][Tt][Ii][Oo][Nn]\\s+[Dd][Ii][Ss][Aa][Bb][Ll][Ee][Dd]|[Uu][Ss][Ii][Nn][Gg]\\s+(?:[Dd][Ee][Ff][Aa][Uu][Ll][Tt]|[Ee][Xx][Tt][Ee][Nn][Dd][Ee][Dd])\\s+[Ss][Tt][Oo][Rr][Aa][Gg][Ee]|[Pp][Aa][Rr][Tt][Ii][Tt][Ii][Oo][Nn]\\s+[Bb][Yy]\\s+(?:[Hh][Aa][Ss][Hh]|[Rr][Aa][Nn][Gg][Ee]|[Rr][Oo][Uu][Nn][Dd][Rr][Oo][Bb][Ii][Nn])|[Pp][Aa][Rr][Tt][Ii][Tt][Ii][Oo][Nn][Ss]|[Ff][Uu][Zz][Zz][Yy]\\s+[Ss][Ee][Aa][Rr][Cc][Hh]\\s+[Ii][Nn][Dd][Ee][Xx]|[Ff][Uu][Ll][Ll][Tt][Ee][Xx][Tt]\\s+[Ii][Nn][Dd][Ee][Xx]|[Ll][Aa][Nn][Gg][Uu][Aa][Gg][Ee]\\s+[Cc][Oo][Ll][Uu][Mm][Nn]|[Ll][Aa][Nn][Gg][Uu][Aa][Gg][Ee]\\s+[Dd][Ee][Tt][Ee][Cc][Tt][Ii][Oo][Nn]|[Mm][Ii][Mm][Ee]\\s+[Tt][Yy][Pp][Ee](?:\\s+[Cc][Oo][Ll][Uu][Mm][Nn])?|[Pp][Hh][Rr][Aa][Ss][Ee]\\s+[Ii][Nn][Dd][Ee][Xx]\\s+[Rr][Aa][Tt][Ii][Oo]|[Ss][Ee][Aa][Rr][Cc][Hh]\\s+[Oo][Nn][Ll][Yy]|[Ff][Aa][Ss][Tt]\\s+[Pp][Rr][Ee][Pp][Rr][Oo][Cc][Ee][Ss][Ss]|[Tt][Ee][Xx][Tt]\\s+[Mm][Ii][Nn][Ii][Nn][Gg](?:\\s+[Cc][Oo][Nn][Ff][Ii][Gg][Uu][Rr][Aa][Tt][Ii][Oo][Nn](?:\\s+[Oo][Vv][Ee][Rr][Ll][Aa][Yy])?)?|[Tt][Ee][Xx][Tt]\\s+[Aa][Nn][Aa][Ll][Yy][Ss][Ii][Ss]|[Tt][Oo][Kk][Ee][Nn]\\s+[Ss][Ee][Pp][Aa][Rr][Aa][Tt][Oo][Rr][Ss]|[Aa][Ss][Yy][Nn][Cc]|[Ff][Ll][Uu][Ss][Hh](?:\\s+[Qq][Uu][Ee][Uu][Ee])?|[Ss][Yy][Nn][Cc]|[Gg][Rr][Oo][Uu][Pp]\\s+[Tt][Yy][Pp][Ee]|[Gg][Rr][Oo][Uu][Pp]\\s+[Ss][Uu][Bb][Tt][Yy][Pp][Ee]|[Gg][Rr][Oo][Uu][Pp]\\s+[Nn][Aa][Mm][Ee]|[Gg][Rr][Oo][Uu][Pp]\\s+[Ss][Ee][Tt]|[Nn][Oo]\\s+[Gg][Rr][Oo][Uu][Pp]|[Uu][Nn][Ll][Oo][Aa][Dd]\\s+[Pp][Rr][Ii][Oo][Rr][Ii][Tt][Yy]|(?:[Nn][Oo]\\s+)?[Aa][Uu][Tt][Oo]\\s+[Mm][Ee][Rr][Gg][Ee]|[Ii][Nn][Vv][Ee][Rr][Tt][Ee][Dd]\\s+(?:[Hh][Aa][Ss][Hh]|[Vv][Aa][Ll][Uu][Ee])\\s+[Ii][Nn][Dd][Ee][Xx]|[Uu][Nn][Ii][Qq][Uu][Ee]\\s+[Ii][Nn][Dd][Ee][Xx]|[Ii][Nn][Dd][Ee][Xx]|[Uu][Nn][Ii][Qq][Uu][Ee]|[Gg][Ee][Tt]_[Nn][Uu][Mm]_[Ss][Ee][Rr][Vv][Ee][Rr][Ss])\\b"
     },
     "generated": {
       "name": "keyword.other.generated.hdbdd",
-      "match": "(?i)\\bgenerated\\s+(?:always|by\\s+default)\\s+as(?:\\s+identity)?\\b|\\bwith\\s+structured\\s+privilege\\s+check\\b|\\btype\\s+of\\b|\\bseries\\s+key\\b|\\bperiod\\s+for\\s+series\\b|\\b(?:not\\s+)?equidistant(?:\\s+piecewise)?\\b|\\bmissing\\s+elements\\s+(?:not\\s+)?allowed\\b|\\bincrement\\s+by\\b|\\bstart\\s+with\\b|\\b(?:no\\s+)?(?:cycle|maxvalue|minvalue)\\b|\\breset\\s+by\\b|\\bseries\\b|\\binterval\\b"
+      "match": "\\b[Gg][Ee][Nn][Ee][Rr][Aa][Tt][Ee][Dd]\\s+(?:[Aa][Ll][Ww][Aa][Yy][Ss]|[Bb][Yy]\\s+[Dd][Ee][Ff][Aa][Uu][Ll][Tt])\\s+[Aa][Ss](?:\\s+[Ii][Dd][Ee][Nn][Tt][Ii][Tt][Yy])?\\b|\\b[Ww][Ii][Tt][Hh]\\s+[Ss][Tt][Rr][Uu][Cc][Tt][Uu][Rr][Ee][Dd]\\s+[Pp][Rr][Ii][Vv][Ii][Ll][Ee][Gg][Ee]\\s+[Cc][Hh][Ee][Cc][Kk]\\b|\\b[Tt][Yy][Pp][Ee]\\s+[Oo][Ff]\\b|\\b[Ss][Ee][Rr][Ii][Ee][Ss]\\s+[Kk][Ee][Yy]\\b|\\b[Pp][Ee][Rr][Ii][Oo][Dd]\\s+[Ff][Oo][Rr]\\s+[Ss][Ee][Rr][Ii][Ee][Ss]\\b|\\b(?:[Nn][Oo][Tt]\\s+)?[Ee][Qq][Uu][Ii][Dd][Ii][Ss][Tt][Aa][Nn][Tt](?:\\s+[Pp][Ii][Ee][Cc][Ee][Ww][Ii][Ss][Ee])?\\b|\\b[Mm][Ii][Ss][Ss][Ii][Nn][Gg]\\s+[Ee][Ll][Ee][Mm][Ee][Nn][Tt][Ss]\\s+(?:[Nn][Oo][Tt]\\s+)?[Aa][Ll][Ll][Oo][Ww][Ee][Dd]\\b|\\b[Ii][Nn][Cc][Rr][Ee][Mm][Ee][Nn][Tt]\\s+[Bb][Yy]\\b|\\b[Ss][Tt][Aa][Rr][Tt]\\s+[Ww][Ii][Tt][Hh]\\b|\\b(?:[Nn][Oo]\\s+)?(?:[Cc][Yy][Cc][Ll][Ee]|[Mm][Aa][Xx][Vv][Aa][Ll][Uu][Ee]|[Mm][Ii][Nn][Vv][Aa][Ll][Uu][Ee])\\b|\\b[Rr][Ee][Ss][Ee][Tt]\\s+[Bb][Yy]\\b|\\b[Ss][Ee][Rr][Ii][Ee][Ss]\\b|\\b[Ii][Nn][Tt][Ee][Rr][Vv][Aa][Ll]\\b"
     },
     "association": {
-      "match": "(?i)\\b(association|composition)\\b(\\s*\\[[^\\]]*\\])?(?:\\s+(to)\\s+([\\w.:]+))?",
+      "match": "\\b([Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ii][Oo][Nn]|[Cc][Oo][Mm][Pp][Oo][Ss][Ii][Tt][Ii][Oo][Nn])\\b(\\s*\\[[^\\]]*\\])?(?:\\s+([Tt][Oo])\\s+([\\w.:]+))?",
       "captures": {
         "1": {
           "name": "keyword.other.association.hdbdd"
@@ -190,17 +190,17 @@
     },
     "constants": {
       "name": "constant.language.hdbdd",
-      "match": "(?i)\\b(?:true|false|null)\\b"
+      "match": "\\b(?:[Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]|[Nn][Uu][Ll][Ll])\\b"
     },
     "keywords": {
       "patterns": [
         {
           "name": "keyword.control.hdbdd",
-          "match": "(?i)\\b(?:select|from|where|group\\s+by|having|order\\s+by|union(?:\\s+all)?|distinct|top|as|on|via\\s+entity|mixin|into|limit|offset|with\\s+parameters|excluding|extend|projection|cast|case|when|then|else|end|and|or|not|like|escape|in|is|between|exists|any|some|asc|desc|nulls|first|last|inner|left|right|full|outer|cross|join|many|one|of|to|using|new)\\b"
+          "match": "\\b(?:[Ss][Ee][Ll][Ee][Cc][Tt]|[Ff][Rr][Oo][Mm]|[Ww][Hh][Ee][Rr][Ee]|[Gg][Rr][Oo][Uu][Pp]\\s+[Bb][Yy]|[Hh][Aa][Vv][Ii][Nn][Gg]|[Oo][Rr][Dd][Ee][Rr]\\s+[Bb][Yy]|[Uu][Nn][Ii][Oo][Nn](?:\\s+[Aa][Ll][Ll])?|[Dd][Ii][Ss][Tt][Ii][Nn][Cc][Tt]|[Tt][Oo][Pp]|[Aa][Ss]|[Oo][Nn]|[Vv][Ii][Aa]\\s+[Ee][Nn][Tt][Ii][Tt][Yy]|[Mm][Ii][Xx][Ii][Nn]|[Ii][Nn][Tt][Oo]|[Ll][Ii][Mm][Ii][Tt]|[Oo][Ff][Ff][Ss][Ee][Tt]|[Ww][Ii][Tt][Hh]\\s+[Pp][Aa][Rr][Aa][Mm][Ee][Tt][Ee][Rr][Ss]|[Ee][Xx][Cc][Ll][Uu][Dd][Ii][Nn][Gg]|[Ee][Xx][Tt][Ee][Nn][Dd]|[Pp][Rr][Oo][Jj][Ee][Cc][Tt][Ii][Oo][Nn]|[Cc][Aa][Ss][Tt]|[Cc][Aa][Ss][Ee]|[Ww][Hh][Ee][Nn]|[Tt][Hh][Ee][Nn]|[Ee][Ll][Ss][Ee]|[Ee][Nn][Dd]|[Aa][Nn][Dd]|[Oo][Rr]|[Nn][Oo][Tt]|[Ll][Ii][Kk][Ee]|[Ee][Ss][Cc][Aa][Pp][Ee]|[Ii][Nn]|[Ii][Ss]|[Bb][Ee][Tt][Ww][Ee][Ee][Nn]|[Ee][Xx][Ii][Ss][Tt][Ss]|[Aa][Nn][Yy]|[Ss][Oo][Mm][Ee]|[Aa][Ss][Cc]|[Dd][Ee][Ss][Cc]|[Nn][Uu][Ll][Ll][Ss]|[Ff][Ii][Rr][Ss][Tt]|[Ll][Aa][Ss][Tt]|[Ii][Nn][Nn][Ee][Rr]|[Ll][Ee][Ff][Tt]|[Rr][Ii][Gg][Hh][Tt]|[Ff][Uu][Ll][Ll]|[Oo][Uu][Tt][Ee][Rr]|[Cc][Rr][Oo][Ss][Ss]|[Jj][Oo][Ii][Nn]|[Mm][Aa][Nn][Yy]|[Oo][Nn][Ee]|[Oo][Ff]|[Tt][Oo]|[Uu][Ss][Ii][Nn][Gg]|[Nn][Ee][Ww])\\b"
         },
         {
           "name": "storage.modifier.hdbdd",
-          "match": "(?i)\\b(?:key|virtual|const|element|default|not\\s+null|null)\\b"
+          "match": "\\b(?:[Kk][Ee][Yy]|[Vv][Ii][Rr][Tt][Uu][Aa][Ll]|[Cc][Oo][Nn][Ss][Tt]|[Ee][Ll][Ee][Mm][Ee][Nn][Tt]|[Dd][Ee][Ff][Aa][Uu][Ll][Tt]|[Nn][Oo][Tt]\\s+[Nn][Uu][Ll][Ll]|[Nn][Uu][Ll][Ll])\\b"
         }
       ]
     },
