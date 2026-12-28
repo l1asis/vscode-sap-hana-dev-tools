@@ -84,6 +84,14 @@ regular_tok    ::= identifier | keyword | any other numeric_literal
 
 A quoted identifier is accepted right after each of these numbers except `1.` (`1"A"`, `1.5"A"`, `1e2"A"`). A string literal is not (`1.5'a'`, error 257). After `1.5`, a word that starts with `#`, `$` or a letter outside ASCII is error 257, with and without a space. `.5e2` is no number there (error 257, also alone), while `.5e+2` and `0.5e2` are; the extension accepts all three.
 
+### 2.1 Letter Case in the Generated Patterns
+
+VS Code compiles the regular expressions of a grammar when a line first needs them, and it stops coloring a line after 500 ms: the rest of the line keeps the last scope until the line is colored again. On a busy machine the first line of the first SQL file can reach that limit, so the patterns have to compile fast.
+
+- **Letters are classes.** The generator writes its rules with `(?i)`, and `scripts/build-grammars.js` rewrites every generated grammar without it: `(?i)\bSET\b` becomes `\b[Ss][Ee][Tt]\b` (`scripts/lib/letter-case.js`). The engine folds the case of every string under `(?i)` when it compiles, which took over 90 % of the compile time. The length of a keyword list matters little: lists with shared prefixes (`AL(?:L|TER)`) compile no faster under `(?i)`.
+- **Same matches.** Both forms match the same text in ASCII. Only `(?i)` also takes `ſ` for `S`, the Kelvin sign for `K` and `ß` for `SS`, which no keyword contains. The build fails on a construct that the rewrite does not know, such as a back reference.
+- **Check:** `test/grammar-compile.test.ts` fails when a grammar contains `(?i)`, or when a short procedure compiles many more or much longer patterns than today. VS Code compiles a pattern again for each region that includes it, so a new `begin` / `end` rule with `$self` counts more than a new word. `npm run perf -- colors` measures the time.
+
 ---
 
 ## 3. Keywords & Built-ins
