@@ -53,6 +53,7 @@ All rows of a table go to the server in one request. One request per row takes m
 | `recursive` | `LIST_DEPLOYED`, `DELETE` | `true` |
 | `ignore_folders` | `LIST_DEPLOYED` | `true` |
 | `ignore_non_existing_paths` | `DELETE` | `true` |
+| `simulate_make` | `MAKE_ASYNC` | `true` for a check of changed files (`git-changes.md` §5.1), else not set |
 | `variant` | `GET_DEPENDENCIES` | `impacted`: the files that directly depend on the given ones |
 
 | View | Columns read |
@@ -97,6 +98,7 @@ SAP HANA 2.0 SPS 08 (2.00.089.06) answers:
 | Deploy | `WRITE`, `STATUS`, `MAKE_ASYNC`, `CANCEL` | `M_JOBS`, `M_MESSAGES` |
 | Undeploy | `LIST_DEPLOYED`, `GET_DEPENDENCIES`, `MAKE_ASYNC`, `DELETE`, `CANCEL` | `M_JOBS`, `M_MESSAGES`, `M_OBJECTS` |
 | Compare | `READ_DEPLOYED` | |
+| Changed files of a Git repository (`git-changes.md`) | All of the above, except for `GET_DEPENDENCIES` | `M_JOBS`, `M_MESSAGES` |
 
 Every command also needs `CREATE TEMPORARY TABLE` on the schema `"<container>#DI"` or another way to create local temporary tables, and `SELECT` on `_SYS_DI`.
 
@@ -154,7 +156,7 @@ A failed make changes no object: it is one transaction. The written files stay i
 5. `MAKE_ASYNC` with the files and their dependents in the undeploy list. `undeploy_dependent_recursively` is not set, so that a file that came in the meantime makes the request fail.
 6. `DELETE` of the same files from the work file system.
 
-Nothing is undeployed by a deployment, also not when a file is missing in the workspace.
+Nothing is undeployed by `hanasql.deployToHdi`, also not when a file is missing in the workspace. `hanasql.deployChangedFiles` undeploys the deleted files that the user chooses (`git-changes.md` §4.2).
 
 ### 4.3 Following a make
 
