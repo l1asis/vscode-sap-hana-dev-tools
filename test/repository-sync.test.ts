@@ -460,3 +460,36 @@ test('positions: without one, a name that stands once in the file is marked', ()
   assert.equal(at('made up "unit::T"', `${view}unit::T`), 1);
   assert.equal(at('made up "unit::T"', 'x\nunit::T2'), 1);
 });
+
+test('positions: an object that does not exist is marked at its name', () => {
+  const at = (object: string, body: string, message = `made up: SqlScript; ${object}: symbol not found`): string => {
+    const text = `PROCEDURE "SHOP"."unit::p" (IN id INTEGER) AS\nBEGIN\n${body}\nEND`;
+    const { line, start, end } = rangeOfFinding({ message, location: '' }, 'p.hdbprocedure', text);
+    return `${line - 1}:${text.split(/\r?\n/)[line].slice(start, end)}`;
+  };
+  const none = '-1:PROCEDURE "SHOP"."unit::p" (IN id INTEGER) AS';
+  // with and without quotes and schema
+  assert.equal(at('SHOP.ORDER', 'UPDATE "SHOP"."ORDER"\n SET A = 1;'), '1:"SHOP"."ORDER"');
+  assert.equal(at('SHOP.ORDERS', '\nUPDATE shop.Orders SET A = 1;'), '2:shop.Orders');
+  assert.equal(at('SHOP.ORDER', 'UPDATE "ORDER" SET A = 1;'), '1:"ORDER"');
+  assert.equal(at('SHOP.ORDERS', 'UPDATE orders SET A = 1;'), '1:orders');
+  assert.equal(at('SHOP.TT', 'DECLARE lt "TT";'), '1:"TT"');
+  // names with other characters
+  for (const name of ['unit.db::ORDER', 'unit::Data.Order', 'My Order', 'my.Order', 'Größe', '/BIC/ORDER', 'T', 'line 1']) {
+    assert.equal(at(`SHOP.${name}`, `\r\nUPDATE "SHOP"."${name}" SET A = 1;`), `2:"SHOP"."${name}"`);
+  }
+  assert.equal(at('SHOP.A"B', 'UPDATE "SHOP"."A""B" SET A = 1;'), '1:"SHOP"."A""B"');
+  // the first of several places, and not in a comment, a string, a column, an alias or a variable
+  assert.equal(at('SHOP.ORDER', '-- "SHOP"."ORDER"\na = \'SHOP.ORDER\';\nb = SELECT * FROM "SHOP"."ORDER";\nDELETE FROM "SHOP"."ORDER";'), '3:"SHOP"."ORDER"');
+  assert.equal(at('SHOP.ORDERS', 'a = SELECT orders, x.orders FROM x AS orders;\nb = SELECT :orders FROM orders;'), '2:orders');
+  assert.equal(at('SHOP.ORDERS', 'a = SELECT orders FROM orders;\nb = SELECT * FROM shop.orders;'), '2:shop.orders');
+  assert.equal(at('SHOP.ORDER', 'a = SELECT * FROM "SHOP"\n  ."ORDER";'), '2:"ORDER"');
+  // another object, another case, several places that are no table, and none
+  assert.equal(at('SHOP.ORDER', 'UPDATE "OTHER"."ORDER" SET A = 1;'), none);
+  assert.equal(at('SHOP_1.ORDER_1', 'UPDATE "OTHER"."ORDER_1" SET A = 1;'), none);
+  assert.equal(at('SHOP.ORDER', 'UPDATE "SHOP"."Order" SET A = 1;'), none);
+  assert.equal(at('SHOP.ORDERS', 'a = SELECT orders AS orders FROM x;'), none);
+  assert.equal(at('SHOP.ORDER', ''), none);
+  // a name with a dot in another message
+  assert.equal(at('', 'UPDATE "SHOP"."ORDER" SET A = 1;', 'made up in SHOP.ORDER'), none);
+});

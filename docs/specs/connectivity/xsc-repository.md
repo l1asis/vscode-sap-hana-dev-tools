@@ -347,6 +347,16 @@ The message of a finding, or its `location`, has the position in one of these fo
 
 The word at the position is marked. A message without a position marks the first name of it that stands exactly once in the file: a quoted name, then one with `::` or `_`. Otherwise the first line is marked.
 
+A table, view, table function or table type that a routine uses and that does not exist has no position. The `location` is empty, and the message ends with `SqlScript; <schema>.<object>: symbol not found`. The code is 40300 for `.hdbprocedure`, 40700 for `.hdbscalarfunction` and 40800 for `.hdbtablefunction`. The name has no quotes, also when the object has a dot, a space or a quote in it. A name without quotes in the file is in upper case, and one without a schema has the default schema. Only the first missing object is reported.
+
+The name is looked up in the SQL of the file, without comments and strings. Quotes, upper case and the schema are compared as SAP HANA does. All of its places are wrong in the same way, so the first one that fits is marked:
+
+1. The name with its schema. When the two parts stand in different lines, the object is marked.
+2. The name without a schema where a table stands: after `FROM`, `JOIN`, `INTO`, `TABLE`, `UPDATE`, `UPSERT` or `USING`. A column or an alias can have the same name.
+3. The name without a schema, when it stands once.
+
+Otherwise the first line is marked: a part of the name can belong to another object. For a name without a schema in the file, the schema in the message ends at the first dot.
+
 ### 8.5 Diagnostics
 
 - Their source is `SAP HANA repository`, and their collection is another one than that of the offline checks. The code is the `error_code`.
