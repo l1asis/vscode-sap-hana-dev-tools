@@ -2,8 +2,8 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form), `src/connectivity/connection-node.ts` and `src/connectivity/vscode-connection-view.ts` (view)
-**Tests:** `test/connections.test.ts`, `test/hdb-driver.test.ts`, `test/host/connections.test.ts`, `test/host/connections-view.test.ts`. The live tests of `live-access.md` §6 open their sessions with the same driver file.
+**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form), `src/connectivity/connection-node.ts` and `src/connectivity/vscode-connection-view.ts` (view), `src/connectivity/studio-landscape.ts` and `src/connectivity/vscode-connection-import.ts` (import)
+**Tests:** `test/connections.test.ts`, `test/hdb-driver.test.ts`, `test/studio-landscape.test.ts`, `test/host/connections.test.ts`, `test/host/connections-view.test.ts`, `test/host/connections-import.test.ts`. The live tests of `live-access.md` §6 open their sessions with the same driver file.
 
 The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-access.md` §1.
 
@@ -207,6 +207,7 @@ The commands of the repository (`xsc-repository.md` §8, §9) and the nodes with
 | Command | Title | Does |
 | :--- | :--- | :--- |
 | `hanasql.addConnection` | SAP HANA: Add Connection… | Asks for host, port or instance number, user, password, role and name, then shows the form |
+| `hanasql.importConnections` | SAP HANA: Import Connections… | Adds the systems of an export of SAP HANA studio (§7) |
 | `hanasql.editConnection` | SAP HANA: Edit Connection… | Shows the form |
 | `hanasql.removeConnection` | SAP HANA: Remove Connection… | Asks, then removes the entry and its password |
 | `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it. With `xsClassic`, it then opens the repository (§3.5). This shows that the login works, and nothing about privileges |
@@ -268,13 +269,14 @@ The order is the one of the settings, with the workspace first. The list follows
 - No state is told by the color alone.
 - The tooltip has the lines of the status bar (§5) without the last one.
 - The label for screen readers has the name, the role, the warning, the user and the address.
-- Without an entry, the view says what a connection is for, with a button for `hanasql.addConnection`. The text depends on the setting too, so it does not appear for a moment while the extension starts.
+- Without an entry, the view says what a connection is for, with buttons for `hanasql.addConnection` and `hanasql.importConnections`. The text depends on the setting too, so it does not appear for a moment while the extension starts.
 
 ### 6.2 Actions
 
 | Action | Command | Where |
 | :--- | :--- | :--- |
 | Add | `hanasql.addConnection` | Title of the view |
+| Import | `hanasql.importConnections` | Title of the view |
 | Test | `hanasql.testConnection` | Row and context menu |
 | Edit | `hanasql.editConnection` | Row and context menu. For an entry that breaks a rule, also a click or `Enter`: it opens the settings |
 | Use for the active file | `hanasql.useConnection` | Context menu |
@@ -305,3 +307,83 @@ A node (`ViewNode`) is a `TreeItem` with an optional `children()`. The nodes of 
 - **Showing the view opens no session.** Connections are always collapsed at first, so `nodes` runs only after the user has expanded one.
 - The `id` of a connection holds its place, its name and the key of §2. After a change of the address or the login, the connection is collapsed again, and nothing logs in without the user.
 - VS Code asks for the nodes of an expanded connection again after every change of the list. A source keeps what it has read. **After a failed or cancelled login it does not log in again by itself**: it shows a node with the reason and a command to try again.
+
+---
+
+## 7. Import from SAP HANA studio
+
+> Source: SAP HANA Administration with SAP HANA Studio, "Export a List of SAP HANA Systems", "Import a List of SAP HANA Systems", "System Connection Properties", "Add an SAP HANA System"
+> Source: SAP HANA Tools 2.3.90 for Eclipse: the file of **File > Export > SAP HANA > Landscape**
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]`
+
+The guides name the content of the file (name, description, host and instance of each system, no passwords), not its format. The format below is the one that SAP HANA Tools 2.3.90 writes.
+
+### 7.1 Format
+
+```ebnf
+document   = "<navigator version='1.2'>" tree sapsystems "</navigator>" ;
+tree       = "<tree>" { folder | reference } "</tree>" ;
+folder     = "<folder name='…'>" { folder | reference } "</folder>" ;
+reference  = "<sapsystem name='<SID>:<HOST>:<nn>:<database>:<USER>'/>" ;
+sapsystems = "<sapsystems>" { system } "</sapsystems>" ;
+system     = "<sapsystem …>" "<jdbc …/>" [ "<sapcontrol state='OFF'/>" ] "</sapsystem>" ;
+```
+
+- The file is UTF-8. The list that studio keeps in its workspace (`hdbstudio_1.2.xml`) has the same content below the root `hdbstudio`.
+- In a `reference`, the host is in capitals, `<nn>` has two digits, and `<database>` is `SINGLEDB`, `SYSTEMDB` or the name of the tenant database. Version 1.0 of the format has no `<database>` there, and neither `databasetype` nor `jdbc`.
+
+| Attribute | Of | Value | Becomes |
+| :--- | :--- | :--- | :--- |
+| `hostname` | `sapsystem` | Host name or IP address | `host` |
+| `instancenumber` | `sapsystem` | Number without a leading zero | `instanceNumber` with two digits |
+| `databasetype` | `sapsystem` | `SINGLEDB` (also when missing) | `instanceNumber` alone |
+| | | `SYSTEMDB` | `port` `3<nn>13` instead of `instanceNumber` |
+| | | `USERDB` | `instanceNumber` with `database` |
+| `databasename` | `sapsystem` | Name of the tenant database, with `USERDB` | `database` |
+| `username` | `sapsystem` | Database user. Empty for a login with the user of the operating system | `user` |
+| `systemname` | `sapsystem` | System ID | `name` (§7.2) |
+| `description` | `sapsystem` | Text, missing without one | Shown in the list only |
+| `ssl` | `sapsystem` | `true`: the SQL connection is encrypted | `tls.enabled` (§7.3) |
+| `validate_crtf` | `jdbc` | `true`, or missing when the certificate is not checked | `tls.validateCertificate` (§7.3) |
+| `hostname_crtf` | `jdbc` | Host name that the certificate has to hold | `tls.certificateHost`, for an encrypted connection |
+| `custom_args` | `jdbc` | Further JDBC options as they were typed | `schema`, for `currentSchema=<schema>` as the only option. Others are reported by their presence, without the text |
+| `externally` | `jdbc` | `true`: login with the user of the operating system | Not imported (§7.4) |
+| `secure` | `sapsystem` | HTTPS for the SAP start service | Not used |
+| `state` | `sapcontrol` | `OFF`: no connection to the SAP start service | Not used |
+| `encrypt` | `jdbc` | The same as `ssl` | Not used |
+| `open`, `locale` | `sapsystem`, `jdbc` | State and language of studio | Not used |
+
+Other elements and attributes are ignored. The file has no role, no path of a certificate authority and no address of XS Classic.
+
+### 7.2 Names
+
+The name is `<SID>`, `<database>@<SID>` for a tenant database and `SYSTEMDB@<SID>` for a system database, as studio shows them. When it is taken in the user settings, in those of the workspace or by a system before it, the user follows in parentheses, and then a number: `DEV`, `DEV (TESTER)`, `DEV (TESTER) 2`.
+
+### 7.3 Encryption
+
+| File | Import |
+| :--- | :--- |
+| `ssl="true"`, `validate_crtf="true"` | The defaults of §3.1 |
+| `ssl="true"`, `jdbc` without `validate_crtf="true"` | Asks: check the certificates, or accept any |
+| `ssl="false"` | Asks: turn encryption on with the check of the certificate, or import without encryption |
+
+One question covers all chosen systems with the same case. Leaving it ends the import. A missing `ssl` or `jdbc` gives the defaults.
+
+### 7.4 Steps
+
+1. The user chooses the file. It is refused, with the reason, when it has more than 10 MB, is no well-formed XML, has another root element, or lists no system.
+2. The user chooses the systems. All are chosen at first, in the order of the tree, with their folder and description.
+3. The user chooses a role for all of them. There is no default.
+4. The questions of §7.3.
+5. A list shows every connection with its role, which a click changes, and the settings that get them: those of the user, or of the workspace. **Import** saves them.
+
+- All connections are saved in one change of the settings. No connection is opened and no password is asked for.
+- These systems are left out, and a message lists them with the reason at the end:
+
+| Reason | Recognized by |
+| :--- | :--- |
+| It is saved already | A connection, or a system before it in the file, with the same host, port, database and user. Letter case does not count |
+| Login with the user of the operating system | `externally="true"`, or no `username` |
+| Incomplete or not valid | `hostname`, `instancenumber`, or `databasename` for `USERDB` |
+| Unknown type of database | Another `databasetype` |
