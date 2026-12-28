@@ -313,6 +313,53 @@ test('xsodata: a `;` after a block inside of the service stays as it is written,
   }
 });
 
+test('xsodata: the clauses that the guides do not describe', () => {
+  const input = [
+    'service{scopes(create("a.C"),read("a.R"),update("a.U"),delete("a.D"));metadata   using "a::exit";',
+    '"a::T" as "T" key("ID") concurrencytoken retain  order navigates("N" as "M") expand via global temporary table create forbidden scopes(read("a.S"));',
+    '"a::U" as "U" key generate local "G" aggregates always(COUNT of "ID") admindata add created by,skip modified at;}',
+    'settings{admindata add created by,add created at,add modified by,add modified at;limits max_records=5,max_body_size=5mb;noDimensionAnnoOnTextProperty true;}',
+  ].join('\n');
+  const expected = [
+    'service {',
+    '    scopes (',
+    '        create ("a.C"),',
+    '        read ("a.R"),',
+    '        update ("a.U"),',
+    '        delete ("a.D")',
+    '    );',
+    '    metadata using "a::exit";',
+    '    "a::T" as "T"',
+    '        key ("ID")',
+    '        concurrencytoken',
+    '        retain order',
+    '        navigates ("N" as "M")',
+    '        expand via global temporary table',
+    '        create forbidden',
+    '        scopes (read ("a.S"));',
+    '    "a::U" as "U"',
+    '        key generate local "G"',
+    '        aggregates always (COUNT of "ID")',
+    '        admindata add created by, skip modified at;',
+    '}',
+    '',
+    'settings {',
+    '    admindata add created by,',
+    '        add created at,',
+    '        add modified by,',
+    '        add modified at;',
+    '    limits max_records = 5, max_body_size = 5mb;',
+    '    noDimensionAnnoOnTextProperty true;',
+    '}',
+    '',
+  ].join('\n');
+  assert.equal(odata(input, { maxLineLength: 60 }), expected);
+  assert.equal(odata(expected, { maxLineLength: 60 }), expected, 'idempotent');
+  // a blank in a size would break it, and one that is there is not removed
+  assert.ok(odata('service { } settings { limits max_body_size = 1.5MB; }').includes('max_body_size = 1.5MB;'));
+  assert.ok(odata('service { } settings { limits max_body_size = 5 mb; }').includes('max_body_size = 5 mb;'));
+});
+
 test('xsodata: long navigates & events wrapping, empty service, comments, pragmas, malformed recovery', () => {
   const input = [
     'service {}',

@@ -1018,6 +1018,27 @@ test('XSJS: the entity names of $getEntity, $entity and $viaEntity, and $viaTabl
 // OData services, table data, table imports, analytic privileges
 // ---------------------------------------------------------------------------
 
+test('OData: names before, in and after the clauses that the guides do not describe', () => {
+  const service = (orders: string, check: string, column: string): string =>
+    [
+      'service {',
+      '  scopes (create ("a.C"), read ("a.R"), update ("a.U"), delete ("a.D"));',
+      `  metadata using "shop::${check}";`,
+      `  "shop::${orders}" as "Orders" concurrencytoken ("${column}") retain order expand via global temporary table create using "shop::${check}" scopes (read ("ORDERS"));`,
+      `  "shop::${orders}" as "Sums" key generate local "G" aggregates always (COUNT of "${column}") admindata add created by;`,
+      '}',
+      'settings { admindata skip modified at; limits max_body_size = 5mb; }',
+    ].join('\n');
+  const ws = new Workspace({
+    'src/t.hdbtable': 'COLUMN TABLE "shop::ORDERS" ("STATUS" INTEGER)',
+    'src/p.hdbprocedure': 'PROCEDURE "shop::P_CHECK" () AS BEGIN END',
+    'src/shop.xsodata': service('ORDERS', 'P_CHECK', 'STATUS'),
+  });
+  assert.equal(ws.rename('src/t.hdbtable: "shop::OR|DERS"', 'SALES').files['src/shop.xsodata'], service('SALES', 'P_CHECK', 'STATUS'));
+  assert.equal(ws.rename('src/p.hdbprocedure: "shop::P_CH|ECK"', 'P_OK').files['src/shop.xsodata'], service('ORDERS', 'P_OK', 'STATUS'));
+  assert.equal(ws.rename('src/t.hdbtable: "STA|TUS"', 'STATE').files['src/shop.xsodata'], service('ORDERS', 'P_CHECK', 'STATE'));
+});
+
 test('OData: entity sets, link tables and procedures; an entity set without `as` keeps its name', () => {
   const service = (orders: string, check: string, links: string): string =>
     [

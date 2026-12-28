@@ -150,6 +150,30 @@ test('OData: the cards tell what only XS Advanced has, and do not name `etag`', 
   // the mistake shows the card of the right keyword
   assert.equal(hover('xsodata', 'service { "S"."T" ^etag; }'), token);
   assert.doesNotMatch(hover('xsodata', 'service { } ^settings { }')!, /limits|hints/);
+  // with a generated key, only XS Advanced takes the ETag
+  const generated = hover('xsodata', 'service { "S"."T" key generate local "G" ^concurrencytoken; }')!;
+  assert.ok(generated.endsWith(only) && generated !== token);
+  assert.equal(hover('xsodata', 'service { "S"."V" key ("ID") ^concurrencytoken; }'), token);
+  assert.match(token, /XS Classic rejects it with a generated key/);
+});
+
+test('OData: the clauses that the guides do not describe', () => {
+  const only = 'Only in XS Advanced. XS Classic rejects a service with it.';
+  for (const code of ['^scopes (read ("a.R"))', 'scopes (^read ("a.R"))', 'scopes (read ("a.R"), ^delete ("a.D"))', '^admindata add created by', 'admindata add created by, ^skip modified at', 'aggregates always (^COUNT of "A")']) {
+    assert.ok(hover('xsodata', `service { "S"."T" ${code}; }`)?.endsWith(only), code);
+  }
+  for (const code of ['^admindata add created by', 'limits ^max_body_size = 5mb', 'limits max_body_size = 5mb, ^max_records = 5', '^noDimensionAnnoOnTextProperty true']) {
+    assert.ok(hover('xsodata', `service { } settings { ${code}; }`)?.endsWith(only), code);
+  }
+  assert.match(hover('xsodata', 'service { scopes (^debug ("a.X")); }')!, /sap-ds-debug/);
+  // the operation of a scope is not the clause of an entity set
+  assert.notEqual(hover('xsodata', 'service { scopes (^create ("a.C")); }'), hover('xsodata', 'service { "S"."T" ^create forbidden; }'));
+  // nothing is known about what these do
+  for (const code of ['^retain order', 'retain ^order', '^expand via global temporary table', 'expand ^via global temporary table', 'admindata ^add']) assert.equal(hover('xsodata', `service { "S"."T" ${code}; }`), null, code);
+  for (const code of ['^metadata using "a::p"', 'metadata ^using "a::p"']) assert.equal(hover('xsodata', `service { ${code}; }`), null, code);
+  // the clauses after them keep their cards, in the order of each platform
+  for (const code of ['retain order ^navigates ("N" as "M")', 'navigates ("N" as "M") retain order ^create forbidden', 'expand via global temporary table ^aggregates always']) assert.ok(hover('xsodata', `service { "S"."T" ${code}; }`), code);
+  assert.ok(hover('xsodata', 'service { metadata using "a::p"; "S"."T" ^as "T"; }'));
 });
 
 test('roles: the privileges have cards, and the package privileges only on packages', () => {

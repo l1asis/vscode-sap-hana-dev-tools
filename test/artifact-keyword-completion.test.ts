@@ -206,15 +206,16 @@ test('OData: the blocks of the file and their statements', () => {
     ['service | { }', ['namespace']],
     ['service { "a::b"; } |', ['annotations', 'settings']],
     ['service { "a::b"; } settings { } |', []],
-    ['service { | }', ['entity', 'association']],
+    ['service { | }', ['entity', 'association', 'scopes']],
     ['service { "a::b"; set| }', []],
     // one inside of the service is not offered, but read
-    ['service { settings { limits | } }', ['max_records', 'max_expanded_records']],
-    ['service { settings { support null; }; | }', ['entity', 'association']],
+    ['service { settings { limits | } }', ['max_records', 'max_expanded_records', 'max_body_size']],
+    ['service { settings { support null; }; | }', ['entity', 'association', 'scopes']],
     ['service { "a::b"; } annotations { } |', ['settings']],
     ['service { "a::b"; } annotations { | }', ['enable OData4SAP']],
-    ['service { "a::b"; } settings { limits | }', ['max_records', 'max_expanded_records']],
-    ['service { "a::b"; } settings { limits max_records = 5, | }', ['max_expanded_records']],
+    ['service { "a::b"; } settings { limits | }', ['max_records', 'max_expanded_records', 'max_body_size']],
+    ['service { "a::b"; } settings { limits max_records = 5, | }', ['max_expanded_records', 'max_body_size']],
+    ['service { "a::b"; } settings { limits max_body_size = 5mb, | }', ['max_records', 'max_expanded_records']],
     ['service { "a::b"; } settings { content cache-| }', ['cache-control']],
   ]);
 });
@@ -226,13 +227,21 @@ test('OData: the settings of XS Advanced are offered only when it can be a targe
   };
   const common = ['support null', 'content cache-control', 'metadata cache-control'];
   for (const platforms of [undefined, [], ['hdi'], ['xsc', 'hdi'], ['xsc', 'hdi', 'cloud']] as const) {
-    assert.deepEqual(labels('service { } settings { | }', platforms).sort(), [...common, 'hints', 'limits'].sort());
-    assert.deepEqual(labels('service { } settings { limits | }', platforms), ['max_records', 'max_expanded_records']);
+    assert.deepEqual(labels('service { } settings { | }', platforms).sort(), [...common, 'admindata', 'hints', 'limits', 'noDimensionAnnoOnTextProperty'].sort());
+    assert.deepEqual(labels('service { } settings { limits | }', platforms), ['max_records', 'max_expanded_records', 'max_body_size']);
+    assert.ok(labels('service { "a::b" key generate local "G" | }', platforms).includes('concurrencytoken'));
+    assert.ok(labels('service { "a::b" key generate local "G" aggregates always (| }', platforms).includes('COUNT of'));
+    assert.ok(['scopes', 'admindata'].every((word) => labels('service { "a::b" | }', platforms).includes(word)));
   }
   for (const platforms of [['xsc'], ['xsc', 'cloud']] as const) {
     assert.deepEqual(labels('service { } settings { | }', platforms).sort(), [...common].sort());
     assert.deepEqual(labels('service { } settings { limits | }', platforms), []);
-    assert.ok(labels('service { "a::b" | }', platforms).includes('concurrencytoken'));
+    for (const place of ['service { "a::b" | }', 'service { "a::b" key ("ID") | }']) assert.ok(labels(place, platforms).includes('concurrencytoken'), place);
+    // rejected with a generated key
+    for (const place of ['key generate local "G" |', 'keys generate local "G" conc|']) assert.ok(!labels(`service { "a::b" ${place} }`, platforms).includes('concurrencytoken'), place);
+    assert.ok(labels('service { "a::b" key generate local "G" | }', platforms).includes('aggregates always'));
+    assert.ok(!labels('service { "a::b" key generate local "G" aggregates always (| }', platforms).includes('COUNT of'));
+    assert.ok(!['scopes', 'admindata'].some((word) => labels('service { "a::b" | }', platforms).includes(word)));
   }
 });
 
@@ -241,7 +250,7 @@ test('OData: the clauses of an entity set in their order, each once', () => {
   assertHas('xsodata', 'service { "a::b" as "B" | }', ['with', 'key'], ['as']);
   assertHas('xsodata', 'service { "a::b" as "B" key ("ID") | }', ['navigates', 'aggregates always', 'update'], ['as', 'with', 'key', 'keys']);
   assertKeywords('xsodata', [
-    ['service { "a::b" as "B" create forbidden | }', ['update', 'delete']],
+    ['service { "a::b" as "B" create forbidden | }', ['update', 'delete', 'scopes', 'admindata']],
     ['service { "a::b" as "B" update | }', ['forbidden', 'using', 'events']],
     ['service { "a::b" as "B" update events (| }', ['before', 'after', 'precommit', 'postcommit']],
     ['service { "a::b" as "B" navigates ("X" as "Y" | }', ['from principal', 'from dependent']],
@@ -252,6 +261,26 @@ test('OData: the clauses of an entity set in their order, each once', () => {
   // `etag` is no keyword, but is read as the clause that it stands for
   for (const place of ['service { "a::b" | }', 'service { "a::b" et| }']) assert.ok(!namesAt('xsodata', place).includes('etag'), place);
   assertHas('xsodata', 'service { "a::b" etag ("X") | }', ['navigates'], ['key', 'concurrencytoken']);
+});
+
+test('OData: scopes and administrative data', () => {
+  const entries = ['add created by', 'skip created by', 'add created at', 'skip created at', 'add modified by', 'skip modified by', 'add modified at', 'skip modified at'];
+  assertKeywords('xsodata', [
+    ['service { scopes (| }', ['create', 'read', 'update', 'delete', 'debug']],
+    ['service { scopes (create ("a.C"), | }', ['read', 'update', 'delete', 'debug']],
+    // the debug view has a scope of the service only
+    ['service { "a::b" scopes (| }', ['create', 'read', 'update', 'delete']],
+    ['service { "a::b" admindata | }', entries],
+    ['service { } settings { admindata add created by, | }', entries.slice(2)],
+    // one of the two, as the last clause
+    ['service { "a::b" admindata add created by | }', []],
+    ['service { "a::b" scopes (read ("a.R")) | }', []],
+  ]);
+  assertHas('xsodata', 'service { "a::b" create forbidden | }', ['update', 'scopes', 'admindata'], ['create']);
+  // the clauses without a card are not offered
+  assertHas('xsodata', 'service { "a::b" concurrencytoken | }', ['navigates'], ['retain order', 'expand via global temporary table']);
+  assertHas('xsodata', 'service { "a::b" concurrencytoken retain order | }', ['navigates'], ['concurrencytoken', 'key']);
+  assertNothing('xsodata', ['service { scopes | }', 'service { scopes (read | }', 'service { metadata using | }', 'service { "a::b" retain | }', 'service { } settings { noDimensionAnnoOnTextProperty | }']);
 });
 
 test('OData: nothing where a name or a list has to come next, and in strings and comments', () => {

@@ -47,7 +47,8 @@ import { RestSession } from '../../src/connectivity/rest-session';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
 import {
-  DOUBLE_BLOCK_FORMS, ETAG_FORMS, KEYWORD_TEXTS, NO_KEYWORD_FORMS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS, XSA_SETTING_FORMS,
+  DOUBLE_BLOCK_FORMS, ETAG_FORMS, KEYWORD_TEXTS, NO_KEYWORD_FORMS, REJECTED_BLOCK_FORMS, RETAIN_ORDER_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS,
+  XSA_CLAUSE_FORMS, XSA_SETTING_FORMS,
 } from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 import { SQL_PROBES, type Answer } from './sql-probes';
@@ -731,6 +732,34 @@ test('live: XS Classic has no `etag`, `hints` and `limits` in an OData service',
       const { ok, findings } = await activate([local('a.xsodata', form)]);
       assert.deepEqual([ok, messageOf(findings[0])], [false, `Syntax error at line: 1, column: ${at + 1}.`], form);
     }
+  });
+});
+
+test('live: XS Classic takes `retain order` and `metadata using` in an OData service, and no other clause that the guides do not describe', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ local, activate }) => {
+    for (const form of [...RETAIN_ORDER_FORMS.xsc, 'service { metadata using "x::y"; }']) assert.deepEqual(await activate([local('a.xsodata', form)]), OK, form);
+    for (const { form, at } of [...XSA_CLAUSE_FORMS, ...RETAIN_ORDER_FORMS.rejected]) {
+      const { ok, findings } = await activate([local('a.xsodata', form)]);
+      assert.deepEqual([ok, messageOf(findings[0])], [false, `Syntax error at line: 1, column: ${at + 1}.`], form);
+    }
+  });
+});
+
+test('live: XS Classic rejects `concurrencytoken` with a generated key only', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ name, local, activate, remove }) => {
+    const schema = settings.xscUser!.user.toUpperCase();
+    const table = local('T.hdbtable', `table.schemaName = "${schema}";\ntable.tableType = COLUMNSTORE;\ntable.columns = [{name = "A"; sqlType = INTEGER; nullable = false;}, {name = "B"; sqlType = INTEGER;}];\ntable.primaryKey.pkcolumns = ["A"];\n`);
+    const view = local('V.hdbview', `schema="${schema}";\nquery="SELECT A, B FROM \\"${schema}\\".\\"${name}::T\\"";\n`);
+    assert.deepEqual(await activate([table, view]), OK);
+    const [T, V] = [`"${schema}"."${name}::T" as "T"`, `"${schema}"."${name}::V" as "V"`];
+    const service = (entity: string): LocalFile => local('a.xsodata', `service { ${entity}; }`);
+    for (const entity of [`${T} concurrencytoken ("A")`, `${V} key ("A") concurrencytoken ("A")`, `${V} key ("A") concurrencytoken aggregates always (SUM of "B")`]) assert.deepEqual(await activate([service(entity)]), OK, entity);
+    for (const entity of [`${T} key generate local "G" concurrencytoken`, `${V} key generate local "G" concurrencytoken ("B")`, `${V} key generate local "G" concurrencytoken ("G")`]) {
+      const { ok, findings } = await activate([service(entity)]);
+      assert.deepEqual([ok, messageOf(findings[0])], [false, 'Concurrency token cannot be used with generated key.'], entity);
+    }
+    // nothing depends on the service, then on the view, then on the table
+    for (const file of [service(''), view, table]) assert.deepEqual(await remove(file), OK, file.file.name);
   });
 });
 

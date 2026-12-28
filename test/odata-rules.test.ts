@@ -1,5 +1,5 @@
 /**
- * Checks of the columns that OData services name (`docs/specs/diagnostics/odata-rules.md`): `HANA-LINT-701` – `705`.
+ * Checks of the columns that OData services name (`docs/specs/diagnostics/odata-rules.md`): `HANA-LINT-701` – `706`.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
 import { applyTextEdits, DEFAULT_ANALYZER_OPTIONS, type AnalyzerDiagnostic, type AnalyzerOptions } from '../src/analyzer/types';
 import { analyzeWorkspaceFile, indexNames, readsAny } from '../src/analyzer/workspace-analysis';
-import { XSA_SETTING_FORMS } from './helpers/odata-block-forms';
+import { XSA_CLAUSE_FORMS, XSA_SETTING_FORMS } from './helpers/odata-block-forms';
 
 const ROOT = 'mem://ws';
 const OTHER = 'mem://other';
@@ -198,8 +198,8 @@ test('HANA-LINT-704: a second property list', () => {
 // ---------------------------------------------------------------------------
 // HANA-LINT-705 (§3.5)
 
-test('HANA-LINT-705: a setting of XS Advanced in a service for XS Classic', () => {
-  for (const { form, at } of XSA_SETTING_FORMS) {
+test('HANA-LINT-705: a clause or setting of XS Advanced in a service for XS Classic', () => {
+  for (const { form, at } of [...XSA_SETTING_FORMS, ...XSA_CLAUSE_FORMS]) {
     const word = /^\w+/.exec(form.slice(at))![0];
     for (const targetPlatforms of [['xsc'], ['xsc', 'cloud']] as const) {
       const all = analyze(form, { targetPlatforms });
@@ -217,7 +217,65 @@ test('HANA-LINT-705: a setting of XS Advanced in a service for XS Classic', () =
     'service { "a::hints" as "limits"; } settings { support null; }',
     'service { } /* { hints null; */ settings { support null; } // ; limits\n',
     'service { } settings { content cache-control "no-store"; metadata cache-control "no-store"; }',
+    'service { metadata using "x::expand"; "a::scopes" as "COUNT" concurrencytoken retain order; } // admindata\n',
   ]) assert.deepEqual(analyze(valid, { targetPlatforms: ['xsc'] }), [], valid);
+});
+
+// ---------------------------------------------------------------------------
+// HANA-LINT-706 (§3.6)
+
+test('HANA-LINT-706: concurrencytoken on an entity set that the target platforms reject', () => {
+  const index = { schemaIndex: INDEX, schemaIndexFile: FROM };
+  const at = (body: string, targetPlatforms?: AnalyzerOptions['targetPlatforms']): string[] => found(body, { ...index, targetPlatforms });
+  const T = '706 "concurrencytoken"'.replace(/"/g, '');
+  // [entity set, findings for XS Classic, findings for XS Advanced]
+  const cases: readonly (readonly [string, readonly string[], readonly string[]])[] = [
+    ['"shop::V" as "V" key generate local "G" concurrencytoken;', [T], []],
+    ['"shop::V" as "V" keys generate local "G" concurrencytoken ("TOTAL");', [T], []],
+    ['"X" key generate local "G" concurrencytoken ("G", "A");', [T], ['706 "G"']],
+    ['"X" key ("A") concurrencytoken ("A");', [], ['706 "A"']],
+    ['"X" key ("A", "B") concurrencytoken ("C", "B", "A");', [], ['706 "B"', '706 "A"']],
+    ['"X" key ("A") concurrencytoken aggregates always;', [], [T]],
+    ['"X" key ("A") concurrencytoken ("A") aggregates always (SUM of "B");', [], [T, '706 "A"']],
+    ['"X" key generate local "G" concurrencytoken aggregates always (SUM of "B");', [T], [T]],
+    // the primary key of a table comes from the index
+    ['"shop::ORDERS" concurrencytoken ("ORDER_ID", "AMOUNT");', [], ['706 "ORDER_ID"']],
+    ['"shop::V" as "V" key ("TOTAL") concurrencytoken;', [], []],
+    ['"shop::ORDERS" concurrencytoken;', [], []],
+    ['"shop::ORDERS" concurrencytoken ("AMOUNT") retain order;', [], []],
+    ['"X" key generate local "G" retain order;', [], []],
+    ['"X" key generate local "G"; "Y" concurrencytoken;', [], []],
+    // lists that are not whole
+    ['"X" key ("A" "B") concurrencytoken ("A");', [], []],
+    ['"X" key ("A") concurrencytoken ("A",);', [], []],
+  ];
+  for (const [body, xsc, xsa] of cases) {
+    assert.deepEqual(at(body, ['xsc']), xsc, `XS Classic: ${body}`);
+    assert.deepEqual(at(body, ['xsc', 'cloud']), xsc, body);
+    assert.deepEqual(at(body, ['hdi']), xsa, `XS Advanced: ${body}`);
+    // with both, only what both of them reject
+    const both = xsc.length > 0 && xsa.length > 0 ? [...xsc, ...xsa] : [];
+    for (const platforms of [undefined, [], ['xsc', 'hdi'], ['xsc', 'hdi', 'cloud']] as const) assert.deepEqual(at(body, platforms), both, body);
+    assert.deepEqual(at(body, ['cloud']), [], body);
+  }
+  // no index: nothing is known about the key of the table
+  assert.deepEqual(found('"shop::ORDERS" concurrencytoken ("ORDER_ID");', { targetPlatforms: ['hdi'] }), []);
+  assert.deepEqual(found('"X" key generate local "G" concurrencytoken;', { targetPlatforms: ['xsc'], syntax: false }), []);
+});
+
+test('HANA-LINT-706: the messages and the QuickFix', () => {
+  const read = (body: string, targetPlatforms: AnalyzerOptions['targetPlatforms']): AnalyzerDiagnostic[] => analyze(service(body), { targetPlatforms });
+  const [generated] = read('"X" key generate local "G" concurrencytoken;', ['xsc']);
+  assert.deepEqual([generated.severity, generated.message, generated.fixes], ['error', 'XS Classic does not take concurrencytoken with a generated key.', []]);
+  const [aggregates] = read('"X" key ("A") concurrencytoken aggregates always;', ['hdi']);
+  assert.deepEqual([aggregates.message, aggregates.fixes], ['XS Advanced does not take concurrencytoken with aggregates.', []]);
+  const body = '"X" key ("A") concurrencytoken ("B", "A");';
+  const [key] = read(body, ['hdi']);
+  assert.equal(key.message, '"A" is a key column: XS Advanced does not take it in concurrencytoken.');
+  assert.equal(key.fixes[0].title, 'Remove "A" from concurrencytoken');
+  assert.equal(applyTextEdits(service(body), key.fixes[0].edits), service('"X" key ("A") concurrencytoken ("B");'));
+  // without the only name, the list would be empty
+  assert.deepEqual(read('"X" key ("A") concurrencytoken ("A");', ['hdi'])[0].fixes, []);
 });
 
 // ---------------------------------------------------------------------------

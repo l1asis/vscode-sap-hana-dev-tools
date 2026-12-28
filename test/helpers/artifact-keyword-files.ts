@@ -100,9 +100,13 @@ export const ODATA = `service namespace "demo.shop" {
     navigates ("OrderItems" as "Items", "Parent" as "Next" from principal)
     create using "demo:orders.xsjslib::create" update events (before "demo:o.xsjslib::b", after "demo:o.xsjslib::a")
     delete events (precommit "demo:o.xsjslib::p", postcommit "demo:o.xsjslib::q");
-  "SHOP"."ITEMS" as "Items" without ("NOTE") create forbidden;
+  "SHOP"."ITEMS" as "Items" without ("NOTE") create forbidden scopes (read ("demo.Items"), delete ("demo.Admin"));
+  scopes (create ("demo.Write"), read ("demo.Read"), update ("demo.Write"), delete ("demo.Admin"), debug ("demo.Admin"));
+  metadata using "demo.shop::describe";
   "demo/SALES.calculationview" as "Sales" key generate local "ID" aggregates always (SUM of "AMOUNT", AVG of "PRICE")
     parameters via key and entity "SalesInput" results property "Rows";
+  "SHOP"."LOG" as "Log" keys generate local "NO" concurrencytoken retain order expand via global temporary table admindata add created by, skip modified at;
+  "SHOP"."PLANTS" as "Plants" key generate local "NO" aggregates always (COUNT of "NAME");
   association "OrderItems" with referential constraint principal "Orders"("ID") multiplicity "1"
     dependent "Items"("ORDER_ID") multiplicity "*" storage on dependent;
   association via parameters "ByYear" principal "Years"("YEAR") multiplicity "1" dependent "Sales"("P_YEAR") multiplicity "*" no storage;
@@ -115,7 +119,9 @@ settings {
   content cache-control "no-store";
   metadata cache-control "max-age=60";
   hints "NO_CALC_VIEW_UNFOLDING";
-  limits max_records = 50, max_expanded_records = 100;
+  limits max_records = 50, max_body_size = 5mb, max_expanded_records = 100;
+  admindata add created at, add modified by;
+  noDimensionAnnoOnTextProperty true;
 }
 `;
 
