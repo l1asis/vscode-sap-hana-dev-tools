@@ -58,7 +58,9 @@ function init(modules: { typescript: Ts }): TS.server.PluginModule {
   const asyncDeclarationFile = asyncFound && fs.existsSync(asyncFound) ? server.toNormalizedPath(asyncFound) : declarationFile;
   const reloadedServices = new WeakSet<TS.server.ProjectService>();
 
-  const hasXsjsRoot = (project: TS.server.Project): boolean => project.getRootFiles().some(isXsjsFileName);
+  /** False for a closed project: tsserver still asks for its settings, but it has no root files any more (§4.2). */
+  const hasXsjsRoot = (project: TS.server.Project): boolean =>
+    !project.isClosed() && project.getRootFiles().some(isXsjsFileName);
   /** R3, §7.2 per project: `async-xsjs` when any XSJS root file is an async-xsjs module. */
   const isAsyncProject = (project: TS.server.Project): boolean =>
     project.getRootFiles().some((f) => isXsjsFileName(f) && resolveDialect(f, config.dialect) === 'async-xsjs');

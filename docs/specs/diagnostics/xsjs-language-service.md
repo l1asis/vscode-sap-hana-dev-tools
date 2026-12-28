@@ -190,11 +190,13 @@ Class bodies are strict on every runtime, so the class variants (1210, 1213, 125
 | Full TypeScript features only for `file`, `untitled`, `walkThroughSnippet`, `vscode-notebook-cell`, `chat-code-block` schemes (plus workspace schemes on the web) | The formatter's `hanasql-xsjs-format:` document gets syntax-only features. Semantic features must come from the real document, through this plugin. |
 | The TypeScript extension activates only for JS/TS languages (`onLanguage:*`) and `onCommand:_typescript.configurePlugin`. Once active, it starts tsserver for any open document of a standard or plugin language. | Our extension activates it (`extensions.getExtension(…).activate()`) when an `xsjs` / `xsjslib` document is open, and only then (§4.4) |
 | tsserver keeps a plugin's `getExternalFiles` result as files attached to the project, but leaves them out of the program (TypeScript 6.0.3 `Project.updateGraphWorker`) | R4 also needs a `getScriptFileNames` override |
+| `Project.close()` clears the project's root files and then asks the host for its compilation settings once more (TypeScript 6.0.3 `src/server/project.ts`, `src/compiler/resolutionCache.ts` § `clear`). From then on, `isClosed()` is true and `getRootFiles()` returns `undefined`, although its type says otherwise. | The host overrides of §4.3 must work on a closed project |
+| VS Code sends `updateOpen` as a non-recoverable request: an error in it kills tsserver and counts as a crash. After five crashes within one hour, VS Code does not start tsserver again. | An exception in the plugin turns off JavaScript and TypeScript support for the whole window |
 | Unified setting `js/ts.validate.enabled` (falls back to `<provider id>.validate.enable`) is read per language | A user can turn TypeScript's diagnostics off for XSJS alone with `"[xsjs]": { "js/ts.validate.enabled": false }` |
 
 ### 4.3 Plugin behaviour
 
-Every rule applies only to a project with an `.xsjs` / `.xsjslib` root file. A project without one is left as tsserver built it (Q2).
+Every rule applies only to a project with an `.xsjs` / `.xsjslib` root file. A project without one is left as tsserver built it (Q2). tsserver loads the plugin for every project, also in a workspace without XSJS files. A closed project counts as one without XSJS files (§4.2).
 
 1. `create(info)`: wrap `info.languageServiceHost`:
    - `getScriptKind(f)` → `ScriptKind.JS` for `*.xsjs` / `*.xsjslib` (R1);
@@ -215,7 +217,7 @@ Every rule applies only to a project with an `.xsjs` / `.xsjslib` root file. A p
 
 ### 4.5 Tests
 
-`test/xsjs-ts-plugin.test.ts` starts the tsserver of `typescript@6.0.3` (devDependency `typescript-6`) with `--globalPlugins` / `--pluginProbeLocations`, as VS Code does. It opens `.xsjs` files without a script kind and checks each rule, with negative controls on a server started without the plugin. One test copies the plugin into a VSIX layout (`node_modules/<plugin>/` next to `resources/xsjs.d.ts`).
+`test/xsjs-ts-plugin.test.ts` starts the tsserver of `typescript@6.0.3` (devDependency `typescript-6`) with `--globalPlugins` / `--pluginProbeLocations`, as VS Code does. It opens `.xsjs` files without a script kind and checks each rule, with negative controls on a server started without the plugin. One test copies the plugin into a VSIX layout (`node_modules/<plugin>/` next to `resources/xsjs.d.ts`). Others close projects with `updateOpen`, with and without XSJS files.
 
 ---
 
