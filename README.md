@@ -152,6 +152,12 @@ Add a connection from the service binding of your container. Then right-click a 
 
 More in the guide: [Deploy to an HDI container](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment)
 
+## Keeping Git and SAP HANA in Step
+
+Activate or deploy the files that you changed in Git with one command from the **Source Control** view, deleted ones included. You can also let SAP HANA check the staged files before each commit. After a branch switch, the extension offers to bring its files to the database.
+
+More in the guide: [Git and SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/git)
+
 ## Supported File Types
 
 The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud.

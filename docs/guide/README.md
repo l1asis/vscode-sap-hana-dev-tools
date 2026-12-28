@@ -62,6 +62,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | [Database catalog](catalog.md) | Browse schemas and objects, open their definitions, go to the file of an object and back, generate SQL |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
 | [Deploy to an HDI container](hdi-deployment.md) | Deploy files and folders with the errors on their lines, compare and undeploy them, run the HDI Deployer |
+| [Git and SAP HANA](git.md) | Activate or deploy the files that you changed in Git, check them before each commit, and after a branch switch |
 
 ## Look up a setting
 

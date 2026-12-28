@@ -67,6 +67,8 @@ These commands change the repository, except for **Check**:
 
 For a folder, a list shows the files that differ from the repository, and you choose. Missing packages are created with the first file. **Check** asks before it creates one, because the package stays.
 
+For the files that you changed or deleted in Git, see [Git and SAP HANA](git.md).
+
 ## Errors
 
 - **They are the repository's own errors**, with the source `SAP HANA repository`. The [checks](checks.md) of the extension work without a connection and are shown next to them.

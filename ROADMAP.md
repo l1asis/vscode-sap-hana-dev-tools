@@ -17,7 +17,6 @@ Everything that works offline today keeps working without a connection.
 
 * **Run SQL:** run a statement or file and read the results in a grid, preview the data of a table, and see the plan of a query.
 * **Live database diagram:** draw the diagram from the connected database, to see what is really deployed.
-* **Git and SAP HANA in step:** activate or deploy the changed files before a commit and after a branch switch.
 
 ### Phase 3: Offline Features (ongoing)
 
@@ -79,3 +78,4 @@ These ideas are looked into first and may not be built:
 * [Database objects in the editor](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database): completion, hover, parameter hints and the check for unknown columns also know the objects that exist only in the database.
 * [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): download and compare packages, and check, activate, save and delete files from the editor, with the errors on their lines.
 * [HDI deployment](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment): deploy, compare and undeploy files of an HDI container from the editor, with the errors on their lines.
+* [Git](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/git): activate or deploy the changed files together, check them before each commit, and after a branch switch.
