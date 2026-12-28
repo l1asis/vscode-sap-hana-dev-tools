@@ -141,11 +141,12 @@ test('connections: typed hosts and ports', () => {
 test('connections: the schema in package.json has the keys that are read, and marks a password', () => {
   const { contributes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const { items } = contributes.configuration.flatMap((g: { properties: object }) => Object.entries(g.properties)).find(([name]: [string]) => name === 'hanasql.connections')[1];
-  assert.deepEqual(Object.keys(items.properties).sort(), [...Object.keys(FULL), 'port'].sort());
-  assert.deepEqual(Object.keys(items.properties.tls.properties).sort(), ['caFile', 'certificateHost', 'enabled', 'validateCertificate']);
+  assert.deepEqual(Object.keys(items.properties).sort(), [...Object.keys(FULL), 'port', 'hdi', 'binding'].sort());
+  assert.deepEqual(Object.keys(items.properties.tls.properties).sort(), ['ca', 'caFile', 'certificateHost', 'enabled', 'validateCertificate']);
   assert.deepEqual(Object.keys(items.properties.proxy.properties).sort(), Object.keys(FULL.proxy).sort());
   assert.deepEqual(Object.keys(items.properties.xsClassic.properties).sort(), ['activateOnSave', ...Object.keys(FULL.xsClassic)].sort());
-  for (const schema of [items, items.properties.tls, items.properties.proxy, items.properties.xsClassic]) assert.equal(schema.additionalProperties, false);
+  assert.deepEqual([items.properties.hdi, items.properties.binding].map(({ properties }) => Object.keys(properties)), [['container', 'user'], ['file', 'service']]);
+  for (const schema of [items, items.properties.tls, items.properties.proxy, items.properties.xsClassic, items.properties.hdi, items.properties.binding]) assert.equal(schema.additionalProperties, false);
 });
 
 // ---- secrets (§2)
@@ -179,16 +180,17 @@ test('secrets: they are set, forgotten and deleted one by one', async () => {
   const secrets = memory();
   const store = new CredentialStore(secrets);
   await Promise.all([store.set('a', 'user', { password: '1' }), store.set('a', 'user', { proxyPassword: '2' }), store.set('b', 'user', { password: '3' })]);
-  await store.set('a', 'user', { xscPassword: '4' });
-  assert.deepEqual(await store.get('a'), { password: '1', proxyPassword: '2', xscPassword: '4' });
+  await store.set('a', 'user', { xscPassword: '4', hdiPassword: '5' });
+  assert.deepEqual(await store.get('a'), { password: '1', proxyPassword: '2', xscPassword: '4', hdiPassword: '5' });
   await store.forget('a', 'password');
   await store.forget('a', 'xscPassword');
-  assert.deepEqual(await store.get('a'), { password: undefined, proxyPassword: '2', xscPassword: undefined });
+  await store.forget('a', 'hdiPassword');
+  assert.deepEqual(await store.get('a'), { password: undefined, proxyPassword: '2', xscPassword: undefined, hdiPassword: undefined });
   await store.forget('a', 'proxyPassword');
   await store.delete('b');
   assert.equal(secrets.value, undefined, 'nothing is left');
   secrets.value = '{broken';
-  assert.deepEqual(await new CredentialStore(secrets).get('a'), { password: undefined, proxyPassword: undefined, xscPassword: undefined });
+  assert.deepEqual(await new CredentialStore(secrets).get('a'), { password: undefined, proxyPassword: undefined, xscPassword: undefined, hdiPassword: undefined });
 });
 
 test('secrets: the cleanup deletes only what no connection of its settings uses', async () => {
