@@ -269,6 +269,32 @@ export const SQL_PROBES: readonly Probe[] = [
     ],
   },
   {
+    name: 'names without a schema in a procedure with DEFAULT SCHEMA',
+    spec: 'editor-catalog.md §2',
+    statements: [
+      ['CREATE COLUMN TABLE @OWN (N INTEGER)', 'ok'],
+      ['CREATE PROCEDURE @CURRENT AS BEGIN SELECT N FROM @OWN; END', 'ok'],
+      // the current schema does not count
+      ['CREATE PROCEDURE @OTHER LANGUAGE SQLSCRIPT DEFAULT SCHEMA SYS AS BEGIN SELECT N FROM @OWN; END', 259],
+      // a name that only a public synonym has
+      ['CREATE PROCEDURE @PUBLIC LANGUAGE SQLSCRIPT DEFAULT SCHEMA _SYS_BIC AS BEGIN SELECT TYPE_NAME FROM DATA_TYPES; END', 'ok'],
+    ],
+  },
+  {
+    name: 'an unknown column of a flexible table',
+    spec: 'editor-catalog.md §3',
+    statements: [
+      ['CREATE COLUMN TABLE @FLEX (N INTEGER) WITH SCHEMA FLEXIBILITY', 'ok'],
+      ['CREATE COLUMN TABLE @FIXED (N INTEGER)', 'ok'],
+      ['SELECT M FROM @FLEX', []],
+      ['SELECT M FROM @FIXED', 260],
+      ['INSERT INTO @FLEX (N, L) VALUES (1, 2)', 'ok'],
+      ['INSERT INTO @FIXED (N, L) VALUES (1, 2)', 260],
+      ["SELECT COUNT(*) AS C FROM SYS.TABLES WHERE TABLE_NAME = '@FLEX' AND HAS_SCHEMA_FLEXIBILITY = 'TRUE'", [{ C: 1 }]],
+      ["SELECT COUNT(*) AS C FROM SYS.TABLES WHERE TABLE_NAME = '@FIXED' AND HAS_SCHEMA_FLEXIBILITY = 'TRUE'", [{ C: 0 }]],
+    ],
+  },
+  {
     name: 'the length of names',
     spec: 'type-rules.md §25.1',
     statements: [

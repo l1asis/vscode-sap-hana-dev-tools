@@ -10,11 +10,11 @@ export interface Logins {
 
 /**
  * Runs `run` while every login gives a client of the test. `refuse` is the error code of a login, and `database` answers
- * the statements, except for the first one of a session and the version of the database.
+ * the statements, except for the first one of a session and the version of the database. `seen` has the logins while `run`
+ * runs.
  */
-export async function withDriver<T extends object>(run: () => Promise<T>, refuse: (password: string) => number | undefined = () => undefined, database?: SqlConnection): Promise<T & Logins> {
-  const logins: string[] = [];
-  const calls: string[] = [];
+export async function withDriver<T extends object>(run: () => Promise<T>, refuse: (password: string) => number | undefined = () => undefined, database?: SqlConnection, seen: Logins = { logins: [], calls: [] }): Promise<T & Logins> {
+  const { logins, calls } = seen;
   const hdb = require('hdb') as { createClient: unknown };
   const createClient = hdb.createClient;
   type Done = (error: unknown, ...results: unknown[]) => void;

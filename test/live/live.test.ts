@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { Catalog } from '../../src/connectivity/catalog';
 import type { CatalogKind, CatalogObject } from '../../src/connectivity/catalog-objects';
+import { CatalogCache, FileCatalog } from '../../src/connectivity/editor-catalog';
 import type { HttpClient } from '../../src/connectivity/http';
 import { BindingFiles } from '../../src/connectivity/binding-files';
 import { asHdiUser, parseConnection } from '../../src/connectivity/connection-settings';
@@ -286,6 +287,23 @@ test('live: the catalog has every kind of object, with its parts and its definit
     }
     await assert.rejects(catalog.definition({ kind: 'table', schema, name: `${prefix}GONE` }), /does not exist any more/);
 
+    // the editor reads all kinds in one statement, with the same result (editor-catalog.md §3)
+    const indexed = [...found.values()].filter(({ kind }) => kind !== 'trigger');
+    const sorted = (objects: readonly CatalogObject[]): CatalogObject[] => [...objects].sort((a, b) => (a.name < b.name ? -1 : 1));
+    const named = sorted(await catalog.named([...indexed, { schema, name: `${prefix}GONE` }]));
+    assert.deepEqual(named, sorted(indexed));
+    const described = await catalog.describe(named);
+    for (const [i, { details, flexible }] of described.entries()) {
+      const { relations: _, ...object } = (await catalog.read(named[i])).object;
+      // only the Catalog view shows the parameters of a view
+      const { parameters: __, ...view } = object;
+      assert.deepEqual([details.object, flexible], [object.kind === 'view' ? view : object, false]);
+    }
+    const starting = async (typed: string): Promise<string[]> => (await catalog.starting(schema, typed)).objects.map(({ name }) => name).sort();
+    assert.deepEqual(await starting(prefix.toLowerCase()), named.map(({ name }) => name).sort());
+    assert.ok((await starting('chil')).includes(`${prefix}app::Child`), 'the last part of a name');
+    assert.ok((await catalog.schemaNames()).names.includes(schema));
+
     if (settings.unprivileged) {
       // without a privilege nothing is there, and nothing fails
       const other = new Catalog(await session(settings.unprivileged));
@@ -304,6 +322,67 @@ test('live: the catalog has every kind of object, with its parts and its definit
 test('live: the catalog starts with the schema of the HDI container', { skip: missing('sql', 'container', 'hdiApp') }, async () => {
   const catalog = new Catalog(await session(settings.hdiApp!), settings.container);
   assert.deepEqual((await catalog.schemas()).items[0], { name: settings.container, own: 'container' });
+});
+
+test('live: the editor finds what the names of a file stand for', { skip: missing('sql', 'developer') }, async () => {
+  const connection = await session(settings.developer!);
+  const prefix = `EDC_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const statements: string[] = [];
+  const catalog = new Catalog({
+    query: (sql, parameters) => {
+      statements.push(sql);
+      return connection.query(sql, parameters);
+    },
+    call: (sql, parameters) => connection.call(sql, parameters),
+  });
+  const cache = new CatalogCache('LIVE', {
+    run: (work) => work(catalog),
+    changed: () => undefined,
+    refused: (error) => assert.fail(error),
+    stopped: (error) => assert.fail(String(error)),
+  });
+  const lookup = async (name: string, schema?: string, text = '') => {
+    for (;;) {
+      const file = new FileCatalog(cache, { text, languageId: 'hanasql' }, false);
+      const found = file.lookup(schema === undefined ? { name } : { schema, name }, false);
+      if (!file.missing) return found;
+      await cache.whenIdle();
+    }
+  };
+  try {
+    for (const ddl of [`CREATE COLUMN TABLE "${prefix}T" (ID INTEGER)`, `CREATE COLUMN TABLE "${prefix}FLEX" (ID INTEGER) WITH SCHEMA FLEXIBILITY`, `CREATE SYNONYM "${prefix}Y" FOR "${prefix}T"`]) await connection.query(ddl);
+    cache.start();
+    const [table] = await lookup(`${prefix}T`);
+    assert.deepEqual([table.kind, table.connection, table.columns?.map(({ name }) => name), table.columnsComplete], ['table', 'LIVE', ['ID'], undefined]);
+    assert.equal((await lookup(`${prefix}FLEX`))[0].columnsComplete, false);
+    const [synonym] = await lookup(`${prefix}Y`);
+    const sent = statements.length;
+    assert.equal((await lookup(synonym.target!.object, synonym.target!.schema))[0].name, `${prefix}T`);
+    assert.equal(statements.length, sent, 'the target came with the synonym');
+    assert.deepEqual(await lookup(`${prefix}GONE`), []);
+
+    // a public synonym, also behind DEFAULT SCHEMA, and the schemas
+    const [dummy] = await lookup('DUMMY');
+    assert.deepEqual([dummy.kind, dummy.schema, dummy.target], ['synonym', 'PUBLIC', { schema: 'SYS', object: 'DUMMY' }]);
+    assert.deepEqual(await lookup(`${prefix}T`, undefined, 'SET SCHEMA SYS;'), []);
+    assert.ok(new FileCatalog(cache, { text: '', languageId: 'hanasql' }, false).hasSchema('SYS'));
+
+    // an object of the current schema wins over a public synonym of the same name, for the database too
+    const isFree = async (): Promise<boolean> => !(await catalog.objects('table', table.schema!, { filter: 'DATA_TYPES' })).items.some(({ name }) => name === 'DATA_TYPES');
+    if (await isFree()) {
+      await connection.query('CREATE COLUMN TABLE DATA_TYPES (ONLY_HERE INTEGER)');
+      try {
+        await connection.query('SELECT ONLY_HERE FROM DATA_TYPES');
+        assert.equal((await lookup('DATA_TYPES'))[0].kind, 'table');
+      } finally {
+        await connection.query('DROP TABLE DATA_TYPES');
+      }
+    }
+  } finally {
+    cache.stop();
+    await connection.query(`DROP SYNONYM "${prefix}Y"`).catch(() => undefined);
+    for (const name of ['T', 'FLEX']) await connection.query(`DROP TABLE "${prefix}${name}"`).catch(() => undefined);
+  }
 });
 
 test('live: the REST Info API refuses an unknown user', { skip: missing('xscUrl') }, async (t) => {
