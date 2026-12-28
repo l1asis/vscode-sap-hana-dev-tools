@@ -5,7 +5,7 @@
 **Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection), `src/connectivity/repository-sync.ts` (check, save, activate, delete), `src/connectivity/repository-packages.ts` (whole packages), `src/connectivity/version-store.ts` (record of the versions), `src/connectivity/finding-position.ts` (position of an error), `src/connectivity/vscode-repository.ts` (commands that change the repository), `src/connectivity/vscode-repository-packages.ts` (download, comparison, update), `src/connectivity/vscode-repository-access.ts` (session of the commands), `src/connectivity/vscode-repository-tree.ts` (packages in the view), `src/connectivity/vscode-repository-comparison.ts` (list of the differences), `src/connectivity/vscode-repository-documents.ts` (versions in the editor), `src/connectivity/vscode-repository-files.ts` (files of a selection, their packages), `src/connectivity/vscode-repository-findings.ts` (diagnostics)
 **Tests:** `test/repository.test.ts`, `test/repository-sync.test.ts` and `test/repository-packages.test.ts` (offline, with a stand-in server), `test/host/repository.test.ts` and `test/host/repository-packages.test.ts` (the commands), `test/live/live.test.ts` (against a system, `live-access.md` §6)
 
-The address, user and password come from the connection ([connections.md](connections.md) §1.2). The HTTP client is in [live-access.md](live-access.md) §1.1. The database procedures behind the repository are not used.
+The address, user and password come from the connection ([connections.md](connections.md) §1.2). The HTTP client is in [live-access.md](live-access.md) §1.1. The database procedures behind the repository are not used (§6.1).
 
 "On 2.0 SPS 08" marks what SAP HANA 2.00.089.06 with `HANA_DT_BASE` 1.3.27 answered where the guides say nothing or something else.
 
@@ -236,6 +236,24 @@ The text names the privilege and the package: `privilege: '<name>', package: '<p
 | Transfer | The File API reads and writes every file. An export packs a package into a ZIP archive, without the versions of its files |
 | Workspace | Workspaces of an editor in a browser. They are not the repository workspaces of §3.5 |
 | Metadata | Search in the catalog and the repository |
+
+### 6.1 The API over the SQL connection
+
+> Source: SAP HANA Developer Guide, "Roles and Permissions for XS Development"
+> Source: SAP HANA Security Guide for SAP HANA Platform, "Developer Authorization in the Repository"
+> Source: https://help.sap.com/doc/sap-api-policy/latest/en-US/API_Policy_latest.pdf (v.4.2026a) § 1.1 Published APIs, § 1.2 Non-Published APIs
+> Source: https://d.dam.sap.com/x/UL9AiqH/SAP_API_Policy_FAQ_v1.3_June.pdf (version 1.3) questions 23, 24, 48
+
+The procedure `SYS.REPOSITORY_REST` carries the same API through the SQL connection, for SAP HANA studio and other clients. **It is not supported as a second transport.**
+
+| Question | Answer |
+| :--- | :--- |
+| Is the interface documented? | No. The guides name the procedure and the `EXECUTE` privilege on it. None describes its parameters, the format of a request or response, or its errors, and the SQL Reference Guide has no entry for it |
+| Does the API policy of SAP allow it? | Not clearly. A published API is one that the documentation identifies, which the name alone may satisfy. But its permitted use is the one that the documentation describes, and there is no description. SAP leaves the use of undocumented interfaces at the risk of the user, without support or stability |
+| Are requests and responses the same as over HTTP? | Open. The guides only say that the API is tunneled. It was not tried on a system, because the first answer already decides |
+| How many users need it? | Unknown, SAP publishes no numbers. It would help where only the SQL port is open. An SSH tunnel to the HTTP port gives these users the documented API |
+
+The extension uses documented interfaces only, and this one could change a repository in a way that nobody can check against a description. The decision is open again when SAP documents the parameters and the format. Its place would be a second `HttpClient` (`live-access.md` §1).
 
 ---
 
