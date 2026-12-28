@@ -23,7 +23,7 @@ import {
 } from './types';
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
 import { resolveOptions } from '../formatter/options';
-import { registerWorkspaceAnalysis } from './vscode-workspace';
+import { registerWorkspaceAnalysis, type WorkspaceAnalysis } from './vscode-workspace';
 import { createPositionMapper } from './workspace-summary';
 import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
@@ -185,7 +185,7 @@ function toVsDiagnostics(
  * other files that open documents call (type-rules.md §11.2, workspace-index.md §4.4). `references`: changes the names
  * of an object in other files for the QuickFixes of naming-rules.md.
  */
-export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost): vscode.Disposable[] {
+export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost): Pick<WorkspaceAnalysis, 'disposables' | 'errorsIn'> {
   const languageSet = new Set(ANALYZER_LANGUAGES);
   /** The options of a file, with whether the index reads its folder (hdi-config-rules.md §3.1). */
   const optionsFor = (uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined => {
@@ -204,6 +204,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         return vscode.workspace.textDocuments.some((d) => d.uri.toString() === key);
       },
       optionsFor,
+      refresh: (doc) => refreshDocument(doc),
       openResult: (uri) => resultsByUri.get(uri.toString()),
       schemaIndex: () => (schemaIndex?.isEnabled() ? schemaIndex.index : undefined),
       indexBuilt: () => schemaIndex?.whenBuilt() ?? Promise.resolve(),
@@ -370,7 +371,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
 
   refreshAllOpen();
 
-  return [
+  const disposables = [
     collection,
     ...workspace.disposables,
     vscode.languages.registerCodeActionsProvider(selector, codeActionProvider, {
@@ -412,6 +413,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
       }
     }),
   ];
+  return { disposables, errorsIn: workspace.errorsIn };
 }
 
 /**

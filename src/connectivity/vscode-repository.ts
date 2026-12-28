@@ -28,7 +28,7 @@ import type { Connections, PickedConnection } from './vscode-connections';
 import { confirm, info, pickFiles, withProgress, type RepositoryAccess, type Target } from './vscode-repository-access';
 import { ComparedNode, type ComparisonView } from './vscode-repository-comparison';
 import type { RepositoryDocuments } from './vscode-repository-documents';
-import { filesOf, listOf, nameOf, namesOf, readLocal, type PackageFinder, type PlacedFile, type WorkspaceFile } from './vscode-repository-files';
+import { filesOf, listOf, nameOf, namesOf, pathOf, readLocal, type PackageFinder, type PlacedFile, type WorkspaceFile } from './vscode-repository-files';
 import { RepositoryFindings } from './vscode-repository-findings';
 
 type Compared = ComparedFile & PlacedFile;
@@ -282,7 +282,7 @@ export class RepositoryCommands implements vscode.Disposable {
 
   private async show({ connection, repository }: Target, { uri, file, base, own }: Compared): Promise<void> {
     const content = !base || base.deleted ? undefined : (await repository.read(file, own === 'live' ? 'current' : 'active')).content;
-    await this.documents.compare({ file, title: connection.name, id: base?.etag ?? 'deleted', content }, uri);
+    await this.documents.compare({ path: pathOf(file), title: connection.name, id: base?.etag ?? 'deleted', content }, uri);
   }
 
   /** Tells the views that a command changed files in the repository. */

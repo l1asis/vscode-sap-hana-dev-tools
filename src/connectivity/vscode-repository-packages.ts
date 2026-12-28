@@ -10,7 +10,7 @@ import type { PickedConnection } from './vscode-connections';
 import { info, pickFiles, withProgress, type RepositoryAccess, type Target } from './vscode-repository-access';
 import { ComparedNode, noteOf, type Comparison, type ComparisonView } from './vscode-repository-comparison';
 import type { RepositoryDocuments } from './vscode-repository-documents';
-import { localPackages, localUri, namesOf, packageFolder, readIfThere, shown, type PackageFinder, type PackagePlace } from './vscode-repository-files';
+import { localPackages, localUri, namesOf, packageFolder, pathOf, readIfThere, shown, type PackageFinder, type PackagePlace } from './vscode-repository-files';
 import { PackageNode, RepositoryFileNode, type RepositoryTree } from './vscode-repository-tree';
 
 /** What a command compares: packages, or all that have a folder for an empty name. */
@@ -198,7 +198,7 @@ export class PackageCommands implements vscode.Disposable {
       const item = items.length === 1 ? items[0] : await vscode.window.showQuickPick(items, { title: `SAP HANA: Compare ${file.name} with ${connection.name}`, matchOnDescription: true });
       if (!item) return;
       const { content, etag } = await repository.read(file, item.version);
-      await this.documents.compare({ file, title: `${connection.name}, ${item.title}`, id: etag ?? '', content }, uri);
+      await this.documents.compare({ path: pathOf(file), title: `${connection.name}, ${item.title}`, id: etag ?? '', content }, uri);
     });
   }
 
@@ -214,7 +214,7 @@ export class PackageCommands implements vscode.Disposable {
     await this.access.use(target, async () => {
       const isDeleted = compared !== undefined && !isInRepository(compared.difference);
       const read = isDeleted ? undefined : await repository.read(file, compared && !compared.difference.ownInactive ? 'active' : 'current');
-      const version = { file, title: connection.name, id: read?.etag ?? 'deleted', content: read?.content };
+      const version = { path: pathOf(file), title: connection.name, id: read?.etag ?? 'deleted', content: read?.content };
       if (compared?.difference.hash === undefined) await this.documents.open(version);
       else await this.documents.compare(version, compared.uri);
     });

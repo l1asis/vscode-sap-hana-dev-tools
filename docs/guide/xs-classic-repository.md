@@ -117,7 +117,7 @@ A connection with the role `productive` asks before every activation, deletion o
 - The repository stores the line ends of text files as LF, so new files have LF. A file that is overwritten keeps the CRLF that it had. A difference in line ends alone doesn't count as a change.
 - A workspace folder can't stand for a package such as `a.b`. Open the folder above `a`.
 - Windows doesn't allow some names, such as `con.txt`, and Windows and macOS take `A.txt` and `a.txt` for the same file. Such files are left out of a download, and a message names them.
-- HDI containers have no repository. Deploying to them is planned as well.
+- HDI containers have no repository. See [Deploy to an HDI container](hdi-deployment.md).
 
 ## Learn more
 

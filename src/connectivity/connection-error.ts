@@ -1,5 +1,6 @@
 /** The failures of opening a connection, and what to do about each (`docs/specs/connectivity/connections.md` §3.4). */
 import { hdiOf, isEncrypted, portOf, serverOf, xsClassicOf, type Connection } from './connection-settings';
+import { HdiError } from './hdi-container';
 import { HttpTimeoutError } from './http';
 import { RestError } from './rest-error';
 import { SqlError } from './sql';
@@ -172,6 +173,20 @@ export function toContainerError(error: unknown, connection: Connection): Connec
   const { container, user } = hdiOf(connection)!;
   const advice = 'Check the name of the container, and whether the user has the privileges for its API.';
   return new ConnectionError('hdi-container', `${connection.name}: ${user} cannot use the HDI container ${container}: ${messageOf(error)}. ${advice}`, { cause: error });
+}
+
+/** A call of the API of the HDI container failed after the login. */
+export function toDeploymentError(error: unknown, connection: Connection): Error {
+  const { container, user } = hdiOf(connection)!;
+  const code = error instanceof SqlError ? error.code : undefined;
+  if (code === 258) {
+    const advice = 'An administrator of the container can grant them with GRANT_CONTAINER_API_PRIVILEGES and the privileges in _SYS_DI.T_DEFAULT_CONTAINER_USER_PRIVILEGES.';
+    return new ConnectionError('hdi-container', `${connection.name}: ${user} does not have all privileges for the API of the HDI container ${container}. ${advice}`, { cause: error });
+  }
+  if (code === 328 || code === 362) return new ConnectionError('hdi-container', `${connection.name}: the HDI container ${container} does not exist, or ${user} may not see it. Check the name of the container.`, { cause: error });
+  if (code !== undefined || error instanceof HdiError) return new ConnectionError('hdi-container', `${connection.name}, HDI container ${container}: ${messageOf(error)}`, { cause: error });
+  // the connection was lost
+  return error instanceof Error && 'code' in error && typeof error.code === 'string' ? toConnectionError(error, connection) : error instanceof Error ? error : new Error(String(error));
 }
 
 function xsClassicAdviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {

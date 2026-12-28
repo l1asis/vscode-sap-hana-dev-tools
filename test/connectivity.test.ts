@@ -75,7 +75,7 @@ test('HDI status: returns the changed files and the messages', async () => {
   );
   assert.deepEqual(await readContainerStatus(sql, 'UNIT'), {
     requestId: '9007199254740993',
-    messages: [{ severity: 'WARNING', code: '42', message: 'made up', path: 'src/a.hdbtable', location: '3:7' }],
+    messages: [{ severity: 'WARNING', code: '42', message: 'made up', path: 'src/a.hdbtable', location: '3:7', level: 0, type: '' }],
     files: [{ path: 'src/a.hdbtable', status: 'M' }],
   });
   assert.deepEqual(sql.statements, ['CALL "UNIT#DI"."STATUS"(_SYS_DI.T_NO_FILESFOLDERS, _SYS_DI.T_NO_PARAMETERS, ?, ?, ?, ?)']);
@@ -204,6 +204,7 @@ const fakeClient = (replies: Readonly<Record<string, unknown[]>>, connectError?:
     setClientInfo: () => undefined,
     disconnect: (callback) => (log.push('disconnect'), callback(null)),
     end: () => log.push('end'),
+    destroy: () => log.push('destroy'),
   };
   return { client, log };
 };
@@ -224,6 +225,15 @@ test('hdb: an error of the database becomes a SqlError, and the statement is dro
   const connection = await openSession(client);
   await assert.rejects(connection.call('c'), (e) => e instanceof SqlError && e.code === 258 && e.message === 'refused');
   assert.equal(log.at(-1), 'drop');
+});
+
+test('hdb: a session with a statement that waits is closed at once', async () => {
+  const { client, log } = fakeClient({});
+  client.exec = () => undefined;
+  const connection = await openSession(client);
+  void connection.query('waits');
+  await connection.close();
+  assert.deepEqual(log, ['on error', 'connect', 'destroy']);
 });
 
 test('hdb: a failed login is tried once and ends the connection', async () => {

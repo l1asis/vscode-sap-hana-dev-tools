@@ -24,6 +24,9 @@ export interface PackagePlace {
   readonly start: readonly string[];
 }
 
+/** The path of a file in the repository, with its packages as folders. */
+export const pathOf = (file: RepositoryFile): string => [...file.package.split('.').filter(Boolean), file.name].join('/');
+
 /** The local file of a file in the repository, whose names have to be checked before. */
 export const localUri = ({ folder, start }: PackagePlace, file: RepositoryFile): vscode.Uri =>
   vscode.Uri.joinPath(folder.uri, ...start, ...file.package.split('.').filter(Boolean), file.name);

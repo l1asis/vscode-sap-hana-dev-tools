@@ -12,7 +12,9 @@ import type { HttpClient } from '../../src/connectivity/http';
 import { BindingFiles } from '../../src/connectivity/binding-files';
 import { asHdiUser, parseConnection } from '../../src/connectivity/connection-settings';
 import { readDatabaseInfo } from '../../src/connectivity/database-info';
-import { readContainerStatus } from '../../src/connectivity/hdi-container';
+import { HdiContainer, readContainerStatus } from '../../src/connectivity/hdi-container';
+import { deployedContent, deployedFiles, deployFiles, planUndeploy, undeployFiles } from '../../src/connectivity/hdi-deployment';
+import { findingsOf, reasonOf } from '../../src/connectivity/hdi-findings';
 import { connectHdb } from '../../src/connectivity/hdb-driver';
 import { createHttpClient } from '../../src/connectivity/node-http';
 import { openConnection } from '../../src/connectivity/open-connection';
@@ -35,7 +37,7 @@ import {
 } from '../../src/connectivity/repository-sync';
 import type { VersionRecord } from '../../src/connectivity/version-store';
 import { comparePackages, downloadPlan, localSystem, withLineEnds, type LocalPackages } from '../../src/connectivity/repository-packages';
-import { rangeOfFinding } from '../../src/connectivity/finding-position';
+import { rangeOfFinding, rangeOfHdiMessage } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
@@ -155,6 +157,55 @@ test('live: a service binding opens a session for each of its two users', { skip
     t.diagnostic(`sessions of ${hdiApp.user} and ${hdiUser.user}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('live: files are deployed to the HDI container, fail with positions, and are undeployed', { skip: missing('sql', 'container', 'hdiUser') }, async (t) => {
+  const container = new HdiContainer(await session(settings.hdiUser!), settings.container!);
+  // the folder of a module below the root, so that the files of another one are not touched
+  const name = `vscode_${randomBytes(6).toString('hex')}`;
+  const file = (path: string, text: string) => ({ path: `${name}/src/${path}`, content: Buffer.from(text) });
+  const plugin = (id: string) => ({ plugin_name: `com.sap.hana.di.${id}` });
+  const configuration = [
+    file('.hdiconfig', JSON.stringify({ plugin_version: '2.0.0.0', file_suffixes: { hdbtable: plugin('table'), hdbview: plugin('view') } })),
+    file('.hdinamespace', JSON.stringify({ name, subfolder: 'ignore' })),
+  ];
+  const table = (columns: string) => file('item.hdbtable', `COLUMN TABLE "${name}::ITEM" (${columns})`);
+  const view = (columns: string) => file('data/items.hdbview', `VIEW "${name}::ITEMS" AS\n  SELECT "ID", ${columns}\n  FROM "${name}::ITEM"`);
+  const both = [table('"ID" INTEGER, "PRICE" INTEGER'), view('"PRICE"')];
+  const deploy = (files: typeof both, changedOnly = false) => deployFiles(container, { files, configuration, changedOnly });
+  /** The findings as the file, the line and the marked text. */
+  const placed = ({ messages }: Awaited<ReturnType<typeof deploy>>, files: typeof both): string[] =>
+    findingsOf(messages).map((finding) => {
+      const text = String(files.find(({ path }) => path === finding.path)?.content);
+      const { line, start, end } = rangeOfHdiMessage(finding, text);
+      return `${path.posix.basename(finding.path)}:${line}:${text.split('\n')[line].slice(start, end)}`;
+    });
+  try {
+    const first = await deploy(both, true);
+    assert.deepEqual([first.outcome, first.made.length], ['done', 2], reasonOf(first.messages));
+    const again = await deploy(both, true);
+    assert.deepEqual([again.outcome, again.made], ['done', []]);
+
+    const wrong = [view('"NONE"')];
+    const failed = await deploy(wrong);
+    assert.deepEqual([failed.outcome, placed(failed, wrong)], ['failed', ['items.hdbview:1:"NONE"']]);
+    // the view depends on the column, and is not part of the request
+    const dependent = await deploy([table('"ID" INTEGER')]);
+    assert.deepEqual([dependent.outcome, placed(dependent, both)], ['failed', ['items.hdbview:1:"PRICE"']]);
+    t.diagnostic(`error in a dependent file: ${findingsOf(dependent.messages)[0].message}`);
+    assert.equal(String(await deployedContent(container, both[0].path)), String(both[0].content));
+    assert.equal(await deployedContent(container, `${name}/src/none.hdbview`), undefined);
+
+    const plan = await planUndeploy(container, [both[0].path]);
+    assert.deepEqual([plan.dependents, plan.objects.map((object) => `${object.type} ${object.name}`)], [[both[1].path], [`TABLE ${name}::ITEM`, `VIEW ${name}::ITEMS`]]);
+    assert.equal((await undeployFiles(container, plan)).outcome, 'done');
+    assert.deepEqual((await deployedFiles(container)).filter((path) => path.startsWith(name)).sort(), configuration.map(({ path }) => path).sort());
+  } finally {
+    const left = (await deployedFiles(container)).filter((path) => path.startsWith(`${name}/`));
+    if (left.length) await undeployFiles(container, { files: left, dependents: [], objects: [] });
+    await container.delete([...both, ...configuration].map(({ path }) => path));
+    await container.delete([`${name}/src/data/`, `${name}/src/`, `${name}/`]);
   }
 });
 
