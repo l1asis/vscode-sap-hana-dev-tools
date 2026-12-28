@@ -61,8 +61,12 @@ if ! cmp -s "$HERE/package-lock.json" "$APP/installed.json"; then
   (cd "$APP" && npm ci --no-audit --no-fund --silent && npx playwright install chromium-headless-shell)
   cp "$HERE/package-lock.json" "$APP/installed.json"
 fi
-cp -r "$HERE/record.mjs" "$HERE/scenes" "$RUN/"
-ln -s "$APP/node_modules" "$RUN/node_modules"
+# The same paths as in the checkout: the scenes use the compiled stand-ins of the tests
+DEMO=$RUN/scripts/demo
+mkdir -p "$DEMO"
+cp -r "$HERE/record.mjs" "$HERE/scenes" "$DEMO/"
+ln -s "$APP/node_modules" "$DEMO/node_modules"
+ln -s "$(realpath "$HERE/../../out")" "$RUN/out"
 
 CODE_SERVER=$CACHE/tools/code-server-$CODE_SERVER_VERSION/bin/code-server
 GIFSKI=$CACHE/tools/gifski-$GIFSKI_VERSION/gifski
@@ -78,13 +82,18 @@ record() (
   mkdir -p "$dir/user/User" "$dir/home" "$dir/frames"
   cp "$HERE/settings.json" "$HERE/keybindings.json" "$dir/user/User/"
   cp -r "$RUN/extensions" "$dir/extensions"
+  if [ -f "$HERE/scenes/$scene/database.cjs" ]; then
+    for driver in "$dir"/extensions/*/node_modules/hdb/index.js; do
+      echo "module.exports = require('$DEMO/scenes/$scene/database.cjs');" > "$driver"
+    done
+  fi
   cp -r "$HERE/scenes/$scene/workspace" "$dir/shop"
   port=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
   HOME=$dir/home "$CODE_SERVER" --config "$RUN/config.yaml" --user-data-dir "$dir/user" --extensions-dir "$dir/extensions" \
     --bind-addr "127.0.0.1:$port" --disable-telemetry --disable-update-check --disable-workspace-trust \
     --disable-getting-started-override "$dir/shop" > "$dir/server.log" 2>&1 &
   server=$!
-  node "$RUN/record.mjs" "$scene" "http://127.0.0.1:$port/?folder=$dir/shop" "$dir/frames" "$FPS" \
+  node "$DEMO/record.mjs" "$scene" "http://127.0.0.1:$port/?folder=$dir/shop" "$dir/frames" "$FPS" \
     || { tail -20 "$dir/server.log"; exit 1; }
   frames=("$dir"/frames/*.png)
   if [ ${#frames[@]} -eq 1 ]; then

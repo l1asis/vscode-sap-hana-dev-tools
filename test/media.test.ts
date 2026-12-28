@@ -6,6 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { Catalog } from '../src/connectivity/catalog';
+import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
 import { REPO_ROOT } from './helpers/conformance';
 
 const MEDIA = path.join(REPO_ROOT, 'docs', 'media');
@@ -35,4 +37,19 @@ test('media: every picture is shown, with an alt text', () => {
     }
   }
   assert.deepEqual([...shown].sort(), files);
+});
+
+/** The driver that the extension of a scene gets. */
+const driverOf = (scene: string): { createClient(options: object): HdbClient } => require(path.join(SCENES, scene, 'database.cjs'));
+
+test('media: every scene with a connection has a database that answers', async () => {
+  const scenes = fs.readdirSync(SCENES).filter((scene) => fs.existsSync(path.join(SCENES, scene, 'database.cjs')));
+  assert.ok(scenes.length > 0);
+  for (const scene of scenes) {
+    const session = await openSession(driverOf(scene).createClient({}));
+    assert.deepEqual(await session.query('SELECT * FROM SYS.DUMMY'), [], scene);
+    await session.close();
+  }
+  const { items } = await new Catalog(await openSession(driverOf('catalog').createClient({}))).objects('procedure', 'SHOP', { filter: 'order' });
+  assert.deepEqual(items.map(({ name }) => name), ['ARCHIVE_ORDERS', 'CLOSE_ORDER']);
 });

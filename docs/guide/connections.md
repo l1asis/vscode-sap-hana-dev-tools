@@ -10,6 +10,8 @@ Completion, hover and one check use the [objects of the database](intellisense.m
 2. Enter the host, the port, the user, the password, the role and a name. The table below helps with the port.
 3. A list shows all values. Choose **Test Connection**, change what doesn't fit, and choose **Save**.
 
+![Adding a connection in the SAP HANA view: entering the host, the port and the password, testing the connection, saving it, and expanding it to the tables of its database](../media/add-connection.gif)
+
 | System | Host and port |
 | :--- | :--- |
 | SAP HANA Cloud | The SQL endpoint, such as `<id>.hana.<region>.hanacloud.ondemand.com:443`, without a tenant database. Not tested on a real system yet |

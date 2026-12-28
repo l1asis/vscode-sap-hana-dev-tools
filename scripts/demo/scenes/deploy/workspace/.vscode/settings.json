@@ -1,0 +1,13 @@
+{
+  "hanasql.connections": [
+    {
+      "name": "DEV",
+      "host": "hana-dev.example.com",
+      "port": 30015,
+      "user": "DEPLOYER",
+      "role": "development",
+      "hdi": { "container": "SHOP_DB" }
+    }
+  ],
+  "hanasql.defaultConnection": "DEV"
+}

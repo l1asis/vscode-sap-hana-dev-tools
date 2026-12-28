@@ -1,0 +1,5 @@
+{
+  "ERP_CUSTOMERS": {
+    "target": { "schema": "ERP", "object": "CUSTOMERS" }
+  }
+}
