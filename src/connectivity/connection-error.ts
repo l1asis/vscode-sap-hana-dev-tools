@@ -1,5 +1,5 @@
 /** The failures of opening a connection, and what to do about each (`docs/specs/connectivity/connections.md` §3.4). */
-import { addressOf, isEncrypted, xsClassicOf, type Connection } from './connection-settings';
+import { isEncrypted, portOf, serverOf, xsClassicOf, type Connection } from './connection-settings';
 import { HttpTimeoutError } from './http';
 import { RestError } from './rest-error';
 import { SqlError } from './sql';
@@ -84,6 +84,16 @@ const BY_WORDING: readonly (readonly [RegExp, ConnectionFailure])[] = [
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** The text of the driver when a socket does not open: the host, the port and the reason. */
+const OPENING = /^Could not connect to any host: \[ (.*?):(\d+) - (.*) \]$/s;
+
+/** The address that the server named for the tenant database, when the driver failed there and not at the server. */
+function redirectOf(error: unknown, connection: Connection): { readonly host: string; readonly address: string } | undefined {
+  const [, host, port] = OPENING.exec(messageOf(error)) ?? [];
+  if (host === undefined || connection.database === undefined || connection.proxy) return undefined;
+  return host === connection.host && Number(port) === portOf(connection) ? undefined : { host, address: `${host}:${port}` };
+}
+
 /** The kind of an error of the driver or the database. */
 export function failureOf(error: unknown): ConnectionFailure {
   if (error instanceof ConnectionError) return error.kind;
@@ -93,7 +103,7 @@ export function failureOf(error: unknown): ConnectionFailure {
   const code = error instanceof Error && 'code' in error ? String(error.code) : '';
   if (code in BY_DRIVER_CODE) return BY_DRIVER_CODE[code];
   // the driver puts the address in front of the reason; the name of a host must not decide the kind
-  const reason = /^Could not connect to any host: \[ .*?:\d+ - (.*) \]$/s.exec(messageOf(error))?.[1] ?? messageOf(error);
+  const reason = OPENING.exec(messageOf(error))?.[3] ?? messageOf(error);
   if (code === 'EHDBOPENCONN' && !reason.trim()) return 'unreachable';
   const byWording = (words: string): ConnectionFailure | undefined => BY_WORDING.find(([pattern]) => pattern.test(words))?.[1];
   return byWording(code) ?? byWording(reason) ?? 'other';
@@ -102,7 +112,9 @@ export function failureOf(error: unknown): ConnectionFailure {
 function adviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {
   const { user, database, schema, proxy, tls } = connection;
   // with a proxy, only its address is resolved and connected here
-  const target = proxy ? `the proxy ${proxy.host}:${proxy.port}` : addressOf({ ...connection, database: undefined });
+  const target = proxy ? `the proxy ${proxy.host}:${proxy.port}` : serverOf(connection);
+  const redirect = redirectOf(error, connection);
+  const otherWay = `Check whether you need a VPN, or enter the SQL port of ${database} instead of its name.`;
   switch (kind) {
     case 'credentials':
       return `The user ${user} or the password is wrong. Enter the password again. More failed logins lock the user.`;
@@ -129,8 +141,10 @@ function adviceFor(kind: ConnectionFailure, connection: Connection, error: unkno
     case 'certificate-host':
       return `The certificate of the server is not for ${tls.certificateHost ?? connection.host}. Check the host. For a tunnel, enter the host name of the certificate.`;
     case 'unknown-host':
+      if (redirect) return `The server leads to ${database} at ${redirect.address}, and the host ${redirect.host} was not found. ${otherWay}`;
       return `The host ${proxy ? proxy.host : connection.host} was not found. Check the name, and whether you need a VPN.`;
     case 'unreachable':
+      if (redirect) return `The server leads to ${database} at ${redirect.address}, which cannot be reached. ${otherWay}`;
       return `${target} cannot be reached. Check the host, the port, and whether you need a VPN.`;
     case 'no-answer':
       return `${target} answers, but not as a SAP HANA database. Check that the port is the SQL port${tls.enabled ? '' : ', and whether the server needs TLS'}.`;

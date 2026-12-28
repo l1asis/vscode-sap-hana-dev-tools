@@ -266,6 +266,22 @@ test('failures: every message names the connection and says what to do', () => {
   );
 });
 
+test('failures: an address that cannot be reached is the one that was tried', () => {
+  const tenant = connection({ ...DEV, port: undefined, instanceNumber: '90', database: 'T1' });
+  const failed = (host: string, port: number, reason: string, at = tenant): string =>
+    toConnectionError(Object.assign(new Error(`Could not connect to any host: [ ${host}:${port} - ${reason} ]`), { code: 'EHDBOPENCONN' }), at).message;
+  assert.match(failed('dev.test', 39013, 'connect ECONNREFUSED'), /^DEV: dev\.test:39013 cannot be reached\./);
+  assert.match(failed('dev.test', 39013, 'getaddrinfo ENOTFOUND dev.test'), /^DEV: The host dev\.test was not found\./);
+  // the system database led to the tenant database
+  assert.match(failed('10.0.0.2', 39015, 'connect ETIMEDOUT 10.0.0.2:39015'), /leads to T1 at 10\.0\.0\.2:39015, which cannot be reached\. .*SQL port of T1/);
+  assert.match(failed('dev.test', 39015, 'connect ECONNREFUSED'), /leads to T1 at dev\.test:39015/);
+  assert.match(failed('inside', 39015, 'getaddrinfo ENOTFOUND inside'), /at inside:39015, and the host inside was not found\./);
+  // through a proxy, only the proxy is reached from here
+  assert.match(failed('10.0.0.2', 39015, 'connect ECONNREFUSED', connection(FULL)), /the proxy proxy\.test:1080 cannot be reached/);
+  const v6 = connection({ ...DEV, host: '::1', port: undefined, instanceNumber: '90', database: 'T1' });
+  assert.match(failed('::1', 39013, 'connect ECONNREFUSED ::1:39013', v6), /^DEV: \[::1\]:39013 cannot be reached/);
+});
+
 test('opening: the options of a connection reach the driver', async () => {
   const seen: HdbOptions[] = [];
   const connect = async (options: HdbOptions) => (seen.push(options), standInSql([]));

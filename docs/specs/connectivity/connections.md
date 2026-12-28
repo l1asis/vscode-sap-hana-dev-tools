@@ -182,6 +182,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 - The driver puts the errors of opening a socket into one text, `Could not connect to any host: [ <host>:<port> - <message> ]`, and drops their codes. They are recognized by the system error code or the wording in `<message>`. Node.js and VS Code use different TLS libraries: both write the reasons of a certificate in the same words, apart from a hyphen in "self-signed".
 - SAP HANA 2.0 SPS 08 (2.00.089.06) answers an unknown tenant database before the login, on the port of the system database and of a tenant. The driver puts that answer into the same text, without a code. A tenant that exists but is stopped does not give this answer: the connection is reset or times out.
 - When a host name has several addresses and all of them fail, Node.js gives an error with an empty message.
+- The system database can lead to an address of a tenant database that this computer does not reach, for example through a tunnel. The text of the driver then holds that address instead of the one in the settings. `unknown-host` and `unreachable` name it, and advise a VPN or the SQL port of the tenant database without `database`.
 - With a proxy, `unknown-host` and `unreachable` name the proxy: only its address is resolved and connected here.
 - A code of the database wins over the wording.
 
