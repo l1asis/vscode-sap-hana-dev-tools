@@ -4487,7 +4487,8 @@
     "build:dom-globals": "node scripts/build-dom-globals.js",
     "build:icons": "node scripts/build-icons.js",
     "build:snippets": "npm run compile && node scripts/build-snippets.js",
-    "build:settings-guide": "node scripts/build-settings-guide.js"
+    "build:settings-guide": "node scripts/build-settings-guide.js",
+    "build:file-types-guide": "node scripts/build-file-types-guide.js"
   },
   "keywords": [
     "SAP HANA",

@@ -33,3 +33,14 @@
 .VPNavBarTitle .title {
   font-size: 14px;
 }
+
+/* The two versions of a file icon (`themedPictures` in guide.mjs). */
+.dark .light-only,
+html:not(.dark) .dark-only {
+  display: none;
+}
+
+.vp-doc .light-only,
+.vp-doc .dark-only {
+  max-width: none;
+}

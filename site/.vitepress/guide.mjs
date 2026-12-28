@@ -76,6 +76,25 @@ export const imageSizes = (md) => {
   });
 };
 
+/**
+ * markdown-it plugin: a `<picture>` of two SVG files, one for dark themes, becomes two images, and `style.css` shows the one
+ * for the theme of the site. The media query of the `<picture>`, which GitHub needs, follows the operating system instead.
+ * The page holds the files themselves: they lie outside `docs/`, where the development server finds none.
+ */
+export const themedPictures = (md) => {
+  md.core.ruler.before('normalize', 'themed-pictures', (state) => {
+    const file = state.env.realPath ?? state.env.path;
+    const image = (theme, src, rest) => {
+      const svg = fs.readFileSync(path.resolve(path.dirname(file), src));
+      return `<img class="${theme}-only" src="data:image/svg+xml;base64,${svg.toString('base64')}"${rest}>`;
+    };
+    state.src = state.src.replace(
+      /<picture><source media="\(prefers-color-scheme: dark\)" srcset="([^"]+\.svg)"><img src="([^"]+\.svg)"([^>]*)><\/picture>/g,
+      (_, dark, light, rest) => image('light', light, rest) + image('dark', dark, rest),
+    );
+  });
+};
+
 /** The grammars of the extension for Shiki, under the names of their languages. `hanasql` also colors `sql`. */
 export const grammars = () => {
   const languages = new Map();

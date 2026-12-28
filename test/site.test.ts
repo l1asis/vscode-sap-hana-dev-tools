@@ -4,6 +4,7 @@
  * - headings get the anchors that GitHub gives them, so a link leads to the same section on both;
  * - the sidebar has every page of the guide, in the groups and the order of its index;
  * - images have their size, so a link to a heading below one ends at the heading;
+ * - pictures with a dark version follow the theme of the site;
  * - links to other files of the repository lead to GitHub, and a link to a missing file stops the build;
  * - the site and its setup are not part of the extension package.
  */
@@ -21,6 +22,7 @@ interface Site {
   guideGroups(index?: string): { text: string; pages: { text: string; file: string; description: string }[] }[];
   siteLink(href: string, file: string, ref: string): string;
   imageSizes(md: unknown): void;
+  themedPictures(md: unknown): void;
   grammars(): { name: string; aliases: string[]; scopeName: string }[];
   deadLinks(dir: string, base: string): string[];
 }
@@ -79,6 +81,21 @@ test('site: images of the guide get their size', async () => {
   };
   assert.deepEqual(sizeOf('../media/demo.gif'), { src: '../media/demo.gif', width: '1200', height: '750' });
   assert.deepEqual(sizeOf('https://example.com/a.gif'), { src: 'https://example.com/a.gif' });
+});
+
+test('site: pictures with a dark version follow the theme of the site', async () => {
+  const { themedPictures } = await site();
+  const themed = (src: string): string => {
+    const state = { src, env: { path: path.join(GUIDE, 'file-types.md') } };
+    themedPictures({ core: { ruler: { before: (_next: string, _name: string, rule: (s: typeof state) => void) => rule(state) } } });
+    return state.src;
+  };
+  const [light, dark] = ['../../images/icons/sql.svg', '../../images/icons/dark/sql.svg'];
+  const data = (file: string): string => `data:image/svg+xml;base64,${fs.readFileSync(path.join(GUIDE, file)).toString('base64')}`;
+  const picture = (src: string): string => `| <picture><source media="(prefers-color-scheme: dark)" srcset="${dark}"><img src="${src}" alt="" width="20"></picture> | x |`;
+  assert.equal(themed(picture(light)), `| <img class="light-only" src="${data(light)}" alt="" width="20"><img class="dark-only" src="${data(dark)}" alt="" width="20"> | x |`);
+  assert.throws(() => themed(picture('none.svg')), /ENOENT/);
+  assert.deepEqual(pages.filter((page) => /<picture>/.test(themed(read(page)))), [], 'a picture that the site does not know');
 });
 
 test('site: the build finds links to missing pages and headings', async (t) => {
