@@ -32,7 +32,7 @@ You don't have to enter the systems that you already have in SAP HANA studio, or
 Nothing logs in during the import. Each password is asked for when you first connect.
 
 - **Names:** a connection gets the system ID as its name, such as `DEV`, or `T1@DEV` for a tenant database. If the name is taken, the user is added.
-- **Encryption:** studio connects without encryption unless you turn it on there. The import asks whether to turn it on for these systems, and whether to check certificates that studio doesn't check.
+- **Encryption:** studio connects without encryption unless you turn it on there. The import asks whether to turn it on for these systems, and whether to check certificates that studio doesn't check. If studio accepts any host name in a certificate (`*`), the import checks the real one.
 - **Default schema:** taken over when `currentSchema=<schema>` is the only JDBC option of the system. Other options are not imported.
 - **Left out:** systems that you have already saved, systems that log in with the user of the operating system, and incomplete ones. A message at the end lists them with the reason.
 

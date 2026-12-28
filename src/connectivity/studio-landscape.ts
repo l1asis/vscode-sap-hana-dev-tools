@@ -18,6 +18,8 @@ export interface StudioSystem {
   readonly problem?: string;
   /** It has JDBC options that are not imported. */
   readonly otherOptions?: true;
+  /** Studio accepts every host name in the certificate, which a connection cannot. */
+  readonly anyCertificateHost?: true;
 }
 
 export type Landscape = { readonly systems: readonly StudioSystem[] } | { readonly problem: string };
@@ -49,13 +51,13 @@ function placesOf(tree: XmlElementNode | undefined): Map<string, { readonly fold
   return places;
 }
 
+/** The host name for the certificate that stands for every one. */
+const ANY_HOST = '*';
+
 /** The schema of `currentSchema=<schema>`. Several options are not taken apart. */
 const schemaOf = (options: string): string | undefined => /^currentschema=([^&;="\s]+)$/i.exec(options)?.[1];
 
-interface ReadSystem {
-  readonly connection?: StudioConnection;
-  readonly problem?: string;
-}
+type ReadSystem = Pick<StudioSystem, 'connection' | 'problem' | 'anyCertificateHost'>;
 
 function readConnection(system: XmlElementNode, options: string): ReadSystem {
   const jdbc = childOf(system, 'jdbc');
@@ -84,9 +86,10 @@ function readConnection(system: XmlElementNode, options: string): ReadSystem {
         enabled: encrypted,
         // studio leaves the attribute out when the certificate is not checked
         validateCertificate: !encrypted || !jdbc || valueOf(jdbc, 'validate_crtf') === 'true',
-        ...(certificateHost ? { certificateHost } : {}),
+        ...(certificateHost && certificateHost !== ANY_HOST ? { certificateHost } : {}),
       },
     },
+    ...(certificateHost === ANY_HOST ? { anyCertificateHost: true } : {}),
   };
 }
 

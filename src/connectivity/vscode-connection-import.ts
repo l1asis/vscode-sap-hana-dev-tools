@@ -164,7 +164,10 @@ export async function askImport(existing: Existing): Promise<Import | undefined>
   const result = systems && (await review(named(systems, existing, role)));
   if (!result) return undefined;
   const options = systems.filter(({ otherOptions }) => otherOptions).map((system) => `${titleOf(system)}: imported without its JDBC options`);
-  return { ...result, notes: [...leftOut, ...options] };
+  const names = systems
+    .filter(({ anyCertificateHost, connection }) => anyCertificateHost && connection.tls.validateCertificate)
+    .map((system) => `${titleOf(system)}: the certificate has to hold the name of the host now, studio accepts any name`);
+  return { ...result, notes: [...leftOut, ...options, ...names] };
 }
 
 export function showImported({ connections, notes }: Import): void {

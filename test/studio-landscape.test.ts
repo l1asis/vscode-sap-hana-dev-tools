@@ -77,6 +77,16 @@ test('studio export: missing values of the encryption give the safe default', ()
   assert.deepEqual(oneSystem({ ssl: 'false' }, '<jdbc hostname_crtf="x.test"/>').connection?.tls, PLAIN);
 });
 
+test('studio export: a certificate for any host is imported with the check of the host', () => {
+  const jdbc = (host: string): string => `<jdbc hostname_crtf="${host}" validate_crtf="true"/>`;
+  const any = oneSystem({}, jdbc('*'));
+  assert.deepEqual([any.connection?.tls, any.anyCertificateHost], [TLS, true]);
+  const one = oneSystem({}, jdbc('c.test'));
+  assert.deepEqual([one.connection?.tls, one.anyCertificateHost], [{ ...TLS, certificateHost: 'c.test' }, undefined]);
+  const plain = oneSystem({ ssl: 'false' }, jdbc('*'));
+  assert.deepEqual([plain.connection?.tls, plain.anyCertificateHost], [PLAIN, undefined]);
+});
+
 test('studio export: an incomplete or unknown system has a reason and no connection', () => {
   const cases: [Record<string, string | undefined>, RegExp][] = [
     [{ hostname: undefined }, /host name/],

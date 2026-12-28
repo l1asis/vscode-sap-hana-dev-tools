@@ -69,6 +69,22 @@ test('connections import: it adds to the list of the workspace, with free names 
   }
 });
 
+test('connections import: a message names the systems whose certificate has to hold the host now', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hana-import-'));
+  try {
+    const file = path.join(dir, 'landscape.xml');
+    const system = (sid: string, checked: string): string =>
+      `<sapsystem databasetype="SINGLEDB" hostname="${sid}.test" instancenumber="0" ssl="true" systemname="${sid}" username="U"><jdbc hostname_crtf="*"${checked}/></sapsystem>`;
+    fs.writeFileSync(file, `<navigator version="1.2"><sapsystems>${system('N01', ' validate_crtf="true"')}${system('N02', '')}</sapsystems></navigator>`);
+    const seen = await run(file, ['*', 'test', 'Accept Any Certificate', 'Import 2 Connections']);
+    assert.equal(seen.details.at(-1), 'N01 (U): the certificate has to hold the name of the host now, studio accepts any name');
+    assert.deepEqual((listOf('globalValue') ?? []).map(({ tls }) => tls), [undefined, { validateCertificate: false }]);
+  } finally {
+    await setUser(undefined);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('connections import: leaving any step saves nothing', async () => {
   await run(undefined, []);
   for (const answers of [

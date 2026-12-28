@@ -347,7 +347,7 @@ system     = "<sapsystem …>" "<jdbc …/>" [ "<sapcontrol state='OFF'/>" ] "</
 | `description` | `sapsystem` | Text, missing without one | Shown in the list only |
 | `ssl` | `sapsystem` | `true`: the SQL connection is encrypted | `tls.enabled` (§7.3) |
 | `validate_crtf` | `jdbc` | `true`, or missing when the certificate is not checked | `tls.validateCertificate` (§7.3) |
-| `hostname_crtf` | `jdbc` | Host name that the certificate has to hold | `tls.certificateHost`, for an encrypted connection |
+| `hostname_crtf` | `jdbc` | Host name that the certificate has to hold. `*`: any name | `tls.certificateHost`, for an encrypted connection. `*` is left out (§7.3) |
 | `custom_args` | `jdbc` | Further JDBC options as they were typed | `schema`, for `currentSchema=<schema>` as the only option. Others are reported by their presence, without the text |
 | `externally` | `jdbc` | `true`: login with the user of the operating system | Not imported (§7.4) |
 | `secure` | `sapsystem` | HTTPS for the SAP start service | Not used |
@@ -370,6 +370,8 @@ The name is `<SID>`, `<database>@<SID>` for a tenant database and `SYSTEMDB@<SID
 | `ssl="false"` | Asks: turn encryption on with the check of the certificate, or import without encryption |
 
 One question covers all chosen systems with the same case. Leaving it ends the import. A missing `ssl` or `jdbc` gives the defaults.
+
+With `hostname_crtf="*"`, the JDBC driver of studio checks the authority of the certificate but not the host name. The driver of the extension has no such option. The connection is imported without `certificateHost`, so the certificate has to hold `host`. The message at the end names these systems when their certificate is checked.
 
 ### 7.4 Steps
 
