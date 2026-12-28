@@ -54,7 +54,7 @@ These ideas are looked into first and may not be built:
 
 ### Phase 1: Highlighting
 
-* [Highlighting](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/highlighting) of every documented file type of XS Classic, HDI and SAP HANA Cloud.
+* [Highlighting](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/highlighting) of every documented [file type](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/file-types) of XS Classic, HDI and SAP HANA Cloud.
 
 ### Phase 2: Formatting
 

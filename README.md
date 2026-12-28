@@ -160,7 +160,7 @@ More in the guide: [Git and SAP HANA](https://l1asis.github.io/vscode-sap-hana-d
 
 ## Supported File Types
 
-The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud.
+The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud. The guide shows [each one with its icon](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/file-types).
 
 <details>
 <summary><strong>Show every file type and what it gets</strong></summary>
