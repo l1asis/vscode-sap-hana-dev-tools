@@ -1,41 +1,48 @@
 // The first connection: added in the SAP HANA view, tested, saved, and expanded to the schemas of its database.
 export const sidebar = true;
 
-export async function scene({ page, show, captionAbove, openConnections, treeItem, answer, pick, message }) {
+export async function scene({ page, show, captionAbove, openConnections, treeItem, typeAnswer, pick, message, clearMessages, showPointer, clickOn }) {
   await openConnections();
   const add = page.locator('.part.sidebar .monaco-button', { hasText: 'Add Connection' });
   await add.waitFor();
+  await showPointer();
   await captionAbove('The SAP HANA view');
-  await show(1.4);
-  await add.click();
-  await answer('hana-dev.example.com:30015');
+  await show(0.8);
+  await clickOn(add);
   await captionAbove('Host and port');
-  await show(1.3);
+  await typeAnswer('hana-dev.example.com:30015', { fast: true });
+  await show(0.5);
   await page.keyboard.press('Enter');
-  await answer('DEVELOPER');
+  await typeAnswer('DEVELOPER', { fast: true });
+  await show(0.2);
   await page.keyboard.press('Enter');
-  await answer('not-a-password');
   await captionAbove('Passwords stay out of the settings');
-  await show(1.4);
+  await typeAnswer('not-a-password', { fast: true });
+  await show(0.8);
   await page.keyboard.press('Enter');
   await pick('development');
+  await show(0.5);
   await page.keyboard.press('Enter');
-  await answer('DEV');
+  await typeAnswer('DEV');
+  await show(0.2);
   await page.keyboard.press('Enter');
   await pick('Test Connection');
   await captionAbove('Check the values and test them');
-  await show(1.5);
+  await show(1.2);
   await page.keyboard.press('Enter');
   await message('DEV works');
   await captionAbove('The connection works');
-  await show(1.8);
+  await show(1.2);
   await pick('Save');
   await page.keyboard.press('Enter');
-  await treeItem('DEV').click();
-  await treeItem('Catalog').click();
-  await treeItem('SHOP').click();
-  await treeItem('Tables').click();
-  await treeItem('PRODUCTS').waitFor();
+  await treeItem('DEV').waitFor();
+  await clearMessages();
   await captionAbove('Browse the database');
-  await show(2.4);
+  for (const label of ['DEV', 'Catalog', 'SHOP', 'Tables']) {
+    await treeItem(label).waitFor();
+    await show(0.2);
+    await clickOn(treeItem(label).locator('.label-name'));
+  }
+  await treeItem('PRODUCTS').waitFor();
+  await show(2);
 }

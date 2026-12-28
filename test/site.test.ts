@@ -79,7 +79,7 @@ test('site: images of the guide get their size', async () => {
     imageSizes({ core: { ruler: { push: (_name: string, rule: (s: typeof state) => void) => rule(state) } } });
     return attrs;
   };
-  assert.deepEqual(sizeOf('../media/demo.gif'), { src: '../media/demo.gif', width: '1200', height: '750' });
+  assert.deepEqual(sizeOf('../media/demo.gif'), { src: '../media/demo.gif', width: '1920', height: '1200' });
   assert.deepEqual(sizeOf('https://example.com/a.gif'), { src: 'https://example.com/a.gif' });
 });
 

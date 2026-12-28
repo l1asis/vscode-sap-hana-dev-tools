@@ -32,5 +32,9 @@
   "editor.scrollbar.vertical": "hidden",
   "editor.scrollbar.horizontal": "hidden",
   "editor.overviewRulerBorder": false,
-  "files.autoSave": "off"
+  "files.autoSave": "off",
+  "editor.lightbulb.enabled": "off",
+  "editor.hover.delay": 60000,
+  "workbench.hover.delay": 60000,
+  "remote.autoForwardPorts": false
 }
