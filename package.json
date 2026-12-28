@@ -4463,7 +4463,10 @@
     "onLanguage:epmquerysource",
     "onLanguage:halmscenario",
     "onLanguage:pvsscenario",
-    "workspaceContains:.git/hanasql"
+    "workspaceContains:.git/hanasql",
+    "workspaceContains:**/.hdiconfig",
+    "workspaceContains:**/.xsaccess",
+    "workspaceContains:**/.xsapp"
   ],
   "scripts": {
     "vscode:prepublish": "npm run compile",

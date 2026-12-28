@@ -28,7 +28,7 @@ import {
   type ComparedFile,
 } from './repository-sync';
 import { hashOf } from './version-store';
-import { checkedWith, confirmChange, type Checked, type FileChange, type ReadStaged } from './vscode-changes';
+import { checkedWith, confirmChange, uncommittedText, type Checked, type FileChange, type ReadStaged } from './vscode-changes';
 import type { Connections, PickedConnection } from './vscode-connections';
 import { confirm, info, pickFiles, withProgress, type RepositoryAccess, type Target } from './vscode-repository-access';
 import { ComparedNode, type ComparisonView } from './vscode-repository-comparison';
@@ -295,18 +295,18 @@ export class RepositoryCommands implements vscode.Disposable {
   private async applyOn(target: Target, changes: readonly PlacedChange[]): Promise<{ readonly before: number; readonly after: number }> {
     const { connection, repository, store } = target;
     const removed = new Set(changes.filter(({ deleted }) => deleted).map(({ uri }) => uri.toString()));
-    const before = new Map(changes.flatMap(({ uri, before: content }) => (content ? [[uri.toString(), hashOf(content)] as const] : [])));
-    const files = await Promise.all(changes.map(async ({ uri, file, deleted, before: content }): Promise<WorkspaceFile> =>
+    const byKey = new Map(changes.map((change) => [change.uri.toString(), change]));
+    const files = await Promise.all(changes.map(async ({ uri, file, deleted, known: [content] = [] }): Promise<WorkspaceFile> =>
       deleted ? { uri, file, key: uri.toString(), content: content ?? new Uint8Array() } : readLocal({ uri, file })));
     const found = await withProgress(`Comparing ${namesOf(files)} with ${connection.name}`, (signal) => compareFiles(repository, files, store, signal));
-    const compared = recognize(found, ({ key }) => before.get(key), store);
+    const compared = recognize(found, ({ key }) => (byKey.get(key)!.known ?? []).map(hashOf), store);
     const isRemoved = ({ key }: ComparedFile): boolean => removed.has(key);
     const open = compared.filter((file) => (isRemoved(file) ? file.base !== undefined && !file.base.deleted : needsActivation(file)));
     if (!open.length) return { before: 0, after: 0 };
     const describe = (file: Compared): { text: string; picked: boolean } => ({
-      text: isRemoved(file) ? `$(trash) deleted in the workspace${file.difference === 'conflict' ? ', $(warning) the repository has another version' : ''}` : stateText(file),
+      text: isRemoved(file) ? `$(trash) deleted in the workspace${file.difference === 'conflict' ? ', $(warning) the repository has another version' : ''}` : `${stateText(file)}${uncommittedText(byKey.get(file.key)!)}`,
       // a page or a picture in the folder of a package can be meant for something else
-      picked: file.difference !== 'conflict' && (file.recorded || file.difference !== 'new' || this.languageOf(file.uri.path) !== undefined),
+      picked: !byKey.get(file.key)!.uncommitted && file.difference !== 'conflict' && (file.recorded || file.difference !== 'new' || this.languageOf(file.uri.path) !== undefined),
     });
     const chosen = await pickFiles(`Activate Changed Files on ${connection.name}`, open, describe, 'The files for one request. Deleted ones are removed in the repository');
     if (!chosen?.length) return { before: open.length, after: open.length };

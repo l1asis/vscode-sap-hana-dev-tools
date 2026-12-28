@@ -163,13 +163,13 @@ export async function compareFiles<T extends LocalFile>(repository: Repository, 
 }
 
 /**
- * Takes versions of the repository for known ones. `known`: the hash of an earlier version of a local file. When the
- * repository has that one, nobody else changed the file, and it is recorded as the version that the local file came from.
+ * Takes versions of the repository for known ones. `known`: the hashes of earlier versions of a local file. When the
+ * repository has one of them, nobody else changed the file, and it is recorded as the version that the local file came from.
  */
-export const recognize = <T extends ComparedFile>(compared: readonly T[], known: (file: T) => string | undefined, store: VersionStore): T[] =>
+export const recognize = <T extends ComparedFile>(compared: readonly T[], known: (file: T) => readonly string[], store: VersionStore): T[] =>
   compared.map((entry) => {
     const { difference, baseHash, base, key, file } = entry;
-    if (difference !== 'conflict' || baseHash === undefined || base?.etag === undefined || known(entry) !== baseHash) return entry;
+    if (difference !== 'conflict' || baseHash === undefined || base?.etag === undefined || !known(entry).includes(baseHash)) return entry;
     store.set(key, { file: fileKey(file), etag: base.etag, hash: baseHash });
     return { ...entry, difference: 'changed', recorded: true, edited: true };
   });

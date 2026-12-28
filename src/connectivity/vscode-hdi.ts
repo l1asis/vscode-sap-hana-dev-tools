@@ -9,7 +9,7 @@ import { deployedContent, deployedFiles, deployFiles, planUndeploy, sha256, unde
 import { findingsOf, logLine, reasonOf } from './hdi-findings';
 import { configurationFor, isConfiguration, problemOf } from './hdi-module';
 import { hashOf } from './version-store';
-import { checkedWith, confirmChange, listed, type Checked, type FileChange, type ReadStaged } from './vscode-changes';
+import { checkedWith, confirmChange, listed, uncommittedText, type Checked, type FileChange, type ReadStaged } from './vscode-changes';
 import type { PickedConnection } from './vscode-connections';
 import { hasDeployer, runDeployer, targetOf } from './vscode-hdi-deployer';
 import { exists, moduleOf, placeInModule, readFiles, type Module, type ModuleFile, type ReadFile } from './vscode-hdi-files';
@@ -276,7 +276,7 @@ export class HdiCommands implements vscode.Disposable {
     const deployed = await this.follow(`Comparing ${named(paths)} with ${name}`, (options) => deployedFiles(container, options, paths));
     const leftOut: string[] = [];
     const compared = await Promise.all(changes.map(async (change) => {
-      const { uri, path, deleted, before } = change;
+      const { uri, path, deleted, known = [] } = change;
       const there = deployed.get(path);
       const content = deleted ? undefined : await vscode.workspace.fs.readFile(uri);
       if (content ? there === sha256(content) : there === undefined) return undefined;
@@ -286,7 +286,7 @@ export class HdiCommands implements vscode.Disposable {
         return undefined;
       }
       const record = store.get(uri.toString());
-      const isKnown = there === undefined || (record?.file === path && record.etag === there) || (before !== undefined && hashesOf(before).includes(there));
+      const isKnown = there === undefined || (record?.file === path && record.etag === there) || known.some((content) => hashesOf(content).includes(there));
       const cut = path.lastIndexOf('/');
       return { ...change, content, isDeployed: there !== undefined, isKnown, file: { package: path.slice(0, Math.max(cut, 0)), name: path.slice(cut + 1) } };
     }));
@@ -295,9 +295,9 @@ export class HdiCommands implements vscode.Disposable {
     const before = open.length + leftOut.length;
     const unchanged = { before, after: before };
     if (!open.length) return unchanged;
-    const chosen = await pickFiles(`Deploy Changed Files to ${name}`, open, ({ deleted, isDeployed, isKnown }) => ({
-      text: `${deleted ? '$(trash) deleted in the workspace' : isDeployed ? 'changed' : 'new'}${isKnown ? '' : ', $(warning) the container has another version'}`,
-      picked: isKnown,
+    const chosen = await pickFiles(`Deploy Changed Files to ${name}`, open, ({ isDeployed, isKnown, ...change }) => ({
+      text: `${change.deleted ? '$(trash) deleted in the workspace' : isDeployed ? 'changed' : 'new'}${isKnown ? '' : ', $(warning) the container has another version'}${uncommittedText(change)}`,
+      picked: isKnown && !change.uncommitted,
     }), 'The files for one request. Deleted ones are undeployed');
     if (!chosen?.length) return unchanged;
     const files = chosen.flatMap(({ uri, path, content }): ReadFile[] => (content ? [{ uri, path, content }] : []));

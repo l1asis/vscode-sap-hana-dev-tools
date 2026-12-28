@@ -131,6 +131,12 @@ export class GitTree {
     return readChanges((await this.run([...DIFF, from, to])).toString());
   }
 
+  /** The files that the commits up to `tips` touched since `base`, also those that a later one deleted again. */
+  async touchedSince(base: string, tips: readonly string[]): Promise<string[]> {
+    const names = await this.run(['log', '--no-show-signature', '--no-renames', '--ignore-submodules', '--no-ext-diff', '--name-only', '--format=', '-z', ...tips, `^${base}`, '--']);
+    return [...new Set(names.toString().split('\0').filter(Boolean))];
+  }
+
   /** The contents of files in a commit, or in the index without one, by their paths. Missing files are left out. */
   async contents(paths: readonly string[], commit = '', index?: string): Promise<Map<string, Buffer>> {
     // each name is one line

@@ -13,12 +13,18 @@ export interface GitRepository {
   };
 }
 
+/** Entries of the button **Commit**. Each runs a command after the commit, with the repository. */
+export interface PostCommitCommands {
+  getCommands(repository: GitRepository): vscode.Command[];
+}
+
 export interface GitApi {
   readonly git: { readonly path: string };
   readonly repositories: readonly GitRepository[];
   readonly onDidOpenRepository: vscode.Event<GitRepository>;
   readonly onDidCloseRepository: vscode.Event<GitRepository>;
   getRepository(uri: vscode.Uri): GitRepository | null;
+  registerPostCommitCommandsProvider(provider: PostCommitCommands): vscode.Disposable;
 }
 
 /** `undefined` when Git is turned off in VS Code, or not installed. */

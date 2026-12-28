@@ -2,12 +2,14 @@
  * The commands for the changed files of a Git repository, the check before a commit, and the message after a branch switch
  * or pull (`docs/specs/connectivity/git-changes.md`).
  */
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { addHook, CommitCheck, HOOK_LINES, removeHook, type CheckAnswer } from './commit-check';
+import { hdiOf, xsClassicOf, type Connection } from './connection-settings';
 import { GitTree, type GitChange } from './git';
-import { moveTo, type SeenState } from './git-state';
-import { fileCount } from './vscode-changes';
+import { inStepAt, moveTo, type SeenState } from './git-state';
+import { fileCount, type FileChange } from './vscode-changes';
 import { gitApi, type GitApi, type GitRepository } from './vscode-git-api';
 import { changesOf, targetName, type ChangeTarget, type ChangeTargets } from './vscode-git-files';
 import type { HdiCommands } from './vscode-hdi';
@@ -17,6 +19,7 @@ import { info, type RepositoryAccess } from './vscode-repository-access';
 /** The state of each repository in the state of the workspace, by its root. */
 const STATES = 'hanasql.gitStates';
 const ASK = 'git.askAfterSwitch';
+const AFTER_COMMIT = 'deployCommittedFiles';
 /** How long `HEAD` has to stay where it is. */
 const QUIET_MS = 1000;
 
@@ -48,6 +51,8 @@ export class GitCommands implements vscode.Disposable {
   private readonly check: CommitCheck;
   private readonly disposables: vscode.Disposable[];
   private isDisposed = false;
+  /** The entry of the button **Commit**. */
+  private commitEntry: vscode.Disposable | undefined;
 
   constructor(
     private readonly state: vscode.Memento,
@@ -68,6 +73,8 @@ export class GitCommands implements vscode.Disposable {
       );
     this.disposables = [
       command('deployChangedFiles', (repository) => this.deploy(repository)),
+      // only the button **Commit** runs it
+      command(AFTER_COMMIT, (repository) => this.deploy(repository, true)),
       command('checkChangedFiles', (repository) => this.checkNow(repository)),
       command('toggleCommitCheck', (repository) => this.toggleCheck(repository)),
       // the window that the user works in answers the hooks
@@ -86,6 +93,7 @@ export class GitCommands implements vscode.Disposable {
       listener.dispose();
     }
     for (const disposable of this.disposables) disposable.dispose();
+    this.commitEntry?.dispose();
     this.check.dispose();
   }
 
@@ -95,7 +103,11 @@ export class GitCommands implements vscode.Disposable {
   private async start(): Promise<void> {
     const api = vscode.workspace.isTrusted ? await gitApi() : undefined;
     if (!api || this.isDisposed) return;
+    this.offerAfterCommit(api);
+    const { connections } = this.access;
     this.disposables.push(
+      connections.onDidChange(() => this.offerAfterCommit(api)),
+      connections.onDidChangeChoice(() => this.offerAfterCommit(api)),
       api.onDidOpenRepository((repository) => void this.track(api, repository)),
       api.onDidCloseRepository(({ rootUri }) => {
         const key = rootUri.toString();
@@ -104,6 +116,25 @@ export class GitCommands implements vscode.Disposable {
       }),
     );
     for (const repository of api.repositories) this.track(api, repository);
+  }
+
+  /** Adds the entry to the button **Commit** (§4.4). VS Code reads the entries again when one is registered. */
+  private offerAfterCommit(api: GitApi): void {
+    this.commitEntry?.dispose();
+    this.commitEntry = this.isDisposed ? undefined : api.registerPostCommitCommandsProvider({
+      getCommands: ({ rootUri }) => {
+        const does = this.actionFor(rootUri);
+        return does ? [{ command: `hanasql.${AFTER_COMMIT}`, title: `$(database) Commit & ${does}`, tooltip: `Commit, then ${does.toLowerCase().replace('/', ' or ')} the committed files on SAP HANA` }] : [];
+      },
+    });
+  }
+
+  /** What the connection of a repository can do with its files, else what any connection can. */
+  private actionFor(root: vscode.Uri): string | undefined {
+    const { connections } = this.access;
+    const can = (all: readonly (Connection | undefined)[]): string =>
+      [...(all.some((one) => one && xsClassicOf(one)) ? ['Activate'] : []), ...(all.some((one) => one && hdiOf(one)) ? ['Deploy'] : [])].join('/');
+    return can([connections.entryFor(root)?.connection]) || can(connections.entries().map(({ connection }) => connection)) || undefined;
   }
 
   private track(api: GitApi, repository: GitRepository): Tracked {
@@ -149,6 +180,14 @@ export class GitCommands implements vscode.Disposable {
     return this.state.get<Record<string, SeenState>>(STATES, {})[tree.root];
   }
 
+  /** The state without commits that Git has deleted. */
+  private async livingStateOf(repository: Tracked): Promise<SeenState | undefined> {
+    const { tree } = repository;
+    const state = this.stateOf(repository);
+    if (!state || !(await tree.has(state.base))) return undefined;
+    return state.told && (await tree.has(state.told)) ? state : { ...state, told: state.base };
+  }
+
   private async keep({ tree }: Tracked, state: SeenState): Promise<void> {
     await this.state.update(STATES, { ...this.state.get<Record<string, SeenState>>(STATES, {}), [tree.root]: state });
   }
@@ -162,20 +201,20 @@ export class GitCommands implements vscode.Disposable {
       const { tree } = repository;
       const head = await tree.head();
       const before = this.stateOf(repository);
-      if (!head || (head === before?.head && !tell)) return;
-      const seen = before && (await tree.has(before.base)) ? before : undefined;
+      if (!head) return;
+      const seen = await this.livingStateOf(repository);
       const { state, isForeign } = moveTo(head, seen, seen && seen.head !== head ? await tree.headMoves() : []);
-      if (state.base !== before?.base || state.head !== before.head) await this.keep(repository, state);
+      if (state.base !== before?.base || state.head !== before.head || state.told !== before.told) await this.keep(repository, state);
       if (tell && isForeign) await this.tell(repository, state);
     };
     return (repository.settled = repository.settled.then(look).catch((error: unknown) => this.log(`Git: ${messageOf(error)}`)));
   }
 
   /** Offers to bring the files of a switch or pull to the database. Opens no connection for it. */
-  private async tell(repository: Tracked, { base, head }: SeenState): Promise<void> {
+  private async tell(repository: Tracked, { told, head }: SeenState): Promise<void> {
     const { rootUri } = repository.repository;
     if (!vscode.workspace.getConfiguration('hanasql').get<boolean>(ASK)) return;
-    const targets = await this.targets.of(rootUri, await repository.tree.changesBetween(base, head), { ask: false, artifactsOnly: true });
+    const targets = await this.targets.of(rootUri, await repository.tree.changesBetween(told, head), { ask: false, artifactsOnly: true });
     if (!targets?.length) return;
     const [show, never] = ['Show Files', "Don't Ask Again"];
     const text = `SAP HANA: Git changed ${fileCount(countOf(targets))} for ${targetNames(targets)}. Compare with the database, and activate or deploy them?`;
@@ -188,28 +227,50 @@ export class GitCommands implements vscode.Disposable {
 
   // ---- activate or deploy (§4) ------------------------------------------------------------------------------------
 
-  private async deploy(repository: Tracked): Promise<void> {
+  /**
+   * The files that the database may not have yet: those that differ from the base, and those that a commit since then
+   * touched, because one can add a file and a later one delete it again. `committedOnly` leaves out files that no
+   * commit has, and marks those with further changes.
+   */
+  private async openChanges(tree: GitTree, seen: SeenState | undefined, committedOnly: boolean): Promise<(GitChange & { readonly uncommitted?: boolean })[]> {
+    const changes = new Map((await tree.changesSince(seen?.base)).map((change) => [change.path, change]));
+    if (!seen) return [...changes.values()];
+    const [touched, open] = await Promise.all([tree.touchedSince(seen.base, [seen.head, seen.told]), committedOnly ? tree.changesSince(seen.head) : []]);
+    for (const name of touched) if (!changes.has(name)) changes.set(name, { path: name, deleted: !fs.existsSync(path.join(tree.root, name)) });
+    if (!committedOnly) return [...changes.values()];
+    const committed = new Set([...touched, ...(await tree.changesBetween(seen.base, seen.head)).map((change) => change.path)]);
+    const uncommitted = new Set(open.map((change) => change.path));
+    return [...changes.values()].filter((change) => committed.has(change.path)).map((change) => ({ ...change, uncommitted: uncommitted.has(change.path) }));
+  }
+
+  private async deploy(repository: Tracked, committedOnly = false): Promise<void> {
     const { tree, repository: { rootUri } } = repository;
     await this.save(rootUri);
     await this.settle(repository, false);
-    const seen = this.stateOf(repository);
-    const changes = await tree.changesSince(seen?.base);
+    const seen = await this.livingStateOf(repository);
+    const changes = await this.openChanges(tree, seen, committedOnly);
     const targets = await this.targets.of(rootUri, changes, { ask: true, artifactsOnly: false });
     if (!targets) return;
     if (!targets.length) return info(`${changes.length ? 'no changed file belongs to a connection' : 'no file has changed'} in ${path.basename(tree.root)}.`);
-    const contents = seen ? await tree.contents(targets.flatMap(changesOf).map(({ uri }) => this.pathIn(rootUri, uri)), seen.base) : new Map<string, Buffer>();
-    const withBefore = <T extends { readonly uri: vscode.Uri }>(file: T): T & { readonly before?: Uint8Array } => ({ ...file, before: contents.get(this.pathIn(rootUri, file.uri)) });
+    const names = targets.flatMap(changesOf).map(({ uri }) => this.pathIn(rootUri, uri));
+    // the database can have the version of any of these
+    const contents = await Promise.all((seen ? [...new Set([seen.base, seen.told, seen.head])] : []).map((commit) => tree.contents(names, commit)));
+    const uncommitted = new Set(changes.flatMap((change) => (change.uncommitted ? [change.path] : [])));
+    const withVersions = <T extends { readonly uri: vscode.Uri }>(file: T): T & Pick<FileChange, 'known' | 'uncommitted'> => {
+      const name = this.pathIn(rootUri, file.uri);
+      return { ...file, known: contents.flatMap((files) => files.get(name) ?? []), uncommitted: uncommitted.has(name) };
+    };
     let [before, after] = [0, 0];
     for (const target of targets) {
       const applied =
         target.kind === 'hdi'
-          ? await this.hdiCommands.applyChanges(target.entry, { ...target.module, files: target.module.files.map(withBefore) })
-          : await this.repositoryCommands.applyChanges(target.entry, target.files.map(withBefore));
+          ? await this.hdiCommands.applyChanges(target.entry, { ...target.module, files: target.module.files.map(withVersions) })
+          : await this.repositoryCommands.applyChanges(target.entry, target.files.map(withVersions));
       before += applied.before;
       after += applied.after;
     }
     if (!before) info(`the changed files are the same on ${targetNames(targets)}.`);
-    if (!after && seen) await this.keep(repository, { base: seen.head, head: seen.head });
+    if (!after && seen) await this.keep(repository, inStepAt(seen.head));
   }
 
   /** Saves the open changes of a repository: Git only knows the files on the disk. */
