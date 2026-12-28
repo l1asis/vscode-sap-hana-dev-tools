@@ -146,9 +146,9 @@ export class HdiContainer {
     await this.call('DELETE', [paths(of), parameters({ ignore_non_existing_paths: 'true' })]);
   }
 
-  /** Starts a make, and gives the ID of its request. */
-  async startMake(deploy: readonly string[], undeploy: readonly string[]): Promise<string> {
-    return (await this.call('MAKE_ASYNC', [paths(deploy), paths(undeploy), '_SYS_DI.T_NO_FILESFOLDERS_PARAMETERS', NO_PARAMETERS])).requestId;
+  /** Starts a make, and gives the ID of its request. A simulated one finds the same errors and changes nothing. */
+  async startMake(deploy: readonly string[], undeploy: readonly string[], simulate = false): Promise<string> {
+    return (await this.call('MAKE_ASYNC', [paths(deploy), paths(undeploy), '_SYS_DI.T_NO_FILESFOLDERS_PARAMETERS', simulate ? parameters({ simulate_make: 'true' }) : NO_PARAMETERS])).requestId;
   }
 
   async cancel(requestId: string): Promise<void> {
@@ -178,19 +178,24 @@ export class HdiContainer {
     return { messages: rows.map(toMessage), last: rows.length ? Number(rows[rows.length - 1].ROW_ID) : after };
   }
 
-  /** The paths of all deployed files. */
-  async deployed(): Promise<string[]> {
+  /** The SHA-256 of all deployed files, in hexadecimal digits, by their paths. */
+  async deployed(): Promise<Map<string, string>> {
     const { rows } = await this.call('LIST_DEPLOYED', [NO_FILES, parameters({ recursive: 'true', ignore_folders: 'true' })], true);
-    return rows.map((row) => text(row.PATH));
+    return new Map(rows.map((row) => [text(row.PATH), text(row.SHA256).toLowerCase()]));
+  }
+
+  /** The contents of deployed files. All of them have to be deployed. */
+  async readAllDeployed(of: readonly string[]): Promise<Map<string, Uint8Array>> {
+    if (!of.length) return new Map();
+    const { rows } = await this.call('READ_DEPLOYED', [paths(of), NO_PARAMETERS], true);
+    // the database can give an empty content as none
+    return new Map(rows.map((row) => [text(row.PATH), row.CONTENT instanceof Uint8Array ? row.CONTENT : new Uint8Array()]));
   }
 
   /** The content of a deployed file, or `undefined` when it is not deployed. */
   async readDeployed(path: string): Promise<Uint8Array | undefined> {
     try {
-      const { rows } = await this.call('READ_DEPLOYED', [paths([path]), NO_PARAMETERS], true);
-      const content = rows.find((row) => row.PATH === path)?.CONTENT;
-      // the database can give an empty content as none
-      return content instanceof Uint8Array ? content : new Uint8Array();
+      return (await this.readAllDeployed([path])).get(path) ?? new Uint8Array();
     } catch (error) {
       if (error instanceof HdiError && error.messages.some(({ code }) => code === NOT_DEPLOYED)) return undefined;
       throw error;

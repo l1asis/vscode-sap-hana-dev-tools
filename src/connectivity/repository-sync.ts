@@ -27,6 +27,8 @@ export interface ComparedFile extends LocalFile {
   readonly recorded: boolean;
   /** The local file is not the version of its record any more. */
   readonly edited: boolean;
+  /** The hash of the version that it is compared with, when its content was read. */
+  readonly baseHash?: string;
 }
 
 export interface OperationOptions {
@@ -138,6 +140,7 @@ export async function compareFiles<T extends LocalFile>(repository: Repository, 
   });
   // the record does not answer for these: the contents have to
   const equal = new Set<string>();
+  const others = new Map<string, string>();
   for (const version of ['current', 'active'] as const) {
     const open = compared.filter(({ difference, base, own }) => difference === 'conflict' && base && !base.deleted && (own === 'live' ? 'current' : 'active') === version);
     // two folders of the workspace can have the same file
@@ -146,14 +149,30 @@ export async function compareFiles<T extends LocalFile>(repository: Repository, 
       const hashes = new Map(contents.map(({ file, read }) => [fileKey(file), { etag: read.etag, hash: hashOf(read.content) }]));
       for (const { file, key, hash } of open) {
         const read = hashes.get(fileKey(file));
-        if (read?.hash !== hash) continue;
+        if (!read) continue;
+        if (read.hash !== hash) {
+          others.set(key, read.hash);
+          continue;
+        }
         equal.add(key);
         if (read.etag !== undefined) store.set(key, { file: fileKey(file), etag: read.etag, hash });
       }
     }, signal);
   }
-  return compared.map((entry) => (equal.has(entry.key) ? { ...entry, difference: 'same' as const } : entry));
+  return compared.map((entry) => (equal.has(entry.key) ? { ...entry, difference: 'same' as const } : others.has(entry.key) ? { ...entry, baseHash: others.get(entry.key) } : entry));
 }
+
+/**
+ * Takes versions of the repository for known ones. `known`: the hash of an earlier version of a local file. When the
+ * repository has that one, nobody else changed the file, and it is recorded as the version that the local file came from.
+ */
+export const recognize = <T extends ComparedFile>(compared: readonly T[], known: (file: T) => string | undefined, store: VersionStore): T[] =>
+  compared.map((entry) => {
+    const { difference, baseHash, base, key, file } = entry;
+    if (difference !== 'conflict' || baseHash === undefined || base?.etag === undefined || known(entry) !== baseHash) return entry;
+    store.set(key, { file: fileKey(file), etag: base.etag, hash: baseHash });
+    return { ...entry, difference: 'changed', recorded: true, edited: true };
+  });
 
 /** Whether an activation would change something. */
 export const needsActivation = ({ difference, own }: ComparedFile): boolean => difference !== 'same' || own === 'live';
@@ -187,28 +206,42 @@ const staleError = (file: RepositoryFile, advice: string): Error =>
 const etagOf = (state: FileState | undefined): string | undefined => (state?.deleted ? undefined : state?.etag);
 
 /**
- * Activates files as {@link compareFiles} found them: all of them, or none. The versions of the repository have to be
- * the ones of the comparison still. After a failure, the repository is as it was before, unless one of the files had an
- * inactive version already.
+ * Activates files as {@link compareFiles} found them, and deletes the `removed` ones for all users in the same request:
+ * all of them, or none. The versions of the repository have to be the ones of the comparison still. After a failure, the
+ * repository is as it was before, unless one of the activated files had an inactive version already.
  */
-export async function activateFiles(repository: Repository, files: readonly ComparedFile[], store: VersionStore, { change, signal }: OperationOptions = {}): Promise<ActivationResult> {
+export async function activateFiles(repository: Repository, files: readonly ComparedFile[], store: VersionStore, { change, signal }: OperationOptions = {}, removed: readonly ComparedFile[] = []): Promise<ActivationResult> {
+  // a file that was never active has nothing to activate
+  const gone = removed.filter(({ active }) => active);
+  const all = [...files, ...gone];
   // an inactive version in the default workspace would become stale by an activation from another one
-  const workspace = files.some(({ own }) => own === 'live') ? undefined : temporaryWorkspace();
-  const stale = workspace === undefined && files.find(({ own }) => own === 'stale');
+  const workspace = all.some(({ own }) => own === 'live') ? undefined : temporaryWorkspace();
+  const stale = workspace === undefined && all.find(({ own }) => own === 'stale');
   if (stale) throw staleError(stale.file, 'Activate this file on its own first.');
   const written = new Map<string, FileState | undefined>();
+  /** The inactive contents of the user that a deletion replaces. */
+  const replaced = new Map<RepositoryFile, Buffer>();
   let done = false;
   try {
     await createPackages(repository, files.map(({ file }) => file));
     await forAll(files, async ({ file, content, base, difference }) => {
       written.set(fileKey(file), workspace === undefined && difference === 'same' ? base : await repository.write(file, content, { etag: etagOf(base), workspace, signal }));
     });
-    const result = await repository.activate(files.map(({ file }) => file), { workspace, change, signal });
+    await forAll(gone, async ({ file, own, base }) => {
+      if (own === 'live' && base?.deleted) return;
+      if (own === 'live') replaced.set(file, (await repository.read(file, 'current', signal)).content);
+      await repository.delete(file, { activate: false, etag: etagOf(base), workspace });
+    });
+    const result: ActivationResult = all.length ? await repository.activate(all.map(({ file }) => file), { workspace, change, signal }) : { ok: true, findings: [] };
     done = result.ok;
-    if (done) await recordActive(repository, files, store, written);
+    if (!done) return result;
+    await forAll(removed.filter(({ active }) => !active), ({ file, base }) => repository.delete(file, { activate: false, etag: etagOf(base) }));
+    for (const { key } of removed) store.set(key, undefined);
+    if (files.length) await recordActive(repository, files, store, written);
     return result;
   } finally {
     if (!done && workspace !== undefined) await discard(repository, workspace);
+    if (!done) for (const [file, content] of replaced) await repository.write(file, content);
   }
 }
 
@@ -234,29 +267,7 @@ export async function saveFiles(repository: Repository, files: readonly Compared
 }
 
 /** Deletes a file for all users. After a failure, the repository has what it had before. */
-export async function deleteFile(repository: Repository, compared: ComparedFile, store: VersionStore, { change, signal }: OperationOptions = {}): Promise<ActivationResult> {
-  const { file, key, own, base, active } = compared;
-  const deleted = (): ActivationResult => {
-    store.set(key, undefined);
-    return { ok: true, findings: [] };
-  };
-  if (own === 'live' && !active) {
-    await repository.delete(file, { activate: false, etag: etagOf(base) });
-    return deleted();
-  }
-  const workspace = own === 'live' ? undefined : temporaryWorkspace();
-  const before = own === 'live' && !base?.deleted ? (await repository.read(file, 'current', signal)).content : undefined;
-  let done = false;
-  try {
-    if (!(own === 'live' && base?.deleted)) await repository.delete(file, { activate: false, etag: etagOf(base), workspace });
-    const result = await repository.activate([file], { workspace, change, signal });
-    done = result.ok;
-    return done ? deleted() : result;
-  } finally {
-    if (!done && workspace !== undefined) await discard(repository, workspace);
-    if (!done && before) await repository.write(file, before);
-  }
-}
+export const deleteFile = (repository: Repository, compared: ComparedFile, store: VersionStore, options?: OperationOptions): Promise<ActivationResult> => activateFiles(repository, [], store, options, [compared]);
 
 /** The inactive files of the user in a package and below it, deletions included. */
 export async function inactiveFiles(repository: Repository, name: string, signal?: AbortSignal): Promise<(RepositoryFile & FileState)[]> {

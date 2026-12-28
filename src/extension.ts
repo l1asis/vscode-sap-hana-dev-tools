@@ -2,7 +2,7 @@ import { registerTargetPlatformTracker } from './analyzer/platform-tracker';
 import { registerNewFolderWatch } from './analyzer/vscode-file-events';
 import * as vscode from 'vscode';
 import { registerAnalyzerFeatures, runMigrationCommand } from './analyzer/vscode-provider';
-import type { LanguageContribution } from './analyzer/workspace-files';
+import { createLanguageIndex, type LanguageContribution } from './analyzer/workspace-files';
 import {
   ARTIFACT_FORMATTER_LANGUAGES,
   SQL_LANGUAGES,
@@ -32,6 +32,8 @@ import { RepositoryAccess } from './connectivity/vscode-repository-access';
 import { sessionComparison } from './connectivity/vscode-repository-comparison';
 import { RepositoryDocuments } from './connectivity/vscode-repository-documents';
 import { PackageFinder } from './connectivity/vscode-repository-files';
+import { GitCommands } from './connectivity/vscode-git';
+import { ChangeTargets } from './connectivity/vscode-git-files';
 import { HdiCommands } from './connectivity/vscode-hdi';
 import { PackageCommands } from './connectivity/vscode-repository-packages';
 import { RepositoryTree } from './connectivity/vscode-repository-tree';
@@ -292,6 +294,9 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   // after the SQL features, which create the workspace index
   const analyzer = registerAnalyzerFeatures(languages, sessionSchemaIndex(), sessionObjectReferences(), editorCatalog);
+  const languageOf = createLanguageIndex(languages);
+  const repositoryCommands = new RepositoryCommands(repository, packageFinder, repositoryDocuments, sessionComparison(), languageIds, languageOf);
+  const hdiCommands = new HdiCommands(repository, repositoryDocuments, analyzer.errorsIn, languageOf);
   context.subscriptions.push(
     ...analyzer.disposables,
     ...registerDatabaseDiagram(context.extensionUri, sessionSchemaIndex),
@@ -310,8 +315,9 @@ export function activate(context: vscode.ExtensionContext): void {
     catalogTree,
     new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
     sessionComparison().register(),
-    new RepositoryCommands(repository, packageFinder, repositoryDocuments, sessionComparison(), languageIds),
-    new HdiCommands(repository, repositoryDocuments, analyzer.errorsIn),
+    repositoryCommands,
+    hdiCommands,
+    new GitCommands(context.workspaceState, repository, new ChangeTargets(repository, packageFinder, languageOf), repositoryCommands, hdiCommands, log),
     new PackageCommands(repository, packageFinder, repositoryDocuments, repositoryTree, sessionComparison(), log),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')

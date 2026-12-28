@@ -27,11 +27,17 @@ export const info = (text: string): void => void vscode.window.showInformationMe
 export const confirm = async (message: string, detail: string, button: string): Promise<boolean> =>
   (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button;
 
-/** Runs `run` with a progress that can be cancelled, or a `quiet` one in the status bar. `report` shows how much is done. */
-export const withProgress = <T>(title: string, run: (signal: AbortSignal, report: (message: string) => void) => Promise<T>, quiet = false): Thenable<T> =>
+/**
+ * Runs `run` with a progress that can be cancelled, or a `quiet` one in the status bar. `report` shows how much is done.
+ * `outer` cancels it as well.
+ */
+export const withProgress = <T>(title: string, run: (signal: AbortSignal, report: (message: string) => void) => Promise<T>, quiet = false, outer?: AbortSignal): Thenable<T> =>
   vscode.window.withProgress({ location: quiet ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification, title: `SAP HANA: ${title}…`, cancellable: true }, async (progress, token) => {
     const abort = new AbortController();
-    const listener = token.onCancellationRequested(() => abort.abort(new vscode.CancellationError()));
+    const cancel = (): void => abort.abort(new vscode.CancellationError());
+    const listener = token.onCancellationRequested(cancel);
+    if (outer?.aborted) cancel();
+    outer?.addEventListener('abort', cancel);
     try {
       return await run(abort.signal, (message) => progress.report({ message }));
     } catch (error) {
@@ -39,6 +45,7 @@ export const withProgress = <T>(title: string, run: (signal: AbortSignal, report
       throw abort.signal.aborted ? abort.signal.reason : error;
     } finally {
       listener.dispose();
+      outer?.removeEventListener('abort', cancel);
     }
   });
 
@@ -90,6 +97,8 @@ export class RepositoryAccess implements vscode.Disposable {
   isOwnSave = ({ uri }: vscode.TextDocument): boolean => this.ownSaves.has(uri.toString());
   recordsOf = (url: string): Promise<VersionStore> => this.versions.of(url);
   tellChange = (connection: Connection): void => this.changed.fire(connection);
+  /** Writes the records to the disk. */
+  keepRecords = (): Promise<void> => this.versions.save().catch((error: unknown) => this.log(`The versions of the files could not be kept: ${String(error)}`));
 
   async report(run: () => Promise<void>): Promise<void> {
     try {
@@ -140,7 +149,7 @@ export class RepositoryAccess implements vscode.Disposable {
       const lost = error instanceof Error && 'code' in error && typeof error.code === 'string';
       throw lost ? toXsClassicError(error, connection) : error;
     } finally {
-      await this.versions.save().catch((error: unknown) => this.log(`The versions of the repository could not be kept: ${String(error)}`));
+      await this.keepRecords();
     }
   }
 
