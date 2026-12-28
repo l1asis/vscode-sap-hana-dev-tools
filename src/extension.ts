@@ -273,7 +273,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const repositoryDocuments = new RepositoryDocuments();
   const repositoryTree = new RepositoryTree(repository);
   const catalog = new CatalogAccess(connections);
-  const catalogTree = new CatalogTree(catalog, connections);
+  const catalogTree = new CatalogTree(context.extensionUri, catalog, connections);
   const editorCatalog = new EditorCatalog(connections, catalog, catalogTree, log);
   const packageFinder = new PackageFinder(sessionSchemaIndex);
   context.subscriptions.push(

@@ -30,17 +30,21 @@ const PUBLIC = ':public';
 
 const OWN_TEXTS: Readonly<Record<NonNullable<CatalogSchema['own']>, string>> = { container: 'HDI container', current: 'current schema' };
 
-const ICONS: Readonly<Record<CatalogKind, string>> = {
-  table: 'table',
-  view: 'eye',
-  procedure: 'symbol-method',
-  function: 'symbol-function',
-  library: 'library',
-  sequence: 'list-ordered',
-  synonym: 'references',
-  tableType: 'symbol-structure',
-  trigger: 'zap',
+/** The file type of each kind, whose icon in `images/icons/` its objects have. */
+const FILE_ICONS: Readonly<Record<CatalogKind, string>> = {
+  table: 'hdbtable',
+  view: 'hdbview',
+  procedure: 'hdbprocedure',
+  function: 'hdbfunction',
+  library: 'hdblibrary',
+  sequence: 'hdbsequence',
+  synonym: 'hdbsynonym',
+  tableType: 'hdbtabletype',
+  trigger: 'hdbtrigger',
 };
+
+/** Members of a library are no objects with a file of their own. */
+const MEMBER_ICONS = { procedure: 'symbol-method', function: 'symbol-function', variable: 'symbol-variable' } as const;
 
 const KIND_NAMES: Readonly<Record<CatalogKind, string>> = {
   table: 'table',
@@ -66,7 +70,8 @@ interface NodeText {
   readonly tooltip?: string;
   /** What a screen reader says instead of the label. */
   readonly spoken?: string;
-  readonly icon?: string;
+  /** The name of a theme icon, or the files of an own one. */
+  readonly icon?: string | { readonly light: vscode.Uri; readonly dark: vscode.Uri };
   readonly state?: vscode.TreeItemCollapsibleState;
   /** The value of `viewItem` in the menus. */
   readonly context?: string;
@@ -101,7 +106,7 @@ export class CatalogNode implements ViewNode {
     this.id = item.id = `${parent.item.id}/${segment}`;
     item.description = text.description;
     item.tooltip = text.tooltip ?? [text.label, ...(text.description ? [text.description] : [])].join('\n');
-    if (text.icon) item.iconPath = new vscode.ThemeIcon(text.icon);
+    if (text.icon) item.iconPath = typeof text.icon === 'string' ? new vscode.ThemeIcon(text.icon) : text.icon;
     item.accessibilityInformation = { label: [text.spoken ?? text.label, ...(text.description ? [text.description] : [])].join(', ') };
     item.contextValue = text.context;
     if (text.command) item.command = { command: `hanasql.${text.command}`, title: text.label, arguments: [this] };
@@ -156,7 +161,6 @@ function objectText(object: CatalogObject): NodeText {
       ...(comment ? [comment] : []),
     ].join('\n'),
     spoken: `${KIND_NAMES[kind]} ${label}`,
-    icon: ICONS[kind],
     context: kind === 'trigger' ? 'catalogTrigger' : 'catalogObject',
     command: hasParts(kind) ? undefined : 'openCatalogDefinition',
   };
@@ -172,6 +176,7 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
   readonly onDidRefresh = this.refreshed.event;
 
   constructor(
+    private readonly extensionUri: vscode.Uri,
     private readonly access: Pick<CatalogAccess, 'use'>,
     connections: Pick<Connections, 'entries' | 'onDidChange'>,
   ) {
@@ -392,11 +397,12 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
 
   private objectNode(entry: PickedConnection, parent: CatalogNode, object: CatalogObject, segment = segmentOf(object.name)): CatalogNode {
     const { kind } = object;
+    const iconIn = (...folder: string[]): vscode.Uri => vscode.Uri.joinPath(this.extensionUri, 'images', 'icons', ...folder, `${FILE_ICONS[kind]}.svg`);
     const node: CatalogNode = new CatalogNode(
       entry,
       parent,
       segment,
-      objectText(object),
+      { ...objectText(object), icon: { light: iconIn(), dark: iconIn('dark') } },
       { schema: object.schema, object },
       hasParts(kind)
         ? () =>
@@ -455,7 +461,7 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
         'Members',
         [...(object.members ?? []), ...(object.variables ?? []).map((variable) => ({ ...variable, kind: 'variable' as const }))]
           .sort((a, b) => (a.name < b.name ? -1 : 1))
-          .map(({ kind, name, access }) => ({ label: name, description: listed([kind, access?.toLowerCase()]), icon: kind === 'variable' ? 'symbol-variable' : ICONS[kind], name })),
+          .map(({ kind, name, access }) => ({ label: name, description: listed([kind, access?.toLowerCase()]), icon: MEMBER_ICONS[kind], name })),
       ],
       ['Keys', [...indexes.filter(isKey).map(indexPart), ...foreignKeys]],
       ['Indexes', indexes.filter((index) => !isKey(index)).map(indexPart)],
