@@ -218,6 +218,45 @@ test('ts-plugin: projects without XSJS files are left alone', async () => {
   }
 });
 
+const TSCONFIG = JSON.stringify({ files: ['main.ts'] });
+const PROJECT_P = { 'p/tsconfig.json': TSCONFIG, 'p/main.ts': 'export const x: number = 1;\n' };
+const PROJECT_Q = { 'q/tsconfig.json': TSCONFIG, 'q/main.ts': 'export const y: number = 1;\n' };
+
+// Each step closes the file before it, so tsserver closes the project that no open file needs any more.
+// VS Code kills tsserver when `updateOpen` fails, and counts a crash (spec §4.2).
+for (const [name, files, steps] of [
+  ['a JavaScript file without a project', { 'loose.js': 'var a = 1;\n', ...PROJECT_P }, ['loose.js', 'p/main.ts']],
+  ['a tsconfig.json project', { ...PROJECT_P, ...PROJECT_Q }, ['p/main.ts', 'q/main.ts', 'p/main.ts']],
+  ['an XSJS file without a project', { 'service.xsjs': 'var a = $.request;\n', ...PROJECT_P }, ['service.xsjs', 'p/main.ts']],
+  [
+    'a jsconfig.json project with XSJS files',
+    { 'x/jsconfig.json': JSON.stringify({ include: ['*.xsjs'] }), 'x/service.xsjs': 'var a = $.request;\n', ...PROJECT_P },
+    ['x/service.xsjs', 'p/main.ts', 'x/service.xsjs'],
+  ],
+] as [string, Record<string, string>, string[]][]) {
+  test(`ts-plugin: tsserver can close ${name}`, async () => {
+    const dir = makeWorkspace(files);
+    const s = new TsServer({ plugin: true });
+    try {
+      await s.configureLikeVsCode();
+      let previous: string | undefined;
+      for (const rel of steps) {
+        const current = path.join(dir, rel);
+        await s.request('updateOpen', {
+          changedFiles: [],
+          closedFiles: previous ? [previous] : [],
+          openFiles: [{ file: current, fileContent: files[rel], projectRootPath: dir }],
+        });
+        assert.deepEqual(await s.request('semanticDiagnosticsSync', { file: current }), [], rel);
+        previous = current;
+      }
+    } finally {
+      s.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 test('ts-plugin: works from the VSIX layout (node_modules copy, extension resources)', async () => {
   // vsce copies the linked package into node_modules/<name>/; the plugin finds resources/xsjs.d.ts above it
   const ext = makeWorkspace({});
