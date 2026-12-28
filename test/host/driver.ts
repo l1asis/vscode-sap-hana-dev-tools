@@ -10,7 +10,7 @@ export interface Logins {
 
 /**
  * Runs `run` while every login gives a client of the test. `refuse` is the error code of a login, and `database` answers
- * the statements for an HDI container.
+ * the statements, except for the first one of a session and the version of the database.
  */
 export async function withDriver<T extends object>(run: () => Promise<T>, refuse: (password: string) => number | undefined = () => undefined, database?: SqlConnection): Promise<T & Logins> {
   const logins: string[] = [];
@@ -19,7 +19,7 @@ export async function withDriver<T extends object>(run: () => Promise<T>, refuse
   const createClient = hdb.createClient;
   type Done = (error: unknown, ...results: unknown[]) => void;
   const answer = (sql: string, parameters: readonly unknown[], done: Done): void => {
-    const reply = sql.startsWith('CALL') ? database!.call(sql).then(({ output, tables }) => [output, ...tables]) : database!.query(sql, parameters).then((rows) => [rows]);
+    const reply = sql.startsWith('CALL') ? database!.call(sql, parameters).then(({ output, tables }) => [output, ...tables]) : database!.query(sql, parameters).then((rows) => [rows]);
     reply.then((results) => done(null, ...results), done);
   };
   hdb.createClient = (options: { user: string; password: string; host: string; port: number }) => ({
@@ -31,7 +31,7 @@ export async function withDriver<T extends object>(run: () => Promise<T>, refuse
     },
     setClientInfo: () => undefined,
     exec: (sql: string, callback: Done) =>
-      database && !/ SYS\./.test(sql) ? answer(sql, [], callback) : callback(null, sql.includes('M_DATABASE') ? [{ SYSTEM_ID: 'TST', DATABASE_NAME: 'UNIT', VERSION: '9.10.011.12' }] : []),
+      database && !/^SELECT (?:\* FROM SYS\.DUMMY|SYSTEM_ID)/.test(sql) ? answer(sql, [], callback) : callback(null, sql.includes('M_DATABASE') ? [{ SYSTEM_ID: 'TST', DATABASE_NAME: 'UNIT', VERSION: '9.10.011.12' }] : []),
     // the status of an HDI container without changed files
     prepare: (sql: string, callback: (error: null, statement: unknown) => void) => {
       if (sql.startsWith('CALL')) calls.push(`${options.user}: ${sql.slice(0, sql.indexOf('('))}`);
