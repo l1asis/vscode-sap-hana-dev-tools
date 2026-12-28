@@ -652,6 +652,30 @@ test('live: an activation reports the objects that depend on a file, a check doe
   });
 });
 
+test('live: an object that does not exist is marked in the routine that uses it', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ repository, name, local, activate }) => {
+    const schema = settings.xscUser!.user.toUpperCase();
+    const routine = (type: string, rest: string, statement: string): LocalFile =>
+      local(`r.hdb${type.toLowerCase().replace(' ', '')}`, `${type.split(' ').at(-1)} "${schema}"."${name}::r" () ${rest}\n  LANGUAGE SQLSCRIPT AS\nBEGIN\n  ${statement}\nEND`);
+    const cases: [LocalFile, string][] = [
+      [routine('PROCEDURE', '', 'DELETE FROM "SHOP"."ORDER";'), '"SHOP"."ORDER"'],
+      [routine('PROCEDURE', '', 'DELETE FROM shop.orders;'), 'shop.orders'],
+      [routine('PROCEDURE', '', 'DELETE FROM nosuchorders;'), 'nosuchorders'],
+      [routine('PROCEDURE', '', 'DELETE FROM "SHOP"."my.Größe 1";'), '"SHOP"."my.Größe 1"'],
+      [routine('PROCEDURE', '', 'DECLARE lt "SHOP"."ORDER";'), '"SHOP"."ORDER"'],
+      [routine('SCALAR FUNCTION', 'RETURNS n INTEGER', 'SELECT COUNT(*) INTO n FROM "SHOP"."ORDER";'), '"SHOP"."ORDER"'],
+      [routine('TABLE FUNCTION', 'RETURNS TABLE (A INTEGER)', 'RETURN SELECT A FROM "SHOP"."ORDER";'), '"SHOP"."ORDER"'],
+    ];
+    await repository.createPackage(name);
+    const change = await checkChange(repository, cases.map(([{ file }]) => file), settings.xscUser!.user);
+    for (const [file, text] of cases) {
+      const expected = [`${file.file.name}:4:${text}`];
+      assert.deepEqual(marked(await checkFiles(repository, [file], { change }), [file]), expected);
+      assert.deepEqual(marked(await activate([file]), [file]), expected);
+    }
+  });
+});
+
 test('live: changed files are activated together with removed ones', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
   await withPackage(async ({ repository, name, local, compare, activate, remove }) => {
     const schema = settings.xscUser!.user.toUpperCase();
