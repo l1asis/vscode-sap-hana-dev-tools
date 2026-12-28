@@ -1,13 +1,12 @@
 /** Reads the schemas and objects of a database from its system views (`docs/specs/connectivity/catalog.md` §1–§3). */
-import type { IndexedObjectKind } from '../analyzer/schema-index';
+import { PUBLIC_SCHEMA, REPOSITORY_SCHEMA, type IndexedObjectKind } from '../analyzer/schema-index';
 import { sqlName } from '../sql/statement-generator';
-import { detailsOf, textOf, type CatalogDetails, type CatalogKind, type CatalogObject } from './catalog-objects';
+import { detailsOf, textOf, type CatalogDetails, type CatalogKind, type CatalogObject, type CatalogRows } from './catalog-objects';
 import { SqlError, type SqlConnection, type SqlRow } from './sql';
 
 /** The most rows of a page. */
 export const PAGE_SIZE = 500;
-/** The schema of the public synonyms. `SCHEMAS` does not have it. */
-export const PUBLIC_SCHEMA = 'PUBLIC';
+export { PUBLIC_SCHEMA };
 
 export interface CatalogSchema {
   readonly name: string;
@@ -78,10 +77,72 @@ const TARGET_KINDS: Readonly<Record<string, readonly IndexedObjectKind[]>> = {
 
 const COLUMNS = 'COLUMN_NAME, DATA_TYPE_NAME, LENGTH, SCALE, IS_NULLABLE';
 const PARAMETERS = 'PARAMETER_NAME, DATA_TYPE_NAME, LENGTH, SCALE, HAS_DEFAULT_VALUE';
-const ROUTINE_PARAMETERS = `${PARAMETERS}, POSITION, PARAMETER_TYPE, TABLE_TYPE_SCHEMA, TABLE_TYPE_NAME, IS_INPLACE_TYPE`;
 
+/** A view with the parts of objects, and the rows of one object in their order. */
+interface PartView {
+  readonly view: string;
+  /** The column with the name of the object. */
+  readonly owner: string;
+  readonly columns: string;
+  readonly order: string;
+}
+const routineParameters = (kind: 'PROCEDURE' | 'FUNCTION'): PartView => ({
+  view: `${kind}_PARAMETERS`,
+  owner: `${kind}_NAME`,
+  columns: `${PARAMETERS}, POSITION, PARAMETER_TYPE, TABLE_TYPE_SCHEMA, TABLE_TYPE_NAME, IS_INPLACE_TYPE`,
+  order: 'POSITION',
+});
+const routineColumns = (kind: 'PROCEDURE' | 'FUNCTION'): PartView => ({
+  view: `${kind}_PARAMETER_COLUMNS`,
+  owner: `${kind}_NAME`,
+  columns: `PARAMETER_NAME, PARAMETER_POSITION, ${COLUMNS}`,
+  order: 'PARAMETER_POSITION, POSITION',
+});
+const PARTS = {
+  tableColumns: { view: 'TABLE_COLUMNS', owner: 'TABLE_NAME', columns: `${COLUMNS}, COMMENTS, IS_HIDDEN, GENERATION_TYPE`, order: 'POSITION' },
+  indexColumns: { view: 'INDEX_COLUMNS', owner: 'TABLE_NAME', columns: 'INDEX_NAME, "CONSTRAINT", COLUMN_NAME', order: 'INDEX_NAME, POSITION' },
+  foreignKeys: { view: 'REFERENTIAL_CONSTRAINTS', owner: 'TABLE_NAME', columns: 'CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_SCHEMA_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME, UPDATE_RULE, DELETE_RULE', order: 'CONSTRAINT_NAME, POSITION' },
+  viewColumns: { view: 'VIEW_COLUMNS', owner: 'VIEW_NAME', columns: `${COLUMNS}, COMMENTS`, order: 'POSITION' },
+  viewParameters: { view: 'VIEW_PARAMETERS', owner: 'VIEW_NAME', columns: PARAMETERS, order: 'POSITION' },
+  procedureParameters: routineParameters('PROCEDURE'),
+  procedureColumns: routineColumns('PROCEDURE'),
+  functionParameters: routineParameters('FUNCTION'),
+  functionColumns: routineColumns('FUNCTION'),
+  members: { view: 'LIBRARY_MEMBERS', owner: 'LIBRARY_NAME', columns: 'MEMBER_NAME, MEMBER_TYPE, ACCESS_MODE', order: 'MEMBER_NAME' },
+} as const satisfies Readonly<Record<string, PartView>>;
+
+/** What the editor reads of the objects of a kind (`editor-catalog.md` §3). */
+const EDITOR_PARTS: Readonly<Partial<Record<CatalogKind, Readonly<Partial<Record<keyof CatalogRows, PartView>>>>>> = {
+  table: { columns: PARTS.tableColumns, indexColumns: PARTS.indexColumns },
+  tableType: { columns: PARTS.tableColumns, indexColumns: PARTS.indexColumns },
+  view: { columns: PARTS.viewColumns },
+  procedure: { parameters: PARTS.procedureParameters, parameterColumns: PARTS.procedureColumns },
+  function: { parameters: PARTS.functionParameters, parameterColumns: PARTS.functionColumns },
+  library: { members: PARTS.members },
+};
+
+/** The kinds that the editor knows. */
+const EDITOR_KINDS = (Object.keys(VIEWS) as CatalogKind[]).filter((kind): kind is IndexedObjectKind => kind !== 'trigger');
+/** The columns of a list of several kinds. */
+const LIST_COLUMNS = ['COMMENTS', 'TYPE', 'OBJECT_SCHEMA', 'OBJECT_NAME', 'OBJECT_TYPE', 'TARGET_DATABASE'];
+/** The most names that one query asks for. */
+const MOST_NAMES = 100;
+/** The most schemas that the editor offers. */
+const MOST_SCHEMAS = 5000;
+/** The error code for a column that does not exist. */
+const NO_COLUMN = 260;
+
+const marks = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
+const parted = <T>(items: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+/** The name of an object as the editor asks for it. */
+export type CatalogKey = Pick<CatalogObject, 'schema' | 'name'>;
+/** `key` as one string. */
+export const keyOf = ({ schema, name }: CatalogKey): string => JSON.stringify([schema, name]);
+
+const asIs = (text: string): string => text.replace(/[\\%_]/g, '\\$&');
 /** A filter as a pattern for `LIKE ... ESCAPE '\'`. */
-export const patternOf = (filter: string): string => `%${filter.replace(/[\\%_]/g, '\\$&').replace(/\*/g, '%')}%`;
+export const patternOf = (filter: string): string => `%${asIs(filter).replace(/\*/g, '%')}%`;
 
 /** `<schema>.<name>` as SQL writes it. A public synonym has no schema. */
 export const catalogName = ({ schema, name }: Pick<CatalogObject, 'schema' | 'name'>): string => (schema === PUBLIC_SCHEMA ? sqlName(name) : `${sqlName(schema)}.${sqlName(name)}`);
@@ -111,11 +172,13 @@ export const hasParts = (kind: CatalogKind): kind is Exclude<IndexedObjectKind, 
 
 export class Catalog {
   private own: Promise<readonly CatalogSchema[]> | undefined;
+  /** Whether `TABLES` says which ones are flexible. */
+  private hasFlexibleTables = true;
 
   /** `container`: the schema of the HDI container of the connection. */
   constructor(
     private readonly connection: Pick<SqlConnection, 'query' | 'call'>,
-    private readonly container?: string,
+    readonly container?: string,
   ) {}
 
   /** The schemas that come first (§1.3), as far as the user sees them. */
@@ -127,9 +190,13 @@ export class Catalog {
     return this.own;
   }
 
-  private async readOwnSchemas(): Promise<readonly CatalogSchema[]> {
+  async currentSchema(): Promise<string> {
     const [row] = await this.connection.query('SELECT CURRENT_SCHEMA AS NAME FROM SYS.DUMMY');
-    const current = textOf(row?.NAME);
+    return textOf(row?.NAME);
+  }
+
+  private async readOwnSchemas(): Promise<readonly CatalogSchema[]> {
+    const current = await this.currentSchema();
     const wanted: CatalogSchema[] = [
       ...(this.container ? [{ name: this.container, own: 'container' } as const] : []),
       ...(current && current !== this.container ? [{ name: current, own: 'current' } as const] : []),
@@ -181,38 +248,31 @@ export class Catalog {
   async read(listed: CatalogObject): Promise<CatalogDetails> {
     const { kind, schema, name } = listed;
     if (kind === 'trigger') throw new Error('A trigger has no parts.');
-    const rowsOf = (view: string, owner: string, columns: string, order: string): Promise<readonly SqlRow[]> =>
+    const rowsOf = ({ view, owner, columns, order }: PartView): Promise<readonly SqlRow[]> =>
       this.connection.query(`SELECT ${columns} FROM SYS.${view} WHERE SCHEMA_NAME = ? AND ${owner} = ? ORDER BY ${order}`, [schema, name]);
     const object = { ...listed, kind };
     switch (kind) {
       case 'table':
       case 'tableType': {
         const [columns, indexColumns, foreignKeys, triggers] = await Promise.all([
-          rowsOf('TABLE_COLUMNS', 'TABLE_NAME', `${COLUMNS}, COMMENTS, IS_HIDDEN, GENERATION_TYPE`, 'POSITION'),
-          rowsOf('INDEX_COLUMNS', 'TABLE_NAME', 'INDEX_NAME, "CONSTRAINT", COLUMN_NAME', 'INDEX_NAME, POSITION'),
-          kind === 'table' ? rowsOf('REFERENTIAL_CONSTRAINTS', 'TABLE_NAME', 'CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_SCHEMA_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME, UPDATE_RULE, DELETE_RULE', 'CONSTRAINT_NAME, POSITION') : [],
+          rowsOf(PARTS.tableColumns),
+          rowsOf(PARTS.indexColumns),
+          kind === 'table' ? rowsOf(PARTS.foreignKeys) : [],
           kind === 'table' ? this.connection.query(`${this.select('trigger')} WHERE SUBJECT_TABLE_SCHEMA = ? AND SUBJECT_TABLE_NAME = ? AND ${VIEWS.trigger.where} ORDER BY TRIGGER_NAME`, [schema, name]) : [],
         ]);
         return detailsOf(object, { columns, indexColumns, foreignKeys }, triggers.map((row) => objectOf('trigger', row)));
       }
       case 'view': {
-        const [columns, parameters] = await Promise.all([
-          rowsOf('VIEW_COLUMNS', 'VIEW_NAME', `${COLUMNS}, COMMENTS`, 'POSITION'),
-          rowsOf('VIEW_PARAMETERS', 'VIEW_NAME', PARAMETERS, 'POSITION'),
-        ]);
+        const [columns, parameters] = await Promise.all([rowsOf(PARTS.viewColumns), rowsOf(PARTS.viewParameters)]);
         return detailsOf(object, { columns, parameters });
       }
       case 'procedure':
       case 'function': {
-        const [view, owner] = kind === 'procedure' ? ['PROCEDURE', 'PROCEDURE_NAME'] : ['FUNCTION', 'FUNCTION_NAME'];
-        const [parameters, parameterColumns] = await Promise.all([
-          rowsOf(`${view}_PARAMETERS`, owner, ROUTINE_PARAMETERS, 'POSITION'),
-          rowsOf(`${view}_PARAMETER_COLUMNS`, owner, `PARAMETER_NAME, PARAMETER_POSITION, ${COLUMNS}`, 'PARAMETER_POSITION, POSITION'),
-        ]);
+        const [parameters, parameterColumns] = await Promise.all([rowsOf(PARTS[`${kind}Parameters`]), rowsOf(PARTS[`${kind}Columns`])]);
         return detailsOf(object, { parameters, parameterColumns });
       }
       case 'library':
-        return detailsOf(object, { members: await rowsOf('LIBRARY_MEMBERS', 'LIBRARY_NAME', 'MEMBER_NAME, MEMBER_TYPE, ACCESS_MODE', 'MEMBER_NAME') });
+        return detailsOf(object, { members: await rowsOf(PARTS.members) });
       case 'synonym': {
         const target = await this.targetOf(listed);
         // a synonym for a synonym stays without the last target
@@ -220,6 +280,97 @@ export class Catalog {
       }
       case 'sequence':
         return detailsOf(object, {});
+    }
+  }
+
+  // ---- for the editor (`editor-catalog.md` §3) ------------------------------------------------------------------------
+
+  /** The names of the schemas by name. `more`: some are missing. */
+  async schemaNames(): Promise<{ readonly names: readonly string[]; readonly more: boolean }> {
+    const rows = await this.connection.query(`SELECT SCHEMA_NAME AS NAME FROM SYS.SCHEMAS ORDER BY SCHEMA_NAME LIMIT ${MOST_SCHEMAS + 1}`);
+    return { names: rows.slice(0, MOST_SCHEMAS).map((row) => textOf(row.NAME)), more: rows.length > MOST_SCHEMAS };
+  }
+
+  /** The objects with these names, of every kind. */
+  async named(keys: readonly CatalogKey[]): Promise<CatalogObject[]> {
+    const wanted = new Set(keys.map(keyOf));
+    const found = await Promise.all(
+      parted(keys, MOST_NAMES).map((part) => {
+        const schemas = [...new Set(part.map(({ schema }) => schema))];
+        const names = [...new Set(part.map(({ name }) => name))];
+        return this.union((column) => `SCHEMA_NAME IN (${marks(schemas)}) AND ${column} IN (${marks(names)})`, [...schemas, ...names]);
+      }),
+    );
+    return found.flat().filter((object) => wanted.has(keyOf(object)));
+  }
+
+  /** The objects of a schema whose name, or its last part, `typed` starts. `more`: a kind has more than a page of them. */
+  async starting(schema: string, typed: string): Promise<{ readonly objects: readonly CatalogObject[]; readonly more: boolean }> {
+    const isPublic = schema === PUBLIC_SCHEMA;
+    const pattern = `${asIs(typed)}%`;
+    const patterns = typed ? [pattern, `%${schema === REPOSITORY_SCHEMA ? '/' : '::'}${pattern}`] : [];
+    const where = (column: string): string =>
+      ['SCHEMA_NAME = ?', ...(typed ? [`(UPPER(${column}) LIKE UPPER(?) ESCAPE '\\' OR UPPER(${column}) LIKE UPPER(?) ESCAPE '\\')`] : []), ...(isPublic ? ["OBJECT_SCHEMA <> 'SYS'"] : [])].join(' AND ');
+    const objects = await this.union(where, [schema, ...patterns], isPublic ? ['synonym'] : EDITOR_KINDS, PAGE_SIZE + 1);
+    const count = new Map<CatalogKind, number>();
+    const shown = objects.filter(({ kind }) => {
+      count.set(kind, (count.get(kind) ?? 0) + 1);
+      return count.get(kind)! <= PAGE_SIZE;
+    });
+    return { objects: shown, more: shown.length < objects.length };
+  }
+
+  /** The objects that fit `where`, of several kinds in one statement. `limit`: the most of each kind. */
+  private async union(where: (name: string) => string, values: readonly string[], kinds: readonly CatalogKind[] = EDITOR_KINDS, limit?: number): Promise<CatalogObject[]> {
+    const parts = kinds.map((kind) => {
+      const { view, name, also, where: always } = VIEWS[kind];
+      const own = new Map(also.split(', ').map((item) => [/ AS (\w+)$/.exec(item)?.[1] ?? item, item]));
+      const select = `SELECT '${kind}' AS KIND, SCHEMA_NAME, ${name} AS NAME, ${LIST_COLUMNS.map((column) => own.get(column) ?? `NULL AS ${column}`).join(', ')} FROM SYS.${view} WHERE ${where(name)}${always ? ` AND ${always}` : ''}`;
+      return limit === undefined ? select : `SELECT * FROM (${select} ORDER BY ${name} LIMIT ${limit})`;
+    });
+    const rows = await this.connection.query(parts.join(' UNION ALL '), kinds.flatMap(() => values));
+    return rows.map((row) => objectOf(textOf(row.KIND) as CatalogKind, row));
+  }
+
+  /** The objects with the parts that the editor shows, read together. `flexible`: a table that takes new columns. */
+  async describe(listed: readonly CatalogObject[]): Promise<{ readonly details: CatalogDetails; readonly flexible: boolean }[]> {
+    const objects = listed.filter((o): o is CatalogObject & { readonly kind: IndexedObjectKind } => o.kind !== 'trigger');
+    const views = new Map<PartView, CatalogObject[]>();
+    for (const object of objects) for (const part of Object.values(EDITOR_PARTS[object.kind] ?? {})) views.set(part, [...(views.get(part) ?? []), object]);
+    const [flexible, ...read] = await Promise.all([this.flexibleTables(objects.filter(({ kind }) => kind === 'table')), ...[...views].map(async ([part, owners]) => [part, await this.partsOf(part, owners)] as const)]);
+    const rows = new Map(read);
+    return objects.map((object) => {
+      const own = Object.entries(EDITOR_PARTS[object.kind] ?? {}).map(([name, part]) => [name, rows.get(part)?.get(keyOf(object)) ?? []]);
+      return { details: detailsOf(object, Object.fromEntries(own) as CatalogRows), flexible: flexible.has(keyOf(object)) };
+    });
+  }
+
+  /** The rows of a view for several objects, by {@link keyOf}. */
+  private async partsOf({ view, owner, columns, order }: PartView, objects: readonly CatalogObject[]): Promise<Map<string, SqlRow[]>> {
+    const schemas = [...new Set(objects.map(({ schema }) => schema))];
+    const names = [...new Set(objects.map(({ name }) => name))];
+    const rows = await this.connection.query(`SELECT SCHEMA_NAME, ${owner} AS OWNER_NAME, ${columns} FROM SYS.${view} WHERE SCHEMA_NAME IN (${marks(schemas)}) AND ${owner} IN (${marks(names)}) ORDER BY SCHEMA_NAME, ${owner}, ${order}`, [...schemas, ...names]);
+    const byObject = new Map<string, SqlRow[]>();
+    for (const row of rows) {
+      const key = keyOf({ schema: textOf(row.SCHEMA_NAME), name: textOf(row.OWNER_NAME) });
+      const known = byObject.get(key);
+      if (known) known.push(row);
+      else byObject.set(key, [row]);
+    }
+    return byObject;
+  }
+
+  private async flexibleTables(tables: readonly CatalogObject[]): Promise<ReadonlySet<string>> {
+    if (!tables.length || !this.hasFlexibleTables) return new Set();
+    const [schemas, names] = [[...new Set(tables.map(({ schema }) => schema))], [...new Set(tables.map(({ name }) => name))]];
+    try {
+      const rows = await this.connection.query(`SELECT SCHEMA_NAME, TABLE_NAME AS NAME FROM SYS.TABLES WHERE HAS_SCHEMA_FLEXIBILITY = 'TRUE' AND SCHEMA_NAME IN (${marks(schemas)}) AND TABLE_NAME IN (${marks(names)})`, [...schemas, ...names]);
+      return new Set(rows.map((row) => keyOf({ schema: textOf(row.SCHEMA_NAME), name: textOf(row.NAME) })));
+    } catch (error) {
+      // SAP HANA Cloud has neither the column nor such tables
+      if (!hasCode(error, NO_COLUMN)) throw error;
+      this.hasFlexibleTables = false;
+      return new Set();
     }
   }
 

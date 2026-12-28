@@ -36,8 +36,10 @@ import {
 } from '../analyzer/sqlscript-rename';
 import type { LanguageContribution } from '../analyzer/workspace-files';
 import { INDEX_LANGUAGES } from '../analyzer/schema-extract';
+import { fullNameOf, type IndexedObject } from '../analyzer/schema-index';
 import {
   findWorkspaceDefinitions,
+  objectCard,
   workspaceDocumentSymbols,
   workspaceSymbols,
   type WorkspaceLocation,
@@ -56,6 +58,8 @@ import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIn
 import { findTypeDefinitions } from './type-definition';
 import { registerParameterHints } from './vscode-parameter-hints';
 import { registerSqlStructure } from './vscode-sql-structure';
+import type { FileCatalog } from '../connectivity/editor-catalog';
+import { PATIENCE, type EditorCatalog } from '../connectivity/vscode-editor-catalog';
 import { tableDataCompletions, tableDataDefinitions, tableDataHover } from './tabledata-intellisense';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
@@ -96,11 +100,16 @@ function isEnabledIn(document: vscode.TextDocument): boolean {
 let schemaIndex: WorkspaceSchemaIndex | undefined;
 /** References and renames over the files of the workspace (sql-intellisense.md §8.10); set with `schemaIndex`. */
 let objectReferences: ObjectReferenceHost | undefined;
+/** The catalog of the connected database (docs/specs/connectivity/editor-catalog.md); set by `registerSqlIntelliSense`. */
+let editorCatalog: EditorCatalog | undefined;
 
-function readSqlOptions({ languageId, uri }: vscode.TextDocument): SqlIntelliSenseOptions {
+/** `database`: the catalog for this look at the document. */
+function readSqlOptions({ languageId, uri }: vscode.TextDocument, database?: FileCatalog): SqlIntelliSenseOptions {
   const cfg = vscode.workspace.getConfiguration('hanasql');
+  const index = schemaIndex?.isEnabled() ? schemaIndex.index : undefined;
   return {
-    schemaIndex: schemaIndex?.isEnabled() ? schemaIndex.index : undefined,
+    schemaIndex: database ? (index ?? NO_INDEX).withCatalog(database) : index,
+    ...(database ? { database } : {}),
     schemaIndexFile: uri.toString(),
     keywordCase: cfg.get<CaseMode>('format.keywordCase', 'upper'),
     functionCase: cfg.get<CaseMode>('format.functionCase', 'upper'),
@@ -177,10 +186,55 @@ function toCompletionItem(
 }
 
 /**
+ * What `look` finds with the catalog of the connected database. When an answer of the database is missing, it looks again
+ * once it is there, for a short time (docs/specs/connectivity/editor-catalog.md §6).
+ */
+async function lookWithDatabase<T>(document: vscode.TextDocument, text: string, token: vscode.CancellationToken, look: (database: FileCatalog | undefined) => T): Promise<T | undefined> {
+  const end = Date.now() + PATIENCE;
+  for (;;) {
+    const database = editorCatalog?.of(document, text);
+    const found = look(database);
+    const left = end - Date.now();
+    if (!database?.missing || left <= 0) return found;
+    await editorCatalog!.settled(document.uri, left);
+    if (token.isCancellationRequested) return undefined;
+  }
+}
+
+/** How long after a completion its list may open again with the names of the database. */
+const REOPEN_WITHIN = 5000;
+/** Grows with each completion: only the last one opens its list again. */
+let completions = 0;
+
+/**
+ * Opens the list of a completion again when the answers of the database that it missed give other items, unless the user
+ * went on (docs/specs/connectivity/editor-catalog.md §5).
+ */
+async function completeAgain(document: vscode.TextDocument, position: vscode.Position, before: readonly SqlCompletionCandidate[], find: () => { candidates: readonly SqlCompletionCandidate[]; missing: boolean }): Promise<void> {
+  const { version } = document;
+  const own = ++completions;
+  const end = Date.now() + REOPEN_WITHIN;
+  const labels = (candidates: readonly SqlCompletionCandidate[]): string => candidates.map(({ label }) => label).join('\n');
+  for (;;) {
+    await editorCatalog!.settled(document.uri, end - Date.now());
+    const editor = vscode.window.activeTextEditor;
+    if (own !== completions || Date.now() >= end || editor?.document !== document || document.version !== version || !editor.selection.isEmpty || !editor.selection.active.isEqual(position)) return;
+    const { candidates, missing } = find();
+    if (labels(candidates) !== labels(before)) {
+      // VS Code does not trigger while a list is open, such as one with the words of the file
+      await vscode.commands.executeCommand('hideSuggestWidget');
+      return void vscode.commands.executeCommand('editor.action.triggerSuggest');
+    }
+    if (!missing) return;
+  }
+}
+
+/**
  * Registers zero-config Completion, Hover, and SignatureHelp providers for
  * SAP HANA SQL, SQLScript, HDI DDL, Design-Time JSON config, and Classic KV artifacts.
  */
-export function registerSqlIntelliSense(languages: readonly LanguageContribution[] = []): vscode.Disposable[] {
+export function registerSqlIntelliSense(languages: readonly LanguageContribution[] = [], catalog?: EditorCatalog): vscode.Disposable[] {
+  editorCatalog = catalog;
   schemaIndex = registerWorkspaceSchemaIndex(languages);
   objectReferences = new ObjectReferenceHost(schemaIndex, languages);
   const allSelector: vscode.DocumentSelector = ALL_INTELLISENSE_LANGUAGES.map((language) => ({
@@ -190,30 +244,54 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     language,
   }));
 
+  /** The objects of the database behind the items, whose cards are read when the user looks at one. */
+  const databaseItems = new WeakMap<vscode.CompletionItem, { readonly document: vscode.TextDocument; readonly object: IndexedObject }>();
   const completionProvider: vscode.CompletionItemProvider = {
     provideCompletionItems(document, position, token) {
       if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const text = document.getText();
       const offset = document.offsetAt(position);
-      const candidates = isDesignTimeConfigOrKvMode(document.languageId, text)
-        ? getArtifactCompletions(document.languageId, text, offset)
-        : SQL_LANGUAGE_SET.has(document.languageId)
-          ? getSqlCompletions(text, offset, readSqlOptions(document))
-          : [];
-      if (candidates.length === 0) return undefined;
-      return candidates.map((c) => toCompletionItem(document, c));
+      const find = (): { candidates: readonly SqlCompletionCandidate[]; missing: boolean } => {
+        if (isDesignTimeConfigOrKvMode(document.languageId, text)) return { candidates: getArtifactCompletions(document.languageId, text, offset), missing: false };
+        if (!SQL_LANGUAGE_SET.has(document.languageId)) return { candidates: [], missing: false };
+        const database = editorCatalog?.of(document, text);
+        const candidates = getSqlCompletions(text, offset, readSqlOptions(document, database));
+        return { candidates, missing: database?.missing === true };
+      };
+      const { candidates, missing } = find();
+      if (missing) void completeAgain(document, position, candidates, find);
+      if (candidates.length === 0 && !missing) return undefined;
+      const items = candidates.map((c) => {
+        const item = toCompletionItem(document, c);
+        if (c.databaseObject) databaseItems.set(item, { document, object: c.databaseObject });
+        return item;
+      });
+      return missing ? new vscode.CompletionList(items, true) : items;
+    },
+    async resolveCompletionItem(item, token) {
+      const from = databaseItems.get(item);
+      if (!from) return item;
+      const { document, object } = from;
+      const ref = { schema: object.schema!, name: fullNameOf(object) };
+      const card = await lookWithDatabase(document, document.getText(), token, (database) => {
+        const { schemaIndex: index = NO_INDEX } = readSqlOptions(document, database);
+        const known = database?.lookup(ref, false).find(({ kind }) => kind === object.kind);
+        return objectCard(index, known ?? object, systemViewReader(currentTargetPlatforms(), systemObjectsMode()));
+      });
+      if (card) item.documentation = new vscode.MarkdownString(card);
+      return item;
     },
   };
 
   const hoverProvider: vscode.HoverProvider = {
-    provideHover(document, position, token) {
+    async provideHover(document, position, token) {
       if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const text = document.getText();
       const offset = document.offsetAt(position);
       const hover = isDesignTimeConfigOrKvMode(document.languageId, text)
         ? getArtifactHover(document.languageId, text, offset)
         : SQL_LANGUAGE_SET.has(document.languageId)
-          ? getSqlHover(text, offset, { ...readSqlOptions(document), keywordUses: keywordUsesOf(document) })
+          ? await lookWithDatabase(document, text, token, (database) => getSqlHover(text, offset, { ...readSqlOptions(document, database), keywordUses: keywordUsesOf(document) }))
           : getKeywordCard(document.languageId, text, offset, readSqlOptions(document));
       if (!hover) return undefined;
       const range = new vscode.Range(
@@ -225,12 +303,12 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
   };
 
   const signatureProvider: vscode.SignatureHelpProvider = {
-    provideSignatureHelp(document, position, token) {
+    async provideSignatureHelp(document, position, token) {
       if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const text = document.getText();
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
       const offset = document.offsetAt(position);
-      const sigHelp = getSqlSignatureHelp(text, offset, readSqlOptions(document));
+      const sigHelp = await lookWithDatabase(document, text, token, (database) => getSqlSignatureHelp(text, offset, readSqlOptions(document, database)));
       if (!sigHelp || sigHelp.signatures.length === 0) return undefined;
 
       const help = new vscode.SignatureHelp();

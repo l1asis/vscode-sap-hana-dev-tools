@@ -14,6 +14,7 @@ import {
   normalizeNamePart,
   quoteNamePart,
   referenceText,
+  REPOSITORY_SCHEMA,
   type IndexedColumn,
   type IndexedObject,
   type IndexedObjectKind,
@@ -357,7 +358,8 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
         `LIBRARY ${ref}`,
         ...(o.members ?? [])
           .filter((m) => m.access !== 'PRIVATE')
-          .map((m) => `  ${m.access ? `${m.access} ` : ''}${m.kind.toUpperCase()} ${routineSignature(quoteNamePart(m.name), m.parameters)}${returnsText(m)}`),
+          // a database does not say which parameters a member has
+          .map((m) => `  ${m.access ? `${m.access} ` : ''}${m.kind.toUpperCase()} ${o.connection === undefined ? routineSignature(quoteNamePart(m.name), m.parameters) : quoteNamePart(m.name)}${returnsText(m)}`),
       ].join('\n');
     case 'synonym': {
       const t = index.synonymTarget(o);
@@ -369,11 +371,15 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
   }
 }
 
+/** The last line of a card: the file of an object, or the connection to its database (`docs/specs/connectivity/editor-catalog.md` §6). */
+const sourceLine = (o: IndexedObject): string =>
+  o.connection === undefined ? `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\`` : `_Database ${KIND_LABELS[o.kind]}_ · connection ${plainText(o.connection)}`;
+
 /** The hover card of an object (§6.4). */
 export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: SystemViewReader): string {
   const parameters = inputParameterBlock(o);
   const comment = index.commentOf(o);
-  const parts = [...(comment === undefined ? [] : [plainText(comment)]), sqlBlock(codeOfObject(index, o)), ...(parameters ? [parameters] : []), `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
+  const parts = [...(comment === undefined ? [] : [plainText(comment)]), sqlBlock(codeOfObject(index, o)), ...(parameters ? [parameters] : []), sourceLine(o)];
   if (o.kind === 'synonym') {
     const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
     if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object, systemView));
@@ -393,7 +399,7 @@ export function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColum
   return [
     sqlBlock(`${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}${sqlType ? `  -- ${sqlType}` : ''}`),
     ...(comment === undefined ? [] : [plainText(comment)]),
-    `${flags ? `${flags} · ` : ''}_Column of ${referenceText(index, o)}_ · \`${o.path}\``,
+    `${flags ? `${flags} · ` : ''}_Column of ${referenceText(index, o)}_ · ${o.connection === undefined ? `\`${o.path}\`` : `connection ${plainText(o.connection)}`}`,
   ].join('\n\n');
 }
 
@@ -425,8 +431,26 @@ export interface WorkspaceCompletion {
   readonly last?: true;
   readonly detail: string;
   readonly documentation: string;
+  /** An object of the database without its columns and parameters: its card is read when the user looks at the item. */
+  readonly databaseObject?: IndexedObject;
   readonly replaceStart: number;
   readonly replaceEnd: number;
+}
+
+/** An object of a database as a list has it. */
+export interface DatabaseObject {
+  readonly object: IndexedObject;
+  /** The kind of the object, or of what a synonym stands for. Missing for a target that the index has no kind for. */
+  readonly kind?: IndexedObjectKind;
+}
+
+/** The names of the connected database for the completion (`docs/specs/connectivity/editor-catalog.md` §5). They never wait for it. */
+export interface DatabaseNames {
+  readonly connection: string;
+  schemas(): readonly string[];
+  hasSchema(name: string): boolean;
+  /** The objects whose name `typed` starts, in any letter case: those of a schema, or without one those that a bare name can mean. */
+  starting(typed: string, schema: string | undefined): readonly DatabaseObject[];
 }
 
 /** The kind of the completion item of an object (§6.2 item). */
@@ -444,7 +468,7 @@ export function detailOf(index: SchemaIndex, o: IndexedObject): string {
     : o.columns
       ? ` · ${o.columns.length}${index.hasAllColumns(o) ? '' : '+'} columns`
       : '';
-  return `${KIND_LABELS[o.kind]}${count} · ${o.path}`;
+  return `${KIND_LABELS[o.kind]}${count} · ${o.connection ?? o.path}`;
 }
 
 interface Fragment {
@@ -468,7 +492,8 @@ function fragmentAt(text: string, offset: number, inQuote: boolean): Fragment {
 /**
  * Workspace completions at `offset` (§6.2), or `null` when the position is none of the index. `inQuote`: the cursor is
  * inside an open double-quoted name. `cased`: writes a keyword in the letter case of the user. `systemView`: the system
- * views whose columns count (sql-intellisense.md §7.3). Comments and strings are excluded by the caller.
+ * views whose columns count (sql-intellisense.md §7.3). `database`: the names of the connected database. Comments and
+ * strings are excluded by the caller.
  */
 export function getWorkspaceCompletions(
   text: string,
@@ -476,7 +501,8 @@ export function getWorkspaceCompletions(
   index: SchemaIndex,
   inQuote: boolean,
   cased: (keyword: string) => string = (keyword) => keyword,
-  systemView?: SystemViewReader
+  systemView?: SystemViewReader,
+  database?: DatabaseNames
 ): WorkspaceCompletion[] | null {
   const frag = fragmentAt(text, offset, inQuote);
   if (frag.start < 0) return null;
@@ -518,7 +544,7 @@ export function getWorkspaceCompletions(
     if (other?.result) return columnItems(index, other, frag, replaceEnd);
     const sequence = { ...(twoParts ? { schema: normalizeNamePart(before[before.length - 4].text) } : {}), name: qualifier };
     if (!frag.quoted && isSequence(index, sequence)) return sequenceValues(index, sequence, frag, replaceEnd, cased);
-    if (twoParts || !index.schemas().includes(qualifier)) return null;
+    if (twoParts || !(index.schemas().includes(qualifier) || database?.hasSchema(qualifier))) return null;
     const position = objectPositionAt(before, before.length - 2);
     // the `JOIN` of `WITH ASSOCIATIONS (...)` is at no object position
     const join = position === 'relation' ? joinAfter(before[before.length - 3]) : null;
@@ -527,10 +553,15 @@ export function getWorkspaceCompletions(
     const sequences = !position && takesSequenceValue(code, start);
     // no sequence at another place of a query or DML statement; `DROP SEQUENCE <schema>.` is none
     const takes = position || (!sequences && !columnPlaceAt(code, start)) ? (o: IndexedObject) => fits(o, position) : (o: IndexedObject) => !namesSequence(index, o);
-    return [
+    const ofFiles = [
       ...joined,
       ...objectCandidates(index, frag, replaceEnd, takes, qualifier, systemView),
       ...(sequences ? sequenceNames(index, text, frag, replaceEnd, qualifier, cased) : []),
+    ];
+    return [
+      ...ofFiles,
+      ...databaseObjects(index, database, frag, replaceEnd, (o) => fitsKind(o, position), qualifier, ofFiles),
+      ...(sequences ? databaseObjects(index, database, frag, replaceEnd, (o) => o.kind === 'sequence', qualifier, ofFiles, sequenceValue(text, replaceEnd, cased)) : []),
     ];
   }
 
@@ -548,7 +579,12 @@ export function getWorkspaceCompletions(
   }
   if (!position) return null;
   const joined = join?.word === 'JOIN' ? joinedObjects(index, join, frag, replaceEnd, undefined, cased) : [];
-  return [...joined, ...objectCandidates(index, frag, replaceEnd, (o) => fits(o, position), undefined, systemView)];
+  const ofFiles = [...joined, ...objectCandidates(index, frag, replaceEnd, (o) => fits(o, position), undefined, systemView)];
+  return [
+    ...ofFiles,
+    ...databaseObjects(index, database, frag, replaceEnd, (o) => fitsKind(o, position), undefined, ofFiles),
+    ...databaseSchemas(database, frag, replaceEnd),
+  ];
 }
 
 /** The text with white space in place of the name at the cursor, so that an open `"` does not hide what follows. */
@@ -631,19 +667,22 @@ interface ObjectCandidate {
   readonly filterText: string;
 }
 
+/** Whether the typed text starts the name `full`, or its last part `name`. */
+const startsName = (frag: Fragment, full: string, name: string): boolean => {
+  if (frag.quoted) return full.startsWith(frag.typed);
+  const typed = frag.typed.toUpperCase();
+  return full.toUpperCase().startsWith(typed) || name.toUpperCase().startsWith(typed);
+};
+
 /** The objects that `takes` accepts and the typed name starts, each reference text once (§6.2). */
 function objectsStarting(index: SchemaIndex, frag: Fragment, takes: (o: IndexedObject) => boolean, schema: string | undefined): ObjectCandidate[] {
   const out: ObjectCandidate[] = [];
   const seen = new Set<string>();
-  const typedUpper = frag.typed.toUpperCase();
   for (const o of index.objects()) {
     if ((schema !== undefined && o.schema !== schema) || !takes(o)) continue;
     const full = fullNameOf(o, index.namespaceOf(o));
     if (seen.has(full)) continue;
-    const matches = frag.quoted
-      ? full.startsWith(frag.typed)
-      : !frag.typed || full.toUpperCase().startsWith(typedUpper) || o.name.toUpperCase().startsWith(typedUpper);
-    if (!matches) continue;
+    if (!startsName(frag, full, o.name)) continue;
     seen.add(full);
     out.push({ object: o, full, filterText: frag.quoted ? `"${full}` : `${o.name} ${full}` });
   }
@@ -670,6 +709,67 @@ function objectCandidates(
   }));
 }
 
+// ---- names of the database (docs/specs/connectivity/editor-catalog.md §5) -------------------------------------------
+
+/** As {@link fits}, by what a synonym stands for. */
+const fitsKind = ({ object, kind }: DatabaseObject, position: ObjectPosition | null): boolean => {
+  if (position === null) return kind !== 'sequence';
+  return kind !== undefined && KINDS[position].has(kind) && !(position === 'relation' && object.kind === 'function' && object.returns !== 'TABLE');
+};
+
+/** The objects of the database that `takes` accepts, except for the names in `known`. `value`: what follows the name. */
+function databaseObjects(
+  index: SchemaIndex,
+  database: DatabaseNames | undefined,
+  frag: Fragment,
+  replaceEnd: number,
+  takes: (o: DatabaseObject) => boolean,
+  schema: string | undefined,
+  known: readonly WorkspaceCompletion[],
+  value: string | null = ''
+): WorkspaceCompletion[] {
+  if (!database || value === null) return [];
+  const seen = new Set(known.map(({ label }) => label));
+  return database.starting(frag.typed, schema).flatMap((candidate): WorkspaceCompletion[] => {
+    const { object } = candidate;
+    const full = fullNameOf(object);
+    const label = `${full}${value}`;
+    const last = object.schema === REPOSITORY_SCHEMA ? full.slice(full.indexOf('/') + 1) : object.name;
+    if (!takes(candidate) || !startsName(frag, full, last) || seen.has(label)) return [];
+    seen.add(label);
+    return [
+      {
+        label,
+        insertText: `${referenceText(index, object, true)}${value}`,
+        filterText: frag.quoted ? `"${full}` : `${last} ${full}`,
+        kind: value ? 'variable' : completionKindOf(object),
+        detail: detailOf(index, object),
+        documentation: '',
+        databaseObject: object,
+        replaceStart: frag.start,
+        replaceEnd,
+      },
+    ];
+  });
+}
+
+/** The schemas of the database that the typed name starts, after the objects. */
+function databaseSchemas(database: DatabaseNames | undefined, frag: Fragment, replaceEnd: number): WorkspaceCompletion[] {
+  return (database?.schemas() ?? [])
+    .filter((name) => startsName(frag, name, name))
+    .map((name) => ({
+      label: name,
+      insertText: quoteNamePart(name),
+      filterText: frag.quoted ? `"${name}` : name,
+      kind: 'module',
+      last: true,
+      detail: `schema · ${database!.connection}`,
+      documentation: `_Database schema_ · connection ${plainText(database!.connection)}`,
+      replaceStart: frag.start,
+      replaceEnd,
+    }));
+}
+
 // ---- sequences (§6.9) ----------------------------------------------------------------------------------------------
 
 const SEQUENCE_VALUE = /^(?:NEXTVAL|CURRVAL)$/;
@@ -680,6 +780,13 @@ const namesSequence = (index: SchemaIndex, o: IndexedObject): boolean =>
 
 /** `true` when `ref` names a sequence, also through synonyms. */
 const isSequence = (index: SchemaIndex, ref: ObjectReference): boolean => index.resolve(ref)?.object.kind === 'sequence';
+
+/** What follows the name of a sequence at the cursor; `null` inside a word. */
+function sequenceValue(text: string, replaceEnd: number, cased: (keyword: string) => string): string | null {
+  const next = text[replaceEnd] ?? '';
+  if (/[A-Za-z0-9_$#]/.test(next)) return null;
+  return next === '.' ? '' : `.${cased('NEXTVAL')}`;
+}
 
 /**
  * The sequences, and the synonyms of one, that the typed name starts, as `<name>.NEXTVAL`; the name alone before a `.`
@@ -693,9 +800,8 @@ function sequenceNames(
   schema: string | undefined,
   cased: (keyword: string) => string
 ): WorkspaceCompletion[] {
-  const next = text[replaceEnd] ?? '';
-  if (/[A-Za-z0-9_$#]/.test(next)) return [];
-  const value = next === '.' ? '' : `.${cased('NEXTVAL')}`;
+  const value = sequenceValue(text, replaceEnd, cased);
+  if (value === null) return [];
   return objectsStarting(index, frag, (o) => namesSequence(index, o), schema).map(({ object, full, filterText }) => ({
     label: `${full}${value}`,
     insertText: `${referenceText(index, object, schema !== undefined)}${value}`,
@@ -1174,7 +1280,7 @@ export function getWorkspaceSignatures(
     }
     const library = index.resolve(libRef)?.object;
     const m = library?.kind === 'library' ? library.members?.find((x) => x.name === normalizeNamePart(member) && x.access !== 'PRIVATE') : undefined;
-    if (!library || !m) return null;
+    if (!library || !m || library.connection !== undefined) return null;
     const label = routineSignature(`${quoteNamePart(fullNameOf(library, index.namespaceOf(library)))}:${quoteNamePart(m.name)}`, m.parameters);
     return { signature: signatureOf(label, `_Member of workspace library_ · \`${library.path}\``, m.parameters), strong: true };
   }
@@ -1188,7 +1294,7 @@ export function getWorkspaceSignatures(
   const params = o.parameters ?? [];
   const label = routineSignature(referenceText(index, o), params);
   const strong = up(code[first - 1]) === 'CALL' || parts.length > 1 || parts.some((p) => p.type === 'qident') || ref.name.includes('::');
-  return { signature: signatureOf(label, `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``, params), strong };
+  return { signature: signatureOf(label, sourceLine(o), params), strong };
 }
 
 function signatureOf(label: string, documentation: string, params: readonly IndexedParameter[]): WorkspaceSignature {

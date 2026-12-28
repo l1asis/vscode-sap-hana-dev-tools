@@ -319,6 +319,8 @@ export interface IndexedObject {
    * that a diagnostic reports relies on it.
    */
   readonly certain?: false;
+  /** An object of a database catalog: the name of the connection (`docs/specs/connectivity/editor-catalog.md` §1). */
+  readonly connection?: string;
   /** The file's URI (or another key that identifies it). */
   readonly file: string;
   /** The workspace folder's URI; `''` outside the workspace. */
@@ -434,6 +436,17 @@ export interface ObjectReference {
   readonly schema?: string;
   /** The last part: `<namespace>::<name>` or `<name>`. */
   readonly name: string;
+}
+
+/** The catalog of a database as the source of what no file defines (`docs/specs/connectivity/editor-catalog.md` §1). */
+export interface CatalogReader {
+  /**
+   * The object that `ref` names, or nothing. `isSystemView`: the extension knows the name as that of a system view, so a
+   * public synonym does not count.
+   */
+  lookup(ref: ObjectReference, isSystemView: boolean): readonly IndexedObject[];
+  /** For a check: only a name whose object is certain counts (§2 there). */
+  readonly certain: boolean;
 }
 
 // ---- names (§3.1) ------------------------------------------------------------------------------------------------
@@ -591,7 +604,10 @@ function preferArtifacts(found: IndexedObject[]): IndexedObject[] {
 }
 
 export class SchemaIndex {
-  private readonly files = new PathMap<FileEntry>();
+  private files = new PathMap<FileEntry>();
+  /** The index of the files alone, when this one also reads the `catalog`. */
+  private base: SchemaIndex | undefined;
+  private catalog: CatalogReader | undefined;
   private counter = 0;
   private generation = 0;
   private cache: {
@@ -646,6 +662,28 @@ export class SchemaIndex {
     this.generation++;
   }
 
+  /**
+   * This index with the catalog of a database behind it, to read from only: a name that no file defines, and the target of
+   * a synonym, may be an object of the `catalog`. What the index works out for its files stays without it.
+   */
+  withCatalog(catalog: CatalogReader): SchemaIndex {
+    const index = new SchemaIndex(this.packageRoots);
+    index.base = this;
+    index.files = this.files;
+    index.systemViews = this.systemViews;
+    index.catalog = catalog;
+    return index;
+  }
+
+  /** What the catalog has for `ref`, which no file defines. */
+  private inCatalog(ref: ObjectReference): readonly IndexedObject[] {
+    const isSystemView = this.systemView(ref) !== undefined;
+    if (!this.catalog || (isSystemView && ref.schema !== undefined)) return [];
+    // the file of an object without a schema may be the newer version of this one
+    if (this.catalog.certain && ref.schema !== undefined && this.matches({ name: ref.name }).some((o) => o.schema === null)) return [];
+    return this.catalog.lookup(ref, isSystemView);
+  }
+
   /** The system view that `ref` names by itself, whatever the index holds under the name (sql-intellisense.md §7.3). */
   systemView(ref: ObjectReference): SystemView | undefined {
     return this.systemViews?.(ref);
@@ -669,6 +707,7 @@ export class SchemaIndex {
 
   /** The CDS types and entities of all files now; a later change of the index gives another table. */
   cdsTypes(): CdsTypeTable {
+    if (this.base) return this.base.cdsTypes();
     return (this.cdsTable ??= new CdsTypeTable([...this.files.values()].map((e) => e.content)));
   }
 
@@ -697,7 +736,7 @@ export class SchemaIndex {
    * Updates keep it.
    */
   get complete(): boolean {
-    return this.isComplete;
+    return this.base ? this.base.complete : this.isComplete;
   }
 
   /** Marks the index as complete or not (§4.1). */
@@ -721,6 +760,7 @@ export class SchemaIndex {
   }
 
   private fileFacts(): NonNullable<SchemaIndex['factsCache']> {
+    if (this.base) return this.base.fileFacts();
     if (this.factsCache?.version !== this.generation) {
       const entries = [...this.files.values()].sort((a, b) => a.order - b.order);
       const dataFiles: IndexedDataFile[] = [];
@@ -750,7 +790,7 @@ export class SchemaIndex {
 
   /** Changes with every `set`, `delete` and `clear`: a value derived from the index is current while it stays. */
   get version(): number {
-    return this.generation;
+    return this.base ? this.base.version : this.generation;
   }
 
   /** What `file` contributes, as it was set, or `undefined` when the index does not hold it. */
@@ -787,6 +827,7 @@ export class SchemaIndex {
   }
 
   private build(): NonNullable<SchemaIndex['cache']> {
+    if (this.base) return this.base.build();
     if (this.cache) return this.cache;
     const entries = this.entries();
     const objects: IndexedObject[] = [];
@@ -977,6 +1018,7 @@ export class SchemaIndex {
   }
 
   private externalComments(): Map<IndexedObject, Map<string, string>> {
+    if (this.base) return this.base.externalComments();
     const cache = this.build();
     if (!cache.comments) {
       cache.comments = new Map();
@@ -1032,7 +1074,13 @@ export class SchemaIndex {
   /** The objects that the target of the synonym `o` names (§3.3), as {@link lookup} gives those of a reference. */
   targetsOf(o: IndexedObject): readonly IndexedObject[] {
     const target = this.localTarget(o);
-    return target ? preferArtifacts(this.matches(target).filter((x) => !this.sharesTarget(x, o))) : [];
+    const found = target ? preferArtifacts(this.matches(target).filter((x) => !this.sharesTarget(x, o))) : [];
+    if (found.length > 0 || !this.catalog || o.kind !== 'synonym') return found;
+    if (target) return this.inCatalog(target).filter((x) => !this.sharesTarget(x, o));
+    // the file leaves the target to the deployment: the deployed synonym has it
+    if (o.connection !== undefined) return [];
+    const name = fullNameOf(o, this.namespaceOf(o));
+    return this.inCatalog(o.schema === null ? { name } : { schema: o.schema, name }).filter((x) => x.kind === 'synonym');
   }
 
   /** The namespace an object is created with: the written one, or the package of its folder (§3.2). */
@@ -1063,7 +1111,8 @@ export class SchemaIndex {
 
   /** Every object a reference matches (§3.2), in file order. The objects of scripts only when no artifact matches. */
   lookup(ref: ObjectReference): IndexedObject[] {
-    return preferArtifacts(this.matches(ref));
+    const found = preferArtifacts(this.matches(ref));
+    return found.length > 0 || !this.catalog ? found : [...this.inCatalog(ref)];
   }
 
   /** Every object whose `name` is `name`, whatever its namespace and schema, in file order. */
@@ -1093,6 +1142,7 @@ export class SchemaIndex {
    */
   hasAllColumns(o: IndexedObject): boolean {
     if (o.columnsComplete === false) return false;
+    if (this.base) return this.base.hasAllColumns(o);
     if (this.extended?.version !== this.generation) {
       const objects = new Set<IndexedObject>();
       for (const { content } of this.files.values()) for (const ref of content.extensions ?? []) for (const hit of this.lookup(ref)) objects.add(hit);
@@ -1191,6 +1241,7 @@ export class SchemaIndex {
    * rows have the same values in all columns of one key (§3.9).
    */
   uniqueKeys(o: IndexedObject): readonly (readonly string[])[] {
+    if (this.base) return this.base.uniqueKeys(o);
     const cache = this.build();
     if (!cache.unique) {
       cache.unique = new Map();
@@ -1216,6 +1267,7 @@ export class SchemaIndex {
    * read may hold a unique index, and a script may add a key to the table of another script (§3.9).
    */
   certainKeys(o: IndexedObject): TableKeys | undefined {
+    if (this.base) return this.base.certainKeys(o);
     if (o.kind !== 'table' || o.language === 'hdbvirtualtable' || !this.isComplete || !this.knowsEveryColumn(o)) return undefined;
     if (isScript(o)) {
       const cache = this.build();
@@ -1284,6 +1336,7 @@ export class SchemaIndex {
    * each call.
    */
   relations(kinds?: ReadonlySet<RelationKind>): ResolvedRelation[] {
+    if (this.base) return this.base.relations(kinds);
     const out: ResolvedRelation[] = [];
     const add = (
       relation: IndexedRelation | ExternalRelation,
@@ -1327,6 +1380,7 @@ export class SchemaIndex {
 
   /** The foreign keys and associations that `o` declares or that lead to it, in file order (§3.4). */
   relationsOf(o: IndexedObject): readonly ResolvedRelation[] {
+    if (this.base) return this.base.relationsOf(o);
     const cache = this.build();
     if (!cache.related) {
       const related = new Map<IndexedObject, ResolvedRelation[]>();
@@ -1527,8 +1581,13 @@ export function fullNameOf(o: IndexedObject, namespace: string | null = o.namesp
   return namespace ? `${namespace}${isRepositoryView(o) ? '/' : '::'}${o.name}` : o.name;
 }
 
+/** The schema of the public synonyms, which are named without it. */
+export const PUBLIC_SCHEMA = 'PUBLIC';
+
 /** The text a reference to `o` is written with (§6.2 reference text). `bare`: after the schema. */
 export function referenceText(index: SchemaIndex, o: IndexedObject, bare = false): string {
   const name = quoteNamePart(fullNameOf(o, index.namespaceOf(o)));
-  return isRepositoryView(o) && !bare ? `${quoteNamePart(REPOSITORY_SCHEMA)}.${name}` : name;
+  // which schema an object of a database is in says more than its name alone
+  const inDatabase = o.connection !== undefined && o.schema !== null && o.schema !== PUBLIC_SCHEMA;
+  return (isRepositoryView(o) || inDatabase) && !bare ? `${quoteNamePart(o.schema!)}.${name}` : name;
 }

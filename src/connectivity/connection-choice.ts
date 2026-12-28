@@ -39,15 +39,15 @@ export function detailsOf(connection: Connection): string[] {
   ];
 }
 
-/** The status bar item for the connection of an editor. */
-export function statusOf(active: ActiveConnection | undefined): StatusText {
+/** The status bar item for the connection of an editor. `catalog`: whether the editor uses its catalog. */
+export function statusOf(active: ActiveConnection | undefined, catalog?: string): StatusText {
   if (!active) return { text: '$(database) Select Connection', tooltip: 'SAP HANA: no connection is selected for this file.', productive: false };
   const { connection, from } = active;
   const productive = connection.role === 'productive';
   const warning = tlsWarning(connection);
   return {
     text: `$(database) ${escapeIcons(connection.name)}${productive ? ' (productive)' : ''}${warning ? ' $(unlock)' : ''}`,
-    tooltip: [...detailsOf(connection), from === 'file' ? 'Selected for this file' : 'The default connection'].join('\n'),
+    tooltip: [...detailsOf(connection), from === 'file' ? 'Selected for this file' : 'The default connection', ...(catalog ? [catalog] : [])].join('\n'),
     productive,
   };
 }

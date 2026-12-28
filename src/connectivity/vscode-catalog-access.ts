@@ -14,6 +14,8 @@ export const catalogKey = ({ connection, place }: PickedConnection): string => J
 interface Open {
   /** `undefined` when the user cancelled the login. */
   readonly opening: Promise<(OpenSession & { readonly catalog: Catalog }) | undefined>;
+  /** The login asked for nothing. */
+  readonly quiet: boolean;
   /** Ends the waiting for the statements that run. */
   readonly running: Set<(reason: Error) => void>;
   idle?: ReturnType<typeof setTimeout>;
@@ -27,6 +29,9 @@ const isLost = (error: unknown): boolean => error instanceof Error && 'code' in 
 export class CatalogAccess implements vscode.Disposable {
   private readonly sessions = new Map<string, Open>();
   private readonly listener: vscode.Disposable;
+  private readonly used = new vscode.EventEmitter<PickedConnection>();
+  /** The user read something from the catalog of a connection. */
+  readonly onDidUse = this.used.event;
 
   constructor(
     private readonly connections: Pick<Connections, 'sessionOf' | 'entries' | 'onDidChange'>,
@@ -37,17 +42,33 @@ export class CatalogAccess implements vscode.Disposable {
 
   dispose(): void {
     this.listener.dispose();
+    this.used.dispose();
     for (const [key, open] of this.sessions) this.close(key, open);
   }
 
   /** Runs `run` with the catalog of a connection. `undefined` when the user cancels the login. */
   async use<T>(entry: PickedConnection, run: (catalog: Catalog) => Promise<T>): Promise<T | undefined> {
+    const answer = await this.run(entry, run, false);
+    if (answer !== undefined) this.used.fire(entry);
+    return answer;
+  }
+
+  /** As {@link use}, in the background: a login asks for nothing. `undefined` without a stored password. */
+  useQuietly<T>(entry: PickedConnection, run: (catalog: Catalog) => Promise<T>): Promise<T | undefined> {
+    return this.run(entry, run, true);
+  }
+
+  private async run<T>(entry: PickedConnection, run: (catalog: Catalog) => Promise<T>, quiet: boolean): Promise<T | undefined> {
     const key = catalogKey(entry);
-    for (let again = false; ; again = true) {
+    for (let again = false; ; ) {
       const known = this.sessions.get(key);
-      const open = known ?? this.start(key, entry);
+      const open = known ?? this.start(key, entry, quiet);
       const session = await open.opening;
-      if (!session) return undefined;
+      if (!session) {
+        // the user can be asked for what a login in the background did not have
+        if (open.quiet && !quiet) continue;
+        return undefined;
+      }
       try {
         return await this.limited(key, open, entry, () => run(session.catalog));
       } catch (error) {
@@ -56,13 +77,14 @@ export class CatalogAccess implements vscode.Disposable {
         this.close(key, open);
         // a session of an earlier command may have ended in the meantime, a new one did not
         if (!known || again) throw toConnectionError(error, session.connection);
+        again = true;
       }
     }
   }
 
-  private start(key: string, entry: PickedConnection): Open {
-    const opening = this.connections.sessionOf(entry).then((opened) => opened && { ...opened, catalog: new Catalog(opened.session, hdiOf(opened.connection)?.container) });
-    const open: Open = { opening, running: new Set() };
+  private start(key: string, entry: PickedConnection, quiet: boolean): Open {
+    const opening = this.connections.sessionOf(entry, quiet).then((opened) => opened && { ...opened, catalog: new Catalog(opened.session, hdiOf(opened.connection)?.container) });
+    const open: Open = { opening, quiet, running: new Set() };
     this.sessions.set(key, open);
     const forget = (): void => {
       if (this.sessions.get(key) === open) this.sessions.delete(key);
