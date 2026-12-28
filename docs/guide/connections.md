@@ -12,7 +12,7 @@ Everything else works without a connection, as before: highlighting, formatting,
 
 | System | Host and port |
 | :--- | :--- |
-| SAP HANA Cloud | The SQL endpoint, such as `<id>.hana.<region>.hanacloud.ondemand.com:443`. No tenant database |
+| SAP HANA Cloud | The SQL endpoint, such as `<id>.hana.<region>.hanacloud.ondemand.com:443`, without a tenant database. Not tested on a real system yet |
 | SAP HANA Platform, by instance number | The two digits of the instance number, and the name of the tenant database. Without a name, you get the first tenant |
 | SAP HANA Platform, by port | The SQL port of the tenant, such as `30015` or `30041`. The name of the tenant database is not needed |
 
