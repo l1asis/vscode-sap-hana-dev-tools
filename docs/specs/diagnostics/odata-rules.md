@@ -1,11 +1,11 @@
 # OData Service Checks (`odata-rules.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespace:** `HANA-LINT-701` – `HANA-LINT-704`
+> **Rule Namespace:** `HANA-LINT-701` – `HANA-LINT-705`
 > **Platforms:** `[XSC]` `[XSA]`
 > **Code:** `src/analyzer/odata.ts` (reading a service, the rules, the names it reads from the index)
 
-The checks of the columns that an `.xsodata` file names, against the workspace index (`workspace-index.md`) and against each other. The syntax of the file is `grammars/xsodata.md` §5. Without them, a misspelled column fails only when the service is activated or called.
+The checks of the columns that an `.xsodata` file names, against the workspace index (`workspace-index.md`) and against each other, and the settings that the target platforms do not have. The syntax of the file is `grammars/xsodata.md` §5. Without them, a misspelled column fails only when the service is activated or called.
 
 ---
 
@@ -19,6 +19,7 @@ The checks of the columns that an `.xsodata` file names, against the workspace i
 | `HANA-LINT-702` | `Error` | not read | The column lists of an association that belong together have different lengths (§3.2). |
 | `HANA-LINT-703` | `Warning` | for the key of a table | `without` lists a key column, or `with` leaves one out (§3.3). |
 | `HANA-LINT-704` | `Error` | not read | An entity set has a second `with` or `without` list (§3.4). |
+| `HANA-LINT-705` | `Error` | not read | A `hints` or `limits` setting in a service for `[XSC]` (§3.5). |
 
 **Common to all rules.** Target extension `.xsodata` (language `xsodata`). Category `lint`. Off with `hanasql.analyze.syntax` set to `false`. They follow `hanasql.analyze.rules` and the suppression comments of a C-like file (`rule-suppression.md`). They run on open documents and in workspace analysis, with the index of `workspace-index.md` §4.4.
 
@@ -26,6 +27,7 @@ The checks of the columns that an `.xsodata` file names, against the workspace i
 | :--- | :--- |
 | One rule for a missing column, or one for each place | One, `HANA-LINT-701`. The mistake, the message and the fix are the same in every place. |
 | `HANA-SYN-*` for the rules that need no index | No. The text follows the grammar, except for `HANA-LINT-704`, and the conditions are about what the names mean. One family keeps the checks of a service together. |
+| `HANA-SYN-*` for `HANA-LINT-705` | No. Those rules do not read the target platforms, and the text is valid on `[XSA]`. |
 | Severity of `HANA-LINT-703` | A warning. The guides say that key fields of tables must not be left out, but not what the activation does, and they do not mention the keys that a service lists itself. |
 
 **Unknown stays silent.** A rule reports only what the file and the index make certain (§2.2, §2.3).
@@ -40,10 +42,12 @@ The column names that the rules read are those of column rename (`sql-intellisen
 
 | Place | Object |
 | :--- | :--- |
-| the list after `with`, `without`, `key` / `keys`, `concurrencytoken` / `etag` | the object of the entity set |
+| the list after `with`, `without`, `key` / `keys`, `concurrencytoken` | the object of the entity set |
 | the column after `of` in `aggregates` | the object of the entity set |
 | the list after the entity set of `principal` and `dependent` | the object of that entity set of the service: its `as` name, or the name it has without one |
 | the lists of `principal` and `dependent` after `over` | the link table |
+
+`etag`, which `HANA-SYN-021` reports, is read as `concurrencytoken` (`grammars/xsodata.md` §3.2), so its columns are checked, too.
 
 The column of `generate local` is no place: the service adds it. An end that names an entity set which the service does not have, or has twice, has no object.
 
@@ -144,6 +148,22 @@ service { "shop::ORDERS" as "Orders" with ("AMOUNT", "ORDER_ID"); }
 - **Span:** the word before each list after the first.
 - **Message:** `An entity set takes one property list: with or without.`
 
+### 3.5 `HANA-LINT-705` – setting of XS Advanced in a service for XS Classic
+
+`grammars/xsodata.md` §3.2 has the platforms of the keywords. SAP HANA rejects the file when it is activated.
+
+- **Trigger:** an entry of a block starts with `hints` or `limits`, in any letter case, and the target platforms (`sql-intellisense.md` §11) have `xsc` and not `hdi`. With both, or without a known platform, the service can be one of XS Advanced, and the rule is silent.
+- **Span:** the word.
+- **Message:** `'hints' is available in XS Advanced only. XS Classic rejects the service.`
+- **QuickFix:** none. The setting has no counterpart in `[XSC]`, and removing a limit is a decision.
+
+Reported for `[XSC]`, valid for `[XSA]`:
+
+```xsodata
+service { "shop::ORDERS" as "Orders"; }
+settings { support null; limits max_records = 500; }
+```
+
 ---
 
 ## 4. Re-analysis
@@ -158,7 +178,6 @@ An open `.xsodata` document, and the workspace result of a closed one, is analyz
 - The other conditions of the syntax: a `key` list for a table, `aggregates` without a generated key, `concurrencytoken` on a column with `AVG`, `from` in `navigates`.
 - `aggregates`, `concurrencytoken` and association columns that the property list leaves out.
 - The types of the columns that an association joins.
-- `omitting` and `omit`, which the guides do not describe.
 
 ---
 
@@ -170,6 +189,7 @@ An open `.xsodata` document, and the workspace result of a closed one, is analyz
 - `HANA-LINT-702`: each pair, equal lengths, an absent list.
 - `HANA-LINT-703`: `with` and `without`, a listed key, a primary key, a generated key, a view without a key, the QuickFixes.
 - `HANA-LINT-704`: both words, one word twice.
+- `HANA-LINT-705`: both settings, each set of target platforms, the words as names.
 - Damaged files: an unclosed list, a missing comma, a missing `;`, an unclosed string, no index.
 - Settings, suppression, and the names that a service reads.
 
