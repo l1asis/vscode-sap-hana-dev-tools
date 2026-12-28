@@ -10,6 +10,8 @@ export type Answer = string | undefined;
 
 export interface Prompts {
   readonly messages: string[];
+  /** The details of the modal messages. */
+  readonly details: string[];
   /** The prompts of the input boxes. */
   readonly prompts: string[];
   /** The items of each quick pick, as `<label>|<description>`. */
@@ -18,13 +20,14 @@ export interface Prompts {
 
 /** Runs `run` with the answers in their order. All of them have to be used. */
 export async function answering(answers: Answer[], run: () => unknown): Promise<Prompts> {
-  const seen: Prompts = { messages: [], prompts: [], picks: [] };
+  const seen: Prompts = { messages: [], details: [], prompts: [], picks: [] };
   const next = (what: string): Answer => {
     assert.ok(answers.length > 0, `no answer for: ${what}`);
     return answers.shift();
   };
   const message = async (text: string, ...rest: unknown[]): Promise<string | undefined> => {
     seen.messages.push(text);
+    seen.details.push(...rest.flatMap((r) => (typeof r === 'object' && r !== null ? (r as vscode.MessageOptions).detail ?? [] : [])));
     const buttons = rest.filter((r): r is string => typeof r === 'string');
     if (buttons.length === 0) return undefined;
     const wanted = next(text);
