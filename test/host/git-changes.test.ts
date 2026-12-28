@@ -46,13 +46,20 @@ async function empty(folder: string): Promise<void> {
   if (process.platform !== 'win32') remove(folder);
 }
 
+/** What the cases need of the Git extension. */
+interface GitApiRepository {
+  readonly inputBox: { value: string };
+  status(): Promise<void>;
+}
+
 interface Opened {
+  readonly repository: GitApiRepository;
   readonly folder: string;
   readonly container: HdiStandIn;
   readonly server: RepositoryServer;
   /** Activates a file as another user. */
   activate(name: string, text: string): Promise<void>;
-  git(...args: string[]): Promise<{ readonly code: number; readonly errors: string }>;
+  git(...args: string[]): Promise<{ readonly code: number; readonly errors: string; readonly output: string }>;
   /** Runs Git, and lets VS Code look at the repository again. */
   move(...args: string[]): Promise<void>;
   put(name: string, text: string): void;
@@ -72,7 +79,7 @@ async function withRepository({ role = 'development' }: { role?: string }, body:
   // no settings of this computer
   Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
   const git: Opened['git'] = (...args) =>
-    new Promise((resolve) => execFile('git', args, { cwd: folder }, (error, _, stderr) => resolve({ code: error ? Number(error.code) : 0, errors: stderr.replace(/\r\n/g, '\n').trim() })));
+    new Promise((resolve) => execFile('git', args, { cwd: folder }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, errors: stderr.replace(/\r\n/g, '\n').trim(), output: stdout.trim() })));
   const put: Opened['put'] = (file, text) => {
     fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
     fs.writeFileSync(path.join(folder, file), text);
@@ -94,11 +101,11 @@ async function withRepository({ role = 'development' }: { role?: string }, body:
     }), undefined, container.connection);
     return prompts;
   };
-  const api = vscode.extensions.getExtension('vscode.git')!.exports.getAPI(1) as { openRepository(uri: vscode.Uri): Promise<{ status(): Promise<void> } | null>; };
+  const api = vscode.extensions.getExtension('vscode.git')!.exports.getAPI(1) as { openRepository(uri: vscode.Uri): Promise<GitApiRepository | null>; };
   try {
     for (const [file, text] of Object.entries(FILES)) put(file, text);
     for (const args of [['init', '--quiet', '--initial-branch=main'], ['config', 'user.name', 'Unit'], ['config', 'user.email', 'unit@example.com'], ['config', 'core.autocrlf', 'false'], ['add', '--all'], ['commit', '--quiet', '-m', 'first']]) {
-      assert.deepEqual(await git(...args), { code: 0, errors: '' });
+      assert.equal((await git(...args)).errors, '');
     }
     await settings().update('connections', [connection], vscode.ConfigurationTarget.Workspace);
     await settings().update('defaultConnection', 'DEV', vscode.ConfigurationTarget.Workspace);
@@ -108,10 +115,10 @@ async function withRepository({ role = 'development' }: { role?: string }, body:
     const repository = await api.openRepository(uri);
     assert.ok(repository);
     await body({
-      folder, container, server, activate, git, put, during,
+      folder, repository, container, server, activate, git, put, during,
       // the Git extension looks by itself only while the window has the focus
       move: async (...args) => {
-        assert.deepEqual(await git(...args), { code: 0, errors: '' });
+        assert.equal((await git(...args)).errors, '');
         await repository.status();
       },
       drop: (file) => fs.rmSync(path.join(folder, file)),
@@ -246,6 +253,86 @@ test('Git: a branch switch offers its files, and an own commit does not', () =>
       await settings().update('git.askAfterSwitch', undefined, vscode.ConfigurationTarget.Global);
     }
   }));
+
+test('Git: committed files stay in the list until the database has them, deleted ones too', () =>
+  withRepository({}, async (opened) => {
+    const { container, server, activate, move, put, drop, run } = opened;
+    await fill(opened);
+    put('db/src/items.hdbview', `${VIEW} `);
+    put('xsc/unit/new.xsjs', '// new');
+    await move('add', '--all');
+    await move('commit', '--quiet', '-m', 'second');
+    // a colleague gets it into the repository
+    await activate('new.xsjs', '// new');
+    drop('xsc/unit/new.xsjs');
+    put('xsc/unit/a.xsjs', '// two');
+    await move('add', '--all');
+    await move('commit', '--quiet', '-m', 'third');
+    const { picks } = await run('deployChangedFiles', ['*', '*']);
+    assert.deepEqual(picks, [['items.hdbview|changed'], ['a.xsjs|changed', 'new.xsjs|$(trash) deleted in the workspace, $(warning) the repository has another version']]);
+    assert.deepEqual([String(container.deployed.get('src/items.hdbview')), server.active('unit/a.xsjs'), server.active('unit/new.xsjs')], [`${VIEW} `, '// two', '// new']);
+    assert.deepEqual((await run('deployChangedFiles', ['new.xsjs', 'Activate'])).picks.flat().length, 1);
+    assert.equal(server.active('unit/new.xsjs'), undefined);
+    // from now on, nothing is open
+    assert.deepEqual((await run('deployChangedFiles')).messages, [`SAP HANA: no file has changed in git ${cases}.`]);
+  }));
+
+test('Git: the button Commit can activate and deploy the committed files', () =>
+  withRepository({}, async (opened) => {
+    const { container, server, repository, git, put, during } = opened;
+    await fill(opened);
+    put('db/src/items.hdbview', `${VIEW} `);
+    put('xsc/unit/a.xsjs', '// two');
+    put('xsc/unit/b.xsjs', '// two');
+    await git('add', '--all');
+    // more work after it, on one of the files and on another
+    put('xsc/unit/b.xsjs', '// three');
+    put('db/src/item.hdbtable', SMALL);
+    repository.inputBox.value = 'made up';
+    await repository.status();
+    // as the entry of the button does it
+    const { picks, messages } = await during(['*', '*'], async () => vscode.commands.executeCommand('git.commit', repository, 'hanasql.deployCommittedFiles'), () => assert.equal(server.active('unit/a.xsjs'), '// two'));
+    assert.match((await git('log', '-1', '--format=%s')).output, /^made up$/);
+    assert.deepEqual(picks, [['items.hdbview|changed'], ['a.xsjs|changed', 'b.xsjs|changed, $(warning) has changes that are not committed']]);
+    assert.deepEqual(messages, ['SAP HANA: items.hdbview is deployed to SHOP on DEV.', 'SAP HANA: a.xsjs is active on DEV.']);
+    assert.deepEqual([String(container.deployed.get('src/item.hdbtable')), server.active('unit/b.xsjs')], [TABLE, '// one']);
+  }));
+
+test('Git: the entry of the button Commit names what the connection can do', async () => {
+  interface Provider {
+    getCommands(repository: { readonly rootUri: vscode.Uri }): vscode.Command[];
+  }
+  const api = vscode.extensions.getExtension('vscode.git')!.exports.getAPI(1) as object;
+  const prototype = Object.getPrototypeOf(api) as { registerPostCommitCommandsProvider(provider: Provider): vscode.Disposable };
+  const register = prototype.registerPostCommitCommandsProvider;
+  let open: Provider[] = [];
+  prototype.registerPostCommitCommandsProvider = function (provider) {
+    const registered = register.call(this, provider);
+    open.push(provider);
+    return { dispose: () => ((open = open.filter((one) => one !== provider)), registered.dispose()) };
+  };
+  const connection = { name: 'DEV', host: 'entry.test', port: 30015, user: 'UNIT', role: 'development' };
+  const [hdi, xsClassic] = [{ container: 'SHOP' }, { url: 'http://entry.test:8000', user: 'UNIT' }];
+  const titles = (): string[] => open.flatMap((provider) => provider.getCommands({ rootUri: root })).map(({ title }) => title);
+  const becomes = async (key: string, value: unknown, expected: string[]): Promise<void> => {
+    await settings().update(key, value, vscode.ConfigurationTarget.Workspace);
+    await eventually(() => assert.deepEqual([open.length, titles()], [1, expected]));
+  };
+  try {
+    await vscode.extensions.getExtension('l1asis.sap-hana-dev-tools')!.activate();
+    await becomes('connections', [{ ...connection, hdi, xsClassic }], ['$(database) Commit & Activate/Deploy']);
+    await becomes('connections', [{ ...connection, hdi }], ['$(database) Commit & Deploy']);
+    await becomes('connections', [{ ...connection, xsClassic }], ['$(database) Commit & Activate']);
+    await becomes('connections', [connection], []);
+    // the connection of the folder counts first
+    await becomes('connections', [{ ...connection, hdi }, { ...connection, name: 'OLD', xsClassic }], ['$(database) Commit & Activate/Deploy']);
+    await becomes('defaultConnection', 'OLD', ['$(database) Commit & Activate']);
+  } finally {
+    prototype.registerPostCommitCommandsProvider = register;
+    await settings().update('defaultConnection', undefined, vscode.ConfigurationTarget.Workspace);
+    await settings().update('connections', undefined, vscode.ConfigurationTarget.Workspace);
+  }
+});
 
 test('Git: the check before a commit runs in the hook, on the staged content', () =>
   withRepository({}, async (opened) => {

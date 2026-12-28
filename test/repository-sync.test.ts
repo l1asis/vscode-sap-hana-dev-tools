@@ -304,8 +304,8 @@ test('comparison: a version is known when it is the one of an earlier commit', a
     const files = [local('a.txt', 'two'), local('b.txt', 'two')];
     const compared = await compareFiles(mine, files, store);
     const base = hashOf(Buffer.from('one\r\n'));
-    assert.deepEqual(recognize(compared, () => base, store).map(({ difference, recorded }) => `${difference} ${recorded}`), ['changed true', 'conflict false']);
-    assert.deepEqual(recognize(compared, () => undefined, store).map(({ difference }) => difference), ['conflict', 'conflict']);
+    assert.deepEqual(recognize(compared, () => ['made up', base], store).map(({ difference, recorded }) => `${difference} ${recorded}`), ['changed true', 'conflict false']);
+    assert.deepEqual(recognize(compared, () => [], store).map(({ difference }) => difference), ['conflict', 'conflict']);
     // from now on, the record knows it
     assert.equal(await differenceOf(opened, files[0]), 'changed none recorded');
   });

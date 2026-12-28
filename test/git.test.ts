@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { addHook, CommitCheck, HOOK_LINES, removeHook, windowScript, type CheckAnswer, type CheckRequest } from '../src/connectivity/commit-check';
 import { GitTree, readBatch, readChanges, runGit } from '../src/connectivity/git';
-import { moveTo, type SeenState } from '../src/connectivity/git-state';
+import { inStepAt, moveTo, type SeenState } from '../src/connectivity/git-state';
 
 /** No settings of this computer, such as hooks or signatures. */
 const ENV: NodeJS.ProcessEnv = {
@@ -116,7 +116,7 @@ test('Git: a failure names its reason, and variables of another Git do not lead 
 
 // ---- moves of HEAD (§2.1)
 
-test('base commit: it follows own commits, and stays after a switch until the files are dealt with', async (t) => {
+test('base commit: it stays until nothing differs, and own commits are no news', async (t) => {
   const { tree, git, put, commit } = repo(t);
   let state: SeenState | undefined;
   const move = async (): Promise<boolean> => {
@@ -126,32 +126,51 @@ test('base commit: it follows own commits, and stays after a switch until the fi
   };
   put('a.txt', '1');
   const first = commit();
-  assert.deepEqual([await move(), state], [false, { base: first, head: first }]);
+  assert.deepEqual([await move(), state], [false, inStepAt(first)]);
   put('a.txt', '2');
   commit();
   git('commit', '--quiet', '--amend', '--message', 'better');
   const second = git('rev-parse', 'HEAD');
-  assert.deepEqual([await move(), state], [false, { base: second, head: second }]);
+  assert.deepEqual([await move(), state], [false, { base: first, head: second, told: second }]);
 
   git('switch', '--quiet', '--create', 'other', first);
-  assert.deepEqual([await move(), state], [true, { base: second, head: first }]);
-  // what the switch brought is still open after a commit
+  assert.deepEqual([await move(), state], [true, { base: first, head: first, told: second }]);
+  // what the switch brought is still news after a commit
   put('b.txt', '1');
   const third = commit();
-  assert.deepEqual([await move(), state], [false, { base: second, head: third }]);
+  assert.deepEqual([await move(), state], [false, { base: first, head: third, told: second }]);
   git('switch', '--quiet', 'main');
-  assert.deepEqual([await move(), state], [false, { base: second, head: second }]);
+  assert.deepEqual([await move(), state], [false, { base: first, head: second, told: second }]);
   git('merge', '--quiet', '--no-edit', 'other');
   assert.equal(await move(), true);
   git('reset', '--quiet', '--hard', second);
-  assert.deepEqual([await move(), state], [false, { base: second, head: second }]);
+  assert.deepEqual([await move(), state], [false, { base: first, head: second, told: second }]);
 });
 
 test('base commit: without an entry in the reflog, a move counts as foreign', () => {
-  const seen = { base: 'a', head: 'a' };
-  assert.deepEqual(moveTo('b', seen, []), { state: { base: 'a', head: 'b' }, isForeign: true });
+  const seen = inStepAt('a');
+  assert.deepEqual(moveTo('b', seen, []), { state: { base: 'a', head: 'b', told: 'a' }, isForeign: true });
   assert.equal(moveTo('b', seen, [{ commit: 'b', subject: 'commit: x' }, { commit: 'a', subject: 'commit: y' }]).isForeign, false);
   assert.equal(moveTo('b', seen, [{ commit: 'b', subject: 'commit (merge): x' }, { commit: 'a', subject: '' }]).isForeign, true);
+});
+
+test('Git: the commits since the base also have files that are gone again', async (t) => {
+  const { root, tree, git, put, commit } = repo(t);
+  put('a.txt', '1');
+  const base = commit();
+  put('Größe 1.txt', '1');
+  put('b.txt', '1');
+  commit();
+  fs.rmSync(path.join(root, 'Größe 1.txt'));
+  const main = commit();
+  assert.deepEqual(listOf(await tree.changesSince(base)), ['+b.txt']);
+  assert.deepEqual((await tree.touchedSince(base, [main])).sort(), ['Größe 1.txt', 'b.txt']);
+  // the other branch does not have them, but the database can
+  git('switch', '--quiet', '--create', 'other', base);
+  put('c.txt', '1');
+  const other = commit();
+  assert.deepEqual((await tree.touchedSince(base, [other, main])).sort(), ['Größe 1.txt', 'b.txt', 'c.txt']);
+  assert.deepEqual(await tree.touchedSince(base, [base]), []);
 });
 
 // ---- hook (§5.2)
