@@ -379,6 +379,6 @@ A rule that accepts or reports such a form says so in its own text, with a citat
 
 Must document exact wire-level and SQL-level contracts:
 
-- Stored procedure signatures, input/output table types, and parameter schemas (`_SYS_REPO`, `SYS.REPOSITORY_REST`, `_SYS_DI`).
+- Stored procedure signatures, input/output table types, and parameter schemas (`_SYS_REPO`, `_SYS_DI`).
 - JSON request/response payloads and status/error code tables.
 - `@sap/hana-client` connection parameters, SSL/TLS options, and catalog introspection SQL queries.
