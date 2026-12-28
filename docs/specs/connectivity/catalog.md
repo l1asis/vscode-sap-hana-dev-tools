@@ -162,6 +162,17 @@ A connection has the node **Catalog**. Only expanding it logs in.
 | Column | Type, `primary key`, `not null`, `hidden`, `generated` |
 | Parameter | Mode and type, `optional` with a default |
 
+**Icons:** an object has the icon of its file type (`contributes.languages` in `package.json`), for light and dark themes, so that it looks the same here, in the Explorer and on a tab. A file icon theme with an icon of its own for the file type changes only the files.
+
+| Node | Icon |
+| :--- | :--- |
+| Table, view, table type | `hdbtable`, `hdbview`, `hdbtabletype` |
+| Procedure, function, library | `hdbprocedure`, `hdbfunction`, `hdblibrary` |
+| Sequence, synonym, trigger | `hdbsequence`, `hdbsynonym`, `hdbtrigger` |
+| **Catalog**, schema, **Public Synonyms** | Codicons `book`, `symbol-namespace`, `references` |
+| Part of an object, also a member of a library | A Codicon, because it has no file of its own |
+| **Load More…**, a failure | Codicons `ellipsis`, `warning` |
+
 - Parts of one sort alone stand directly below the object. Below a synonym is its target.
 - An empty folder says so with a node, as does a filter without a hit.
 - **Load More…** follows the last row of a page.

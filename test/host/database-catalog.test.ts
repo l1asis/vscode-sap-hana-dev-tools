@@ -17,6 +17,7 @@ import { withDriver } from './driver';
 import { eventually, test } from './harness';
 import { answering, type Answer, type Prompts } from './prompts';
 
+const extension = vscode.extensions.getExtension('l1asis.sap-hana-dev-tools')!;
 const root = vscode.workspace.workspaceFolders![0].uri;
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql', root);
 const DEV = { name: 'DEV', host: 'dev.test', port: 30015, user: 'TESTER', role: 'development' };
@@ -59,7 +60,7 @@ async function withCatalog(body: (own: Own) => Promise<void>, setting: object = 
     },
   };
   const access = new CatalogAccess(connections, limits);
-  const tree = new CatalogTree(access, connections);
+  const tree = new CatalogTree(extension.extensionUri, access, connections);
   const view = new ConnectionView(connections);
   view.add(tree);
   // the extension has registered the commands already
@@ -148,6 +149,42 @@ test('catalog: it opens a session only when the user expands it, and one for all
     const { length } = database.statements;
     await below('SHOP', 'Tables', 'ORDERS');
     assert.deepEqual([database.statements.length, logins()], [length, 1], 'what was read is kept');
+  }));
+
+test('catalog: an object has the icon of its file type, and everything else a theme icon', () =>
+  withCatalog(async ({ at }) => {
+    const { languages } = extension.packageJSON.contributes as { languages: { id: string; icon?: { light: string; dark: string } }[] };
+    const objects: [string, string, string][] = [
+      ['Tables', 'ORDERS', 'hdbtable'],
+      ['Views', 'V_OPEN', 'hdbview'],
+      ['Procedures', 'P_CLOSE', 'hdbprocedure'],
+      ['Functions', 'F_RATE', 'hdbfunction'],
+      ['Libraries', 'L_TOOLS', 'hdblibrary'],
+      ['Sequences', 'S_ORDERS', 'hdbsequence'],
+      ['Synonyms', 'SY_ORDERS', 'hdbsynonym'],
+      ['Table Types', 'TT_ITEMS', 'hdbtabletype'],
+      ['Triggers', 'TR_ORDERS', 'hdbtrigger'],
+    ];
+    for (const [folder, name, id] of objects) {
+      const { light, dark } = (await at('SHOP', folder, name)).item.iconPath as { light: vscode.Uri; dark: vscode.Uri };
+      const file = languages.find((language) => language.id === id)!.icon!;
+      const uri = (path: string): string => vscode.Uri.joinPath(extension.extensionUri, path).toString();
+      assert.deepEqual([light.toString(), dark.toString()], [uri(file.light), uri(file.dark)], name);
+      await Promise.all([light, dark].map((icon) => vscode.workspace.fs.stat(icon)));
+    }
+    const themeIcon = async (...labels: string[]): Promise<string | undefined> => {
+      const { iconPath } = (await at(...labels)).item;
+      assert.ok(iconPath === undefined || iconPath instanceof vscode.ThemeIcon, labels.join(' > '));
+      return iconPath?.id;
+    };
+    assert.deepEqual(
+      [await themeIcon(), await themeIcon('SHOP'), await themeIcon('Public Synonyms'), await themeIcon('SHOP', 'Tables')],
+      ['book', 'symbol-namespace', 'references', undefined],
+    );
+    assert.deepEqual(
+      [await themeIcon('SHOP', 'Tables', 'ORDERS', 'Columns', 'Customer'), await themeIcon('SHOP', 'Libraries', 'L_TOOLS', 'DIGITS'), await themeIcon('SHOP', 'Libraries', 'L_TOOLS', 'ROUNDED')],
+      ['symbol-field', 'symbol-variable', 'symbol-function'],
+    );
   }));
 
 test('catalog: the schema of the HDI container comes first', () =>
