@@ -9,6 +9,7 @@ import { CDS_TYPES } from '../src/analyzer/type-catalog';
 import { CDS_CARDS } from '../src/sql/cds-keyword-cards';
 import type { SqlCompletionCandidate } from '../src/sql/intellisense-core';
 import { artifactKeywords, cardOf, getKeywordCard, KEYWORD_CARD_LANGUAGES } from '../src/sql/keyword-cards';
+import type { TargetPlatforms } from '../src/analyzer/target-platforms';
 import { getKeywordCompletions, isCdsTypePlace } from '../src/sql/keyword-completion';
 import { CDS, DDD, ODATA, ROLE } from './helpers/artifact-keyword-files';
 import { sampleLanguageId, walkSamples } from './helpers/samples';
@@ -218,6 +219,23 @@ test('OData: the blocks of the file and their statements', () => {
   ]);
 });
 
+test('OData: the settings of XS Advanced are offered only when it can be a target', () => {
+  const labels = (marked: string, targetPlatforms?: TargetPlatforms): string[] => {
+    const offset = marked.indexOf('|');
+    return getKeywordCompletions('xsodata', marked.replace('|', ''), offset, true, targetPlatforms).map((i) => i.label);
+  };
+  const common = ['support null', 'content cache-control', 'metadata cache-control'];
+  for (const platforms of [undefined, [], ['hdi'], ['xsc', 'hdi'], ['xsc', 'hdi', 'cloud']] as const) {
+    assert.deepEqual(labels('service { } settings { | }', platforms).sort(), [...common, 'hints', 'limits'].sort());
+    assert.deepEqual(labels('service { } settings { limits | }', platforms), ['max_records', 'max_expanded_records']);
+  }
+  for (const platforms of [['xsc'], ['xsc', 'cloud']] as const) {
+    assert.deepEqual(labels('service { } settings { | }', platforms).sort(), [...common].sort());
+    assert.deepEqual(labels('service { } settings { limits | }', platforms), []);
+    assert.ok(labels('service { "a::b" | }', platforms).includes('concurrencytoken'));
+  }
+});
+
 test('OData: the clauses of an entity set in their order, each once', () => {
   assertHas('xsodata', 'service { "a::b" | }', ['as', 'with', 'without', 'key', 'keys', 'navigates', 'create'], ['service', 'principal']);
   assertHas('xsodata', 'service { "a::b" as "B" | }', ['with', 'key'], ['as']);
@@ -231,6 +249,9 @@ test('OData: the clauses of an entity set in their order, each once', () => {
     ['service { association "A" principal "B"("ID") | }', ['multiplicity']],
   ]);
   assert.equal(apply('xsodata', 'service { "a::b" as "B" conc| }', 'concurrencytoken'), 'service { "a::b" as "B" concurrencytoken }');
+  // `etag` is no keyword, but is read as the clause that it stands for
+  for (const place of ['service { "a::b" | }', 'service { "a::b" et| }']) assert.ok(!namesAt('xsodata', place).includes('etag'), place);
+  assertHas('xsodata', 'service { "a::b" etag ("X") | }', ['navigates'], ['key', 'concurrencytoken']);
 });
 
 test('OData: nothing where a name or a list has to come next, and in strings and comments', () => {
@@ -303,7 +324,7 @@ test('completion offers every keyword at its place, with its card', () => {
     for (const mark of artifactKeywords(language, text)) {
       const card = cardOf(language, mark)!;
       // SQL functions are not offered; the other kind of file has the keyword
-      if ('sqlFunction' in card || (card.only && card.only !== language)) continue;
+      if ('sqlFunction' in card || (card.only && card.only !== 'xsa' && card.only !== language)) continue;
       const [start, wordEnd] = mark.words[0];
       const sign = /^[@#$]/.test(text.slice(start, wordEnd)) ? 2 : 1;
       const phrase = mark.words.map(([a, b]) => text.slice(a, b)).join(' ').replace(/ ?\. ?/g, '.');
@@ -324,6 +345,8 @@ test('completion offers every keyword at its place, with its card', () => {
     'ODATA: parameters via key and',
     // after `with`, which excludes it
     'depot.xsodata: without',
+    // no keyword, but a mistake for `concurrencytoken`
+    'parcel-tracking.xsodata: etag',
     // the block cannot stand inside of the service, nor anything after the ; behind it
     'parcel-tracking.xsodata: settings',
     'parcel-tracking.xsodata: annotations',
@@ -370,6 +393,6 @@ test('words whose meaning no reference states are not offered', () => {
   assertHas('hdbcds', 'entity E { | }', ['key'], ['virtual']);
   assertHas('hdbcds', 'entity E { a : | }', ['Association'], ['composition', 'Composition']);
   assertHas('hdbcds', 'context C { | }', ['entity'], ['service']);
-  assertHas('xsodata', 'service { "a::b" | }', ['with'], ['omit', 'omitting']);
+  assertHas('xsodata', 'service { "a::b" | }', ['with'], ['omit', 'omitting', 'link', 'join']);
   assertNothing('hanasql', ['SEL|']);
 });

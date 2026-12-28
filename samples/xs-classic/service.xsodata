@@ -4,4 +4,4 @@ service namespace "acme.com.app1" {
     association "Manager" principal "Employee"("id") multiplicity "1"
         dependent "Employee"("managerId") multiplicity "*";
 }
-settings { support null; limits max_records = 1000; }
+settings { support null; content cache-control "no-store"; }

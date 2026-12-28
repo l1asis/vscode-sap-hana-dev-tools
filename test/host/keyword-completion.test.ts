@@ -90,6 +90,28 @@ test('the setting turns the blocks off, and the keywords stay', async () => {
   }
 });
 
+test('the settings of XS Advanced are neither offered nor accepted when XS Classic is the only target', async () => {
+  const config = vscode.workspace.getConfiguration('hanasql');
+  const labels = async (): Promise<string[]> => (await itemsAt('xsodata', 'service { } settings { | }')).map(labelOf);
+  const doc = await vscode.workspace.openTextDocument({ language: 'xsodata', content: 'service { }\nsettings { limits max_records = 5; }\n' });
+  const rules = (): unknown[] => vscode.languages.getDiagnostics(doc.uri).map((d) => (typeof d.code === 'object' ? d.code.value : d.code));
+  await eventually(async () => assert.ok((await labels()).includes('limits')));
+  await config.update('targetPlatforms', ['xsc'], vscode.ConfigurationTarget.Global);
+  try {
+    await eventually(async () => {
+      const offered = await labels();
+      assert.ok(offered.includes('support null') && !offered.includes('limits') && !offered.includes('hints'), offered.join(', '));
+      assert.deepEqual(rules(), ['HANA-LINT-705']);
+    });
+  } finally {
+    await config.update('targetPlatforms', undefined, vscode.ConfigurationTarget.Global);
+  }
+  await eventually(async () => {
+    assert.ok((await labels()).includes('limits'));
+    assert.deepEqual(rules(), []);
+  });
+});
+
 test('a function in CDS has the card of SQL, and an element with its name that of the element', async () => {
   const content = 'entity E { key id : Integer; left : String(9); }; view V as select from E { left, upper(left) as up };';
   const cardsAt = async (word: string): Promise<string[]> => {

@@ -70,3 +70,33 @@ export const WRONG_CASE_FORMS: readonly { readonly form: string; readonly at: nu
       return { form: text.slice(0, at) + word + text.slice(at + keyword.length), at, word, keyword };
     })
 );
+
+/** Services with a `^` before the word that SAP HANA 2.0 SPS 08 rejects (`xsodata.md` §3.2). */
+const rejectedAt = (marked: readonly string[]): readonly { readonly form: string; readonly at: number }[] =>
+  marked.map((text) => ({ form: text.replace('^', ''), at: text.indexOf('^') }));
+
+/** `etag`, which is no keyword on any platform. */
+export const ETAG_FORMS = rejectedAt([`service { ${E} ^etag; }`, `service { ${E} key ("DUMMY") ^etag ("DUMMY"); }`, `service { ${E} key ("DUMMY") ^ETag; }`]);
+
+/** The settings that only XS Advanced has. */
+export const XSA_SETTING_FORMS = rejectedAt([
+  'service { } settings { ^hints null; }',
+  'service { } settings { ^hints "NO_CALC_VIEW_UNFOLDING"; }',
+  'service { } settings { ^limits max_records = 5; }',
+  'service { } settings { support null; ^limits max_records = 10, max_expanded_records = 30; }',
+]);
+
+/** Other words that are no keywords on any platform. */
+export const NO_KEYWORD_FORMS = rejectedAt([
+  `service { ${E} ^omitting ("DUMMY"); }`,
+  `service { ${E} ^omit ("DUMMY"); }`,
+  `service { ${E} keys generate local "G" ^link forbidden; }`,
+  `service { ${E} keys generate local "G" create forbidden update forbidden delete forbidden ^link using "x::y"; }`,
+  `service { ${E} keys generate local "G" create events (^for "x::a"); }`,
+  `service { ${E} ^join "x::T"; }`,
+  `service { ${E} ^use "x::T"; }`,
+  `service { ${E} ^default; }`,
+  'service { } annotations { ^disable OData4SAP; }',
+  'service { } settings { ^use null; }',
+  'service { } settings { ^default null; }',
+]);

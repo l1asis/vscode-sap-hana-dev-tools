@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { applyTextEdits, type AnalyzerDiagnostic } from '../src/analyzer/types';
 import { formatDocument } from '../src/formatter/dispatch';
-import { DOUBLE_BLOCK_FORMS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS } from './helpers/odata-block-forms';
+import { DOUBLE_BLOCK_FORMS, ETAG_FORMS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS } from './helpers/odata-block-forms';
 
 const analyze = (text: string): AnalyzerDiagnostic[] => analyzeDocument({ text, languageId: 'xsodata' });
 const ids = (text: string): string[] => analyze(text).map((d) => d.ruleId);
@@ -143,4 +143,19 @@ test('HANA-SYN-021: a keyword in another letter case, with the QuickFix', () => 
   assert.deepEqual(ids('service { } settings { Hints null; limits Max_Records = 5; }'), ['HANA-SYN-021', 'HANA-SYN-021']);
   assert.deepEqual(ids('service { Settings { } }'), ['HANA-SYN-047', 'HANA-SYN-021']);
   assert.deepEqual(ids('service { "SERVICE" as "As"; /* AS */ } // SETTINGS\n'), []);
+});
+
+test('HANA-SYN-021: `etag` is no keyword, and its QuickFix writes `concurrencytoken`', () => {
+  for (const { form, at } of ETAG_FORMS) {
+    const word = form.slice(at, at + 4);
+    const found = analyze(form);
+    assert.deepEqual(found.map((d) => [d.ruleId, d.severity, d.start, d.end]), [['HANA-SYN-021', 'error', at, at + 4]], form);
+    assert.equal(found[0].message, `Unknown keyword '${word}' in .xsodata. Did you mean 'concurrencytoken'?`);
+    assert.deepEqual(found[0].fixes.map((f) => [f.title, f.isPreferred]), [["Replace with 'concurrencytoken'", true]]);
+    const right = applyTextEdits(form, found[0].fixes[0].edits);
+    assert.equal(right, `${form.slice(0, at)}concurrencytoken${form.slice(at + 4)}`);
+    assert.deepEqual(ids(right), []);
+  }
+  // names and comments
+  assert.deepEqual(ids('service { "a::etag" as "etag" concurrencytoken ("etag"); /* etag */ } // etag\n'), []);
 });

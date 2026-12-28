@@ -423,7 +423,7 @@ test('Phase 1 XS OData: aggregates, multiplicity literals, storage, precommit/po
     '    aggregates always (SUM of "Amount", AVG of "Price", MIN of "Low", MAX of "High")',
     '    navigates ("Sales_Items" as "Items" from principal)',
     '    parameters via key and entity "SalesParams" results property "Execute"',
-    '    create events (before "my.pkg:exit.xsjslib::beforeCreate", precommit "my.pkg:exit.xsjslib::preCommit", postcommit "my.pkg:exit.xsjslib::postCommit" for "Sales")',
+    '    create events (before "my.pkg:exit.xsjslib::beforeCreate", precommit "my.pkg:exit.xsjslib::preCommit", postcommit "my.pkg:exit.xsjslib::postCommit")',
     '    delete forbidden;',
     '  association "Sales_Items"',
     '    principal "Sales"("ID") multiplicity "1"',
@@ -433,7 +433,7 @@ test('Phase 1 XS OData: aggregates, multiplicity literals, storage, precommit/po
     '  association "Unstored_Assoc" principal "Sales"("ID") multiplicity "0..1" dependent "Items"("SalesID") multiplicity "*" no storage;',
     '}',
     'annotations { enable OData4SAP; }',
-    'settings { support null; content cache-control "no-store"; metadata cache-control "max-age=3600"; limits { max_records = 5000; max_expanded_records = 10000; } }',
+    'settings { support null; content cache-control "no-store"; metadata cache-control "max-age=3600"; limits max_records = 5000, max_expanded_records = 10000; }',
   ].join('\n');
   const t = tokenize('source.xsodata', odata);
   for (const fn of ['SUM', 'AVG', 'MIN', 'MAX']) {
@@ -442,13 +442,18 @@ test('Phase 1 XS OData: aggregates, multiplicity literals, storage, precommit/po
   for (const mult of ['"1"', '"1..*"', '"0..1"', '"*"']) {
     check(t, mult, 'constant.other.multiplicity.xsodata');
   }
-  for (const kw of ['from', 'precommit', 'postcommit', 'for', 'storage', 'no', 'aggregates', 'always', 'forbidden', 'OData4SAP']) {
+  for (const kw of ['from', 'precommit', 'postcommit', 'storage', 'no', 'aggregates', 'always', 'forbidden', 'OData4SAP']) {
     check(t, kw, kw === 'OData4SAP' ? 'support.constant.odata4sap.xsodata' : 'keyword.control.xsodata');
   }
   // Negative case: normal entity alias string must not be scoped as multiplicity, and SUM without 'of' is not an aggregate
   assert.ok(!has(t, '"Sales"', 'constant.other.multiplicity.xsodata'));
   const neg = tokenize('source.xsodata', '"my.pkg::SUM" as "SUM";');
   assert.ok(!has(neg, 'SUM', 'support.function.aggregate.xsodata'));
+  // words that no platform takes have no color, except for `etag`, which is a mistake for `concurrencytoken`
+  const none = ['omitting', 'omit', 'link', 'join', 'use', 'default', 'disable', 'for'];
+  const words = tokenize('source.xsodata', [...none, 'etag', 'hints', 'limits', 'concurrencytoken'].join(' ; '));
+  for (const word of none) assert.ok(!has(words, word, 'keyword.control.xsodata'), word);
+  for (const word of ['etag', 'hints', 'limits', 'concurrencytoken']) check(words, word, 'keyword.control.xsodata');
 });
 
 test('Phase 1 Classic Key-Value & CDS: SchemaName, struct primaryKey, synonym package, CDS types/clauses, and negative cases', () => {

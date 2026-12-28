@@ -1,5 +1,6 @@
 service namespace "acme.depot" {
-  "acme.depot::PARCELS" as "Parcels";
+  // the keyword for an ETag is concurrencytoken
+  "acme.depot::PARCELS" as "Parcels" etag ("STATUS");
 
   // the settings stand behind the service, not inside of it
   settings {
