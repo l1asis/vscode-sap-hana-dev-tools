@@ -709,11 +709,11 @@ test('header parser: routine parameters without a type and table types without c
 });
 
 test('walker: a label of a block, before it or after its END (HANA-SYN-020)', () => {
-  assert.deepEqual(rows('DO BEGIN\n  BEGIN\n  END lbl;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' after 'END': SQLScript has no labels for blocks and loops.|Remove label 'lbl'*"]);
-  assert.deepEqual(rows('DO BEGIN\n  lbl: BEGIN\n  END other;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' before 'BEGIN': SQLScript has no labels for blocks and loops.|Remove label 'lbl'*"]);
+  assert.deepEqual(rows('DO BEGIN\n  BEGIN\n  END lbl;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' after 'END': SQLScript has no labels.|Remove label 'lbl'*"]);
+  assert.deepEqual(rows('DO BEGIN\n  lbl: BEGIN\n  END other;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' before 'BEGIN': SQLScript has no labels.|Remove label 'lbl'*"]);
   // The block of an exception handler
   assert.deepEqual(rows('DO BEGIN\n  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN\n    RESIGNAL;\n  END h;\nEND;'), [
-    "HANA-SYN-020:h|Unexpected label 'h' after 'END': SQLScript has no labels for blocks and loops.|Remove label 'h'*",
+    "HANA-SYN-020:h|Unexpected label 'h' after 'END': SQLScript has no labels.|Remove label 'h'*",
   ]);
 });
 

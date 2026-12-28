@@ -12,7 +12,7 @@ export interface Probe {
   readonly name: string;
   /** Where the specs state the answer. */
   readonly spec: string;
-  /** The statements in order. `@NAME` is an object of the probe: a table, view, routine or trigger. */
+  /** The statements in order. `@NAME` is an object of the probe: a table, view, routine, library or trigger. */
   readonly statements: readonly (readonly [sql: string, answer: Answer])[];
 }
 
@@ -28,6 +28,7 @@ const log = (...values: number[]): [string, Answer][] => [
 
 const ARRAYS = 'DECLARE a INTEGER ARRAY = ARRAY(1, 2); DECLARE b INTEGER ARRAY = ARRAY(1, 2); DECLARE n INTEGER;';
 const CURSOR = 'DECLARE v INTEGER = 0; DECLARE w INTEGER; DECLARE CURSOR c FOR SELECT N FROM @NUMBERS ORDER BY N;';
+const LABEL_VARIABLES = 'DECLARE v INTEGER = 0; DECLARE lt TABLE (N INTEGER);';
 const NUMBERS: readonly (readonly [string, Answer])[] = [
   ['CREATE COLUMN TABLE @NUMBERS (N INTEGER)', 'ok'],
   ['INSERT INTO @NUMBERS VALUES (1)', 'ok'],
@@ -80,6 +81,50 @@ export const SQL_PROBES: readonly Probe[] = [
       ['CREATE COLUMN TABLE @CHANGED (N INTEGER)', 'ok'],
       ['CREATE TRIGGER @LABELED AFTER INSERT ON @CHANGED FOR EACH ROW l: BEGIN DECLARE n INTEGER; n = 1; END', 257],
       ['CREATE TRIGGER @LABELED AFTER INSERT ON @CHANGED FOR EACH ROW BEGIN DECLARE n INTEGER; n = 1; END @LABELED', 257],
+    ],
+  },
+  {
+    name: 'labels of other statements',
+    spec: 'syntax-rules.md HANA-SYN-020 Labels',
+    statements: [
+      ['CREATE COLUMN TABLE @ROWS (N INTEGER)', 'ok'],
+      ['CREATE PROCEDURE @CALLED LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END', 'ok'],
+      ...[
+        'IF :v = 0 THEN v = 1; END IF;',
+        'SELECT N FROM @ROWS;',
+        'SELECT COUNT(*) INTO v FROM @ROWS;',
+        'CALL @CALLED;',
+        'INSERT INTO @ROWS VALUES (1);',
+        'COMMIT;',
+        'lt = SELECT N FROM @ROWS;',
+        'lt.N[1] = 1;',
+        ':lt.INSERT((1));',
+        'DECLARE w INTEGER;',
+      ].flatMap((statement) => [
+        [block(LABEL_VARIABLES, statement), 'ok'] as const,
+        [block(LABEL_VARIABLES, `l: ${statement}`), 257] as const,
+      ]),
+      ...['l:IF :v = 0 THEN v = 1; END IF;', '"My l": IF :v = 0 THEN v = 1; END IF;', 'IF :v = 0 THEN v = 1; END IF l;', 'IF :v = 0 THEN v = 1; END IF "My l";', 'step:SELECT N FROM @ROWS;', 'a: b: LOOP BREAK; END LOOP;'].map(
+        (statement) => [block(LABEL_VARIABLES, statement), 257] as const
+      ),
+      ['l: SELECT N FROM @ROWS', 257],
+    ],
+  },
+  {
+    name: 'the member of a library as the target of a statement, with blanks around the colon',
+    spec: 'sql-sqlscript.md §4.1b',
+    statements: [
+      // no label: the name before the colon is a library, also when there is none
+      [block(LABEL_VARIABLES, 'step: v = 1;'), 724],
+      [
+        'CREATE LIBRARY @TOOLS LANGUAGE SQLSCRIPT AS BEGIN PUBLIC VARIABLE v INTEGER; PUBLIC VARIABLE load INTEGER; PUBLIC PROCEDURE commit () AS BEGIN COMMIT; END; END',
+        'ok',
+      ],
+      ...['@TOOLS:v = 1;', '@TOOLS: v = 1;', '@TOOLS :v = 1;', '@TOOLS : v := 1;', '"@TOOLS":v = 1;', '"@TOOLS": "V" = 1;', '@TOOLS: v = (SELECT 1 FROM DUMMY);', '@TOOLS: load = 1;', '@TOOLS: commit();', '@TOOLS :commit();', 'CALL @TOOLS: commit();', 'v = @TOOLS: v;'].map(
+        (statement) => [block(LABEL_VARIABLES, statement), 'ok'] as const
+      ),
+      [block(LABEL_VARIABLES, '@TOOLS: v = SELECT 1 AS N FROM DUMMY;'), 257],
+      [block(LABEL_VARIABLES, '@TOOLS: v[1] = 1;'), 257],
     ],
   },
   {

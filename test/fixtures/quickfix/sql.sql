@@ -800,6 +800,49 @@ DO BEGIN
   END LOOP;
 END;
 
+-- @case label of an IF, without a space and repeated after its END
+-- @fix HANA-SYN-020 Remove label 'check_stock'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  check_stock:IF :v_n = 0 THEN
+    v_n = 1;
+  END IF check_stock;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN
+    v_n = 1;
+  END IF;
+END;
+
+-- @case label after END IF
+-- @fix HANA-SYN-020 Remove label 'check_stock'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN
+    v_n = 1;
+  END IF check_stock;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN
+    v_n = 1;
+  END IF;
+END;
+
+-- @case label of a query on its own line
+-- @fix HANA-SYN-020 Remove label 'list_orders'
+DO BEGIN
+  list_orders:
+  SELECT order_id FROM orders;
+END;
+-- @expect
+DO BEGIN
+  SELECT order_id FROM orders;
+END;
+
 -- @case label after the END of a procedure
 -- @fix HANA-SYN-020 Remove label 'count_parcels'
 CREATE PROCEDURE count_parcels (OUT ev_n INTEGER) LANGUAGE SQLSCRIPT AS

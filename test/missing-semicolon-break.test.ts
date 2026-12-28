@@ -104,7 +104,7 @@ test("missing ';' in a branch, a handler and a nested block", () => {
   assert.deepEqual(findings(`DO BEGIN\nDECLARE x INT;\nx = 1\nBEGIN\nBREAK;\nEND l;\nEND;`), [
     ...missing('BEGIN', 4),
     "HANA-SYN-029:5:'BREAK' is only allowed inside a 'LOOP', 'WHILE', or 'FOR' statement.",
-    "HANA-SYN-020:6:Unexpected label 'l' after 'END': SQLScript has no labels for blocks and loops.",
+    "HANA-SYN-020:6:Unexpected label 'l' after 'END': SQLScript has no labels.",
   ]);
 });
 

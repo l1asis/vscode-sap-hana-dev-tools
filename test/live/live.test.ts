@@ -854,6 +854,7 @@ test('live: the files of an open change list stay in it', { skip: missing('xscUr
 const PROBE_OBJECTS = [
   ['TRIGGER', 'SYS.TRIGGERS', 'TRIGGER_NAME'],
   ['VIEW', 'SYS.VIEWS', 'VIEW_NAME'],
+  ['LIBRARY', 'SYS.LIBRARIES', 'LIBRARY_NAME'],
   ['PROCEDURE', 'SYS.PROCEDURES', 'PROCEDURE_NAME'],
   ['FUNCTION', 'SYS.FUNCTIONS', 'FUNCTION_NAME'],
   ['TABLE', 'SYS.TABLES', 'TABLE_NAME'],

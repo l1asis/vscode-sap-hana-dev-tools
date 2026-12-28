@@ -1139,3 +1139,34 @@ DO BEGIN
   signal = :explain + 1;
   retain[1] = :signal;
 END;
+
+-- @case members of a library as targets, with blanks around the colon
+DO BEGIN
+  USING stock_tools AS tools;
+  DECLARE v_n INTEGER = 1;
+  tools:limit_n = :v_n;
+  tools: limit_n = :v_n;
+  tools :limit_n = :v_n;
+  tools : limit_n := 2;
+  tools:
+  limit_n = 3;
+  "TOOLS":limit_n = 4;
+  "TOOLS": "LIMIT_N" = 5;
+  demo.stock_tools:limit_n = 6;
+  demo.stock_tools: limit_n = 7;
+  IF :v_n = 1 THEN
+    tools: limit_n = (SELECT COUNT(*) FROM parcels);
+  END IF;
+END;
+
+-- @case members of a library that are named like statements
+DO BEGIN
+  USING stock_tools AS tools;
+  DECLARE v_n INTEGER;
+  tools:load = 1;
+  tools: load = 2;
+  tools:commit();
+  tools: commit();
+  CALL tools: refresh(:v_n);
+  v_n = CASE WHEN 1 = 1 THEN tools:load ELSE tools:open END;
+END;
