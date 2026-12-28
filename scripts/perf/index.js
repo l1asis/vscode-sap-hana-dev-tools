@@ -25,6 +25,9 @@ profile <kind> <operation>, or profile --file <file> <operation>
           lists the functions that take the most time
   --kb <n>             the size of the generated file (default 64)
   --seconds <n>        how long to measure (default 4)
+colors    times how long the grammars take for the first SQL file, while their regular expressions are compiled
+  --kind <kind>        only this kind of file
+  --file <file>        this file
 
 All tools
   --build <build>      the build under test (default: out/ of this checkout)
@@ -47,6 +50,7 @@ const OPTIONS = {
   fuzz: { build, ...many, part: { type: 'string', default: '1/1' }, seconds: { type: 'string', default: '50' } },
   compare: { build, ...many, base: { type: 'string', default: 'main' } },
   scale: { build, kind: { type: 'string' }, operation: { type: 'string' } },
+  colors: { build, kind: { type: 'string' }, file: { type: 'string' } },
   profile: { build, file: { type: 'string' }, kb: { type: 'string', default: '64' }, seconds: { type: 'string', default: '4' } },
 };
 const NUMBERS = ['workers', 'seconds', 'kb'];

@@ -170,6 +170,7 @@ test('perf tools: the command line names the tools, kinds and operations that ex
   assert.equal(parseCommand('fuzz', ['--seconds', '5']).options.seconds, 5);
   assert.throws(() => parseCommand('speed', []), /no tool speed/);
   assert.throws(() => parseCommand('scale', ['--kind', 'cobol']), /no kind cobol/);
+  assert.throws(() => parseCommand('colors', ['--kind', 'cobol']), /no kind cobol/);
   assert.throws(() => parseCommand('scale', ['--operation', 'print']), /no operation print/);
   assert.throws(() => parseCommand('profile', ['cds']), /a kind and an operation/);
   assert.throws(() => parseCommand('compare', ['--workers', '0']), /--workers/);
