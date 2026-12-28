@@ -12,6 +12,7 @@
  * that is exact for rename would under-report there.
  */
 import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
+import { libraryMembers } from '../formatter/library-members';
 import { foreignBodySpans, tokenize, type Token } from '../formatter/tokenizer';
 import { isScalarFunction, takesKeyword } from './function-signatures';
 import { CE_FUNCTIONS, EXPR_INFIX_DIRECT, HEADER_WORDS, SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
@@ -581,19 +582,21 @@ class Resolver {
     return t.type === 'word' && !RESERVED.has(t.text.toUpperCase()) && !t.text.includes(':');
   }
 
-  /** `:"Name"`: a `:` glued to a delimited identifier (the tokenizer reads `:name` as one `var` token). */
   /**
    * The index of the member when the name at `k` is the library of `<library>:<member>` (§8.2), `-1` otherwise:
    * `lib:v` is `lib` and the glued `:v`, `"lib":"v"` the glued `:` and `"v"`. `lib:f(` is one word, read as a call.
-   * `blanks`: also with blanks around the `:`, at the start of a statement.
+   * With blanks around the `:`, a visible symbol is no library: `x = n :v` misses an operator. `target`: the name starts
+   * a statement or follows `CALL`, where blanks always mean a member.
    */
-  private libraryMemberAt(k: number, blanks = false): number {
+  private libraryMemberAt(k: number, target = false): number {
     const t = this.t(k);
     if (!t || !(t.type === 'qident' || (t.type === 'word' && !t.text.includes(':')))) return -1;
     const next = this.t(k + 1);
-    if (!next || (next.wsBefore && !blanks)) return -1;
+    if (!next) return -1;
+    const blanks = target || (libraryMembers(this.code).has(k) && !this.lookupBare(k));
+    if (next.start !== t.end && !blanks) return -1;
     if (next.type === 'var') return k + 1;
-    return next.text === ':' && this.isName(k + 2) && (blanks || !this.t(k + 2)!.wsBefore) ? k + 2 : -1;
+    return next.text === ':' && this.isName(k + 2) && (blanks || this.t(k + 2)!.start === next.end) ? k + 2 : -1;
   }
 
   /** Skips `<library>:<member>` at `k`: neither part is an occurrence (§8.2). The index of the member, or `-1`. */
@@ -605,6 +608,7 @@ class Resolver {
     return member;
   }
 
+  /** `:"Name"`: a `:` glued to a delimited identifier (the tokenizer reads `:name` as one `var` token). */
   private isColonQident(i: number): boolean {
     const c = this.t(i);
     const q = this.t(i + 1);
@@ -1766,6 +1770,8 @@ class Resolver {
     let k = i;
     while (this.text(k + 1) === '.' && (this.t(k + 2)?.type === 'word' || this.t(k + 2)?.type === 'qident')) k += 2;
     if (k > i && k + 1 === end) return true;
+    const member = this.libraryMemberAt(k, true);
+    if (member >= 0) k = member;
     if (this.text(k + 1) !== '(') return false;
     let close = this.matchClose(k + 1, end);
     // `MAP_REDUCE(...) WITH HINT (...)`: a hint after the call keeps it the whole value.
@@ -1782,7 +1788,7 @@ class Resolver {
    */
   private isUserCall(i: number, end: number): boolean {
     if (!this.isBareCall(i, end)) return false;
-    for (let k = i; this.text(k) !== '('; k++) if (this.t(k)?.type === 'word' && this.t(k)!.text.includes(':')) return false;
+    for (let k = i; this.text(k) !== '('; k++) if (this.t(k)?.type === 'var' || (this.t(k)?.type !== 'qident' && this.text(k).includes(':'))) return false;
     return this.text(i + 1) === '.' || this.t(i)?.type === 'qident' || !FUNCTIONS.has(this.up(i));
   }
 

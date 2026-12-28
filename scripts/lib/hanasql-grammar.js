@@ -48,11 +48,11 @@ const QNAME = String.raw`${NAME}(?:\s*\.\s*${NAME})?`;
 /**
  * Object references (spec: sql-sqlscript.md §3.4.4): a part of an object name, unquoted or quoted, and the whole name
  * with its schema and `::` parts (`s.t`, `"S"."app::t"`, `app.pkg::t`). `OBJECT_END` keeps a match from stopping
- * inside a name, before the `:` of a library member (`lib:proc`) or before a further `.` part.
+ * inside a name, before the `:` of a library member (`lib:proc`, `lib: proc`) or before a further `.` part.
  */
 const OBJECT_PART = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_#$][\w#$]*)`;
 const OBJECT_NAME = String.raw`${OBJECT_PART}(?:\.${OBJECT_PART})*(?:::${OBJECT_PART})?`;
-const OBJECT_END = String.raw`(?![\w#$":.])`;
+const OBJECT_END = String.raw`(?![\w#$":.]|\s+:\s*["A-Za-z_])`;
 /** Scopes of a referenced relation or table type, and of a called procedure or table function. */
 const RELATION_SCOPE = 'entity.name.type.object.hanasql';
 const ROUTINE_SCOPE = 'entity.name.function.object.hanasql';
@@ -1017,7 +1017,8 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { name: scope('annotation'), match: `(?i)@(?:${alternation(words('annotation'))})\\b` },
           {
             // not a labeled statement: `l:IF(:i < 3) THEN`
-            "match": `\\b([A-Za-z_][\\w]*)(:)(?!(?i:${labeledVerbs})\\b)([A-Za-z_][\\w]*)(?=\\s*\\()`,
+            // blanks may stand around the `:`; `{id: f(1)}` is the key of a JSON object
+            "match": `(?<!\\{|\\{\\s)\\b(?!(?i:${alternation([...reserved])})\\b)([A-Za-z_][\\w]*)\\s*(:)\\s*(?!(?i:${labeledVerbs})\\b)([A-Za-z_][\\w]*)(?=\\s*\\()`,
             "captures": {
               "1": {
                 "name": "variable.other.library.hanasql"
@@ -1031,7 +1032,7 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
             }
           },
           {
-            match: `\\b([A-Za-z_][\\w]*)(:)(${alternation(libraryConstants)})\\b`,
+            match: `\\b([A-Za-z_][\\w]*)\\s*(:)\\s*(${alternation(libraryConstants)})\\b`,
             captures: {
               1: { name: 'variable.other.library.hanasql' },
               2: { name: 'punctuation.accessor.hanasql' },

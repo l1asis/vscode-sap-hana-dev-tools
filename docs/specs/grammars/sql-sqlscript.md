@@ -750,8 +750,8 @@ tv_insert         ::= ":" table_var [ "." tv_column_list ] "." "INSERT" "(" ( ro
 tv_update         ::= ":" table_var [ "." tv_column_list ] "." "UPDATE" "(" row_value "," index ")"
                     | table_var [ "." tv_column_list ] "[" index "]" "=" row_value ;
 
-(* Library member reference: an operand (variable, scalar function), a CALL target, a call without CALL, or the
-   target of an assignment. The member may be a delimited identifier: lib:"get_rate"(1) *)
+(* Library member reference: an operand (variable, scalar function), a table function in FROM, a CALL target, a call
+   without CALL, or the target of an assignment. The member may be a delimited identifier: lib:"get_rate"(1) *)
 lib_member_ref    ::= [ schema_name "." ] ( library_name | library_alias ) ":" member_name ;
 
 (* SQL embedded table function in a FROM clause; each parameter is assigned with "=>" *)
@@ -767,9 +767,25 @@ test_annotation   ::= "@" ( "Test" | "TestClassification" | "TestSetUp" | "TestT
                           | "TestTearDownLibrary" ) "(" [ string_literal { "," string_literal } ] ")" ;
 ```
 
-- **Blanks around the `:` of a library member:** SAP HANA 2.0 SPS 08 (2.00.089.06) accepts them, and a line break too: `lib: v = 1;`, `lib :v = 1;`, `n = lib: v;`, `CALL lib: p();`. The parser reads them at the start of a statement and after `CALL`. In an expression it does not: there `lib: v` is reported although it is valid.
+- **Blanks around the `:` of a library member:** SAP HANA 2.0 SPS 08 (2.00.089.06) accepts them, and a line break or a comment too, in every place of a member: `lib: v = 1;`, `CALL lib: p();`, `n = lib :v;`, `SELECT s.lib : f(1)`, `FROM lib: tf(1)`. SAP HANA Cloud is not confirmed. One reader (`libraryMembers`, `src/formatter/library-members.ts`) finds them for the parser, the names, the resolver, the workspace index and the formatter.
+
+  In an expression, `lib :v` looks like a name and a variable without the operator or `,` between them. SAP HANA reads a member there even when the name is a variable or a column (error 724, or 2870 when a library has the name of the variable), so the reader does the same, except where no member can stand:
+
+  | Form | Reading |
+  | :--- | :--- |
+  | `x = : v`: no name before the `:` | Error 257: a blank after the `:` never belongs to a variable. The extension has no finding |
+  | `x = load :v`, `x = source :v`: a word with the catalog role `no-library-name`, and a `:` glued to the name after it, when no `USING ... AS load;` declares the word | Error 257: a variable. With the alias it is a member, and with a blank after the `:` (`load: v`) too. SAP HANA rejects the target `load :v = 1;` without the alias, too; the extension has no finding there. The letters `D`, `L`, `T`, `X` and `Y` are keywords here, too, but the catalog leaves them out, because they are common names |
+  | `x = round :v`: the name of a built-in function, and a `:` glued to the name after it, without such an alias | A variable. SAP HANA gives error 257 for about 40 % of these names and reads a library for the others, but a missing operator is far more likely |
+  | `x = lib: select`: a reserved word after the `:` | Error 257 |
+  | `WHERE a :v`, `IF a :v THEN`, `WHERE b = 1 AND a :v;`: a whole condition, also in parentheses | Error 257: a member is no condition, also a `BOOLEAN` one, so an operator is missing. `BETWEEN 1 AND lib :v` is an operand |
+  | `SELECT 1 INTO lib: v`, `LIMIT lib: v`, `TOP lib: v`, `FROM lib: v` without `(` | Error 257 |
+  | `lib :v.c`, `lib :v[1]` | Error 257: a field or an index belongs to a variable |
+  | `APPLY_FILTER(t :v)`, `APPLY_FILTER(t: v)` | Error 257: the first argument is a table, so a `,` is missing |
+  | `{id: v}` | The key of a JSON object |
+
+  A name that the text shows to be a variable or a column gets the finding of the missing operator or `,` (`HANA-SYN-024` *Name Suffixes*).
 - **Label without a space:** `l:BEGIN` and `l :BEGIN` read as `l: BEGIN`; the same before every other statement verb that is reserved (§3.1), as in `l:IF(:i < 3) THEN`, which is no library call. None of these words names a variable or a library member without double quotes. Another verb can (`lib:load = 1`), so `l:COMMIT;` is a label only at the start of a statement and by the token after the verb (`HANA-SYN-020` *Labels*). The guides' examples have a space after the `:`. The tokenizer (`isLabelColon`, `src/formatter/tokenizer.ts`) splits the `:` from the word after a name at the start of a statement, also where the `;` before it is missing. Only a label named like a keyword with a space before the `:` (`load :BEGIN`) needs the `;`, because it looks like `LIKE :begin`. `:BEGIN` anywhere else, as in `WHERE d > :begin`, stays one variable token.
-- The formatter writes no blank before or after the `:` of a library member or a variable (`lib:rowcount`, `lib:"get_rate"(1)`, `:"my var"`).
+- The formatter adds no blank before or after the `:` of a library member or a variable (`lib:rowcount`, `lib:"get_rate"(1)`, `:"my var"`). `sql-formatting.md` §6.2 says what it does with written ones.
 - `c:ISCLOSED` (one `:`) on a declared cursor is a cursor attribute written wrong, not a library member (`HANA-SYN-024`, QuickFix `Replace ':' with '::'`).
 - Test annotations belong only to `LANGUAGE SQLSCRIPT TEST` libraries, and only to member procedures without parameters (`HANA-SYN-029`). A test library may also hold members without annotations (helpers), and those may take parameters.
 - A table function names its return type after `RETURNS` in one of two ways: `TABLE (<columns>)`, or the name of a table type (`RETURNS "SALES"."acme.sales::tt_order"`, `RETURNS tt_order`): a `.hdbtabletype`, a `.hdbstructure`, a CDS type or a `CREATE TYPE ... AS TABLE`. The EBNF of `<return_table_type>` lists only `TABLE (...)` (SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE FUNCTION Statement (Procedural)" § Syntax), but the guides' own table functions name a table type there (SAP HANA SQLScript Reference for SAP HANA Platform and SAP HANA Cloud, SAP HANA SQLScript Reference, "CREATE OR REPLACE" § Example; SAP HANA Predictive Analysis Library (PAL), "Calling PAL Procedures in Parallel with Operator MAP_MERGE"), and the SQL embedded function writes it as `RETURNS <table_ref>` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function"). A name is the table type when it is one name (`[<schema>.]<name>`), not a built-in type and not a misspelling of one (`INTEGR`, `HANA-SYN-021`), and the next header clause, `AS`, `BEGIN` or the end of the header follows it. A scalar return always has a built-in type: `RETURNS INT`, or `RETURNS <name> <type>`. `parseRoutineHeader` (`src/analyzer/sql-header.ts`) gives both table forms `returnKind = 'table'`.

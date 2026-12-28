@@ -564,7 +564,11 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
   > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Reserved Words"; "SELECT Statement (Data Manipulation)" § Syntax (`<limit_clause>`, `<association_expression>`)
 - **Name Suffixes and Positioned DML `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` (`sql-sqlscript.md` §4.1b):** these continue the operand on their left instead of starting a second one, in conditions, assignments and `SELECT` lists (also for `HANA-SYN-023` and `HANA-SYN-042`):
   - a cursor attribute glued to its cursor name, `c::ISCLOSED` / `c::NOTFOUND` / `c::ROWCOUNT` (catalog role `cursor-attribute`);
-  - a library member reference glued to the library name or alias, `lib:member` (`IF :v > lim:max_value THEN`, `SELECT mylib:phi FROM DUMMY`).
+  - a library member reference, `lib:member` (`IF :v > lim:max_value THEN`, `SELECT mylib:phi FROM DUMMY`), also with a schema or double quotes, and with blanks around the `:` where `sql-sqlscript.md` §4.1b reads a member. The parser reads it as one name. With blanks, it stays a missing operator or `,` (`x = n :v;`, `CALL p(a :b);`) when the text shows that the name before the `:` is no library:
+    - a symbol of the routine that is visible there: a variable, a parameter, a cursor (`sql-intellisense.md` §8.2);
+    - a column: the name is one elsewhere in the statement (`SELECT n FROM t WHERE m = n :v`), a `CREATE TABLE` of the text defines it for a table of the statement, or the name before its `.` is a table or an alias of the statement (`o.n :v`).
+
+    A column that only another file or the database defines is not known: `SELECT n :v FROM t` alone has no finding.
   - `c:ISCLOSED` with a single `:`, where `c` is a cursor declared in the section (`DECLARE CURSOR c` / `DECLARE c CURSOR`) and the member is a cursor attribute, is reported: `Cursor attribute 'ISCLOSED' of cursor 'c' is written with '::' ('c::ISCLOSED').`, QuickFix `Replace ':' with '::'`.
   - `UPDATE ... WHERE CURRENT OF <cursor>` and `DELETE FROM ... WHERE CURRENT OF <cursor>` are not a condition. `WHERE CURRENT <cursor>` without `OF` before the statement end is left to the consuming parser (`HANA-SYN-042`, QuickFix `Insert 'OF'`).
 - **Clause Terminator Exceptions `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`:**

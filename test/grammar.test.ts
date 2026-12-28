@@ -198,6 +198,12 @@ test('hanasql: SQLScript additions from the SQLScript reference', () => {
   check(lib, 'lib', 'variable.other.library');
   check(lib, 'split_to_table', 'support.function.library-member');
   check(lib, ':a', 'variable.other.readwrite');
+  for (const colon of [': ', ' :', ' : ']) {
+    const blanks = tokenize('source.hanasql', `x = tools${colon}load(:a);`);
+    check(blanks, 'tools', 'variable.other.library');
+    check(blanks, 'load', 'support.function.library-member');
+    check(blanks, ':a', 'variable.other.readwrite');
+  }
 });
 
 test('xsjs: XS JavaScript API on top of the JavaScript grammar', () => {

@@ -106,6 +106,65 @@ test('HANA-SYN-041: START TASK is a statement, START alone is none', () => {
   assert.ok(rules('hdbprocedure', body('START TASKS sync_orders;')).some((r) => r.startsWith('HANA-SYN-041')));
 });
 
+test('HANA-SYN-024: a library member with blanks around the colon', () => {
+  const D = 'DECLARE x INT;\nDECLARE y INT;\n';
+  const forms = [
+    'x = @v;', 'x = :y + @v;', 'x = @v + :y;', 'x = @f(1);', 'x = -@v;', "x = @v || 'a';", 'x = ABS(@v) * (@v);', 'DECLARE z INT = @v;',
+    'SELECT @v INTO x FROM DUMMY;', 'SELECT DISTINCT @v AS a, @f(1) b FROM DUMMY;', 'SELECT n FROM t WHERE 1 = @v;', 'SELECT n FROM t WHERE @v = 1 AND n = 2;',
+    'SELECT n FROM t WHERE n BETWEEN 1 AND @v;', 'SELECT n FROM t WHERE n IN (1, @v);', 'SELECT n FROM t WHERE @v IS NOT NULL;', 'SELECT n FROM t GROUP BY n HAVING MAX(n) > @v ORDER BY @v;',
+    'INSERT INTO t VALUES (@v, 1);', 'UPDATE t SET n = @v WHERE n = @v;', 'IF @v = 1 THEN x = 1; ELSEIF @v > 2 THEN x = 2; END IF;', 'WHILE @v < 3 DO x = 1; END WHILE;',
+    'FOR i IN 1..@v DO x = 1; END FOR;', 'x = CASE @v WHEN 1 THEN @v ELSE @v END;', 'x = CASE :y WHEN @v THEN 1 END;', 'CALL p(@v);', 'CALL p(1, @v, a => @v);', 'CALL @p(@v);',
+    'EXEC @v;', 'EXECUTE IMMEDIATE @v INTO x USING @v;', 'SELECT a.n FROM @tf(1) AS a INNER JOIN @tf(2) AS b ON a.n = b.n;', '@v = @v;',
+  ];
+  for (const library of ['lib', '"app::Lib"', 'sch.lib', '"S"."Lib"']) {
+    for (const colon of [':', ': ', ' :', ' : ', ':\n', ' /* c */ : ']) {
+      for (const form of forms) {
+        const text = body(D + form.replace(/@/g, () => library + colon));
+        valid('hdbprocedure', text);
+        valid('hdbprocedure', format('hdbprocedure', text));
+      }
+    }
+  }
+  valid('hdbprocedure', body(`${D}x = lib: "V";\nx = lib :"V";\nx = lib: load;\nx = lib :commit;\nx = load: v;\nx = date: v;`));
+  // a name that an alias of `USING` declares, and one named like a variable of another routine
+  valid('hdbprocedure', 'PROCEDURE "p" () AS BEGIN USING "app::lib" AS u; DECLARE x INT = u: v; x = u :f(:x); END');
+  // an alias may be a word that is a keyword or a function without it
+  for (const alias of ['source', 'load', 'date', 'max', 'round', 'week']) {
+    valid('hdbprocedure', `PROCEDURE "p" () AS BEGIN USING "app::lib" AS ${alias}; DECLARE x INT; x = ${alias} :v; x = :x + ${alias} :f(1); END`);
+    assert.notDeepEqual(rules('hdbprocedure', `PROCEDURE "p" () AS BEGIN USING "app::lib" AS lib; DECLARE x INT; DECLARE v INT; x = ${alias} :v; END`), [], alias);
+  }
+});
+
+test('HANA-SYN-024: a missing operator before a variable is no library member', () => {
+  const D = 'DECLARE a INT;\nDECLARE b INT;\nDECLARE x INT;\n';
+  for (const statement of [
+    // variables, a parameter of the call, columns
+    'x = a :b;', 'x = :a + b :x;', 'CALL p(a :b);', 'SELECT a :b INTO x FROM DUMMY;', 'IF a :b = 1 THEN x = 1; END IF;', 'x = a : b;',
+    'SELECT t.n :b FROM t;', 'SELECT z.n :b FROM t AS z;', 'SELECT n FROM t WHERE n :b = 1;',
+    // whole conditions
+    'SELECT n FROM t WHERE m :b;', 'IF m :b THEN x = 1; END IF;', 'IF (m :b) THEN x = 1; END IF;', 'SELECT n FROM t WHERE n = 1 AND m :b;',
+    // a keyword, a function, a field of a row
+    'x = source :b;', 'x = round :b;', 'SELECT m :b.n FROM t;',
+  ]) {
+    assert.notDeepEqual(rules('hdbprocedure', body(D + statement)), [], statement);
+  }
+  reported('hdbprocedure', body(`${D}x = a :b;`), "HANA-SYN-042 Unexpected ':b' after assignment; expected ';'.");
+  reported('hdbprocedure', body(`${D}CALL p(a :b);`), "HANA-SYN-023 Expected ',' before ':b'.");
+  reported('hdbprocedure', body(`${D}lt = APPLY_FILTER(orders :b);`), "HANA-SYN-023 Expected ',' before ':b'.");
+  // the table is created in the same text
+  assert.notDeepEqual(rules('hanasql', 'CREATE TABLE t (n INT, m INT);\nDO BEGIN DECLARE v INT; SELECT n :v FROM t; END;'), []);
+  for (const statement of ['x = lib: select;', 'x = lib: ;']) assert.notDeepEqual(rules('hdbprocedure', body(D + statement)), [], statement);
+});
+
+test('format: blanks around the colon of a library member', () => {
+  const lines = (statements: string): string[] => format('hdbprocedure', body(statements)).split('\n').slice(3, -2).map((l) => l.trim());
+  assert.deepEqual(lines('x = lib:v; x = lib: v; x = lib : v; x = lib :v; x = lib: f(1); x = lib :f(1); x = "Lib" : "V";'), [
+    'x = lib:v;', 'x = lib: v;', 'x = lib: v;', 'x = lib :v;', 'x = lib: f(1);', 'x = lib :f(1);', 'x = "Lib": "V";',
+  ]);
+  // the names keep their case, also where they are keywords
+  assert.deepEqual(lines('x = Load: Commit; call Tools: Open(1);'), ['x = Load: Commit;', 'CALL Tools: Open(1);']);
+});
+
 test('HANA-SYN-024: a library member with a quoted name', () => {
   valid(
     'hdbprocedure',
@@ -118,7 +177,7 @@ test('HANA-SYN-024: a library member with a quoted name', () => {
   reported('hdbprocedure', body('b = lib:"get_rate"(1) 2;'), "HANA-SYN-042 Unexpected '2' after assignment; expected ';'.");
   assert.equal(
     format('hdbprocedure', body('b = lib:"get_rate"(1); call "lib":run(1); c = lib:rowcount + lib:"rate count" + :"my var";')),
-    'PROCEDURE "p" ()\nAS\nBEGIN\n    b = lib:"get_rate"(1);\n    CALL "lib":run (1);\n    c = lib:rowcount + lib:"rate count" + :"my var";\nEND\n'
+    'PROCEDURE "p" ()\nAS\nBEGIN\n    b = lib:"get_rate"(1);\n    CALL "lib":run(1);\n    c = lib:rowcount + lib:"rate count" + :"my var";\nEND\n'
   );
 });
 

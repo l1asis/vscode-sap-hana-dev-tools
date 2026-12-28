@@ -10,6 +10,7 @@
  * Spec: docs/specs/grammars/sql-sqlscript.md §3.4.6. Pure TypeScript, no `vscode` import.
  */
 import { KEYWORDS, RESERVED, STATEMENT_NOUNS, TYPES } from '../formatter/keywords';
+import { libraryMembers, type LibraryMember } from '../formatter/library-members';
 import type { Token } from '../formatter/tokenizer';
 import { isColumnName, openParen, type Paren } from './column-slots';
 import { SYS_FUNCTIONS } from './function-signatures';
@@ -35,7 +36,7 @@ import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 import { isJoinCardinalityAt } from './sql-clauses';
 import { isCaseJoinAt } from './sql-lexical';
-import { endsBlockModifier, isEndLabelAt, isLabelAt, isLibraryTarget, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
+import { endsBlockModifier, isEndLabelAt, isLabelAt, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
 /**
  * `label`: of an argument (`f(x => 1)`) or a statement (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
@@ -465,15 +466,9 @@ class NameReader {
       this.mark(k, 'label');
       return k;
     }
-    // `lib: member = 1;`, `CALL lib : member();`
-    const prev = code[k - 1];
-    if ((!prev || prev.text === ';' || up(prev) === 'CALL' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(prev))) && isLibraryTarget(code, k)) {
-      const library = this.pathEnd(k);
-      const member = code[library + 1].type === 'var' ? library : library + 2;
-      for (let i = k; i <= library; i += 2) this.mark(i, 'object');
-      this.mark(member, 'object');
-      return member;
-    }
+    // `lib: member = 1;`, `CALL lib : member();`, `x = s.lib :member`
+    const library = libraryMembers(code).get(code[k + 1]?.text === '.' ? k + 2 : k);
+    if (library?.start === k) return this.libraryMember(library);
     // a name that the words before it announced
     if (this.names.has(code[k].start) && code[k + 1]?.text !== '.') return k;
     if (this.isBlockLabel(k)) {
@@ -511,6 +506,20 @@ class NameReader {
       return k;
     }
     return code[k].type === 'word' ? this.keyword(k, up(code[k]), top) : k;
+  }
+
+  /** Reads a member of a library; returns the index of the last token. The `:member` of one token is no name. */
+  private libraryMember({ start, library, colon, member }: LibraryMember): number {
+    for (let i = start; i <= library; i += 2) this.mark(i, 'object');
+    if (member > colon) this.mark(member, 'object');
+    const top = this.top();
+    // `FROM lib: f(1) AS a`
+    if (top.item) {
+      top.item = false;
+      top.changed = false;
+      top.itemEnd = member;
+    }
+    return member;
   }
 
   /** `<label>: BEGIN`, `END <label>;`, `END LOOP <label>;`; the word after the `END` of an `SQL FUNCTION` is an alias. */
@@ -875,7 +884,7 @@ class NameReader {
       case 'CALL': {
         if (up(code[k + 1]) === 'DATABASE' && up(code[k + 2]) === 'PROCEDURE') return k;
         // the library of `CALL lib: member()` is no procedure
-        const end = isLibraryTarget(code, k + 1) ? this.name(k + 1) : this.objectAfter(k, 'procedure');
+        const end = libraryMembers(code).get(code[k + 2]?.text === '.' ? k + 3 : k + 1)?.start === k + 1 ? this.name(k + 1) : this.objectAfter(k, 'procedure');
         // a name alone as an argument: a variable, or a table of `WITH OVERVIEW`
         if (end > k && code[end + 1]?.text === '(') {
           for (const [s, e] of splitTop(code, end + 2, closeOf(code, end + 1))) if (e === s + 1 && !isKeyword(up(code[s]))) this.mark(s, 'object');

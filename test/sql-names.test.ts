@@ -287,6 +287,7 @@ test('sql names: block labels, cursors and the members of a library', () => {
   assert.deepEqual(names('key: BEGIN a = 1; END key;'), ['key:label', 'key:label']);
   assert.deepEqual(names('UPDATE t SET a = 1 WHERE CURRENT OF type').slice(-1), ['type:object']);
   assert.deepEqual(names('a = date:x').slice(0, 1), ['date:object']);
+  for (const text of ['a = date: x', 'a = date : x', 'a = :b + date: x']) assert.deepEqual(names(text).filter((n) => /^(?:date|x):/.test(n)), ['date:object', 'x:object'], text);
   assert.deepEqual(names('CREATE LIBRARY l AS BEGIN PUBLIC VARIABLE key INT = 1; PRIVATE PROCEDURE type () AS BEGIN END; END').slice(-2), ['key:object', 'type:object']);
 });
 
@@ -303,6 +304,7 @@ test('sql names: object references, one per name', () => {
   assert.deepEqual(objects("SELECT a FROM TM_GET_RELATED_TERMS (TERM 'x' SEARCH NEAREST NEIGHBORS 9 c FROM t RETURN TOP 5)"), ['relation=t']);
   assert.deepEqual(objects('CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (MANY TO ONE JOIN u AS x ON x.a = a)'), ['relation=t', 'relation=u']);
   assert.deepEqual(objects('CALL s.p (1); USING demo.lib AS l;'), ['procedure=s.p', 'library=demo.lib']);
+  assert.deepEqual(objects('CALL lib: p (1); SELECT a FROM lib: f(1) AS b, t'), ['relation=t']);
   assert.deepEqual(objects('WITH c AS (SELECT a FROM t) SELECT a FROM c; SELECT a FROM c'), ['relation=t', 'query=c', 'relation=c']);
 });
 

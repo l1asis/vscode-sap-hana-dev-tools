@@ -306,7 +306,7 @@ test('labels: outside a body, only before a statement', () => {
 test('labels: the library of a member is none', () => {
   const place = (statement: string): string => `DO BEGIN\nDECLARE x INTEGER = 1;\n${statement}\nx = :x + 1;\nEND;`;
   const errors = (text: string): string[] => analyzeDocument({ text, languageId: 'hanasql', options: { ...DEFAULT_ANALYZER_OPTIONS, variableColon: 'all' } }).filter((d) => d.severity === 'error' || d.ruleId === 'HANA-LINT-008').map((d) => `${d.ruleId}: ${d.message}`);
-  for (const library of ['lib', '"Lib"', 'sch.lib', 'load', '"S"."Lib"']) {
+  for (const library of ['lib', '"Lib"', '"app::lib"', 'sch.lib', 'load', '"S"."Lib"']) {
     for (const colon of [':', ': ', ' : ', ' :', ':\n']) {
       // `load :v` can go on with a statement
       if (library === 'load' && colon.startsWith(' ')) continue;

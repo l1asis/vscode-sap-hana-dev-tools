@@ -29,6 +29,7 @@ const log = (...values: number[]): [string, Answer][] => [
 const ARRAYS = 'DECLARE a INTEGER ARRAY = ARRAY(1, 2); DECLARE b INTEGER ARRAY = ARRAY(1, 2); DECLARE n INTEGER;';
 const CURSOR = 'DECLARE v INTEGER = 0; DECLARE w INTEGER; DECLARE CURSOR c FOR SELECT N FROM @NUMBERS ORDER BY N;';
 const LABEL_VARIABLES = 'DECLARE v INTEGER = 0; DECLARE lt TABLE (N INTEGER);';
+const EXPRESSION_VARIABLES = 'DECLARE v INTEGER = 0; DECLARE w INTEGER = 1;';
 const NUMBERS: readonly (readonly [string, Answer])[] = [
   ['CREATE COLUMN TABLE @NUMBERS (N INTEGER)', 'ok'],
   ['INSERT INTO @NUMBERS VALUES (1)', 'ok'],
@@ -125,6 +126,56 @@ export const SQL_PROBES: readonly Probe[] = [
       ),
       [block(LABEL_VARIABLES, '@TOOLS: v = SELECT 1 AS N FROM DUMMY;'), 257],
       [block(LABEL_VARIABLES, '@TOOLS: v[1] = 1;'), 257],
+    ],
+  },
+  {
+    name: 'the member of a library in an expression, with blanks around the colon',
+    spec: 'sql-sqlscript.md §4.1b',
+    statements: [
+      [
+        'CREATE LIBRARY @LIB LANGUAGE SQLSCRIPT AS BEGIN PUBLIC VARIABLE v INTEGER; PUBLIC FUNCTION f (IN i INTEGER) RETURNS r INTEGER AS BEGIN r = :i; END; PUBLIC FUNCTION tf (IN i INTEGER) RETURNS TABLE (N INTEGER) AS BEGIN RETURN SELECT :i AS N FROM DUMMY; END; END',
+        'ok',
+      ],
+      ['CREATE COLUMN TABLE @NUMBERS (N INTEGER, M INTEGER)', 'ok'],
+      ['CREATE PROCEDURE @TAKE (IN a INTEGER) LANGUAGE SQLSCRIPT AS BEGIN DECLARE k INTEGER; k = :a; END', 'ok'],
+      ...[
+        'v = @LIB:v;',
+        'v = @LIB: v;',
+        'v = @LIB :v;',
+        'v = @LIB : v;',
+        'v = "@LIB": "V";',
+        'v = :w + @LIB: v;',
+        'v = @LIB: f(1);',
+        'v = @LIB :f(1);',
+        'SELECT @LIB: v INTO v FROM DUMMY;',
+        'IF @LIB: v = 1 THEN v = 1; END IF;',
+        'SELECT N INTO v DEFAULT 0 FROM @NUMBERS WHERE 1 = @LIB: v;',
+        'SELECT N INTO v DEFAULT 0 FROM @NUMBERS WHERE N BETWEEN 1 AND @LIB :v;',
+        'CALL @TAKE(@LIB: v);',
+        'CALL @TAKE(a => @LIB: v);',
+        'v = CASE @LIB: v WHEN 1 THEN @LIB: v ELSE @LIB :v END;',
+        'SELECT N FROM @LIB: tf(1);',
+      ].map((statement) => [block(EXPRESSION_VARIABLES, statement), 'ok'] as const),
+      // a variable or a column before the colon is read as a library, too
+      [block(EXPRESSION_VARIABLES, 'v = w :v;'), 724],
+      [block(EXPRESSION_VARIABLES, 'DECLARE @LIB INTEGER = 1;', 'v = @LIB :v;'), 2870],
+      [block(EXPRESSION_VARIABLES, 'SELECT N :v FROM @NUMBERS;'), 724],
+      ...[
+        'v = : w;',
+        'v = source :w;',
+        'v = round :w;',
+        'v = @LIB: select;',
+        'IF @LIB: v THEN v = 1; END IF;',
+        'SELECT N FROM @NUMBERS WHERE @LIB :v;',
+        'SELECT 1 INTO @LIB: v FROM DUMMY;',
+        'SELECT N FROM @NUMBERS LIMIT @LIB: v;',
+        'lt = APPLY_FILTER(@NUMBERS :v);',
+      ].map((statement) => [block(EXPRESSION_VARIABLES, statement), 257] as const),
+      // a keyword before a variable names a library when it is an alias, or with a blank after the colon
+      ['DO BEGIN USING @LIB AS source; DECLARE v INTEGER; v = source :v; v = source :f(1); END', 'ok'],
+      ['DO BEGIN USING @LIB AS round; DECLARE v INTEGER; v = round :v; END', 'ok'],
+      ['DO BEGIN USING @LIB AS l; DECLARE v INTEGER; v = source :v; END', 257],
+      [block(EXPRESSION_VARIABLES, 'v = source: w;'), 724],
     ],
   },
   {

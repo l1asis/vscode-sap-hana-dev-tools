@@ -21,6 +21,7 @@ import {
   OBJ_TYPES,
   STMT_VERBS,
 } from './keywords';
+import { libraryMembers } from './library-members';
 import { indexFrom } from './token-search';
 import { lineWidth, wrapLine, type WrapToken } from './wrap';
 
@@ -93,6 +94,8 @@ export interface LayoutCommentToken extends BaseLayoutToken {
 
 export interface LayoutSimpleToken extends BaseLayoutToken {
   k: 'number' | 'string' | 'qident' | 'var' | 'sysvar' | 'param' | 'punct' | 'other';
+  /** The `:<member>` of a library. */
+  member?: boolean;
 }
 
 export type LayoutToken =
@@ -306,6 +309,8 @@ class Frame {
 
 class Layout {
   private readonly t: readonly Token[];
+  /** The library, the `:` and the member of each library member (sql-sqlscript.md §4.1b). */
+  private readonly memberParts = new Set<Token>();
   private readonly o: ResolvedFormatterOptions;
   private readonly fragment: boolean;
   private level: number;
@@ -335,6 +340,12 @@ class Layout {
 
   constructor(tokens: readonly Token[], o: ResolvedFormatterOptions, extra: FormatExtraOptions) {
     this.t = tokens;
+    const code = tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+    for (const { library, colon, member } of libraryMembers(code).values()) {
+      this.memberParts.add(code[library]);
+      this.memberParts.add(code[colon]);
+      this.memberParts.add(code[member]);
+    }
     this.o = o;
     this.fragment = !!extra.fragment;
     this.level = extra.initialLevel || 0;
@@ -536,7 +547,7 @@ class Layout {
     const o = this.o;
     switch (tok.type) {
       case 'word':
-        return this.mkWord(tok, i);
+        return this.mkWord(tok, i, this.memberParts.has(tok));
       case 'number':
         return { t: tok.text, k: 'number', srcSp: tok.wsBefore };
       case 'string': {
@@ -555,7 +566,7 @@ class Layout {
         return { t: tok.text, k: 'qident', srcSp: tok.wsBefore, glued: this.t[i - 1]?.text === ':' && this.t[i - 1].end === tok.start };
       }
       case 'var':
-        return { t: ':' + this.caseOf(tok.text.slice(1), o.identifierCase), k: 'var', srcSp: tok.wsBefore, glued: this.afterLibrary(i) };
+        return { t: ':' + this.caseOf(tok.text.slice(1), o.identifierCase), k: 'var', srcSp: tok.wsBefore, glued: this.afterLibrary(i), member: this.memberParts.has(tok) };
       case 'sysvar':
         return { t: '::' + this.caseOf(tok.text.slice(2), o.keywordCase), k: 'sysvar', srcSp: tok.wsBefore };
       case 'param':
@@ -574,7 +585,8 @@ class Layout {
       }
       case 'punct': {
         const member = tok.text === ':' ? this.nextCode(i) : null;
-        const glued = member?.type === 'qident' && member.start === tok.end && this.afterLibrary(i);
+        // `lib : v` as `lib: v`; `lib :"v"` keeps its blank, as `lib :v` does
+        const glued = member?.type === 'qident' && member.start === tok.end ? this.afterLibrary(i) : this.memberParts.has(tok) && !this.lastTok?.comment;
         return { t: tok.text, k: 'punct', srcSp: tok.wsBefore, glued };
       }
       default:
@@ -612,7 +624,7 @@ class Layout {
         if (a.cls === 'keyword') return true;
         return b.srcSp;
       }
-      if (a.k === 'qident') return b.srcSp;
+      if (a.k === 'qident' || (a.k === 'var' && a.member)) return b.srcSp;
       return true;
     }
     if (a.comment || b.comment) return true;
