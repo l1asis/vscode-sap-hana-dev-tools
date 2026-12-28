@@ -3,9 +3,9 @@
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
 **Implementation:** `src/connectivity/catalog.ts` (queries), `src/connectivity/catalog-objects.ts` (mapping), `src/connectivity/vscode-catalog-access.ts` (sessions), `src/connectivity/vscode-catalog-tree.ts` (nodes), `src/connectivity/vscode-catalog.ts` (commands)
-**Tests:** `test/catalog.test.ts`, `test/host/catalog.test.ts` (with `test/helpers/catalog-stand-in.ts`), `test/live/live.test.ts` (`live-access.md` §6)
+**Tests:** `test/catalog.test.ts`, `test/host/database-catalog.test.ts` (with `test/helpers/catalog-stand-in.ts`), `test/live/live.test.ts` (`live-access.md` §6)
 
-The nodes with the schemas and objects of a database below its connection (`connections.md` §6.3). Only metadata is read, and nothing is changed.
+The nodes with the schemas and objects of a database below its connection (`connections.md` §6.3). Only metadata is read, and nothing is changed. The editor reads the same catalog for completion, hover and checks (`editor-catalog.md`).
 
 ---
 
@@ -165,11 +165,11 @@ A connection has the node **Catalog**. Only expanding it logs in.
 - Parts of one sort alone stand directly below the object. Below a synonym is its target.
 - An empty folder says so with a node, as does a filter without a hit.
 - **Load More…** follows the last row of a page.
-- What was read is kept until **Refresh**. After a failure or a cancelled login, one node has the reason, and selecting it tries again.
+- What was read is kept until **Refresh**, which also empties the cache of the editor (`editor-catalog.md` §4). After a failure or a cancelled login, one node has the reason, and selecting it tries again.
 
 ### 4.1 Session
 
-One session per connection serves all nodes, with the user of the connection. For an HDI container that is the application user, which sees the schema of the container (`service-bindings.md` §3).
+One session per connection serves all nodes and the editor (`editor-catalog.md` §4.1), with the user of the connection. For an HDI container that is the application user, which sees the schema of the container (`service-bindings.md` §3).
 
 | Event | Effect |
 | :--- | :--- |

@@ -1716,7 +1716,7 @@ A table, an alias or a column may be named like a clause word that is not reserv
 - **Close name:** a column whose name differs in letter case only, else one that is close by the rule of §14.3 for a name part. The message then ends with `Did you mean price?`. When only the letter case differs, the reason stands before it, as in §15.4: `An unquoted name is stored in upper case.` / `Names in another letter case are different names.` No suggestion when two columns are equally close, or when two tables have the column.
 - **QuickFix** (preferred, with a close name): `Replace 'prize' with 'price'`. It keeps the quotes and the letter case of the written name where it can, and adds quotes where the column needs them (§14.4).
 - **Not reported:**
-  - a table that the index does not hold, holds twice or knows in part, and a name of a system view, whose columns differ between revisions (§6.4). For `t.c` only `t` counts, for `c` one such table in the query or around it is enough;
+  - a table that the index does not hold, holds twice or knows in part, and a name of a system view, whose columns differ between revisions (§6.4). For `t.c` only `t` counts, for `c` one such table in the query or around it is enough. In an open file, the catalog of the connected database gives the columns of a table that no file defines (`../connectivity/editor-catalog.md` §7);
   - a table, view or type that a statement of the text itself creates, alters, renames or drops, unless it is a table that §6.4 knows;
   - a name without a qualifier that is a variable or parameter in scope, a variable of the library, an alias of the select list, or the name of a table in the query; in a routine whose parameters do not read, every such name;
   - a name that starts with `$`;

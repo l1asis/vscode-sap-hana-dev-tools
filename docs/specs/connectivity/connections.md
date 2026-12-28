@@ -232,7 +232,7 @@ The commands of the repository (`xsc-repository.md` §8, §9) and the nodes with
 | `hanasql.editConnection` | SAP HANA: Edit Connection… | Shows the form |
 | `hanasql.removeConnection` | SAP HANA: Remove Connection… | Asks, then removes the entry and its password |
 | `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it. With `hdi`, a session of the user of the container calls `STATUS`. With `xsClassic`, it then opens the repository (§3.5). Apart from the container, this shows that the login works, and nothing about privileges |
-| `hanasql.selectConnection` | SAP HANA: Select Connection for This File… | Chooses the connection of the editor (§5), also a new one, or clears the choice |
+| `hanasql.selectConnection` | SAP HANA: Select Connection for This File… | Chooses the connection of the editor (§5), also a new one, or clears the choice. With a stored password, the catalog of the connection opens for the editor (`editor-catalog.md` §4.1) |
 | `hanasql.copyConnectionAddress` | SAP HANA: Copy Connection Address | Copies the address (§6.2) |
 
 - The form is a list of the options with their values. It saves only with **Save**; leaving it with changes asks first.
@@ -260,7 +260,7 @@ A choice whose connection is gone counts as no connection, **not** as the defaul
 | `development`, `test` | `<name>` | |
 | `productive` | `<name> (productive)` | `statusBarItem.errorBackground` |
 
-An open lock follows the name when TLS or the validation of the certificate is off. The tooltip has the user, address, role and TLS state, and whether the connection is the choice of the file or the default. A click runs `hanasql.selectConnection`.
+An open lock follows the name when TLS or the validation of the certificate is off. The tooltip has the user, address, role and TLS state, and whether the connection is the choice of the file or the default, and whether the editor uses its catalog (`editor-catalog.md` §4.1). A click runs `hanasql.selectConnection`.
 
 The item shows which connection a feature will use. It does not mean that a session is open.
 
