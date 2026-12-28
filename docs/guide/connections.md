@@ -165,6 +165,7 @@ The extension opens a session of the database only when you test a connection or
 ## Limits
 
 - A login needs a user and a password. Kerberos, SAML, JWT, certificates of the user, and the secure user store (`hdbuserstore`) are not supported.
+- XS Classic needs its HTTP or HTTPS port. When only the SQL port can be reached, use an SSH tunnel to the port of XS Classic.
 - A service binding needs a user and a password as well. One that logs in with a certificate is not supported.
 - Service keys of SAP HANA Cloud have the same format, but have not been tested with a real system yet.
 
