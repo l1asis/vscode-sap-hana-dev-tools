@@ -76,7 +76,7 @@ For the files that you changed or deleted in Git, see [Git and SAP HANA](git.md)
 - **They are the repository's own errors**, with the source `SAP HANA repository`. The [checks](checks.md) of the extension work without a connection and are shown next to them.
 - **Several files report all of their errors at once.** When one file has an error, nothing is activated, and the active versions stay as they are.
 - **An error can be in another file:** removing a column makes a view invalid that reads it. The error is then shown in the view, when it is in your workspace. **Check** doesn't look at such dependent files. Only **Activate** does.
-- **Not every error has a position.** Without one, the name that the message mentions is marked, or the first line.
+- **Not every error has a position.** Without one, the name that the message mentions is marked, for example that of a missing table. When the file doesn't show clearly which name it is, the first line is marked.
 - The errors of a file go away with its next check or activation, and when you close it.
 
 ## When the repository has another version

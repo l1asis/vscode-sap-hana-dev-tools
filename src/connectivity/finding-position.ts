@@ -1,4 +1,5 @@
 /** Where in a file an error of the repository (`docs/specs/connectivity/xsc-repository.md` §8.4) or of an HDI container (`docs/specs/connectivity/hdi-deployment.md` §5.2) is. */
+import { codeTokens, isName, readName, up } from '../analyzer/schema-tokens';
 import type { Finding } from './repository';
 
 /** A part of one line, in characters. Everything counts from 0. */
@@ -118,9 +119,42 @@ export function rangeOfHdiMessage({ location, message }: { readonly location: st
   return placeByName(lines, message) ?? wholeLine(lines, 0);
 }
 
+/** An object that a routine uses and that does not exist, as `<schema>.<object>` without quotes. */
+const MISSING_OBJECT = /: SqlScript; (.+): symbol not found/;
+/** The words before the name of a table. */
+const BEFORE_TABLE = /^(?:FROM|JOIN|INTO|TABLE|UPDATE|UPSERT|USING)$/;
+
+/** The place in SQL of the missing object `name`: with its schema, else as a table, else its only place. */
+function placeOfObject(text: string, name: string): FindingRange | undefined {
+  // the name of a schema seldom has a dot, the one of an object often
+  const object = name.slice(name.indexOf('.') + 1);
+  const code = codeTokens(text);
+  const plain: { start: number; end: number; table: boolean }[] = [];
+  const place = (start: number, end: number): FindingRange => {
+    const before = linesOf(text.slice(0, start));
+    const column = before.at(-1)!.length;
+    return { line: before.length - 1, start: column, end: column + end - start };
+  };
+  for (let i = 0; i < code.length; i++) {
+    const read = isName(code[i]) ? readName(code, i) : null;
+    if (!read) continue;
+    if (read.schema !== undefined && `${read.schema}.${read.full}` === name) {
+      const { start } = code[i];
+      return place(/[\r\n]/.test(text.slice(start, read.end)) ? read.start : start, read.end);
+    }
+    if (read.schema === undefined && read.full === object) plain.push({ ...read, table: BEFORE_TABLE.test(up(code[i - 1])) });
+    i = read.next - 1;
+  }
+  const found = plain.find(({ table }) => table) ?? (plain.length === 1 ? plain[0] : undefined);
+  return found && place(found.start, found.end);
+}
+
 /** The place of `finding` in the file `name` with the content `text`. */
 export function rangeOfFinding({ location, message }: Pick<Finding, 'location' | 'message'>, name: string, text: string): FindingRange {
   const lines = linesOf(text);
+  const missing = MISSING_OBJECT.exec(message);
+  // a search for parts of the name would find another object
+  if (missing) return placeOfObject(text, missing[1]) ?? wholeLine(lines, 0);
   const suffix = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
   for (const source of [location, message]) {
     for (const { pattern, base, bytes, suffixes } of FORMS) {
