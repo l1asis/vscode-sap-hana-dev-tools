@@ -37,15 +37,31 @@ In SAP HANA Cloud and XS Advanced, a container is a service instance of the serv
 
 ## XS Classic
 
-**With a system for each developer**, for example SAP HANA, express edition, the steps are the same as for HDI, with **Commit & Activate**. Only the pipeline is different, see [Limits](#limits).
+### A system for each developer
 
-**On a shared system**, a branch separates the files in Git but not in the database: what you activate is there for everyone. These habits help:
+With a system of your own, for example SAP HANA, express edition, the steps are the same as for HDI, with **Commit & Activate**. Only the pipeline is different, see [Limits](#limits).
 
-- **Split the work by package**, so that two people rarely change the same file.
-- **Keep branches very short**, and pull before you activate.
-- **Take the warning about another version seriously.** Someone else activated the file. Talk to them before you replace it.
-- **Check more, activate less.** **Check Changed Files** shows the errors and changes no object.
-- **After a merge, one person activates `main`** on the shared system. Then its state is that of `main` again.
+### A shared system
+
+On a shared system, a branch separates the files in Git but not in the database. What you activate is there for everyone, also before your request is merged. So agree on who works on which package, and keep branches very short.
+
+1. **Create a branch** from the latest `main`.
+2. **Change and activate** your files, to try them out. To see only the errors, use **Check Changed Files**: it changes no object.
+3. **Commit, open a request, and merge it** after the review.
+4. **Switch to `main` and pull.** Whoever merged the request does this and the next step.
+5. **Activate what differs.** After the pull, choose **Show Files** in the [message](git.md#after-a-branch-switch-or-pull), or run **Activate or Deploy Changed Files…**.
+
+> **Pull before you open the list.** Right after the switch, you have the old `main`, and the list would offer to undo your own change.
+
+**Often nothing is left to activate**, because your files are active since step 2. A message then says that they are the same. The list has files when:
+
+- a change was committed but never activated
+- the review or a merge conflict changed a file
+- a file was deleted or renamed in Git, and is still in the repository
+
+**Don't activate the whole package from `main`.** Colleagues may have files of their open branches active, and you would replace them with the old versions. The list has only the files that Git changed for you. When someone else activated another version of one, it has a warning and is not selected at first. Talk to them before you replace it.
+
+**To compare the system with `main`**, right-click the folder of a package and choose [**Compare with Repository**](xs-classic-repository.md#compare-with-the-repository). It shows every difference and changes nothing.
 
 Bring the packages to test and productive systems as you did before, for example with delivery units.
 
