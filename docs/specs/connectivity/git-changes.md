@@ -24,7 +24,7 @@ The commands bring the files that Git calls changed into the database, in one re
 
 ## 2. Changed files
 
-> Source: https://git-scm.com/docs (Git 2.56): git-diff § --name-status, git-ls-files § --others, git-cat-file § --batch, git-log § --walk-reflogs
+> Source: https://git-scm.com/docs (Git 2.56): git-diff § --name-status, git-ls-files § --others, git-cat-file § --batch, git-log § --walk-reflogs, --name-only
 
 **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -33,6 +33,7 @@ The Git extension of VS Code (`vscode.git`, API version 1) gives the repositorie
 | Files | Command |
 | :--- | :--- |
 | Changed since a commit | `git diff --name-status --no-renames --ignore-submodules -z <commit>`, and `git ls-files --others --exclude-standard -z` |
+| Touched by the commits since the base | `git log --name-only --no-renames --ignore-submodules --format= -z <HEAD> <told> ^<base>` |
 | Staged | `git diff --cached --name-status --no-renames --ignore-submodules -z HEAD`; before the first commit, against the empty tree |
 | Between two commits | `git diff --name-status --no-renames --ignore-submodules -z <commit> <commit>` |
 | Content of a commit or of the index | `git cat-file --batch` with `<commit>:<path>` or `:<path>` |
@@ -41,17 +42,24 @@ Git never gets a lock for these (`GIT_OPTIONAL_LOCKS=0`), and starts no file sys
 
 ### 2.1 Base commit
 
-The **base** of a repository is the commit whose files the user dealt with last. It is kept with the last seen `HEAD` in the state of the workspace.
+The state of the workspace keeps three commits for each repository:
 
-| Move of `HEAD` | Base |
+| Commit | Meaning |
 | :--- | :--- |
-| First time that the repository is seen | `HEAD` |
+| **Base** | The last one after which no file differed from the database. The list of §4 starts there |
+| **Told** | The one since which others changed files. The message of §6 counts from there |
+| **Head** | The last seen `HEAD` |
+
+| Move of `HEAD` | Told |
+| :--- | :--- |
+| First time that the repository is seen | `HEAD`, and so is the base |
 | Only own commits: every entry of the reflog since the last seen `HEAD` starts with `commit:`, `commit (initial):` or `commit (amend):` | Follows when it was the last seen `HEAD`, else stays |
 | Anything else: checkout, pull, merge, rebase, reset, cherry-pick, revert | Stays, and the message of §6 can appear |
-| Back to the base | `HEAD` |
-| The base does not exist any more | `HEAD` |
+| Back to the told commit | Stays, without a message |
+| The told commit does not exist any more | The base |
+| The base does not exist any more | `HEAD`, and so is the base |
 
-After `hanasql.deployChangedFiles`, the base is `HEAD` when no file differs from the database any more. So files that the user leaves out are in the next list again, also after a switch and further commits.
+After §4, all three are `HEAD` when no file differs from the database any more. Nothing else moves the base, own commits included. So a file stays in the list until the database has it, also when it was committed, or when the user left it out.
 
 ### 2.2 Files of a connection
 
@@ -75,7 +83,7 @@ Each file belongs to at most one target. Its connection is the one of `connectio
 
 | Target | Version in the database |
 | :--- | :--- |
-| XS Classic | `xsc-repository.md` §8.2. A deleted file is compared with its content in the base commit |
+| XS Classic | `xsc-repository.md` §8.2. A deleted file is compared with its content in a known commit (§3.2) |
 | HDI | `LIST_DEPLOYED` with its column `SHA256`, against the SHA-256 of the local file. Nothing is written for it. The reference allows a missing hash for a file that is not in the work file system. The content is then read with `READ_DEPLOYED`. On 2.0 SPS 08, the hash is always there |
 
 Files that are equal are not in the list. Neither is a deleted file that the database does not have.
@@ -84,9 +92,9 @@ Files that are equal are not in the list. Neither is a deleted file that the dat
 
 A version in the database is **known** when one of these holds:
 
-| Target | Record | Base commit |
+| Target | Record | Base, told commit or head (§2.1) |
 | :--- | :--- | :--- |
-| XS Classic | Its ETag is the one of the record | Its content is the one of the file in the base commit |
+| XS Classic | Its ETag is the one of the record | Its content is the one of the file in one of these commits |
 | HDI | Its hash is the one of the last deployment from this workspace | The same, with LF or with CRLF |
 
 Every other version came from someone else, or from another branch. The list shows such a file with a warning, and it is not chosen at first.
@@ -97,7 +105,7 @@ The record of the deployments is in the file of `xsc-repository.md` §8.1. The k
 
 ## 4. Activate or deploy
 
-`hanasql.deployChangedFiles` works on the files that changed since the base commit, staged or not, with the untracked ones. For each target:
+`hanasql.deployChangedFiles` works on the files that changed since the base commit, staged or not, with the untracked ones, and on those that a commit since then touched. The latter finds a file that one commit added and a later one deleted. For each target:
 
 1. Save open changes of the files. Git knows only the files on the disk, so all open files of the repository are saved before it is asked.
 2. Open the connection and compare (§3).
@@ -150,6 +158,28 @@ SAP HANA gives no warning for these. On 2.0 SPS 08:
 | A `.hdbdropcreatetable` changes, or takes the place of a `.hdbtable` | | All data is lost |
 
 The tables and columns are read from the version in the database and from the new files, with the rules of `diagnostics/workspace-index.md` §2. A table counts as gone when no file of the request defines it any more. A file with tables that cannot be read is named itself. The columns of a `.hdbmigrationtable` count too: its migrations can keep the data of a renamed column, and the message does not know that.
+
+### 4.4 After a commit
+
+The extension adds an entry to the button **Commit** (`registerPostCommitCommandsProvider` of the Git extension). VS Code commits first, as with its own entries **Commit & Push** and **Commit & Sync**, and then runs the entry.
+
+| Connection | Entry |
+| :--- | :--- |
+| Has `xsClassic` | **Commit & Activate** |
+| Has a container | **Commit & Deploy** |
+| Has both | **Commit & Activate/Deploy** |
+| Has neither | None |
+
+The connection is the one of the repository folder. When that one has neither, or there is none, all connections count together.
+
+VS Code cannot start an extension for the Source Control view. So the extension also starts with a workspace that has a `.hdiconfig`, `.xsaccess` or `.xsapp` file. In any other one, the entry appears with the first opened file of the extension, or its first command.
+
+The entry runs §4 with these differences:
+
+- Files that no commit since the base touched are not in the list. Earlier commits that the database does not have yet are in it.
+- A file with changes that are not in the commit has a warning, and it is not chosen at first: its content on the disk would be activated or deployed, not the committed one.
+
+The commit stays when the user cancels the list or SAP HANA reports an error. The files are then in the next list again.
 
 ---
 
@@ -219,8 +249,8 @@ interface CheckAnswer { readonly ok: boolean; readonly lines: readonly string[] 
 ## 6. After a switch or pull
 
 1. The event of the Git extension is followed for one second without another one. Nothing happens during a rebase or while a merge has conflicts.
-2. The base moves as in §2.1.
-3. The artifacts (§2.2) between the base and `HEAD` are counted. No connection is opened for this.
+2. The commits of §2.1 move.
+3. The artifacts (§2.2) between the told commit and `HEAD` are counted. No connection is opened for this.
 4. When there are any, a message names their number and the connections. **Show Files** runs §4. **Don't Ask Again** turns off `hanasql.git.askAfterSwitch`.
 
 A switch that happened while no window was open is noticed when the extension starts.
@@ -236,5 +266,7 @@ A switch that happened while no window was open is noticed when the extension st
 | `hanasql.toggleCommitCheck` | Turn Check Before Commits On or Off | The same |
 
 With several repositories, a command takes the one of the view that it was started in, else the one of the active file, else it asks. None of them runs in Restricted Mode.
+
+The entry of §4.4 runs `hanasql.deployCommittedFiles`, which is not in the Command Palette.
 
 `hanasql.git.askAfterSwitch` (boolean, default `true`) shows the message of §6.
