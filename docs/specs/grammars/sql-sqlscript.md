@@ -774,8 +774,8 @@ test_annotation   ::= "@" ( "Test" | "TestClassification" | "TestSetUp" | "TestT
   | Form | Reading |
   | :--- | :--- |
   | `x = : v`: no name before the `:` | Error 257: a blank after the `:` never belongs to a variable. The extension has no finding |
-  | `x = load :v`, `x = source :v`: a word with the catalog role `no-library-name`, and a `:` glued to the name after it | Error 257: a variable. With a blank after the `:` (`load: v`) it is a member. SAP HANA rejects the target `load :v = 1;`, too; the extension has no finding there. The letters `D`, `L`, `T`, `X` and `Y` are keywords here, too, but the catalog leaves them out, because they are common names |
-  | `x = round :v`: the name of a built-in function, and a `:` glued to the name after it | A variable. SAP HANA gives error 257 for about 40 % of these names and reads a library for the others, but a missing operator is far more likely |
+  | `x = load :v`, `x = source :v`: a word with the catalog role `no-library-name`, and a `:` glued to the name after it, when no `USING ... AS load;` declares the word | Error 257: a variable. With the alias it is a member, and with a blank after the `:` (`load: v`) too. SAP HANA rejects the target `load :v = 1;` without the alias, too; the extension has no finding there. The letters `D`, `L`, `T`, `X` and `Y` are keywords here, too, but the catalog leaves them out, because they are common names |
+  | `x = round :v`: the name of a built-in function, and a `:` glued to the name after it, without such an alias | A variable. SAP HANA gives error 257 for about 40 % of these names and reads a library for the others, but a missing operator is far more likely |
   | `x = lib: select`: a reserved word after the `:` | Error 257 |
   | `WHERE a :v`, `IF a :v THEN`, `WHERE b = 1 AND a :v;`: a whole condition, also in parentheses | Error 257: a member is no condition, also a `BOOLEAN` one, so an operator is missing. `BETWEEN 1 AND lib :v` is an operand |
   | `SELECT 1 INTO lib: v`, `LIMIT lib: v`, `TOP lib: v`, `FROM lib: v` without `(` | Error 257 |
