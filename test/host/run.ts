@@ -50,10 +50,16 @@ async function main(): Promise<void> {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hanasql-host-'));
   const workspace = path.join(temp, 'workspace');
   fs.cpSync(FIXTURE, workspace, { recursive: true });
-  // files that a test deletes through VS Code are gone at once: not every machine has a trash (WSL, containers)
   const userData = path.join(temp, 'user-data');
   fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
-  fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify({ 'files.enableTrash': false }));
+  const settings = {
+    // files that a test deletes through VS Code are gone at once: not every machine has a trash (WSL, containers)
+    'files.enableTrash': false,
+    // the Chat view can take the focus from the editor, and a suggestion list then opens there
+    'chat.disableAIFeatures': true,
+    'workbench.secondarySideBar.defaultVisibility': 'hidden',
+  };
+  fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify(settings));
   try {
     await runTests({
       version,
