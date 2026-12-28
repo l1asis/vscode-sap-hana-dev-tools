@@ -18,8 +18,8 @@ export interface Prompts {
   readonly picks: string[][];
 }
 
-/** Runs `run` with the answers in their order. All of them have to be used. */
-export async function answering(answers: Answer[], run: () => unknown): Promise<Prompts> {
+/** Runs `run` with the answers in their order. All of them have to be used. `run` gets what was shown so far. */
+export async function answering(answers: Answer[], run: (seen: Prompts) => unknown): Promise<Prompts> {
   const seen: Prompts = { messages: [], details: [], prompts: [], picks: [] };
   const next = (what: string): Answer => {
     assert.ok(answers.length > 0, `no answer for: ${what}`);
@@ -59,7 +59,7 @@ export async function answering(answers: Answer[], run: () => unknown): Promise<
   const before = Object.fromEntries(Object.keys(replaced).map((key) => [key, window[key]]));
   Object.assign(window, replaced);
   try {
-    await run();
+    await run(seen);
   } finally {
     Object.assign(window, before);
   }

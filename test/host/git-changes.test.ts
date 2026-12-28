@@ -67,7 +67,7 @@ interface Opened {
   /** Runs a command for the repository, as from its menu. */
   run(command: string, answers?: Answer[]): Promise<Prompts>;
   /** Runs something else with the answers, and waits until they are used and `done` passes. */
-  during(answers: Answer[], act: () => Promise<unknown>, done?: () => void): Promise<Prompts>;
+  during(answers: Answer[], act: () => Promise<unknown>, done?: (seen: Prompts) => void): Promise<Prompts>;
 }
 
 /** An open repository whose first commit is in the database. One connection has the container and the packages. */
@@ -94,10 +94,10 @@ async function withRepository({ role = 'development' }: { role?: string }, body:
   const host = `git${cases}.test`;
   const connection = { name: 'DEV', host, port: 30015, user: 'SHOP_DT', role, hdi: { container: 'SHOP' }, xsClassic: { url: server.url, user: 'TESTER' } };
   const during: Opened['during'] = async (answers, act, done = () => undefined) => {
-    const { logins: _, calls: __, ...prompts } = await withDriver(() => answering(answers, async () => {
+    const { logins: _, calls: __, ...prompts } = await withDriver(() => answering(answers, async (seen) => {
       await act();
       await eventually(() => assert.deepEqual(answers, []));
-      await eventually(done);
+      await eventually(() => done(seen));
     }), undefined, container.connection);
     return prompts;
   };
@@ -235,7 +235,8 @@ test('Git: a branch switch offers its files, and an own commit does not', () =>
     await quiet(() => move('commit', '--quiet', '--all', '-m', 'other'));
 
     const text = 'SAP HANA: Git changed 2 files for SHOP on DEV and DEV. Compare with the database, and activate or deploy them?';
-    const back = await during(['Show Files', '*', '*'], () => move('switch', '--quiet', 'main'), () => assert.equal(server.active('unit/a.xsjs'), '// one'));
+    const back = await during(['Show Files', '*', '*'], () => move('switch', '--quiet', 'main'), ({ messages }) => assert.equal(messages.length, 3));
+    assert.equal(server.active('unit/a.xsjs'), '// one');
     assert.deepEqual([back.messages[0], back.picks], [text, [['items.hdbview|changed'], ['a.xsjs|changed']]]);
     assert.equal(view(), VIEW);
 
@@ -291,11 +292,12 @@ test('Git: the button Commit can activate and deploy the committed files', () =>
     repository.inputBox.value = 'made up';
     await repository.status();
     // as the entry of the button does it
-    const { picks, messages } = await during(['*', '*'], async () => vscode.commands.executeCommand('git.commit', repository, 'hanasql.deployCommittedFiles'), () => assert.equal(server.active('unit/a.xsjs'), '// two'));
+    const { picks, messages } = await during(['*', '*'], async () => vscode.commands.executeCommand('git.commit', repository, 'hanasql.deployCommittedFiles'), ({ messages: { length } }) => assert.equal(length, 2));
     assert.match((await git('log', '-1', '--format=%s')).output, /^made up$/);
     assert.deepEqual(picks, [['items.hdbview|changed'], ['a.xsjs|changed', 'b.xsjs|changed, $(warning) has changes that are not committed']]);
     assert.deepEqual(messages, ['SAP HANA: items.hdbview is deployed to SHOP on DEV.', 'SAP HANA: a.xsjs is active on DEV.']);
     assert.deepEqual([String(container.deployed.get('src/item.hdbtable')), server.active('unit/b.xsjs')], [TABLE, '// one']);
+    assert.equal(server.active('unit/a.xsjs'), '// two');
   }));
 
 test('Git: the entry of the button Commit names what the connection can do', async () => {
