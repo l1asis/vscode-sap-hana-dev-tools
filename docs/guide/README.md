@@ -59,6 +59,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | Page | What it covers |
 | :--- | :--- |
 | [Connections to SAP HANA](connections.md) | Add, test and select connections, service bindings of HDI containers, the view in the activity bar, passwords, encryption and error messages |
+| [Database catalog](catalog.md) | Browse schemas and objects, open their definitions, go to the file of an object and back, generate SQL |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
 | [Deploy to an HDI container](hdi-deployment.md) | Deploy files and folders with the errors on their lines, compare and undeploy them, run the HDI Deployer |
 
