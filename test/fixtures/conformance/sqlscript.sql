@@ -1183,7 +1183,7 @@ DO BEGIN
   USING stock_tools AS counters;
   DECLARE v_n INTEGER = counters :limit_n;
   v_n = :v_n + counters :limit_n;
-  v_n = demo.stock_tools :free_places(1);
+  v_n = counters :free_places(1);
   SELECT counters :limit_n INTO v_n FROM parcels WHERE parcel_id < counters :limit_n;
   CALL demo.log_count(counters :limit_n);
 END;

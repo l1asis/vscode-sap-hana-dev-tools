@@ -33,8 +33,6 @@ const KEYWORDS_OUTSIDE_THE_CATALOG: readonly string[] = [
 const KNOWN_GAPS: readonly string[] = [
   // a table type named like a built-in type (`IN it_rows date`, `RETURNS text`) is that type
   'sqlscript.sql AMOUNT_T', 'sqlscript.sql AMOUNT_TT', 'sqlscript.sql TT_ORDER',
-  // a library named like a keyword before a `:` that is glued to its member (`load :v`): SAP HANA reads the keyword
-  'sqlscript.sql COUNTERS',
   // a function named like a clause (`MERGE INTO t USING offset(7) AS s`)
   'dml.sql STAGED_SINCE',
 ];

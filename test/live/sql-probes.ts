@@ -171,7 +171,10 @@ export const SQL_PROBES: readonly Probe[] = [
         'SELECT N FROM @NUMBERS LIMIT @LIB: v;',
         'lt = APPLY_FILTER(@NUMBERS :v);',
       ].map((statement) => [block(EXPRESSION_VARIABLES, statement), 257] as const),
-      // a word that is a keyword before a variable names a library here
+      // a keyword before a variable names a library when it is an alias, or with a blank after the colon
+      ['DO BEGIN USING @LIB AS source; DECLARE v INTEGER; v = source :v; v = source :f(1); END', 'ok'],
+      ['DO BEGIN USING @LIB AS round; DECLARE v INTEGER; v = round :v; END', 'ok'],
+      ['DO BEGIN USING @LIB AS l; DECLARE v INTEGER; v = source :v; END', 257],
       [block(EXPRESSION_VARIABLES, 'v = source: w;'), 724],
     ],
   },

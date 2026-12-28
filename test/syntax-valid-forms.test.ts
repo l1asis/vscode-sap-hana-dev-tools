@@ -128,6 +128,11 @@ test('HANA-SYN-024: a library member with blanks around the colon', () => {
   valid('hdbprocedure', body(`${D}x = lib: "V";\nx = lib :"V";\nx = lib: load;\nx = lib :commit;\nx = load: v;\nx = date: v;`));
   // a name that an alias of `USING` declares, and one named like a variable of another routine
   valid('hdbprocedure', 'PROCEDURE "p" () AS BEGIN USING "app::lib" AS u; DECLARE x INT = u: v; x = u :f(:x); END');
+  // an alias may be a word that is a keyword or a function without it
+  for (const alias of ['source', 'load', 'date', 'max', 'round', 'week']) {
+    valid('hdbprocedure', `PROCEDURE "p" () AS BEGIN USING "app::lib" AS ${alias}; DECLARE x INT; x = ${alias} :v; x = :x + ${alias} :f(1); END`);
+    assert.notDeepEqual(rules('hdbprocedure', `PROCEDURE "p" () AS BEGIN USING "app::lib" AS lib; DECLARE x INT; DECLARE v INT; x = ${alias} :v; END`), [], alias);
+  }
 });
 
 test('HANA-SYN-024: a missing operator before a variable is no library member', () => {
