@@ -54,31 +54,36 @@
 
 - **Case-sensitive:** every keyword of the language is valid only as it is written here and in §3.3 and §3.4: `service`, not `SERVICE`; `SUM`, not `sum`; `OData4SAP`. The parser of `[XSA]` has only these spellings, and SAP HANA 2.0 SPS 08 (2.00.089.06) `[XSC]` answers another letter case with a syntax error at the word. `HANA-SYN-021` (`diagnostics/syntax-rules.md`) reports it.
 - The highlighting, hover and completion read the keywords in any letter case, so that a wrong one still gets its color and its card.
-- **`hints` and `limits` are `[XSA]` only:** SAP HANA 2.0 SPS 08 `[XSC]` rejects both with a syntax error. No check reports them there.
-- **Not confirmed as keywords:** SAP HANA 2.0 SPS 08 `[XSC]` rejects `etag`, and the parser of `[XSA]` has neither `etag` nor `omitting`, `omit`, `link`, `join`, `use`, `default` and `disable`. Their letter case is not checked.
+- **`hints` and `limits` are `[XSA]` only:** SAP HANA 2.0 SPS 08 (2.00.089.06) `[XSC]` rejects both with a syntax error at the word, although the guide for `[XSC]` has them in its examples ("OData Nullable Properties", "OData Configurable Cache Settings"). `HANA-LINT-705` (`diagnostics/odata-rules.md` §3.5) reports them for `[XSC]`.
+- **`etag` is no keyword:** both platforms reject it. The guides use "ETag" for the concept, and `concurrencytoken` is its keyword. `HANA-SYN-021` reports `etag`. The highlighting, the formatter, the hover and the reader of the columns still read it as `concurrencytoken`, so that a file with the mistake keeps its colors and its column checks. Completion does not offer it.
+- **No keywords either:** `omitting`, `omit`, `link`, `join`, `use`, `default`, `disable` and an event `for`. SAP HANA 2.0 SPS 08 `[XSC]` rejects each of them with a syntax error at the word in the places where a clause or an entry of §5 could have it, and the parser of `[XSA]` has none of them. Nothing in the extension reads them.
 
 - **Service & Entity Declaration `[XSC]` `[XSA]`:**
   `service`, `namespace`, `entity`, `as`
 - **Projection & Key Clauses `[XSC]` `[XSA]`:**
-  `with`, `without`, `omitting`, `omit`, `key`, `keys`, `generate`, `local`
+  `with`, `without`, `key`, `keys`, `generate`, `local`
 - **Concurrency & ETag `[XSC]` `[XSA]`:**
-  `concurrencytoken`, `etag`
+  `concurrencytoken`
 - **Navigation & Association Clauses `[XSC]` `[XSA]`:**
-  `navigates`, `from`, `association`, `principal`, `dependent`, `multiplicity`, `over`, `referential`, `constraint`, `storage`, `no`, `on`, `join`
+  `navigates`, `from`, `association`, `principal`, `dependent`, `multiplicity`, `over`, `referential`, `constraint`, `storage`, `no`, `on`
 - **Aggregation Clauses `[XSC]` `[XSA]`:**
   `aggregates`, `always`, `of`
 - **Input Parameters Clauses `[XSC]` `[XSA]`:**
   `parameters`, `via`, `and`, `results`, `property`
 - **Modification & Custom Exits `[XSC]` `[XSA]`:**
-  `create`, `update`, `delete`, `read`, `link`, `using`, `events`, `before`, `after`, `precommit`, `postcommit`, `for`, `forbidden`
+  `create`, `update`, `delete`, `using`, `events`, `before`, `after`, `precommit`, `postcommit`, `forbidden`
 - **Annotations & Settings Clauses `[XSC]` `[XSA]`:**
-  `annotations`, `enable`, `disable`, `settings`, `support`, `content`, `metadata`, `cache-control`, `hints`, `limits`, `max_records`, `max_expanded_records`, `use`, `default`
+  `annotations`, `enable`, `settings`, `support`, `content`, `metadata`, `cache-control`
+- **Settings Clauses `[XSA]`:**
+  `hints`, `limits`, `max_records`, `max_expanded_records`
+- **Scopes `[XSA]`:**
+  `read` (a method in `scopes (...)`, a clause that §5 does not have; `[XSC]` rejects the word)
 
 ### 3.3 `support.function.aggregate.xsodata`
 - `SUM`, `AVG`, `MIN`, `MAX` `[XSC]` `[XSA]` (when followed by `\s+of\b` inside `aggregates always (...)`)
 
 ### 3.4 `constant.language.xsodata` & `support.constant.odata4sap.xsodata`
-- **`constant.language.xsodata` `[XSC]` `[XSA]`:** `true`, `false`, `null` (`support null;`, `hints null;`)
+- **`constant.language.xsodata` `[XSC]` `[XSA]`:** `true`, `false`, `null` (`support null;`, `[XSA]` `hints null;`)
 - **`support.constant.odata4sap.xsodata` `[XSC]` `[XSA]`:** `OData4SAP` (`annotations { enable OData4SAP; }`)
 - **`constant.other.multiplicity.xsodata` `[XSC]` `[XSA]`:** `"1"`, `"0..1"`, `"1..*"`, `"*"` (after `multiplicity`)
 
@@ -94,7 +99,7 @@ The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
 | `with`, `without` | The key columns of a table must stay in the entity set. |
 | `key (...)` | For objects without a primary key. The service does not check that the values are unique. |
 | `key generate local` | Numbers the rows of a result, starting with 1, for the session. Not for filters, sorting and navigation. |
-| `concurrencytoken`, `etag` | ETag of the listed properties, else of all without the key. Not with `AVG`. |
+| `concurrencytoken` | ETag of the listed properties, else of all without the key. Not with `AVG`. |
 | `navigates ... from` | Needed when both ends are the same entity set. |
 | `aggregates always` | Without a list: the functions of the view metadata. Needs a generated key. |
 | `parameters via entity` | Default names: the entity set with `Parameters` after it, and `Results` for the property. `via key and entity` adds the parameters to the key, which an association `via parameters` needs. It stands only after a `key (...)` list: without one, and after `key generate local`, SAP HANA 2.0 SPS 08 `[XSC]` gives a syntax error at `key`. |
@@ -104,14 +109,14 @@ The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
 | `annotations` | Directly after the `service` block. |
 | `settings` | After the `service` block and its `annotations`, not inside of the service. |
 | `support null` | Allows `null` in `$filter`, which is an error otherwise. |
-| `hints` | Default `NO_CALC_VIEW_UNFOLDING`; any own hint, and `null`, replaces it. |
-| `limits` | Defaults: `max_records` 1000, `max_expanded_records` 10000. A larger result is an error (400). |
+| `hints` | `[XSA]` only. Default `NO_CALC_VIEW_UNFOLDING`; any own hint, and `null`, replaces it. |
+| `limits` | `[XSA]` only. Defaults: `max_records` 1000, `max_expanded_records` 10000. A larger result is an error (400). |
 
 ---
 
 ## 4. Embedded Language Injections
 
-- `.xsodata` does not embed raw SQL blocks; SQLScript procedures (`"pkg.path::proc_name"`) and XSJS library functions (`"pkg.path:file.xsjslib::func_name"`) are referenced by qualified string literals after `using` or `before` / `after` / `precommit` / `postcommit` / `for`.
+- `.xsodata` does not embed raw SQL blocks; SQLScript procedures (`"pkg.path::proc_name"`) and XSJS library functions (`"pkg.path:file.xsjslib::func_name"`) are referenced by qualified string literals after `using` or `before` / `after` / `precommit` / `postcommit`.
 
 ---
 
@@ -162,7 +167,7 @@ keygenerated           := 'generate' keygenlocal ;
 keygenlocal            := 'local' columnname ;
 
 (* Optimistic Concurrency Control / ETag *)
-concurrencytoken       := ( 'concurrencytoken' | 'etag' ) [propertylist] ;
+concurrencytoken       := 'concurrencytoken' [propertylist] ;
 
 (* Navigation Properties *)
 navigates              := 'navigates' '(' navlist ')' ;
@@ -196,7 +201,7 @@ modificationaction     := 'using' action ;
 action                 := quotedstring ; (* "pkg::proc" or "pkg:file.xsjslib::func" *)
 events                 := 'events' '(' eventlist ')' ;
 eventlist              := eventtype action [',' eventlist] ;
-eventtype              := ( 'before' | 'after' | 'precommit' | 'postcommit' | 'for' ) ;
+eventtype              := ( 'before' | 'after' | 'precommit' | 'postcommit' ) ;
 
 (* Associations *)
 association            := associationdef [assocrefconstraint] principalend dependentend
@@ -226,7 +231,7 @@ storageend             := 'storage' 'on' ( 'principal' | 'dependent' ) ;
 annotations            := 'annotations' annotationsbody ;
 annotationsbody        := '{' annotationscontent '}' ;
 annotationscontent     := annotationconfig [annotationscontent] ;
-annotationconfig       := ( 'enable' | 'disable' ) annotation ';' ;
+annotationconfig       := 'enable' annotation ';' ;
 annotation             := 'OData4SAP' ;
 
 (* Service Settings *)
@@ -236,9 +241,9 @@ settingscontent        := settingentry [settingscontent] ;
 settingentry           := ( supportnull | cachecontrol | hints | limits ) ';' ;
 supportnull            := 'support' 'null' ;
 cachecontrol           := ( 'content' | 'metadata' ) 'cache-control' quotedstring ;
-hints                  := 'hints' ( hintlist | 'null' ) ;
+hints                  := 'hints' ( hintlist | 'null' ) ; (* [XSA] *)
 hintlist               := quotedstring [',' hintlist] ;
-limits                 := 'limits' limitlist ;
+limits                 := 'limits' limitlist ; (* [XSA] *)
 limitlist              := limitassignment [',' limitlist] ;
 limitassignment        := ( 'max_records' | 'max_expanded_records' ) '=' integer_literal ;
 integer_literal        := digit { digit } ;
@@ -282,7 +287,7 @@ A file is one `service` block, then at most one `annotations` block, then at mos
    - Each `entity` entry inside `service { ... }` starts at indent level `+1` and ends with `;`.
    - Catalog object qualifiers keep no spaces around `.` (`"MYSCHEMA"."MY_TABLE"`).
    - Short single-clause entries that fit within `maxLineLength` and contain no modification clauses or embedded comments stay on one line (`"sample.odata::order" as "Orders";`).
-   - Multi-clause or long `entity` entries wrap major sub-clauses (`with (...)`, `without (...)`, `omitting (...)`, `key (...)` / `keys generate local "..."`, `concurrencytoken` / `etag`, `navigates (...)`, `aggregates always (...)`, `parameters via ...`, `create ...`, `update ...`, `delete ...`) onto continuation lines at indent level `+2`.
+   - Multi-clause or long `entity` entries wrap major sub-clauses (`with (...)`, `without (...)`, `key (...)` / `keys generate local "..."`, `concurrencytoken`, `navigates (...)`, `aggregates always (...)`, `parameters via ...`, `create ...`, `update ...`, `delete ...`) onto continuation lines at indent level `+2`.
 3. **`association` Blocks:**
    - Each `association [via parameters] "<Name>" [with referential constraint]` entry starts at indent level `+1` and ends with `;`.
    - Wrap `principal ... multiplicity "..."`, `dependent ... multiplicity "..."`, `over ...`, `principal (...)`, `dependent (...)`, `no storage` / `storage on ...`, and optional modification clauses onto continuation lines at indent level `+2` when multi-line or exceeding `maxLineLength`.
@@ -301,6 +306,6 @@ A file is one `service` block, then at most one `annotations` block, then at mos
 
 ## 7. Checks
 
-`diagnostics/syntax-rules.md` (`HANA-SYN-047`): the order of the blocks and a `;` without an entry (§5.1). `HANA-SYN-021`: the letter case of the keywords (§3.2).
+`diagnostics/syntax-rules.md` (`HANA-SYN-047`): the order of the blocks and a `;` without an entry (§5.1). `HANA-SYN-021`: the letter case of the keywords, and `etag` (§3.2).
 
-`diagnostics/odata-rules.md` (`HANA-LINT-701` – `704`): the columns of an entity set, an association and a link table against the workspace index, the lengths of the column lists that an association joins, key columns without a property, and a second property list.
+`diagnostics/odata-rules.md` (`HANA-LINT-701` – `705`): the columns of an entity set, an association and a link table against the workspace index, the lengths of the column lists that an association joins, key columns without a property, a second property list, and settings that only `[XSA]` has.

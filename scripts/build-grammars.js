@@ -553,12 +553,13 @@ jsonGrammar('xsjob', 'SAP HANA XS Job (.xsjob)', ['description', 'action', 'sche
 {
   const ns = 'xsodata';
   const words = [
-    'service', 'namespace', 'as', 'keys', 'key', 'generate', 'local', 'navigates', 'from', 'create', 'update', 'delete', 'read', 'link',
-    'events', 'before', 'after', 'precommit', 'postcommit', 'for', 'using', 'with', 'without', 'forbidden', 'parameters', 'via', 'entity',
+    'service', 'namespace', 'as', 'keys', 'key', 'generate', 'local', 'navigates', 'from', 'create', 'update', 'delete', 'read',
+    'events', 'before', 'after', 'precommit', 'postcommit', 'using', 'with', 'without', 'forbidden', 'parameters', 'via', 'entity',
     'results', 'property', 'aggregates', 'always', 'of', 'association', 'principal', 'dependent', 'multiplicity', 'over', 'referential',
-    'constraint', 'storage', 'no', 'annotations', 'enable', 'disable', 'settings', 'support', 'null', 'limits', 'max_records',
-    'max_expanded_records', 'omitting', 'omit', 'hints', 'etag', 'concurrencytoken', 'metadata', 'content', 'cache-control', 'use', 'and',
-    'join', 'on', 'default',
+    'constraint', 'storage', 'no', 'annotations', 'enable', 'settings', 'support', 'null', 'limits', 'max_records',
+    'max_expanded_records', 'hints', 'concurrencytoken', 'metadata', 'content', 'cache-control', 'and', 'on',
+    // no keyword, but a common mistake for `concurrencytoken` that keeps its color (docs/specs/grammars/xsodata.md §3.2)
+    'etag',
   ];
   write('xsodata', {
     name: 'SAP HANA OData Service (.xsodata)',

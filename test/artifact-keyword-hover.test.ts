@@ -139,6 +139,19 @@ test('CDS: annotations, the keys of their values and their symbols', () => {
   assert.equal(hover('hdbdd', '@My: { ^tableType: #ROW } entity E { key id : Integer; };'), null);
 });
 
+test('OData: the cards tell what only XS Advanced has, and do not name `etag`', () => {
+  const only = 'Only in XS Advanced. XS Classic rejects a service with it.';
+  for (const code of ['^hints null', '^limits max_records = 5', 'limits ^max_records = 5', 'limits ^max_expanded_records = 5']) {
+    assert.ok(hover('xsodata', `service { } settings { ${code}; }`)!.endsWith(only), code);
+  }
+  for (const code of ['^support null', '^content cache-control "no-store"']) assert.ok(!hover('xsodata', `service { } settings { ${code}; }`)!.includes('XS Advanced'), code);
+  const token = hover('xsodata', 'service { "S"."T" ^concurrencytoken; }')!;
+  assert.doesNotMatch(token, /etag/);
+  // the mistake shows the card of the right keyword
+  assert.equal(hover('xsodata', 'service { "S"."T" ^etag; }'), token);
+  assert.doesNotMatch(hover('xsodata', 'service { } ^settings { }')!, /limits|hints/);
+});
+
 test('roles: the privileges have cards, and the package privileges only on packages', () => {
   for (const { syntax: [name] } of ROLE_PRIVILEGE_CARDS) {
     const statement = name.startsWith('REPO.') ? 'package a.b' : 'catalog schema "S"';

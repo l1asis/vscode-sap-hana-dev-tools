@@ -390,7 +390,7 @@ Hover on a keyword of a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` fi
 
 The readers do not check the code. What they do not know ends at the next `;` or closing bracket, so a mistake hides the cards of its own statement at most.
 
-**The card** has the syntax lines, then the text. The text tells what the code does not show: defaults, what the clause creates in the database, what excludes it. A keyword that only one of the two CDS files has names that file.
+**The card** has the syntax lines, then the text. The text tells what the code does not show: defaults, what the clause creates in the database, what excludes it. A keyword that only one of the two CDS files has names that file, and a keyword of an OData service that only `[XSA]` has (`grammars/xsodata.md` §3.2) names XS Advanced.
 
 **Primitive types of CDS** show the SQL type of the column with the arguments of the code, then the description and the limits of the SQL type (§2.10). The SQL type comes from the type checks (`type-rules.md` §6.4). Where the references do not state it (`Integer32`, `hana.BINARY`), the card says so. An artifact or import of the file with the name of a primitive type hides it: such a word is a name.
 
@@ -413,7 +413,7 @@ The readers do not check the code. What they do not know ends at the next `;` or
 | `upper(name) as upper` on the first `upper`, on the second | the function of SQL; none |
 | `catalog sql object "S"."T": SELECT;` on `object` | the privilege on the object, and why a design-time object needs `sql object` |
 
-**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `omitting`, `omit`, `read`, `link`, `join`, `for`, `disable`, `use` and `default` in OData services; `@Comment` and the annotations of `[CLOUD]`.
+**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `read` in OData services; `@Comment` and the annotations of `[CLOUD]`.
 
 **Tests** (`test/artifact-keyword-hover.test.ts`): every card belongs to a place in a test file, and every keyword at its place has a card; names have none; every start of a sample can be read; every word of a syntax line has a color; the list of functions is the one of `grammars/cds.md` §3.6.
 
@@ -437,6 +437,7 @@ Completion in a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file offer
 
 - **Once:** a clause that stands once is not offered again, and a clause that comes before one that is written is not offered after it.
 - **Kind of file:** a keyword, type, annotation or value that only one of the two CDS files has is offered only there.
+- **Target platforms:** `hints` and `limits` of an OData service, with the limits after it, are not offered when `hdi` is not a target platform (§11), as `[XSC]` rejects them (`grammars/xsodata.md` §3.2).
 - **Types of CDS:** after the `:` of an element, a parameter or a type, the primitive types (without those that a name of the file hides), next to `type of`, `array of` and `Association` where they can stand. The types of the file and of its `using` declarations come from `workspace-index.md` §6.12.
 - **Annotations of CDS:** after `@` where an annotation can stand, the annotations of `grammars/cds.md` §3.4 that have a card; after the `:`, the values of the annotation, if they are fixed.
 - **Expressions of CDS:** the words that can stand at the place, `$projection` in a `mixin`, `$user` and `$env` in an access policy, `$parameters` in a view with parameters. SQL functions are not offered.
@@ -1169,7 +1170,7 @@ A column is named, one name at a time, by:
 | `hdbcds`, `hdbdd` | the element of the entity or type, an association, a structure and an element of an inline structure included; the select item or its alias of the view | the foreign key of a managed association (`association to <target> { <element> }`); in the `on` condition of an association `<association>.<element>` (the target's) and a bare `<element>` (the entity's own); `type of <element>` (an element of the same entity) and `type of <entity>.<element>`; in the technical configuration the elements of `index ... on (<elements>)` and of the partitions `hash (<elements>)` and `range (<elements>)`; `elementNames` of `@Catalog.index` `[XSC]`; the value of a calculated element (`= <expression>` or `generated always as <expression>`); the lists of a `series (...)` clause, in the body or behind it; in a view `<source>.<element>`, a bare `<element>` of the one source that has it, and `$projection.<element>` for the view itself. The associations and `type of` of a structured type count, too. Each of these may be a path (CDS paths, below) |
 | `hdbtabledata` `[XSA]` `[HDI]` `[CLOUD]` | none | in each import, for the object of its `target_table` (the objects' language table): the keys of `column_mappings`, the strings of `import_settings.import_columns`, the keys of the objects of `include_filter` and `exclude_filter` (`tabledata-rules.md` §3.3). Not in an import with `"is_collection_table": true`, whose mapping names a collection. The header of a data file: below |
 | `hdbti` `[XSC]` | none | the left side of each pair of `keys = [ "<column>" : "<value>" ]`, for the table of its entry: `table` with the `schema` of the entry, `hdbtable`, `cdstable` |
-| `xsodata` `[XSC]` `[XSA]` | none | for the object of an entity set (the objects' language table, a file of `"<package>/<file>.<suffix>"` included): the lists of `with` and `without`, of `key` / `keys` (not the column of `generate local`, which the service adds), of `concurrencytoken` / `etag`, and the column after `of` in `aggregates`. For an association: the list after the entity set of `principal` and of `dependent`, for the object of that entity set of the service (its `as` name, or the name it has without one, OData entity sets above); after `over`, the lists of `principal` and `dependent`, for the link table |
+| `xsodata` `[XSC]` `[XSA]` | none | for the object of an entity set (the objects' language table, a file of `"<package>/<file>.<suffix>"` included): the lists of `with` and `without`, of `key` / `keys` (not the column of `generate local`, which the service adds), of `concurrencytoken`, and the column after `of` in `aggregates`. For an association: the list after the entity set of `principal` and of `dependent`, for the object of that entity set of the service (its `as` name, or the name it has without one, OData entity sets above); after `over`, the lists of `principal` and `dependent`, for the link table |
 | `calculationview` `[XSC]`, `hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]` | the `id` of an output column in `<logicalModel>`; the `alias` of a dimension's column in a star join | the places of `artifacts/calculationview-schema.md` §13: those of a data source for its object, those of the semantics node, the variables and the cubes for the view itself, those that name an object beside the column for that object. In the SQL of the file (`artifacts/calculationview-schema.md` §8.6) the same names as in SQL |
 | `hdbanalyticprivilege` `[XSA]` `[HDI]` `[CLOUD]` | none | `attributeName` of a `filter` in `<restriction>`, for each secured view: the `modelUri` elements, one with wildcards for the calculation views of the index that it matches; in `whereSql` the names that a query of each secured view with this condition would read, subqueries included |
 | `analyticprivilege` `[XSC]` | none | the same, and the text of `attributeName` in `<restriction>`. With an `originInformationModelUri` or a `dimensionUri` beside it, both name a column of that view |
@@ -1532,7 +1533,7 @@ The notation is that of §9.1. `<a | b>` is a choice whose first value is the de
 | `.xsodata` | `navigates (… as …)` | `navigates` | `navigates ("<OrderItems>" as "<Items>")` | |
 | `.xsodata` | `create using …`, `update using …`, `delete using …` | `create`, `update`, `delete` | `create using "<my.pkg::create_row>"` | |
 | `.xsodata` | `create events (…)`, `update events (…)`, `delete events (…)` | `create`, `update`, `delete` | `create events (before "<my.pkg::check_row>", after "<my.pkg::log_row>")` | |
-| `.xsodata` | `settings { }` | `settings` | `settings {` / `<support null \| content cache-control "no-store" \| limits max_records = 1000>;` / `}` | |
+| `.xsodata` | `settings { }` | `settings` | `settings {` / `<support null \| content cache-control "no-store" \| metadata cache-control "no-store">;` / `}` | |
 | `.hdbrole` | `catalog sql object "…"."…": …;` | `catalog sql object` | `catalog sql object "<MY_SCHEMA>"."<MY_TABLE>": <SELECT>` | `;` |
 | `.hdbrole` | `package …: REPO.READ;` | `package` | `package <my.pkg>: <REPO.READ>` | `;` |
 
@@ -1714,7 +1715,7 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 
 | Predicate | True when | Used by |
 | :--- | :--- | :--- |
-| **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`) |
+| **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`); `HANA-LINT-705`, when `xsc` is in the set (`odata-rules.md` §3.5) |
 | **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`), `HANA-LINT-107` (`calculationview-schema.md`) and `HANA-MIG-030` (`migration-xsc-to-hdi.md` §4) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; the words reserved on SAP HANA Cloud only (catalog role `reserved-cloud`) as reserved in `HANA-SYN-045` and in the `NOT` / `OVER` operand checks of `HANA-SYN-025` item 7 (`syntax-rules.md`); Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
 | **targets cloud** | `cloud` is in the set | the `Deprecated` tag and the deprecation note of `CE_*` operators (§2.3); `HANA-MIG-030` reported (`warning` in a mixed set); Cloud values of configuration parameters checked and offered |
 | **targets on-premise** | `xsc` or `hdi` is in the set | Platform values of configuration parameters checked and offered; the `SYSTEM` layer offered |

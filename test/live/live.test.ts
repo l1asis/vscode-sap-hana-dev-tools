@@ -46,7 +46,9 @@ import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { REPO_ROOT } from '../helpers/conformance';
-import { DOUBLE_BLOCK_FORMS, KEYWORD_TEXTS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS } from '../helpers/odata-block-forms';
+import {
+  DOUBLE_BLOCK_FORMS, ETAG_FORMS, KEYWORD_TEXTS, NO_KEYWORD_FORMS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS, XSA_SETTING_FORMS,
+} from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 import { SQL_PROBES, type Answer } from './sql-probes';
 
@@ -719,6 +721,15 @@ test('live: the keywords of an OData service are case-sensitive', { skip: missin
       // at the word, or at the one before it when both are read together, as `key and` is
       const before = form.slice(0, at).trimEnd().search(/\S+$/);
       assert.ok([at, before].some((k) => messageOf(findings[0]) === `Syntax error at line: 1, column: ${k + 1}.`), `${form}: ${messageOf(findings[0])}`);
+    }
+  });
+});
+
+test('live: XS Classic has no `etag`, `hints` and `limits` in an OData service', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ local, activate }) => {
+    for (const { form, at } of [...ETAG_FORMS, ...XSA_SETTING_FORMS, ...NO_KEYWORD_FORMS]) {
+      const { ok, findings } = await activate([local('a.xsodata', form)]);
+      assert.deepEqual([ok, messageOf(findings[0])], [false, `Syntax error at line: 1, column: ${at + 1}.`], form);
     }
   });
 });

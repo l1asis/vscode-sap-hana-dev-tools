@@ -1,5 +1,5 @@
 /**
- * Checks of the columns that OData services name (`docs/specs/diagnostics/odata-rules.md`): `HANA-LINT-701` – `704`.
+ * Checks of the columns that OData services name (`docs/specs/diagnostics/odata-rules.md`): `HANA-LINT-701` – `705`.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +8,7 @@ import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
 import { applyTextEdits, DEFAULT_ANALYZER_OPTIONS, type AnalyzerDiagnostic, type AnalyzerOptions } from '../src/analyzer/types';
 import { analyzeWorkspaceFile, indexNames, readsAny } from '../src/analyzer/workspace-analysis';
+import { XSA_SETTING_FORMS } from './helpers/odata-block-forms';
 
 const ROOT = 'mem://ws';
 const OTHER = 'mem://other';
@@ -192,6 +193,31 @@ test('HANA-LINT-704: a second property list', () => {
   assert.deepEqual(found('"X" without ("A") without ("B");', {}), ['704 without']);
   assert.deepEqual(messages('"X" with ("A") without ("B");'), ['An entity set takes one property list: with or without.']);
   assert.deepEqual(found('"X" with ("A"); "Y" without ("B"); association "A" with referential constraint principal "X"("A") multiplicity "1" dependent "Y"("B") multiplicity "*";', {}), []);
+});
+
+// ---------------------------------------------------------------------------
+// HANA-LINT-705 (§3.5)
+
+test('HANA-LINT-705: a setting of XS Advanced in a service for XS Classic', () => {
+  for (const { form, at } of XSA_SETTING_FORMS) {
+    const word = /^\w+/.exec(form.slice(at))![0];
+    for (const targetPlatforms of [['xsc'], ['xsc', 'cloud']] as const) {
+      const all = analyze(form, { targetPlatforms });
+      assert.deepEqual(all.map((d) => [d.ruleId, d.severity, d.start, d.end, d.fixes.length]), [['HANA-LINT-705', 'error', at, at + word.length, 0]], form);
+      assert.equal(all[0].message, `'${word}' is available in XS Advanced only. XS Classic rejects the service.`);
+    }
+    // the service can be one of XS Advanced
+    for (const targetPlatforms of [undefined, [], ['hdi'], ['cloud'], ['xsc', 'hdi'], ['xsc', 'hdi', 'cloud']] as const) assert.deepEqual(analyze(form, { targetPlatforms }), [], form);
+    assert.deepEqual(analyze(form, { targetPlatforms: ['xsc'], syntax: false }), []);
+    assert.deepEqual(analyze(form, { targetPlatforms: ['xsc'], rules: { 'HANA-LINT-705': 'off' } }), []);
+  }
+  const both = 'service { }\nsettings {\n  /* a */ Hints null; // b\n  limits max_records = 5;\n}';
+  assert.deepEqual(analyze(both, { targetPlatforms: ['xsc'] }).map((d) => both.slice(d.start, d.end)), ['Hints', 'limits']);
+  for (const valid of [
+    'service { "a::hints" as "limits"; } settings { support null; }',
+    'service { } /* { hints null; */ settings { support null; } // ; limits\n',
+    'service { } settings { content cache-control "no-store"; metadata cache-control "no-store"; }',
+  ]) assert.deepEqual(analyze(valid, { targetPlatforms: ['xsc'] }), [], valid);
 });
 
 // ---------------------------------------------------------------------------

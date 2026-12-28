@@ -1,12 +1,13 @@
 /**
  * OData services `[XSC]` `[XSA]`: the objects and columns that an `.xsodata` file names (grammars/xsodata.md §5), and
- * their checks (docs/specs/diagnostics/odata-rules.md): `HANA-LINT-701` – `HANA-LINT-704`.
+ * their checks (docs/specs/diagnostics/odata-rules.md): `HANA-LINT-701` – `HANA-LINT-705`.
  */
 import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
 import { unescapeKvString } from './embedded-sql';
 import { baseNameOf, folderIsPackage, fullNameOf, type IndexedObject, type ObjectReference, type SchemaIndex } from './schema-index';
 import { closeName } from './tabledata';
 import { rootOf } from './tabledata-source';
+import { targetsPlatform, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerContext, AnalyzerDiagnostic, CodeFixSuggestion, TextEditSpan } from './types';
 
 // ---- reading a service (§2.1, §2.3) ---------------------------------------------------------------------------------
@@ -71,6 +72,7 @@ const LIST_WORDS: ReadonlyMap<string, ODataPlace> = new Map([
   ['key', 'key'],
   ['keys', 'key'],
   ['concurrencytoken', 'concurrencytoken'],
+  // a mistake that `HANA-SYN-021` reports (grammars/xsodata.md §3.2)
   ['etag', 'concurrencytoken'],
 ]);
 
@@ -380,6 +382,15 @@ function listLengths(a: ODataAssociation): AnalyzerDiagnostic[] {
   return out;
 }
 
+/** `HANA-LINT-705` (§3.5). Every name is a string, so a word at the start of an entry is a keyword. */
+function settingsOfXsa(text: string, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic[] {
+  if (!targetsPlatform(platforms, 'xsc') || targetsPlatform(platforms, 'hdi')) return [];
+  const toks = xsodataTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  return toks
+    .filter((t, i) => t.type === 'word' && /^(?:hints|limits)$/i.test(t.text) && /^[{;]$/.test(toks[i - 1]?.text ?? ''))
+    .map((t) => diagnostic('HANA-LINT-705', `'${t.text}' is available in XS Advanced only. XS Classic rejects the service.`, t));
+}
+
 /** The rules of odata-rules.md on one `.xsodata` document. */
 export function analyzeODataService(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   // with the other lint rules (`hanasql.analyze.syntax`)
@@ -413,5 +424,6 @@ export function analyzeODataService(ctx: AnalyzerContext): AnalyzerDiagnostic[] 
     }
     out.push(...listLengths(a));
   }
+  out.push(...settingsOfXsa(ctx.text, ctx.options?.targetPlatforms));
   return out;
 }

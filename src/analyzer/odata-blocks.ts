@@ -2,7 +2,7 @@
  * The blocks and keywords of an `.xsodata` file `[XSC]` `[XSA]` (docs/specs/diagnostics/syntax-rules.md):
  * - `HANA-SYN-047`: `service`, `annotations`, `settings` stand in this order, each once, and no `;` stands without an
  *   entry (grammars/xsodata.md §5.1);
- * - `HANA-SYN-021`: the keywords are case-sensitive (§3.2).
+ * - `HANA-SYN-021`: the keywords are case-sensitive, and `etag` is none (§3.2).
  */
 import type { AnalyzerDiagnostic, CodeFixSuggestion, TextEditSpan } from './types';
 
@@ -206,8 +206,11 @@ const KEYWORDS: ReadonlyMap<string, string> = new Map(
     .map((word) => [word.toLowerCase(), word])
 );
 
-/** `HANA-SYN-021` for a keyword in another letter case. Every name is a string, so each word is a keyword. */
-export function checkODataKeywordCase(tokens: readonly Token[]): AnalyzerDiagnostic[] {
+/** The guides call the concept so, but neither platform has the word (§3.2). */
+const MISTAKES: ReadonlyMap<string, string> = new Map([['etag', 'concurrencytoken']]);
+
+/** `HANA-SYN-021` for a keyword in another letter case, and for `etag`. Every name is a string, so each word is a keyword. */
+export function checkODataKeywords(tokens: readonly Token[]): AnalyzerDiagnostic[] {
   const out: AnalyzerDiagnostic[] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].kind !== 'word') continue;
@@ -219,10 +222,12 @@ export function checkODataKeywordCase(tokens: readonly Token[]): AnalyzerDiagnos
       text += `-${tokens[i].text}`;
       end = tokens[i].end;
     }
-    const keyword = KEYWORDS.get(text.toLowerCase());
+    const mistaken = MISTAKES.get(text.toLowerCase());
+    const keyword = mistaken ?? KEYWORDS.get(text.toLowerCase());
     if (!keyword || keyword === text) continue;
+    const reason = mistaken ? '' : ': keywords are case-sensitive';
     out.push(
-      finding('HANA-SYN-021', `Unknown keyword '${text}' in .xsodata: keywords are case-sensitive. Did you mean '${keyword}'?`, { kind: 'word', text, start, end }, [
+      finding('HANA-SYN-021', `Unknown keyword '${text}' in .xsodata${reason}. Did you mean '${keyword}'?`, { kind: 'word', text, start, end }, [
         { title: `Replace with '${keyword}'`, kind: 'quickfix', isPreferred: true, edits: [{ start, end, newText: keyword }] },
       ])
     );

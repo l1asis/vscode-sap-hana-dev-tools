@@ -396,10 +396,10 @@ class XsParser {
 const ENTITY_SUBCLAUSE_KEYWORDS = new Set([
   'with',
   'without',
-  'omitting',
   'key',
   'keys',
   'concurrencytoken',
+  // a mistake for `concurrencytoken` (xsodata.md §3.2)
   'etag',
   'navigates',
   'aggregates',

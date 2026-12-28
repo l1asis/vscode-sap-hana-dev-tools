@@ -361,7 +361,7 @@ function registerKeywordCompletion(): vscode.Disposable {
       if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const words = vscode.workspace.getConfiguration('editor', document).get<string | boolean>('wordBasedSuggestions');
       const blocks = vscode.workspace.getConfiguration('hanasql').get<boolean>('sql.blockSnippets', true);
-      const items = getKeywordCompletions(document.languageId, document.getText(), document.offsetAt(position), blocks).filter(
+      const items = getKeywordCompletions(document.languageId, document.getText(), document.offsetAt(position), blocks, currentTargetPlatforms()).filter(
         (c) => c.kind !== 'text' || (words !== false && words !== 'off')
       );
       return items.length > 0 ? items.map((c) => toCompletionItem(document, c)) : undefined;
