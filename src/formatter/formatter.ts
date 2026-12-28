@@ -172,11 +172,11 @@ interface StatementState {
   afterSqlFunction: boolean;
   /** Set by the `END` of a `BEGIN` block: where the statement after this one starts. */
   resume: Indent | null;
-  /** The label before the `BEGIN` or the loop of the statement (§6.2). */
+  /** The last label of the statement (§6.2). */
   label: Label | null;
 }
 
-/** `l: BEGIN`, `l: LOOP`: the name (`Layout.labelName`), and the token indexes of the `:` and the word after it. */
+/** `l: BEGIN`, `l: IF`: the name (`Layout.labelName`), and the token indexes of the `:` and the token after it. */
 interface Label {
   name: string;
   colon: number;
@@ -764,14 +764,26 @@ class Layout {
     return this.afterAnnotations(j);
   }
 
-  /** The label at `i`: a name, a `:`, and `BEGIN`, `LOOP`, `WHILE` or `FOR`. */
+  /**
+   * The label at `i` when a statement starts there: a name, a `:` and the statement. The library of `lib: v = 1` is laid
+   * out as one. `"lib":"v"` and `OPEN :"c"` have none.
+   */
   labelAt(i: number): Label | null {
     const tok = this.t[i];
     if (tok?.type !== 'qident' && (tok?.type !== 'word' || K.RESERVED.has(tok.text.toUpperCase()))) return null;
     const colon = this.nextIndex(i);
     if (this.t[colon]?.type !== 'punct' || this.t[colon].text !== ':') return null;
     const word = this.nextIndex(colon);
-    return /^(?:BEGIN|FOR|LOOP|WHILE)$/.test(this.upOf(this.t[word] ?? null)) ? { name: this.labelName(tok), colon, word } : null;
+    const labeled = this.t[word];
+    if (!labeled || (labeled.type === 'qident' && !labeled.wsBefore)) return null;
+    return { name: this.labelName(tok), colon, word };
+  }
+
+  /** The index of the statement at `i` after its labels. */
+  afterLabels(i: number): number {
+    let at = i;
+    for (let label = this.labelAt(at); label; label = this.labelAt(at)) at = label.word;
+    return at;
   }
 
   /** The name of a label as SAP HANA compares it: without quotes, or in upper case. */
@@ -780,18 +792,20 @@ class Layout {
   }
 
   /**
-   * The name of the label `label` at `i` (§6.2). The label starts the line that its `BEGIN` or loop would start. Returns
-   * `false` where that word opens no block.
+   * The name of the label `label` at `i` (§6.2). The label starts the line that its statement would start. Returns `false`
+   * where no statement starts.
    */
   label(tok: Token, i: number, label: Label): boolean {
     const f = this.top()!;
-    const atStart = i === this.stmt!.bodyStart;
-    if (this.upOf(this.t[label.word]) === 'BEGIN') {
+    const again = i === this.stmt!.label?.word;
+    const atStart = i === this.stmt!.bodyStart || again;
+    const up = this.upOf(this.t[this.afterLabels(i)]);
+    if (up === 'BEGIN') {
       if (!atStart && this.frames.length > 1 && !f.sqlFunction) return false;
-      if (this.beginOnOwnLine()) this.breakLine(this.beginLevel(f));
+      if (!again && this.beginOnOwnLine()) this.breakLine(this.beginLevel(f));
     } else {
       if (!atStart) return false;
-      if (i !== this.stmt!.start) {
+      if (i !== this.stmt!.start && !again && END_SUFFIXES.has(up)) {
         this.breakLine();
         this.beginStatement(tok, i);
         this.nextBlank = 0; // it belongs to the header or the annotations before it
@@ -814,11 +828,11 @@ class Layout {
 
   beginStatement(tok: Token, i: number): void {
     // a label is laid out as the statement after it
-    const label = this.labelAt(i);
-    const up = this.upOf(label ? this.t[label.word] : tok);
+    const first = this.afterLabels(i);
+    const up = this.upOf(this.t[first]);
     if (this.inHeaderDecls && this.blocks.length === 0) {
       // The body `BEGIN` ends the declaration section; so does a statement verb (a routine without a body).
-      const kind = this.stmtKind(tok, up, i);
+      const kind = this.stmtKind(this.t[first], up, first);
       if (up === 'BEGIN' || (kind !== 'other' && kind !== 'declare')) this.leaveHeaderDecls();
     }
     if (this.blocks.length === 0 && up !== 'USING' && up !== 'BEGIN' && !this.inHeaderDecls) {
@@ -830,7 +844,7 @@ class Layout {
       (HDI_FIRST.has(up) || (this.pendingHdiBody && (up === 'USING' || up === 'BEGIN' || this.inHeaderDecls)));
     this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
     this.stmt = {
-      kind: this.stmtKind(tok, up, i),
+      kind: this.stmtKind(this.t[first], up, first),
       count: 0,
       first: up,
       start: i,
@@ -1115,8 +1129,7 @@ class Layout {
         const f = this.top();
         const next = this.upOf(this.nextCode(i));
         if (f?.clause === 'with' && f.type !== 'plain' && next === 'SELECT') this.nextLevel = f.level;
-        const label = this.labelAt(this.nextCodeAt(i));
-        const begins = next === 'BEGIN' || (label !== null && this.upOf(this.t[label.word]) === 'BEGIN');
+        const begins = next === 'BEGIN' || this.upOf(this.t[this.afterLabels(this.nextCodeAt(i))] ?? null) === 'BEGIN';
         if (f && begins && (this.frames.length === 1 || f.sqlFunction) && this.o.beginOnNewLine) this.nextLevel = this.beginLevel(f);
         line = this.openLine();
       }
@@ -1235,8 +1248,8 @@ class Layout {
     if (label && this.label(tok, i, label)) return 0;
     if (i === this.stmt?.label?.colon) {
       this.push({ t: ':', k: 'punct', srcSp: false, glued: !this.lastTok?.comment });
-      // the loop word after it is the first one of the statement
-      if (this.upOf(this.nextCode(i)) !== 'BEGIN') this.stmt.count = 0;
+      // the statement goes on as without the two tokens
+      if (this.upOf(this.nextCode(i)) !== 'BEGIN') this.stmt.count -= 2;
       return 0;
     }
 
@@ -1289,7 +1302,7 @@ class Layout {
 
       case 'IF':
         if (stmtLevel && st.count === 0) {
-          this.blocks.push({ kind: 'if', level: this.level, hdrOpen: true, frame: f });
+          this.blocks.push({ kind: 'if', level: this.level, hdrOpen: true, frame: f, label: st.label?.name });
           st.kind = 'cond';
         }
         break;
@@ -1675,7 +1688,7 @@ class Layout {
       if (suffix) this.emit(nx, i + 1);
       const taken = suffix ? 1 : 0;
       const at = i + 1 + taken;
-      const takesLabel = suffix ? blk?.kind === 'loop' || blk?.kind === 'while' || blk?.kind === 'for' : blk?.kind === 'begin';
+      const takesLabel = suffix ? !!blk && blk.kind !== 'begin' : blk?.kind === 'begin';
       if (!takesLabel || !this.isEndLabel(at, blk?.label)) return taken;
       this.pushName(this.t[at], at);
       return taken + 1;
@@ -1801,7 +1814,8 @@ class Layout {
         f.hasSelect = true;
         f.clause = 'select';
         f.cont = null;
-        if (embed === null) this.breakLine(f.level); // after a comment too, where no line is open
+        const labeled = st.count === 0 && st.label !== null && this.cur !== null; // `l: SELECT` stays together
+        if (embed === null && !labeled) this.breakLine(f.level); // after a comment too, where no line is open
         this.push(tk());
         if (embed === 'aligned') this.alignEmbeddedQuery(f);
         f.lineLevel = f.level + 1;

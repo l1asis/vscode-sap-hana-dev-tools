@@ -12,7 +12,7 @@
  *   start/end offsets into the source text
  */
 
-import { KEYWORDS, RESERVED } from './keywords';
+import { KEYWORDS, RESERVED, SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS } from './keywords';
 
 export type TokenType =
   | 'word'
@@ -87,8 +87,12 @@ const POINT_ENDS_NUMBER = /^\.(?:[eE][+-]?[0-9]|(?![\p{L}\p{N}_#$."]))/u;
 /** The line break (also `\r\r\n`) of a quoted name before its closing `"` on the next line. */
 const CLOSING_QUOTE_LINE = /\r?\n(?:\r?\n)?[ \t]*"(?![\p{L}\p{N}_#$"])/uy;
 
-/** The words that a label stands before. They are reserved, so `:BEGIN` is no variable (sql-sqlscript.md §4.1). */
-const LABELED_WORD = /^(?:BEGIN|FOR|LOOP|WHILE)$/i;
+/** `word` (in upper case) starts a statement. */
+const isVerb = (word: string): boolean => SQL_STATEMENT_STARTERS.has(word) || SQLSCRIPT_STATEMENT_STARTERS.has(word);
+/** A verb that names no variable and no library member without double quotes. */
+const isReservedVerb = (word: string): boolean => isVerb(word) && RESERVED.has(word);
+/** The words that end the value before them in a `CASE` expression: `THEN lib:load ELSE`. */
+const AFTER_CASE_VALUE = /^(?:ELSE|END|WHEN)$/i;
 /** The words after which a statement starts without a `;`. */
 const BEFORE_STATEMENT = /^(?:AS|BEGIN|DO|ELSE|EXECUTION|LOOP|THEN|TRANSACTION)$/i;
 
@@ -283,8 +287,8 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       if (text[j] === ':' && WORD_START.test(text[j + 1] || '') && text[j + 1] !== ':') {
         let k = j + 2;
         while (k < n && WORD_PART.test(text[k])) k++;
-        // not `l:WHILE(:i < 3) DO`, a labeled loop
-        if (text[k] === '(' && !LABELED_WORD.test(text.slice(j + 1, k))) {
+        // not `l:WHILE(:i < 3) DO`, a labeled statement
+        if (text[k] === '(' && !isReservedVerb(text.slice(j + 1, k).toUpperCase())) {
           afterLanguage = false;
           push('word', i, k);
           i = k;
@@ -332,7 +336,7 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
         let j = i + 2;
         while (j < n && WORD_PART.test(text[j])) j++;
         // `l:BEGIN`: the `:` of a label, then the word
-        if (LABELED_WORD.test(text.slice(i + 1, j)) && isLabelColon(tokens, i)) j = i + 1;
+        if (isLabelColon(tokens, i, text, j)) j = i + 1;
         push(j === i + 1 ? 'punct' : 'var', i, j);
         i = j;
         continue;
@@ -364,11 +368,43 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
 }
 
 /**
- * The `:` at `colon`, right before `BEGIN`, `FOR`, `LOOP` or `WHILE`, ends the label that `tokens` end with
- * (sql-sqlscript.md §4.1). A label is a name that starts a statement, also after a statement that lost its `;`. After
- * a keyword and a blank (`LIKE :begin`), the `:` is that of a variable unless the keyword starts the statement.
+ * `word` with the token `next` after it starts a statement, so a name and a `:` before it are a label
+ * (sql-sqlscript.md §4.1). A reserved verb (`IF`, `SELECT`) always does. Any other verb can also name the member of a
+ * library (`lib:load = 1`, `lib:commit()`), so the token after it decides.
  */
-function isLabelColon(tokens: readonly Token[], colon: number): boolean {
+export function startsLabeledStatement(word: string, next: Pick<Token, 'type' | 'text'> | undefined): boolean {
+  const up = word.toUpperCase();
+  if (!isVerb(up)) return false;
+  if (RESERVED.has(up)) return true;
+  if (!next) return false;
+  if (next.type === 'word') return !AFTER_CASE_VALUE.test(next.text);
+  return next.text === ';' || next.text === ':' || /^(?:param|qident|string|var)$/.test(next.type);
+}
+
+/** The code token at or after `from`, as far as {@link startsLabeledStatement} needs it. */
+function tokenAfter(text: string, from: number): Pick<Token, 'type' | 'text'> | undefined {
+  const rest = /(?:\s|--[^\n]*(?:\n|$)|\/\*[^]*?\*\/)*/y;
+  rest.lastIndex = from;
+  const at = from + (rest.exec(text)?.[0].length ?? 0);
+  const ch = text[at];
+  if (ch === undefined) return undefined;
+  if (WORD_START.test(ch)) return { type: 'word', text: /^[\p{L}\p{N}_#$]+/u.exec(text.slice(at, at + 128))![0] };
+  if (ch === '"') return { type: 'qident', text: ch };
+  if (ch === "'") return { type: 'string', text: ch };
+  if (ch === '?') return { type: 'param', text: ch };
+  return { type: 'punct', text: ch === ':' && text[at + 1] === '=' ? ':=' : ch };
+}
+
+/**
+ * The `:` at `colon`, right before the word that ends at `end`, ends the label that `tokens` end with
+ * (sql-sqlscript.md §4.1). A label is a name that starts a statement, before a reserved verb also after a statement that
+ * lost its `;`. After a keyword and a blank (`LIKE :begin`), the `:` is that of a variable unless the keyword starts the
+ * statement.
+ */
+function isLabelColon(tokens: readonly Token[], colon: number, text: string, end: number): boolean {
+  const word = text.slice(colon + 1, end);
+  if (!isVerb(word.toUpperCase())) return false;
+  const reserved = RESERVED.has(word.toUpperCase());
   const isName = (t: Token): boolean => t.type === 'qident' || t.type === 'word';
   const before = (k: number): number => {
     while (k >= 0 && (tokens[k].type === 'lineComment' || tokens[k].type === 'blockComment')) k--;
@@ -377,11 +413,12 @@ function isLabelColon(tokens: readonly Token[], colon: number): boolean {
   const at = before(tokens.length - 1);
   const label = tokens[at];
   if (label?.type !== 'qident' && (label?.type !== 'word' || RESERVED.has(label.text.toUpperCase()))) return false;
+  if (!reserved && !startsLabeledStatement(word, tokenAfter(text, end))) return false;
   let k = before(at - 1);
   const prev = tokens[k];
   if (!prev || prev.text === ';' || (prev.type === 'word' && BEFORE_STATEMENT.test(prev.text))) return true;
   if (prev.type === 'op' || (prev.type === 'punct' && prev.text !== ')' && prev.text !== ']')) return false;
-  if (label.end === colon || !KEYWORDS.has(label.text.toUpperCase())) return true;
+  if (reserved && (label.end === colon || !KEYWORDS.has(label.text.toUpperCase()))) return true;
   if (prev.text === ')') {
     // a pragma: `@pushscope('a', 'b')`
     while (k > 0 && tokens[k].text !== '(') k--;
@@ -393,12 +430,16 @@ function isLabelColon(tokens: readonly Token[], colon: number): boolean {
   return k > 0 && isFor(tokens[k]) && tokens[before(k - 1)]?.text.toUpperCase() === 'HANDLER';
 }
 
+/** The length of the longest statement verb. */
+const MAX_VERB = Math.max(...[...SQL_STATEMENT_STARTERS, ...SQLSCRIPT_STATEMENT_STARTERS].map((w) => w.length));
+
 /** The word at `start` stands right after the `:` of a label (`l:BEGIN`), so it is a keyword and no variable. */
 export function isLabeledWord(text: string, start: number): boolean {
-  const word = /^[A-Za-z]+(?![\p{L}\p{N}_#$])/u.exec(text.slice(start, start + 6))?.[0] ?? '';
-  if (text[start - 1] !== ':' || !LABELED_WORD.test(word)) return false;
-  const last = tokenize(text.slice(0, start + word.length), { collapseFormatOff: false }).pop();
-  return last?.type === 'word' && last.start === start;
+  const word = /^[A-Za-z]+(?![\p{L}\p{N}_#$])/u.exec(text.slice(start, start + MAX_VERB + 1))?.[0].toUpperCase() ?? '';
+  if (text[start - 1] !== ':' || !isVerb(word)) return false;
+  // with the text after the word, which decides about a verb that is not reserved
+  const tokens = tokenize(text.slice(0, start + word.length + 200), { collapseFormatOff: false });
+  return tokens.some((t) => t.type === 'word' && t.start === start);
 }
 
 /**

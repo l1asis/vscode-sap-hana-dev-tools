@@ -35,10 +35,10 @@ import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 import { isJoinCardinalityAt } from './sql-clauses';
 import { isCaseJoinAt } from './sql-lexical';
-import { endsBlockModifier, isEndLabelAt, isLabelAt, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
+import { endsBlockModifier, isEndLabelAt, isLabelAt, isLibraryTarget, sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
 /**
- * `label`: of an argument (`f(x => 1)`) or a block (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
+ * `label`: of an argument (`f(x => 1)`) or a statement (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
  * HDI artifact defines. `object`: any other name of an object, a user or a routine argument.
  */
 export type SqlNameRole = 'column' | 'alias' | 'label' | 'object' | 'definition';
@@ -465,6 +465,15 @@ class NameReader {
       this.mark(k, 'label');
       return k;
     }
+    // `lib: member = 1;`, `CALL lib : member();`
+    const prev = code[k - 1];
+    if ((!prev || prev.text === ';' || up(prev) === 'CALL' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(prev))) && isLibraryTarget(code, k)) {
+      const library = this.pathEnd(k);
+      const member = code[library + 1].type === 'var' ? library : library + 2;
+      for (let i = k; i <= library; i += 2) this.mark(i, 'object');
+      this.mark(member, 'object');
+      return member;
+    }
     // a name that the words before it announced
     if (this.names.has(code[k].start) && code[k + 1]?.text !== '.') return k;
     if (this.isBlockLabel(k)) {
@@ -865,7 +874,8 @@ class NameReader {
         return k;
       case 'CALL': {
         if (up(code[k + 1]) === 'DATABASE' && up(code[k + 2]) === 'PROCEDURE') return k;
-        const end = this.objectAfter(k, 'procedure');
+        // the library of `CALL lib: member()` is no procedure
+        const end = isLibraryTarget(code, k + 1) ? this.name(k + 1) : this.objectAfter(k, 'procedure');
         // a name alone as an argument: a variable, or a table of `WITH OVERVIEW`
         if (end > k && code[end + 1]?.text === '(') {
           for (const [s, e] of splitTop(code, end + 2, closeOf(code, end + 1))) if (e === s + 1 && !isKeyword(up(code[s]))) this.mark(s, 'object');

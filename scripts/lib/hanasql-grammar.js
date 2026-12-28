@@ -436,6 +436,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
   const role = (id) => model.roles.get(id);
   const words = (id) => lib.wordsWithRole(model, id);
   const scope = (id) => role(id).scope;
+  // The statement verbs that name no variable and no library member, so a `:` before one ends a label
+  const reserved = new Set(words('reserved'));
+  const labeledVerbs = alternation([...new Set([...words('sql-statement-starter'), ...words('sqlscript-statement-starter')])].filter((w) => reserved.has(w)));
   const roleRule = (id) => ({ name: scope(id), match: wordMatch(words(id)) });
   // One call-context pattern per function scope (several categories can share `support.function.hanasql`), in
   // registry order. SQLScript-scoped categories are matched in `sqlscript-builtins` below, region categories only in
@@ -708,7 +711,7 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           {
             "name": "variable.other.readwrite.hanasql",
             // not the reserved word after a label: `l :BEGIN`
-            "match": "(?<![:\\w]):(?!(?i:BEGIN|FOR|LOOP|WHILE)(?![\\w#$]))[A-Za-z_#$][\\w#$]*"
+            "match": `(?<![:\\w]):(?!(?i:${labeledVerbs})(?![\\w#$]))[A-Za-z_#$][\\w#$]*`
           }
         ]
       },
@@ -1013,8 +1016,8 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { name: scope('pragma'), match: `(?i)#\\[(?:${alternation(words('pragma'))})\\]` },
           { name: scope('annotation'), match: `(?i)@(?:${alternation(words('annotation'))})\\b` },
           {
-            // not a labeled loop: `l:WHILE(:i < 3) DO`
-            "match": "\\b([A-Za-z_][\\w]*)(:)(?!(?i:BEGIN|FOR|LOOP|WHILE)\\b)([A-Za-z_][\\w]*)(?=\\s*\\()",
+            // not a labeled statement: `l:IF(:i < 3) THEN`
+            "match": `\\b([A-Za-z_][\\w]*)(:)(?!(?i:${labeledVerbs})\\b)([A-Za-z_][\\w]*)(?=\\s*\\()`,
             "captures": {
               "1": {
                 "name": "variable.other.library.hanasql"
