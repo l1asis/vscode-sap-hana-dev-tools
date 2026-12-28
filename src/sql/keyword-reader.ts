@@ -18,8 +18,8 @@ export interface KeywordCard {
   /** Syntax lines in the notation of `source.hana-artifact-syntax`. */
   readonly syntax: readonly string[];
   readonly text: string;
-  /** The kind of file that has the keyword, when only one of the two CDS languages does. */
-  readonly only?: CdsLanguage;
+  /** The kind of file that has the keyword, when only one of the two CDS languages does; `xsa` for a keyword of an OData service that XS Classic rejects. */
+  readonly only?: CdsLanguage | 'xsa';
 }
 
 /** A built-in SQL function, which has the card of SQL. */
@@ -215,10 +215,11 @@ export function markAt(marks: readonly KeywordMark[], offset: number): KeywordMa
   return hits.find((m) => m.words.some(([start, end]) => offset >= start && offset < end)) ?? hits[0];
 }
 
-/** The line that names the only kind of file with a keyword or function. */
-export const ONLY_IN: Readonly<Record<CdsLanguage, string>> = {
+/** The line that names the only kind of file, or the only platform, with a keyword or function. */
+export const ONLY_IN: Readonly<Record<CdsLanguage | 'xsa', string>> = {
   hdbdd: 'Only in `.hdbdd` files (XS Classic).',
   hdbcds: 'Only in `.hdbcds` files (XS Advanced, HDI).',
+  xsa: 'Only in XS Advanced. XS Classic rejects a service with it.',
 };
 
 export function cardMarkdown(card: KeywordCard): string {

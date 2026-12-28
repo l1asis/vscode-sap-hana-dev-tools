@@ -137,7 +137,7 @@ export const ARTIFACT_BLOCK_SNIPPETS: readonly ArtifactBlockSnippet[] = [
     label: 'settings { }',
     keyword: 'settings',
     card: 'settings',
-    body: 'settings {\n\t${1|support null,content cache-control "no-store",limits max_records = 1000|};$0\n}',
+    body: 'settings {\n\t${1|support null,content cache-control "no-store",metadata cache-control "no-store"|};$0\n}',
     end: '',
     note: 'Settings of the whole service, each with a `;` at its end.',
   },

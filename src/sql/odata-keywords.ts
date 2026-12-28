@@ -43,7 +43,7 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
   },
   concurrencytoken: {
     syntax: ['concurrencytoken', 'concurrencytoken ("<column>", "<column>")'],
-    text: 'Adds an ETag, so that an update fails when another user changed the row. It is made from the listed properties, or from all that are no key. `etag` is the same.',
+    text: 'Adds an ETag, so that an update fails when another user changed the row. It is made from the listed properties, or from all that are no key.',
   },
   navigates: {
     syntax: ['navigates ("<association>" as "<property>", "<association>" as "<property>" from principal)'],
@@ -160,7 +160,7 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
     text: 'Adds the SAP annotations to `$metadata`, for example the labels of properties and whether they can be filtered or sorted.',
   },
   settings: {
-    syntax: ['settings { support null; content cache-control "<directives>"; limits max_records = <n>; }'],
+    syntax: ['settings { support null; content cache-control "<directives>"; metadata cache-control "<directives>"; }'],
     text: 'Settings of the whole service. The block stands after the `service` block and its `annotations`.',
   },
   'support null': {
@@ -178,13 +178,15 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
   hints: {
     syntax: ['hints "<hint>", "<hint>";', 'hints null;'],
     text: 'SQL hints for the `SELECT` statements of the service. Default: `NO_CALC_VIEW_UNFOLDING`. Own hints and `null` replace this default.',
+    only: 'xsa',
   },
   limits: {
     syntax: ['limits max_records = <n>, max_expanded_records = <n>;'],
     text: 'The most records in one response. A request for more gets the status 400.',
+    only: 'xsa',
   },
-  max_records: { syntax: ['max_records = <n>'], text: 'The most records of a request without `$expand`. Default `1000`.' },
-  max_expanded_records: { syntax: ['max_expanded_records = <n>'], text: 'The most records of a request with `$expand`. Default `10000`.' },
+  max_records: { syntax: ['max_records = <n>'], text: 'The most records of a request without `$expand`. Default `1000`.', only: 'xsa' },
+  max_expanded_records: { syntax: ['max_expanded_records = <n>'], text: 'The most records of a request with `$expand`. Default `10000`.', only: 'xsa' },
 };
 
 const MODIFICATIONS = ['create', 'update', 'delete'] as const;
@@ -296,7 +298,8 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
       this.list();
       return Clause.Key;
     }
-    if (this.take('concurrencytoken', 'concurrencytoken', last < Clause.Token) || this.take('etag', 'concurrencytoken', last < Clause.Token)) {
+    // `etag` is a mistake for it (xsodata.md §3.2): it is read, but not offered
+    if (this.take('concurrencytoken', 'concurrencytoken', last < Clause.Token) || this.take('etag', 'concurrencytoken', false)) {
       this.list(false);
       return Clause.Token;
     }

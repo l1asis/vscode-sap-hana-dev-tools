@@ -3,6 +3,7 @@
  * The readers of the hover cards read the code up to the cursor and tell which keywords could come next. Pure TypeScript,
  * no VS Code dependency.
  */
+import { availableOn, type TargetPlatforms } from '../analyzer/target-platforms';
 import { cdsTokenize } from '../formatter/cds';
 import { roleTokenize } from '../formatter/hdbrole';
 import { xsodataTokenize } from '../formatter/xsodata';
@@ -89,9 +90,16 @@ const SORT: Readonly<Record<string, string>> = { type: '2', keyword: '3', proper
 /**
  * The keywords that can stand at `offset`, each with the text of its card. Where a name of the file can stand as well, its
  * names follow as `text`: without them, the keywords would hide the words that VS Code offers by itself. Between them stand
- * the blocks that start with one of the keywords (§9.5), unless `blocks` is `false`.
+ * the blocks that start with one of the keywords (§9.5), unless `blocks` is `false`. A keyword that none of `platforms`
+ * has is left out.
  */
-export function getKeywordCompletions(languageId: string, text: string, offset: number, blocks = true): readonly SqlCompletionCandidate[] {
+export function getKeywordCompletions(
+  languageId: string,
+  text: string,
+  offset: number,
+  blocks = true,
+  platforms?: TargetPlatforms
+): readonly SqlCompletionCandidate[] {
   const found = optionsAt(languageId, text, offset);
   if (!found) return [];
   const { prefix, start, end } = found.place;
@@ -104,7 +112,7 @@ export function getKeywordCompletions(languageId: string, text: string, offset: 
     // the list of annotations opens with `@`
     if (out.has(label) || !matches(label) || (!typed && label.startsWith('@'))) continue;
     const card = cardOf(languageId, option);
-    if (!card) continue;
+    if (!card || (card.only === 'xsa' && !availableOn(['XSA'], platforms))) continue;
     out.set(label, {
       label,
       insertText: label,
