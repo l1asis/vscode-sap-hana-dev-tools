@@ -13,6 +13,7 @@
  * {@link StatementWalkerHooks} so clause-level parsers can validate their tokens.
  */
 import { KEYWORDS, RESERVED } from '../formatter/keywords';
+import { isLibraryTarget } from '../formatter/library-members';
 import { startsLabeledStatement, type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { endKindWord, isGeneratedRowEnd, isIdentityCaseAt, isTableVariableColumnList, QUERY_FOR } from './sql-lexical';
@@ -165,7 +166,7 @@ export const takesFunctionCall = (name: string): boolean => name === 'MAP_MERGE'
 
 /** `tokens[i]` is the `<library>:<member>` (one word) of a call without `CALL`. */
 function isLibraryCall(tokens: readonly Token[], i: number): boolean {
-  return tokens[i]?.type === 'word' && /^[^:"]+:(?:[^:]+|".*")$/.test(tokens[i].text) && tokens[i + 1]?.text === '(';
+  return tokens[i]?.type === 'word' && /^(?:[^:"]+|".*"):(?:[^:"]+|".*")$/.test(tokens[i].text) && tokens[i + 1]?.text === '(';
 }
 
 /** Words after which a library call is an operand, on the next line too (`LIMIT` + newline + `lib:f_max()`). */
@@ -193,29 +194,6 @@ export function isLibraryCallStatement(tokens: readonly Token[], i: number): boo
   }
   const next = tokens[k];
   return !next || next.text === ';' || (next.type === 'word' && BLOCK_STOPS.has(next.text.toUpperCase()));
-}
-
-/**
- * `tokens[i]` starts `[<schema>.]<library>:<member> =` or `[<schema>.]<library>:<procedure>(` at the start of a statement.
- * Blanks may stand around the `:` (sql-sqlscript.md §4.1b), so `lib: v = 1` writes a member and has no label. A member
- * holds one value, so `l: lt = SELECT ...` writes none.
- */
-export function isLibraryTarget(tokens: readonly Token[], i: number): boolean {
-  const isLibrary = (k: number): boolean => isNameToken(tokens[k]) && !(tokens[k].type === 'word' && RESERVED.has(tokens[k].text.toUpperCase()));
-  let j = i;
-  if (tokens[j + 1]?.text === '.' && isLibrary(j)) j += 2;
-  if (!isLibrary(j)) return false;
-  const at = tokens[j + 1];
-  let after: number;
-  if (at?.type === 'var') after = j + 2;
-  else if (at?.type === 'punct' && at.text === ':' && isLibrary(j + 2)) after = j + 3;
-  else return false;
-  const op = tokens[after]?.text;
-  if (op === '(') return true;
-  if (op !== '=' && op !== ':=') return false;
-  // glued, it is meant as a member, also with a query
-  const next = tokens[after + 1];
-  return !(tokens[after - 1].wsBefore && next?.type === 'word' && /^(?:SELECT|WITH)$/i.test(next.text));
 }
 
 /** Returns `true` when `tokens[i]` starts an imperative assignment / method-call target. */

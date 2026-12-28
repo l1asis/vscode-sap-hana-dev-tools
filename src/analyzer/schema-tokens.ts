@@ -4,6 +4,7 @@
  */
 import type { CdsToken } from '../formatter/cds';
 import { RESERVED, TYPES } from '../formatter/keywords';
+import { libraryMembers } from '../formatter/library-members';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { TABLE_CONSTRAINT_STARTERS, UNLISTED_TYPES } from './keyword-sets';
 import { normalizeNamePart } from './schema-index';
@@ -95,7 +96,7 @@ export interface LibraryMemberName {
 }
 
 /**
- * The library member that the name `[k, last]` starts: `util:run`, `s.util:run`, `"app::util":run`; `null` when it is none.
+ * The library member that the name `[k, last]` starts: `util:run`, `s.util:run`, `"app::util":run`, `util: run`; `null` when it is none.
  * `end`: the last token of the name with its `::` part.
  */
 export function libraryMember(code: readonly Token[], k: number, last: number, end: number): LibraryMemberName | null {
@@ -109,8 +110,9 @@ export function libraryMember(code: readonly Token[], k: number, last: number, e
     };
   }
   const next = code[end + 1];
-  if (!next || next.start !== code[end].end) return null;
-  const quoted = next.text === ':' && isName(code[end + 2]) && code[end + 2].start === next.end;
+  const blanks = libraryMembers(code).has(end);
+  if (!next || (next.start !== code[end].end && !blanks)) return null;
+  const quoted = next.text === ':' && isName(code[end + 2]) && (blanks || code[end + 2].start === next.end);
   if (next.type !== 'var' && !quoted) return null;
   return {
     library: code.slice(k, end + 1),

@@ -211,6 +211,8 @@ class Words {
       const role = names.get(code[k].start);
       // the grammar knows the name that a statement defines, and scopes the built-in `SQLSCRIPT_*` objects
       if (role === 'definition' || w.startsWith('SQLSCRIPT_')) continue;
+      // `lib: member(`: the grammar has a scope for the member
+      if (code[k - 1]?.text === ':' && code[k + 1]?.text === '(' && isName(code[k - 2]) && ![k - 2, k - 1, k].some((i) => this.isBroken(i))) continue;
       const phrases = PHRASES_BY_WORD.get(w);
       const type = role ? 'sqlName' : 'sqlKeyword';
       if (role ? WORDS_SCOPED_EVERYWHERE.has(w) || (phrases && this.isPhraseOnLine(phrases, k)) : phrases && this.isSplitPhrase(phrases, k)) {
