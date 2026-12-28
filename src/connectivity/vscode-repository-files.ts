@@ -118,13 +118,27 @@ export class PackageFinder {
    * start; `undefined` when the user cancels, or without `ask`. Throws for a file that has no place in the repository.
    */
   async place(uris: readonly vscode.Uri[], ask = true): Promise<PlacedFile[] | undefined> {
+    return this.placeWith(uris, ask, (problem) => {
+      throw new Error(problem);
+    });
+  }
+
+  /** As {@link place}, without the files that have no place in the repository. */
+  placeSome(uris: readonly vscode.Uri[], ask: boolean): Promise<PlacedFile[] | undefined> {
+    return this.placeWith(uris, ask, () => undefined);
+  }
+
+  private async placeWith(uris: readonly vscode.Uri[], ask: boolean, refuse: (problem: string) => void): Promise<PlacedFile[] | undefined> {
     const index = await this.index();
     /** The answers of this call: the index follows the settings a moment later. */
     const chosen = new Map<string, readonly string[]>();
     const placed: PlacedFile[] = [];
     for (const uri of uris) {
       const place = placeOf(uri);
-      if (!place) throw new Error(`${shown(uri)} is not in a folder of the workspace, so its package is not known.`);
+      if (!place) {
+        refuse(`${shown(uri)} is not in a folder of the workspace, so its package is not known.`);
+        continue;
+      }
       const { folder, folders } = place;
       const root = folder.uri.toString();
       let found = index.repositoryPackage(root, folders);
@@ -139,8 +153,8 @@ export class PackageFinder {
         : found.name === ''
           ? `${shown(uri)} is not in a package. The repository has no files outside of packages.`
           : packageProblem(found.name) ?? fileProblem(nameOf(uri));
-      if (problem) throw new Error(problem);
-      placed.push({ uri, file: { package: found!.name, name: nameOf(uri) } });
+      if (problem) refuse(problem);
+      else placed.push({ uri, file: { package: found!.name, name: nameOf(uri) } });
     }
     return placed;
   }

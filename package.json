@@ -2439,6 +2439,21 @@
         "category": "SAP HANA HDI"
       },
       {
+        "command": "hanasql.deployChangedFiles",
+        "title": "Activate or Deploy Changed Files…",
+        "category": "SAP HANA Git"
+      },
+      {
+        "command": "hanasql.checkChangedFiles",
+        "title": "Check Changed Files",
+        "category": "SAP HANA Git"
+      },
+      {
+        "command": "hanasql.toggleCommitCheck",
+        "title": "Turn Check Before Commits On or Off",
+        "category": "SAP HANA Git"
+      },
+      {
         "command": "hanasql.checkInRepository",
         "title": "Check",
         "category": "SAP HANA Repository"
@@ -2575,6 +2590,10 @@
       {
         "id": "hanasql.hdi",
         "label": "SAP HANA HDI Container"
+      },
+      {
+        "id": "hanasql.git",
+        "label": "SAP HANA"
       }
     ],
     "menus": {
@@ -2639,7 +2658,40 @@
           "group": "4_delete@1"
         }
       ],
+      "hanasql.git": [
+        {
+          "command": "hanasql.deployChangedFiles",
+          "group": "1_change@1"
+        },
+        {
+          "command": "hanasql.checkChangedFiles",
+          "group": "1_change@2"
+        },
+        {
+          "command": "hanasql.toggleCommitCheck",
+          "group": "2_check@1"
+        }
+      ],
+      "scm/title": [
+        {
+          "submenu": "hanasql.git",
+          "when": "scmProvider == git && config.hanasql.connections =~ /\"(xsClassic|hdi|binding)\"/",
+          "group": "2_main@9"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "hanasql.deployChangedFiles",
+          "when": "config.hanasql.connections =~ /\"(xsClassic|hdi|binding)\"/"
+        },
+        {
+          "command": "hanasql.checkChangedFiles",
+          "when": "config.hanasql.connections =~ /\"(xsClassic|hdi|binding)\"/"
+        },
+        {
+          "command": "hanasql.toggleCommitCheck",
+          "when": "config.hanasql.connections =~ /\"(xsClassic|hdi|binding)\"/"
+        },
         {
           "command": "hanasql.deployToHdi",
           "when": "config.hanasql.connections =~ /\"(hdi|binding)\"/"
@@ -4249,6 +4301,11 @@
             "scope": "resource",
             "default": "",
             "markdownDescription": "Name of the connection for files without one of their own. Empty: you select a connection for each file. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqldefaultconnection)"
+          },
+          "hanasql.git.askAfterSwitch": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "After a branch switch or pull, offer to activate or deploy the files that Git changed. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlgitaskafterswitch)"
           }
         }
       }
@@ -4405,7 +4462,8 @@
     "onLanguage:epmmodel",
     "onLanguage:epmquerysource",
     "onLanguage:halmscenario",
-    "onLanguage:pvsscenario"
+    "onLanguage:pvsscenario",
+    "workspaceContains:.git/hanasql"
   ],
   "scripts": {
     "vscode:prepublish": "npm run compile",

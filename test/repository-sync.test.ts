@@ -20,6 +20,7 @@ import {
   inactiveFiles,
   messageOf,
   needsActivation,
+  recognize,
   saveFiles,
   type LocalFile,
 } from '../src/connectivity/repository-sync';
@@ -261,6 +262,52 @@ test('deletion: after a failure the inactive version is there again', async () =
     assert.equal((await deleteFile(mine, saved, store)).ok, false);
     assert.equal((await mine.read(fileOf('a.txt'))).content.toString(), 'two');
     assert.equal(server.active('unit/a.txt'), 'one');
+  });
+});
+
+test('activation: removed files go with it in one request, or nothing changes', async () => {
+  await withServer({}, async (opened) => {
+    const { server, mine, other, store } = opened;
+    const [old, kept] = [local('old.txt', 'old'), local('kept.txt', 'one')];
+    assert.deepEqual(await activate(opened, old, kept), OK);
+    const run = async (text: string): Promise<ActivationResult> => {
+      const files = await compareFiles(mine, [local('new.txt', 'new'), local('kept.txt', text)], store);
+      return activateFiles(mine, files, store, {}, await compareFiles(mine, [old], store));
+    };
+    assert.equal((await run('error(1)')).ok, false);
+    assert.deepEqual([server.active('unit/old.txt'), server.active('unit/kept.txt'), server.active('unit/new.txt'), server.inactive()], ['old', 'one', undefined, []]);
+    // an inactive version of the user is there again after a failure
+    await saveFiles(mine, await compareFiles(mine, [local('old.txt', 'mine')], store), store);
+    assert.equal((await run('error(1)')).ok, false);
+    assert.equal((await mine.read(old.file, 'current')).content.toString(), 'mine');
+
+    const activations = (): number => server.log.filter((line) => line === 'PUT /file?parts=meta').length;
+    const before = activations();
+    assert.deepEqual(await run('two'), OK);
+    assert.equal(activations(), before + 1);
+    assert.deepEqual([server.active('unit/old.txt'), server.active('unit/kept.txt'), server.active('unit/new.txt')], [undefined, 'two', 'new']);
+    assert.deepEqual([store.get(old.key), store.get(kept.key)?.hash], [undefined, hashOf(Buffer.from('two'))]);
+
+    // someone changed the file since the comparison
+    const [compared] = await compareFiles(mine, [kept], store);
+    await activateAs(other, kept.file, 'theirs');
+    await assert.rejects(activateFiles(mine, [], store, {}, [compared]));
+    assert.equal(server.active('unit/kept.txt'), 'theirs');
+  });
+});
+
+test('comparison: a version is known when it is the one of an earlier commit', async () => {
+  await withServer({}, async (opened) => {
+    const { mine, other, store } = opened;
+    await activateAs(other, fileOf('a.txt'), 'one\n');
+    await activateAs(other, fileOf('b.txt'), 'theirs');
+    const files = [local('a.txt', 'two'), local('b.txt', 'two')];
+    const compared = await compareFiles(mine, files, store);
+    const base = hashOf(Buffer.from('one\r\n'));
+    assert.deepEqual(recognize(compared, () => base, store).map(({ difference, recorded }) => `${difference} ${recorded}`), ['changed true', 'conflict false']);
+    assert.deepEqual(recognize(compared, () => undefined, store).map(({ difference }) => difference), ['conflict', 'conflict']);
+    // from now on, the record knows it
+    assert.equal(await differenceOf(opened, files[0]), 'changed none recorded');
   });
 });
 

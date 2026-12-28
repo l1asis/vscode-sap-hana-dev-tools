@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Catalog } from '../../src/connectivity/catalog';
 import type { CatalogKind, CatalogObject } from '../../src/connectivity/catalog-objects';
 import { CatalogCache, FileCatalog } from '../../src/connectivity/editor-catalog';
@@ -203,12 +203,50 @@ test('live: files are deployed to the HDI container, fail with positions, and ar
     const plan = await planUndeploy(container, [both[0].path]);
     assert.deepEqual([plan.dependents, plan.objects.map((object) => `${object.type} ${object.name}`)], [[both[1].path], [`TABLE ${name}::ITEM`, `VIEW ${name}::ITEMS`]]);
     assert.equal((await undeployFiles(container, plan)).outcome, 'done');
-    assert.deepEqual((await deployedFiles(container)).filter((path) => path.startsWith(name)).sort(), configuration.map(({ path }) => path).sort());
+    assert.deepEqual([...(await deployedFiles(container)).keys()].filter((path) => path.startsWith(name)).sort(), configuration.map(({ path }) => path).sort());
   } finally {
-    const left = (await deployedFiles(container)).filter((path) => path.startsWith(`${name}/`));
+    const left = [...(await deployedFiles(container)).keys()].filter((path) => path.startsWith(`${name}/`));
     if (left.length) await undeployFiles(container, { files: left, dependents: [], objects: [] });
     await container.delete([...both, ...configuration].map(({ path }) => path));
     await container.delete([`${name}/src/data/`, `${name}/src/`, `${name}/`]);
+  }
+});
+
+test('live: changed files are checked and deployed together with removed ones', { skip: missing('sql', 'container', 'hdiUser') }, async (t) => {
+  const container = new HdiContainer(await session(settings.hdiUser!), settings.container!);
+  const name = `vscode_${randomBytes(6).toString('hex')}`;
+  const file = (path: string, text: string) => ({ path: `${name}/src/${path}`, content: Buffer.from(text) });
+  const plugin = (id: string) => ({ plugin_name: `com.sap.hana.di.${id}` });
+  const configuration = [
+    file('.hdiconfig', JSON.stringify({ plugin_version: '2.0.0.0', file_suffixes: { hdbtable: plugin('table'), hdbview: plugin('view') } })),
+    file('.hdinamespace', JSON.stringify({ name, subfolder: 'ignore' })),
+  ];
+  const table = (id: string) => file(`${id}.hdbtable`, `COLUMN TABLE "${name}::${id}" ("ID" INTEGER)`);
+  const view = (id: string) => file('items.hdbview', `VIEW "${name}::ITEMS" AS SELECT "ID" FROM "${name}::${id}"`);
+  const [old, other] = [table('OLD'), table('NEW')];
+  const deployed = async (): Promise<string[]> => [...(await deployedFiles(container))].filter(([path]) => path.startsWith(`${name}/`)).map(([path, hash]) => `${path} ${hash}`).sort();
+  const run = (files: (typeof old)[], undeploy: string[], simulate = false) => deployFiles(container, { files, configuration, changedOnly: false, undeploy }, { simulate });
+  try {
+    assert.equal((await run([old, view('OLD')], [])).outcome, 'done');
+    const before = await deployed();
+    assert.deepEqual(before, [...configuration, old, view('OLD')].map(({ path, content }) => `${path} ${createHash('sha256').update(content).digest('hex')}`).sort());
+
+    // the view still needs the table, and is not part of the request
+    for (const simulate of [true, false]) {
+      const failed = await run([other], [old.path], simulate);
+      assert.deepEqual([failed.outcome, [...new Set(findingsOf(failed.messages).map(({ path }) => path))]], ['failed', [view('OLD').path]]);
+      if (simulate) t.diagnostic(`simulated: ${findingsOf(failed.messages)[0].message}`);
+    }
+    assert.equal((await run([other, view('NEW')], [old.path], true)).outcome, 'done');
+    assert.deepEqual(await deployed(), before);
+    assert.equal((await run([other, view('NEW')], [old.path])).outcome, 'done');
+    assert.deepEqual((await deployed()).map((line) => line.split(' ')[0]), [...configuration, other, view('NEW')].map(({ path }) => path).sort());
+    assert.deepEqual([...(await container.readAllDeployed([other.path, view('NEW').path]))].map(([path, content]) => `${path} ${content}`).sort(), [other, view('NEW')].map(({ path, content }) => `${path} ${content}`).sort());
+  } finally {
+    const left = (await deployed()).map((line) => line.split(' ')[0]);
+    if (left.length) await undeployFiles(container, { files: left, dependents: [], objects: [] });
+    await container.delete([...configuration, old, other, view('OLD')].map(({ path }) => path));
+    await container.delete([`${name}/src/`, `${name}/`]);
   }
 });
 
@@ -611,6 +649,22 @@ test('live: an activation reports the objects that depend on a file, a check doe
     assert.deepEqual(marked(await checkFiles(repository, [wrong], { change }), [wrong]), ['T.hdbtable:5:NOTYPE']);
     // the view first: nothing else depends on it
     assert.deepEqual([await remove(view), await remove(table('B'))], [OK, OK]);
+  });
+});
+
+test('live: changed files are activated together with removed ones', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async () => {
+  await withPackage(async ({ repository, name, local, compare, activate, remove }) => {
+    const schema = settings.xscUser!.user.toUpperCase();
+    const table = (id: string): LocalFile => local(`${id}.hdbtable`, `table.schemaName = "${schema}";\ntable.tableType = COLUMNSTORE;\ntable.columns = [{name = "A"; sqlType = INTEGER;}];\n`);
+    const view = (id: string): LocalFile => local('V.hdbview', `schema="${schema}";\nquery="SELECT A FROM \\"${schema}\\".\\"${name}::${id}\\"";\n`);
+    const active = async (): Promise<string[]> => (await repository.list(name, -1)).files.filter((file) => file.active).map((file) => file.name).sort();
+    const store = { get: () => undefined, set: () => undefined };
+    assert.deepEqual(await activate([table('T'), view('T')]), OK);
+    const refused = await activateFiles(repository, await compare(table('U')), store, {}, await compare(table('T')));
+    assert.deepEqual([refused.ok, await active()], [false, ['T.hdbtable', 'V.hdbview']]);
+    assert.deepEqual(await activateFiles(repository, await compare(table('U'), view('U')), store, {}, await compare(table('T'))), OK);
+    assert.deepEqual(await active(), ['U.hdbtable', 'V.hdbview']);
+    assert.deepEqual([await remove(view('U')), await remove(table('U'))], [OK, OK]);
   });
 });
 

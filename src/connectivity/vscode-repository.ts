@@ -4,9 +4,10 @@
  */
 import * as vscode from 'vscode';
 import { xsClassicOf, type Connection } from './connection-settings';
+import { hasTables, lostData } from './data-loss';
 import type { ActivationResult, ChangeChoice, FileState } from './repository';
 import { fileKey, packageProblem, type RepositoryFile } from './repository-names';
-import type { FileStatus } from './repository-packages';
+import { isText, type FileStatus } from './repository-packages';
 import {
   activateFiles,
   activateInactive,
@@ -20,10 +21,14 @@ import {
   inactiveFiles,
   messageOf,
   needsActivation,
+  readFiles,
+  recognize,
   saveFiles,
   type AssignedLists,
   type ComparedFile,
 } from './repository-sync';
+import { hashOf } from './version-store';
+import { checkedWith, confirmChange, type Checked, type FileChange, type ReadStaged } from './vscode-changes';
 import type { Connections, PickedConnection } from './vscode-connections';
 import { confirm, info, pickFiles, withProgress, type RepositoryAccess, type Target } from './vscode-repository-access';
 import { ComparedNode, type ComparisonView } from './vscode-repository-comparison';
@@ -32,6 +37,9 @@ import { filesOf, listOf, nameOf, namesOf, pathOf, readLocal, type PackageFinder
 import { RepositoryFindings } from './vscode-repository-findings';
 
 type Compared = ComparedFile & PlacedFile;
+
+/** A changed file with its place in the repository. */
+export type PlacedChange = FileChange & PlacedFile;
 
 /** Files that the repository has in another version, which only the user can decide about. */
 interface Conflict {
@@ -92,6 +100,7 @@ export class RepositoryCommands implements vscode.Disposable {
     private readonly documents: RepositoryDocuments,
     private readonly comparison: ComparisonView,
     private readonly languages: ReadonlySet<string>,
+    private readonly languageOf: (path: string) => string | undefined,
   ) {
     this.connections = access.connections;
     this.findings = new RepositoryFindings(this.packages);
@@ -171,20 +180,25 @@ export class RepositoryCommands implements vscode.Disposable {
   }
 
   private async check(target: Target, files: readonly WorkspaceFile[]): Promise<void> {
+    const { name } = target.connection;
+    const result = await this.checkOn(target, files);
+    if (result) await this.showResult(result, files, `${namesOf(files)} can be activated on ${name}. Nothing was changed.`, `The check on ${name} found`);
+  }
+
+  /** Runs a check; `undefined` when the user does not want to create the packages that it needs. */
+  private async checkOn(target: Target, files: readonly WorkspaceFile[], outer?: AbortSignal): Promise<ActivationResult | undefined> {
     const { connection, repository, user } = target;
     const missing: RepositoryFile[] = [];
     for (const name of new Set(files.map(({ file }) => file.package))) if (!(await repository.hasPackage(name))) missing.push({ package: name, name: '' });
     if (missing.length) {
       const names = missing.map((file) => file.package).join(', ');
       const detail = 'A check needs the package of the file. It stays in the repository after the check.';
-      if (!(await confirm(`Create the package ${names} on ${connection.name}?`, detail, 'Create Package'))) return;
-      if (!(await this.confirmProductive(connection, `Create the package ${names}`, []))) return;
+      if (!(await confirm(`Create the package ${names} on ${connection.name}?`, detail, 'Create Package'))) return undefined;
+      if (!(await this.confirmProductive(connection, `Create the package ${names}`, []))) return undefined;
       await createPackages(repository, missing);
     }
-    const result = await withProgress(`Checking ${namesOf(files)} on ${connection.name}`, async (signal) =>
-      checkFiles(repository, files, { change: await checkChange(repository, files.map(({ file }) => file), user, signal), signal }),
-    );
-    await this.showResult(result, files, `${namesOf(files)} can be activated on ${connection.name}. Nothing was changed.`, `The check on ${connection.name} found`);
+    return withProgress(`Checking ${namesOf(files)} on ${connection.name}`, async (signal) =>
+      checkFiles(repository, files, { change: await checkChange(repository, files.map(({ file }) => file), user, signal), signal }), false, outer);
   }
 
   private async activate(target: Target, files: readonly Compared[], onSave: boolean): Promise<void> {
@@ -262,6 +276,87 @@ export class RepositoryCommands implements vscode.Disposable {
     // not awaited: the next command can run
     void (ok ? vscode.window.showWarningMessage(text, button) : vscode.window.showErrorMessage(text, button)).then((picked) => {
       if (picked === button) void vscode.commands.executeCommand('workbench.actions.view.problems');
+    });
+  }
+
+  // ---- changed files of a Git repository (`docs/specs/connectivity/git-changes.md` §4, §5) -------------------------
+
+  /** Activates the changed files that the user chooses, and deletes the removed ones with them. Gives how many differ before and after it. */
+  applyChanges(entry: PickedConnection, changes: readonly PlacedChange[]): Promise<{ readonly before: number; readonly after: number }> {
+    return this.access.locked(async () => {
+      const keys = new Set(changes.map(({ uri }) => uri.toString()));
+      await this.access.saveDocuments((uri) => keys.has(uri.toString()));
+      const target = await this.access.open(entry);
+      if (!target) throw new vscode.CancellationError();
+      return this.access.use(target, () => this.applyOn(target, changes));
+    });
+  }
+
+  private async applyOn(target: Target, changes: readonly PlacedChange[]): Promise<{ readonly before: number; readonly after: number }> {
+    const { connection, repository, store } = target;
+    const removed = new Set(changes.filter(({ deleted }) => deleted).map(({ uri }) => uri.toString()));
+    const before = new Map(changes.flatMap(({ uri, before: content }) => (content ? [[uri.toString(), hashOf(content)] as const] : [])));
+    const files = await Promise.all(changes.map(async ({ uri, file, deleted, before: content }): Promise<WorkspaceFile> =>
+      deleted ? { uri, file, key: uri.toString(), content: content ?? new Uint8Array() } : readLocal({ uri, file })));
+    const found = await withProgress(`Comparing ${namesOf(files)} with ${connection.name}`, (signal) => compareFiles(repository, files, store, signal));
+    const compared = recognize(found, ({ key }) => before.get(key), store);
+    const isRemoved = ({ key }: ComparedFile): boolean => removed.has(key);
+    const open = compared.filter((file) => (isRemoved(file) ? file.base !== undefined && !file.base.deleted : needsActivation(file)));
+    if (!open.length) return { before: 0, after: 0 };
+    const describe = (file: Compared): { text: string; picked: boolean } => ({
+      text: isRemoved(file) ? `$(trash) deleted in the workspace${file.difference === 'conflict' ? ', $(warning) the repository has another version' : ''}` : stateText(file),
+      // a page or a picture in the folder of a package can be meant for something else
+      picked: file.difference !== 'conflict' && (file.recorded || file.difference !== 'new' || this.languageOf(file.uri.path) !== undefined),
+    });
+    const chosen = await pickFiles(`Activate Changed Files on ${connection.name}`, open, describe, 'The files for one request. Deleted ones are removed in the repository');
+    if (!chosen?.length) return { before: open.length, after: open.length };
+    const gone = chosen.filter(isRemoved);
+    const present = chosen.filter((file) => !isRemoved(file));
+    const consequences = {
+      lost: await this.lostWith(target, present, gone),
+      removed: gone.map(({ file }) => fileKey(file)),
+      replaced: chosen.filter(({ difference, base }) => difference === 'conflict' && base && !base.deleted).map(({ file }) => fileKey(file)),
+    };
+    if (!(await confirmChange(connection, `Activate ${namesOf(chosen)} on ${connection.name}`, 'Activate', consequences))) return { before: open.length, after: open.length };
+    const result = await this.withChange(target, chosen, `Activating ${namesOf(chosen)} on ${connection.name}`, (options) => activateFiles(repository, present, store, options, gone));
+    if (!result) return { before: open.length, after: open.length };
+    if (result.ok) {
+      this.changed(connection, present);
+      this.changed(connection, gone, 'local');
+    }
+    const parts = [
+      ...(present.length ? [`${namesOf(present)} ${present.length === 1 ? 'is' : 'are'} active`] : []),
+      ...(gone.length ? [`${namesOf(gone)} ${gone.length === 1 ? 'is' : 'are'} deleted`] : []),
+    ];
+    await this.showResult(result, [...present, ...gone], `${parts.join(', and ')} on ${connection.name}.`, `Nothing was changed on ${connection.name}:`);
+    return { before: open.length, after: result.ok ? open.length - chosen.length : open.length };
+  }
+
+  /** The data that goes with the active versions. */
+  private async lostWith({ repository }: Target, present: readonly Compared[], gone: readonly Compared[]): Promise<ReturnType<typeof lostData>> {
+    const contents = new Map<string, Uint8Array>();
+    const old = [...present, ...gone].filter(({ active, uri }) => active && hasTables(this.languageOf(uri.path)));
+    await readFiles(repository, old.map(({ file }) => file), 'active', (read) => {
+      for (const { file, read: { content } } of read) if (isText(content)) contents.set(fileKey(file), content);
+    });
+    const contentOf = ({ uri, file, content }: Compared, isGone: boolean) => ({ path: pathOf(file), languageId: this.languageOf(uri.path) ?? '', before: contents.get(fileKey(file)), after: isGone ? undefined : content });
+    return lostData([...present.map((file) => contentOf(file, false)), ...gone.map((file) => contentOf(file, true))]);
+  }
+
+  /** Checks files as the next commit has them. Nothing stays in the repository. */
+  checkChanges(entry: PickedConnection, files: readonly PlacedFile[], read: ReadStaged, outer?: AbortSignal): Promise<Checked> {
+    return this.access.locked(async () => {
+      const target = await this.access.open(entry);
+      if (!target) throw new vscode.CancellationError();
+      const { connection } = target;
+      return this.access.use(target, async () => {
+        const contents = await Promise.all(files.map(async ({ uri, file }): Promise<WorkspaceFile> => ({ uri, file, key: uri.toString(), content: await read(uri) })));
+        const result = await this.checkOn(target, contents, outer);
+        if (!result) throw new vscode.CancellationError();
+        await this.findings.show(files, result.findings);
+        const errors = result.findings.map((finding) => `${finding.file ? `${fileKey(finding.file)}: ` : ''}${messageOf(finding)}`);
+        return checkedWith(errors, result.ok, connection.name, `${namesOf(files)} can be activated on ${connection.name}.`);
+      });
     });
   }
 

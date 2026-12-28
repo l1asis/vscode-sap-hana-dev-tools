@@ -29,7 +29,7 @@ Right-click a file, several files or a folder in the Explorer and open **SAP HAN
 - **A file** is always deployed, also when it hasn't changed. **A folder** deploys only the files that differ from the container.
 - **The [checks](checks.md) run first.** When they find errors, you choose whether to deploy anyway.
 - **What the file depends on must be there.** When it needs another new file, select both, or their folder.
-- **Nothing is undeployed.** When you delete a file in your workspace, its objects stay in the container until you choose **Undeploy…**.
+- **Nothing is undeployed.** When you delete a file in your workspace, its objects stay in the container until you choose **Undeploy…**, or [**Activate or Deploy Changed Files…**](git.md) for a Git repository.
 - **Left out of a folder:** `node_modules`, the files of Git, and what `.hdiignore` names.
 
 When a deployment fails, the container keeps its objects as they were.

@@ -32,16 +32,17 @@ export const exists = (uri: vscode.Uri): Thenable<boolean> => vscode.workspace.f
 const isInside = (folder: vscode.Uri, uri: vscode.Uri): boolean => uri.toString() === folder.toString() || uri.toString().startsWith(`${folder.toString()}/`);
 
 /** The place of a file below a folder, with `/`. */
-const pathBelow = (folder: vscode.Uri, uri: vscode.Uri): string => uri.path.slice(folder.path.length + 1);
+export const pathBelow = (folder: vscode.Uri, uri: vscode.Uri): string => uri.path.slice(folder.path.length + 1);
 
 /** The configuration files of the workspace folders of some files, and the folder of the module of a file. */
-class Modules {
+export class Modules {
   private constructor(
     private readonly configuration: readonly vscode.Uri[],
     private readonly folders: ReadonlySet<string>,
   ) {}
 
-  static async around(uris: readonly vscode.Uri[]): Promise<Modules> {
+  /** `gone`: files that were deleted. Their `.hdiconfig` still says where a module was. */
+  static async around(uris: readonly vscode.Uri[], gone: readonly vscode.Uri[] = []): Promise<Modules> {
     const roots = new Map(uris.map((uri) => {
       const folder = vscode.workspace.getWorkspaceFolder(uri);
       if (!folder) throw new Error(`${shown(uri)} is not in a folder of the workspace.`);
@@ -49,7 +50,7 @@ class Modules {
     }));
     // read from the disk, because the index can be turned off
     const found = (await Promise.all([...roots.values()].map((root) => vscode.workspace.findFiles(new vscode.RelativePattern(root, '**/.hdi{config,namespace}'), LEFT_OUT)))).flat();
-    return new Modules(found, new Set(found.filter((uri) => nameOf(uri) === '.hdiconfig').map((uri) => vscode.Uri.joinPath(uri, '..').toString())));
+    return new Modules(found, new Set([...found, ...gone].filter((uri) => nameOf(uri) === '.hdiconfig').map((uri) => vscode.Uri.joinPath(uri, '..').toString())));
   }
 
   /** The folder of the module of a file, without the end `/`. */
@@ -78,6 +79,9 @@ function onlyOne(modules: readonly vscode.Uri[], selected: readonly vscode.Uri[]
   return module;
 }
 
+/** What the `.hdiignore` of a module leaves out. */
+export const ignoredIn = async (module: vscode.Uri): Promise<(path: string) => boolean> => ignoredBy(new TextDecoder().decode(await readIfThere(vscode.Uri.joinPath(module, '.hdiignore'))));
+
 /** The files that a selection of files and folders means. Throws when they are not of one module. */
 export async function moduleOf(selected: readonly vscode.Uri[]): Promise<Module> {
   if (!selected.length) throw new Error('open a file, or select one in the Explorer.');
@@ -97,7 +101,7 @@ export async function moduleOf(selected: readonly vscode.Uri[]): Promise<Module>
     }
   }
   const module = onlyOne([...files.values()].map((uri) => modules.of(uri)!), selected);
-  const ignored = ignoredBy(new TextDecoder().decode(await readIfThere(vscode.Uri.joinPath(module, '.hdiignore'))));
+  const ignored = await ignoredIn(module);
   const placed = [...files.values()].map((uri) => ({ uri, path: pathBelow(module, uri) })).filter(({ uri, path }) => chosen.has(uri.toString()) || !(isForeign(path) || isConfiguration(path) || ignored(path)));
   if (!placed.length) throw new Error('the folder has no files for the HDI container.');
   placed.sort((a, b) => (a.path < b.path ? -1 : 1));

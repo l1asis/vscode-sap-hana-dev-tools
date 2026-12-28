@@ -1,4 +1,5 @@
 /** Deploying files to an HDI container, and undeploying them (`docs/specs/connectivity/hdi-deployment.md` §4). */
+import { createHash } from 'node:crypto';
 import type { HdiContainer, HdiFile, HdiJob, HdiMessage, HdiObject } from './hdi-container';
 
 const POLL_MS = 500;
@@ -15,6 +16,8 @@ export interface FollowOptions {
   /** The time between two looks at a make, and the longest wait for `CANCEL`. Tests shorten them. */
   readonly pollMs?: number;
   readonly cancelMs?: number;
+  /** Finds the errors of the make, and changes no object and no deployed file. */
+  readonly simulate?: boolean;
 }
 
 /** `running`: it was to be cancelled, and the database could not end it in time. */
@@ -74,9 +77,9 @@ function outcomeOf(messages: readonly HdiMessage[]): Outcome {
 
 /** Runs a make and follows it to its end. The signal cancels it in the container. */
 export async function make(container: HdiContainer, deploy: readonly string[], undeploy: readonly string[], options: FollowOptions = {}): Promise<MakeResult> {
-  const { signal, report, log, pollMs = POLL_MS, cancelMs = CANCEL_LIMIT_MS } = options;
+  const { signal, report, log, pollMs = POLL_MS, cancelMs = CANCEL_LIMIT_MS, simulate } = options;
   signal?.throwIfAborted();
-  const requestId = await container.startMake(deploy, undeploy);
+  const requestId = await container.startMake(deploy, undeploy, simulate);
   const messages: HdiMessage[] = [];
   let last = 0;
   const read = async (): Promise<void> => {
@@ -129,23 +132,30 @@ export interface DeployRequest {
   readonly configuration: readonly HdiFile[];
   /** Leaves out the files that are the same in the container. */
   readonly changedOnly: boolean;
+  /** Deployed files that are undeployed with the same make. */
+  readonly undeploy?: readonly string[];
 }
 
 /** Writes the files and makes them (§4.1). An empty `made` with `done`: all of them were deployed already. */
-export async function deployFiles(container: HdiContainer, { files, configuration, changedOnly }: DeployRequest, options: FollowOptions = {}): Promise<Deployment> {
+export async function deployFiles(container: HdiContainer, { files, configuration, changedOnly, undeploy = [] }: DeployRequest, options: FollowOptions = {}): Promise<Deployment> {
   await whenFree(container, options);
   options.report?.('writing the files');
   const all = [...configuration, ...files];
   const paths = files.map(({ path }) => path);
-  await orAbort(container.write([...foldersOf(all.map(({ path }) => path)).map((path) => ({ path })), ...all]), options.signal);
+  if (all.length) await orAbort(container.write([...foldersOf(all.map(({ path }) => path)).map((path) => ({ path })), ...all]), options.signal);
   const compared = [...configuration.map(({ path }) => path), ...(changedOnly ? paths : [])];
   // without paths, the status is the one of the whole container
   const differs = new Set(compared.length ? (await orAbort(container.status(compared), options.signal)).files.map(({ path }) => path) : []);
   const made = changedOnly ? paths.filter((path) => differs.has(path)) : paths;
   const changed = configuration.map(({ path }) => path).filter((path) => differs.has(path) && !made.includes(path));
-  if (!made.length && !changed.length) return { outcome: 'done', messages: [], made };
-  return { ...(await make(container, [...changed, ...made], [], options)), made };
+  if (!made.length && !changed.length && !undeploy.length) return { outcome: 'done', messages: [], made };
+  const result = await make(container, [...changed, ...made], undeploy, options);
+  if (result.outcome === 'done' && undeploy.length && !options.simulate) await forget(container, undeploy, options);
+  return { ...result, made };
 }
+
+/** Deletes undeployed files in the container. Work files that stay do no harm: they are only listed as not deployed. */
+const forget = (container: HdiContainer, files: readonly string[], { signal }: FollowOptions): Promise<void> => orAbort(container.delete(files), signal).catch(() => undefined);
 
 /** What an undeployment takes away. */
 export interface UndeployPlan {
@@ -164,10 +174,15 @@ export async function planUndeploy(container: HdiContainer, files: readonly stri
   return { files, dependents: [...known].slice(files.length).sort(), objects: await orAbort(container.objects(known), signal) };
 }
 
-/** The deployed files, once no make runs. */
-export async function deployedFiles(container: HdiContainer, options: FollowOptions = {}): Promise<string[]> {
+export const sha256 = (content: Uint8Array): string => createHash('sha256').update(content).digest('hex');
+
+/** The deployed files with their hashes, once no make runs. A container may leave out a hash: those of `compared` files are then taken from their contents. */
+export async function deployedFiles(container: HdiContainer, options: FollowOptions = {}, compared: readonly string[] = []): Promise<Map<string, string>> {
   await whenFree(container, options);
-  return orAbort(container.deployed(), options.signal);
+  const files = await orAbort(container.deployed(), options.signal);
+  const open = compared.filter((path) => files.get(path) === '');
+  for (const [path, content] of await orAbort(container.readAllDeployed(open), options.signal)) files.set(path, sha256(content));
+  return files;
 }
 
 /** The deployed content of a file, once no make runs. `undefined` when it is not deployed. */
@@ -181,7 +196,6 @@ export async function undeployFiles(container: HdiContainer, { files, dependents
   await whenFree(container, options);
   const all = [...files, ...dependents];
   const result = await make(container, [], all, options);
-  // work files that stay do no harm: they are only listed as not deployed
-  if (result.outcome === 'done') await orAbort(container.delete(all), options.signal).catch(() => undefined);
+  if (result.outcome === 'done') await forget(container, all, options);
   return result;
 }

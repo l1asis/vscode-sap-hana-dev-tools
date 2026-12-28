@@ -4,6 +4,7 @@ import type { BindingFiles } from './binding-files';
 import { escapeIcons } from './connection-choice';
 import { DEFAULT_TLS, withBinding, type BindingValues, type Connection } from './connection-settings';
 import { gitExposureOf } from './git-exposure';
+import { gitApi } from './vscode-git-api';
 import { parseServiceKey, type BoundService, type Services } from './service-binding';
 import { pickRole, type Draft } from './vscode-connection-form';
 
@@ -142,23 +143,9 @@ export async function askServiceBinding(files: BindingFiles, taken: ReadonlySet<
   return { connection, place: 'user', ...service.credentials };
 }
 
-/** The Git that VS Code uses, which is not always in the search path of the system. */
-async function gitPath(): Promise<string | undefined> {
-  interface GitExtension {
-    getAPI(version: 1): { readonly git: { readonly path: string } };
-  }
-  try {
-    const extension = vscode.extensions.getExtension<GitExtension>('vscode.git');
-    return (extension?.isActive ? extension.exports : await extension?.activate())?.getAPI(1).git.path;
-  } catch {
-    // Git is turned off in VS Code, or not installed
-    return undefined;
-  }
-}
-
 /** Warns when Git has a file with passwords, or can take it with the next commit. */
 export async function warnAboutGit(file: string): Promise<void> {
-  const exposure = await gitExposureOf(file, await gitPath());
+  const exposure = await gitExposureOf(file, (await gitApi())?.git.path);
   if (!exposure) return;
   const what =
     exposure === 'tracked'

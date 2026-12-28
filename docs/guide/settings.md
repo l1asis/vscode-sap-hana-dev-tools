@@ -1304,3 +1304,9 @@ An entry with a mistake is not used. The lists of the commands show it with the 
 **Type:** string · **Default:** `""`
 
 The name of the connection for files that have [none of their own](connections.md#select-a-connection-for-a-file). When it is empty, you select a connection for each file.
+
+### `hanasql.git.askAfterSwitch`
+
+**Type:** boolean · **Default:** `true`
+
+After a branch switch, pull, merge or rebase, a message offers to [activate or deploy the files that Git changed](git.md#after-a-branch-switch-or-pull). Your own commits never show it. With `false`, use **SAP HANA Git: Activate or Deploy Changed Files…** instead.

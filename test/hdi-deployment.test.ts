@@ -1,6 +1,7 @@
 /** Deployment to an HDI container (`docs/specs/connectivity/hdi-deployment.md`) against a stand-in for its API. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { toDeploymentError } from '../src/connectivity/connection-error';
 import { DEFAULT_TLS, type Connection } from '../src/connectivity/connection-settings';
 import { rangeOfHdiMessage } from '../src/connectivity/finding-position';
@@ -144,7 +145,7 @@ test('HDI undeployment: the plan has all dependents and objects, and the work fi
     ],
   });
   assert.equal((await undeployFiles(container, plan, options)).outcome, 'done');
-  assert.deepEqual([await deployedFiles(container, options), [...server.work.keys()]], [[CONFIG.path], ['src/', 'src/data/', CONFIG.path]]);
+  assert.deepEqual([[...(await deployedFiles(container, options)).keys()], [...server.work.keys()]], [[CONFIG.path], ['src/', 'src/data/', CONFIG.path]]);
 });
 
 test('HDI undeployment: a failure keeps the work files', async () => {
@@ -243,4 +244,57 @@ test('HDI module: files that are left out, refused, or found in another folder',
   assert.deepEqual(localPaths('lib/base/a.hdbview'), ['lib/base/a.hdbview', 'node_modules/base/src/a.hdbview']);
   assert.deepEqual(localPaths('lib/@my/base/b/a.hdbview').at(-1), 'node_modules/@my/base/src/b/a.hdbview');
   assert.deepEqual([localPaths('../a'), localPaths('src//a'), localPaths('')], [[], [], []]);
+});
+
+test('HDI deployment: removed files are undeployed with the same make', async () => {
+  const { server, container, options } = setup();
+  const other = file('src/data/part.hdbtable');
+  await deployFiles(container, { files: [TABLE, VIEW], configuration: [CONFIG], changedOnly: false }, options);
+  const request = { files: [other, VIEW], configuration: [CONFIG], changedOnly: false, undeploy: [TABLE.path] };
+  server.problems = (_, undeploy) => undeploy.map((path) => ({ path, message: 'made up: still in use' }));
+  assert.equal((await deployFiles(container, request, options)).outcome, 'failed');
+  assert.deepEqual([server.deployed.has(TABLE.path), server.deployed.has(other.path), server.work.has(TABLE.path)], [true, false, true]);
+  server.problems = () => [];
+  assert.equal((await deployFiles(container, request, options)).outcome, 'done');
+  assert.deepEqual([server.deployed.has(TABLE.path), server.deployed.has(other.path), server.work.has(TABLE.path)], [false, true, false]);
+
+  // nothing but a removal
+  server.calls.length = 0;
+  assert.equal((await deployFiles(container, { files: [], configuration: [], changedOnly: false, undeploy: [other.path] }, options)).outcome, 'done');
+  assert.deepEqual(server.calls.map((call) => call.split(' ')[0]), ['MAKE_ASYNC', 'DELETE']);
+});
+
+test('HDI deployment: a simulated make reports the errors and changes nothing', async () => {
+  const { server, container, options } = setup();
+  await deployFiles(container, { files: [TABLE], configuration: [CONFIG], changedOnly: false }, options);
+  const before = await deployedFiles(container, options);
+  assert.equal(before.get(TABLE.path), createHash('sha256').update(TABLE.content).digest('hex'));
+  const request = { files: [file(TABLE.path, 'new'), VIEW], configuration: [CONFIG], changedOnly: false };
+  const simulate = { ...options, simulate: true };
+  assert.equal((await deployFiles(container, request, simulate)).outcome, 'done');
+  assert.equal((await deployFiles(container, { ...request, undeploy: [TABLE.path], files: [] }, simulate)).outcome, 'done');
+  assert.deepEqual(await deployedFiles(container, options), before);
+  server.problems = () => [{ path: VIEW.path, message: 'made up: invalid' }];
+  const failed = await deployFiles(container, request, simulate);
+  assert.deepEqual([failed.outcome, findingsOf(failed.messages).map(({ path }) => path)], ['failed', [VIEW.path]]);
+});
+
+test('HDI deployment: several deployed files are read with one call', async () => {
+  const { server, container, options } = setup();
+  await deployFiles(container, { files: [TABLE, VIEW], configuration: [CONFIG], changedOnly: false }, options);
+  server.calls.length = 0;
+  const contents = await container.readAllDeployed([TABLE.path, VIEW.path]);
+  assert.deepEqual([...contents].map(([path, content]) => `${path}: ${content}`), [TABLE, VIEW].map(({ path }) => `${path}: ${path}`));
+  assert.equal((await container.readAllDeployed([])).size, 0);
+  assert.equal(server.calls.length, 1);
+});
+
+test('HDI deployment: a hash that the container leaves out comes from the content', async () => {
+  const { server, container, options } = setup();
+  await deployFiles(container, { files: [TABLE, VIEW], configuration: [CONFIG], changedOnly: false }, options);
+  const all = await deployedFiles(container, options);
+  server.hashesWorkFilesOnly = true;
+  await container.delete([TABLE.path, VIEW.path]);
+  assert.deepEqual([...(await deployedFiles(container, options)).values()], [all.get(CONFIG.path), '', '']);
+  assert.deepEqual(await deployedFiles(container, options, [TABLE.path, VIEW.path, 'src/none.hdbview']), all);
 });

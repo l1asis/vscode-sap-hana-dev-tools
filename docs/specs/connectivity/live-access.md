@@ -208,8 +208,10 @@ A user of the REST API or of the container counts only together with its passwor
 | Catalog | The queries and the mapping of [catalog.md](catalog.md) on objects of every kind, their definitions, what a user without privileges sees, and the statements of [editor-catalog.md](editor-catalog.md) §3 with the same result |
 | Editor | What names stand for (`editor-catalog.md` §2): the current schema, a synonym, a public synonym, a flexible table |
 | Deployment to the HDI container | Files are deployed, and skipped when they did not change. Errors have the positions of `hdi-deployment.md` §5.2, also in a dependent file. The plan of an undeployment has the dependent files and the objects. Skipped without a user of the container |
+| Changed files on the HDI container | A simulated make finds the errors, also of a dependent file, and changes nothing. A removed and a new table with the view between them go in one make. The hashes of the deployed files are those of the bytes (`git-changes.md` §3.1, §4.2, §5.1) |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
 | Files of the workspace | Check, activation, deletion and the positions of errors, an inactive version that is used up or too old, and an error in a dependent object, as in `xsc-repository.md` §3.4, §3.5 and §8 |
+| Changed files in the repository | A removed and a new table with the view between them go in one activation, and a deletion that breaks a view changes nothing (`git-changes.md` §4.1) |
 | OData services | Only the orders of the blocks that `xsodata.md` §5.1 calls valid are activated, and keywords only in the letter case of its §3 |
 | Change lists | The rules of `xsc-repository.md` §4. Skipped while change tracking is off |
 | Repository without privileges | `not-found` for the root, and the name of the missing privilege for a package that cannot be created |

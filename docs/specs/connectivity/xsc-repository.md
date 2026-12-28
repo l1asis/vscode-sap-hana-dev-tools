@@ -267,7 +267,7 @@ The setting `hanasql.repositoryRoot` is the folder of a workspace folder that is
 {
   "version": 1,
   "repositories": {
-    "<address of XS Classic>": {
+    "<address of XS Classic, or the key of an HDI container>": {
       "<URI of the local file>": { "file": "<package>/<name>", "etag": "<ETag>", "hash": "<SHA-256 of the content>" }
     }
   }
@@ -277,6 +277,7 @@ The setting `hanasql.repositoryRoot` is the folder of a workspace folder that is
 - `etag` and `hash` are those of the version in the repository that the local file had last: after it was saved, activated or downloaded, or when both contents were found to be equal.
 - The hash is taken after each CRLF of a valid UTF-8 content became LF, as the repository stores it (§3.2).
 - An entry counts only for its `file`: when the root of the packages changes, it is ignored.
+- The records of an HDI container are described in `git-changes.md` §3.2.
 - A file that cannot be read is replaced by an empty record.
 
 ### 8.2 Comparison
@@ -302,6 +303,7 @@ A `conflict` is never written without the user. **Compare** opens the difference
 | Check | temporary | Write the files, `check`, `discardWorkspace`. No comparison, since nothing stays |
 | Activate | temporary | Write the files, `activate`. After a failure `discardWorkspace`, so nothing stays |
 | Activate, when one of the files has an inactive version in `""` that is not stale | `""` | Write the files that differ, `activate`. The inactive version would become stale otherwise. After a failure, the new contents stay inactive |
+| Activate with removed files (`git-changes.md` §4.1) | as for Activate | An inactive deletion of each removed file as well, before the one `activate`. A removed file without an active version is only deleted, after the activation |
 | Save | `""` | Write the files that differ. A stale inactive version is an error, because nothing could activate it |
 | Delete | as for Activate | An inactive deletion, then `activate`. After a failure in `""`, the content is written back. A file without an active version is only deleted |
 | Activate the inactive files of a package | `""` | `activate` for the chosen files, deletions included. Nothing is written |
