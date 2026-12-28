@@ -317,14 +317,15 @@ A feature adds nodes below the connections with `ConnectionView.add(source)`:
 | Member of `source` | Rule |
 | :--- | :--- |
 | `hasNodes(entry)` | Whether the connection can be expanded. It reads the settings only and opens no session |
-| `nodes(entry)` | The nodes below the connection. It may open a session |
+| `nodes(entry, parent)` | The nodes below the connection, whose node is `parent`. It may open a session |
 | `onDidChange` | Optional. The view asks for all visible nodes again |
 
 | Source | Nodes |
 | :--- | :--- |
 | XS Classic repository | **Packages** ([xsc-repository.md](xsc-repository.md) §9.5) |
+| Catalog of the database | **Catalog** ([catalog.md](catalog.md) §4), for every connection |
 
-A node (`ViewNode`) is a `TreeItem` with an optional `children()`. The nodes of several sources follow each other in the order in which they were added.
+A node (`ViewNode`) is a `TreeItem` with an optional `children()`. `ConnectionView.reveal(node)` selects one whose nodes above it are known by `parent`. The nodes of several sources follow each other in the order in which they were added.
 
 - **Showing the view opens no session.** Connections are always collapsed at first, so `nodes` runs only after the user has expanded one.
 - The `id` of a connection holds its place, its name and the key of §2. After a change of the address or the login, the connection is collapsed again, and nothing logs in without the user.
