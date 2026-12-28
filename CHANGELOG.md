@@ -2,6 +2,49 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.48.0] - 2026-12-28
+
+A connection now does much more. Browse the schemas and objects of the database, use them in completion and hover, and deploy files to an HDI container. From the **Source Control** view, you can activate or deploy the files that you changed in Git. This version also fixes a crash of the JavaScript and TypeScript support of VS Code.
+
+The new features for connections were tried on SAP HANA Platform only, not yet on SAP HANA Cloud.
+
+### Added
+
+- **Database Catalog:** expand a connection in the **SAP HANA** view to see the [schemas and objects](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog) of the database, with their columns, parameters, keys and indexes.
+  - **Work with an object:** open its definition, go to the file that defines it, or generate a SQL statement for it.
+  - **Show in Catalog:** goes from a file or a name in the editor to the object in the database.
+- **Database Objects in the Editor:** completion, hover and parameter hints also know the [objects that only the database has](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database), and so does the check for unknown columns (`HANA-LINT-415`). Your files always win, and the editor never logs in by itself. `hanasql.sql.databaseCatalog` turns this off.
+- **HDI Containers:** the menu **SAP HANA HDI Container** of files and folders [deploys, compares and undeploys](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment) them.
+  - **Errors:** those of the container appear on their lines, also in other files that depend on yours. When a deployment fails, the container stays as it was.
+  - **Undeploy:** a message first lists the tables whose data is lost and the other files that are undeployed as well.
+  - **Whole modules:** when a module has `@sap/hdi-deploy` installed, you can run it from the same menu.
+- **Git and SAP HANA:** the menu **SAP HANA** in the **Source Control** view keeps [Git and the database in step](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/git), for XS Classic and HDI.
+  - **Activate or Deploy Changed Files…** compares the changed files with the database and sends the ones that you choose together, deleted files included. It asks before a table or column with its data is lost.
+  - **Commit & Activate** and **Commit & Deploy** in the list of the **Commit** button do both in one step.
+  - **Check before commits:** SAP HANA can check the staged files before each commit, also in a terminal. This is off until you turn it on.
+  - **After a branch switch or pull,** a message offers the files that Git changed. `hanasql.git.askAfterSwitch` turns it off.
+- **More Ways to Add Connections:**
+  - **Service bindings and service keys:** **Add Connection from Service Binding…** reads a `default-env.json`, a `.env` or a service key. The passwords in a file stay there.
+  - **SAP HANA studio:** **Import Connections…** takes over the systems of an exported landscape, without passwords.
+- **Clauses for the Wrong Platform in OData Services:** an error for what only XS Advanced has, such as `limits` and `hints`, in a service for XS Classic (`HANA-LINT-705`), and for a `concurrencytoken` that the target platform rejects (`HANA-LINT-706`).
+- **More Clauses of OData Services:** highlighting, checks and Format Document know `scopes`, `admindata`, `max_body_size`, `retain order` and others.
+- **User Guide:** new pages about [working in a team](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/team-workflow), with sample pipelines, and about all [file types and their icons](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/file-types). The recordings are smoother, and four new ones show the features that need a connection.
+
+### Changed
+
+- **Labels of All Statements (`HANA-SYN-020`):** a label before any SQLScript statement is now an error, such as `l: SELECT ...` or `l: IF ... END IF l;`. Before, only those of blocks and loops were.
+- **`etag` in OData Services (`HANA-SYN-021`):** now an error, because SAP HANA rejects it. A QuickFix writes `concurrencytoken`.
+- **Faster Colors:** the first SQL file that you open gets its colors in about half the time.
+- **Earlier Start:** the extension now starts when a folder with a `.hdiconfig`, `.xsaccess` or `.xsapp` file opens, so that the **Commit** button has its new entry. Before, it started with the first SAP HANA file.
+
+### Fixed
+
+- **Crash of the JavaScript and TypeScript Support:** VS Code could report that the JS/TS language service crashed 5 times, and turn it off for the window. This also happened in workspaces without XSJS files.
+- **Members of Libraries:** SAP HANA accepts blanks around the `:`, as in `x = lib: v;` or `lib :v = 1;`. They are no longer reported as errors, and Rename and highlighting read them correctly.
+- **Missing Objects in XS Classic:** when a file reads a table that does not exist, **Check** and **Activate** now mark its name instead of the first line.
+- **OData Services:** Format Document wrote `5 mb` for `5mb`, which XS Advanced rejects. The `settings` block in completion offered `limits`, which XS Classic rejects.
+- **Unreachable Tenant Databases:** the message now names the address that failed. Before, it could name the wrong port.
+
 ## [0.47.0] - 2026-12-27
 
 The extension can now connect to SAP HANA. Save your databases as connections, then browse, download and compare the packages of the XS Classic repository, and check and activate files from the editor. A connection is optional: everything else still works offline. Many checks were also compared with a running SAP HANA 2.0 SPS 08 system and corrected, so files that have not changed can get new errors.
