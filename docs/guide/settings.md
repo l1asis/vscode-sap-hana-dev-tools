@@ -1277,14 +1277,17 @@ The databases, without their passwords. **SAP HANA: Add Connection…** and **SA
 
 | Key | Value |
 | :--- | :--- |
-| `name`, `host`, `user` | Required. The host has no port |
-| `port` or `instanceNumber` | One of the two: a number, or two digits in quotes |
+| `name` | Required |
+| `host`, `user` | Required without `binding`. The host has no port |
+| `port` or `instanceNumber` | One of the two without `binding`: a number, or two digits in quotes |
 | `role` | Required: `"development"`, `"test"` or `"productive"` |
 | `database` | The tenant database. Leave it out for SAP HANA Cloud |
 | `schema` | The schema for names without one |
-| `tls` | `enabled` and `validateCertificate`, both `true` by default, `caFile` and `certificateHost`. See [Encryption](connections.md#encryption) |
+| `tls` | `enabled` and `validateCertificate`, both `true` by default, `caFile` or `ca`, and `certificateHost`. See [Encryption](connections.md#encryption) |
 | `proxy` | `type` (`"http"` or `"socks5"`), `host`, `port` and `user` |
 | `xsClassic` | `url`, `user` and `activateOnSave`, all optional. `{}` takes the defaults. See [XS Classic](connections.md#xs-classic) and [Activate on save](xs-classic-repository.md#activate-on-save) |
+| `hdi` | `container`, and `user` for another user that deploys to it. See [HDI containers](connections.md#hdi-containers) |
+| `binding` | `file` and `service`, for a [service binding](connections.md#add-a-connection-from-a-service-binding) instead of an address and a user |
 
 An entry with a mistake is not used. The lists of the commands show it with the reason.
 

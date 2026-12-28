@@ -38,6 +38,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 | GitHub | GitHub, Inc. |
 | Eclipse, Open VSX | Eclipse Foundation |
 | Cloud Foundry | Cloud Foundry Foundation |
+| Git | Software Freedom Conservancy, Inc. |
 | Apache Hadoop, Apache Spark, Hadoop, Spark | The Apache Software Foundation |
 | Delta Lake | LF Projects, LLC |
 | OData | OASIS |

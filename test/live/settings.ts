@@ -16,6 +16,8 @@ export interface LiveSettings {
   readonly developer?: Login;
   readonly xscUser?: Login;
   readonly hdiUser?: Login;
+  /** The application user of the container, which reads its schema and does not deploy. */
+  readonly hdiApp?: Login;
   readonly unprivileged?: Login;
   /** Whether the probes may create objects in the schema of the developer. */
   readonly probes?: true;
@@ -43,6 +45,7 @@ export function readLiveSettings(env: Readonly<Record<string, string | undefined
     developer,
     xscUser: login('XSC_') ?? developer,
     hdiUser: login('HDI_') ?? developer,
+    hdiApp: login('HDI_APP_'),
     unprivileged: login('NOPRIV_'),
     probes: get('PROBES')?.toLowerCase() === 'true' ? true : undefined,
   };

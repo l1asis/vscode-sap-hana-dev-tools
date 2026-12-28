@@ -5,7 +5,7 @@
 **Implementation:** `src/connectivity/sql.ts` and `src/connectivity/http.ts` (interfaces), `src/connectivity/node-http.ts` (HTTP client), `src/connectivity/hdb-driver.ts` (SQL driver), `src/connectivity/database-info.ts`, `src/connectivity/rest-info.ts`, `src/connectivity/hdi-container.ts` (readers)
 **Tests:** `test/connectivity.test.ts` (offline, with the stand-ins of `test/helpers/live-stand-ins.ts`), `test/live/live.test.ts` (against a system, §6)
 
-This file holds the contracts that the live features share, and the three calls that show whether a system has what they need. How a connection is stored and opened is in [connections.md](connections.md), and the repository of XS Classic in [xsc-repository.md](xsc-repository.md). The test of a connection uses §2 and §3; no feature uses §4 yet.
+This file holds the contracts that the live features share, and the three calls that show whether a system has what they need. How a connection is stored and opened is in [connections.md](connections.md), and the repository of XS Classic in [xsc-repository.md](xsc-repository.md). The test of a connection uses all three. How a service binding becomes a connection is in [service-bindings.md](service-bindings.md).
 
 ---
 
@@ -190,6 +190,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 | `HANA_TEST_XSC_PACKAGE` | Repository | A package in which the user may create, edit and activate native packages and files |
 | `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container |
 | `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
+| `HANA_TEST_HDI_APP_USER`, `HANA_TEST_HDI_APP_PASSWORD` | Service binding | The application user of the container, with the default privileges for its schema and none for its API |
 | `HANA_TEST_PROBES` | Probes | `true` runs them (§6.1) |
 | `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Missing privileges | A user without the role and the privileges |
 
@@ -200,6 +201,7 @@ A user of the REST API or of the container counts only together with its passwor
 | Database | One row with a version (§2) |
 | REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
 | HDI container | A return code of 0 or 1 (§4) |
+| Service binding | A `default-env.json` that is written by hand opens a session for each of its two users. The application user has the schema as its current one and gets error 258 from `STATUS`; the other one gets its answer (`service-bindings.md` §3) |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
 | Files of the workspace | Check, activation, deletion and the positions of errors, an inactive version that is used up or too old, and an error in a dependent object, as in `xsc-repository.md` §3.4, §3.5 and §8 |
 | OData services | Only the orders of the blocks that `xsodata.md` §5.1 calls valid are activated, and keywords only in the letter case of its §3 |

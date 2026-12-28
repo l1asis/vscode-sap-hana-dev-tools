@@ -5,9 +5,11 @@ export interface Credentials {
   readonly proxyPassword?: string;
   /** The password of another user for XS Classic. */
   readonly xscPassword?: string;
+  /** The password of another user for the HDI container. */
+  readonly hdiPassword?: string;
 }
 
-const KINDS = ['password', 'proxyPassword', 'xscPassword'] as const satisfies readonly (keyof Credentials)[];
+const KINDS = ['password', 'proxyPassword', 'xscPassword', 'hdiPassword'] as const satisfies readonly (keyof Credentials)[];
 
 /** Whether there is no secret at all. */
 export const isEmpty = (credentials: Credentials): boolean => KINDS.every((kind) => !credentials[kind]);
@@ -41,8 +43,8 @@ export class CredentialStore {
 
   /** The secrets for a `credentialKey`. */
   async get(key: string): Promise<Credentials> {
-    const { password, proxyPassword, xscPassword } = (await this.read())[key] ?? {};
-    return { password, proxyPassword, xscPassword };
+    const { password, proxyPassword, xscPassword, hdiPassword } = (await this.read())[key] ?? {};
+    return { password, proxyPassword, xscPassword, hdiPassword };
   }
 
   /** Sets the given secrets; the others of the connection stay. */

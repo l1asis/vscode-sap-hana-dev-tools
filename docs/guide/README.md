@@ -58,7 +58,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 
 | Page | What it covers |
 | :--- | :--- |
-| [Connections to SAP HANA](connections.md) | Add, test and select connections, the view in the activity bar, passwords, encryption and error messages |
+| [Connections to SAP HANA](connections.md) | Add, test and select connections, service bindings of HDI containers, the view in the activity bar, passwords, encryption and error messages |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
 
 ## Look up a setting

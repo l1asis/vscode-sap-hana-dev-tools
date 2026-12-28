@@ -1,5 +1,5 @@
 /** The failures of opening a connection, and what to do about each (`docs/specs/connectivity/connections.md` §3.4). */
-import { isEncrypted, portOf, serverOf, xsClassicOf, type Connection } from './connection-settings';
+import { hdiOf, isEncrypted, portOf, serverOf, xsClassicOf, type Connection } from './connection-settings';
 import { HttpTimeoutError } from './http';
 import { RestError } from './rest-error';
 import { SqlError } from './sql';
@@ -24,6 +24,7 @@ export type ConnectionFailure =
   | 'proxy'
   | 'proxy-login'
   | 'settings'
+  | 'hdi-container'
   | 'xsc-login'
   | 'xsc-missing'
   | 'xsc-response'
@@ -110,13 +111,14 @@ export function failureOf(error: unknown): ConnectionFailure {
 }
 
 function adviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {
-  const { user, database, schema, proxy, tls } = connection;
+  const { user, database, schema, proxy, tls, binding } = connection;
   // with a proxy, only its address is resolved and connected here
   const target = proxy ? `the proxy ${proxy.host}:${proxy.port}` : serverOf(connection);
   const redirect = redirectOf(error, connection);
   const otherWay = `Check whether you need a VPN, or enter the SQL port of ${database} instead of its name.`;
   switch (kind) {
     case 'credentials':
+      if (binding) return `The user ${user} or its password in ${binding.file} is wrong. The service key or binding may have been deleted or renewed. Update the file, then try again. More failed logins lock the user.`;
       return `The user ${user} or the password is wrong. Enter the password again. More failed logins lock the user.`;
     case 'password-change':
       return `The user ${user} has to change the password first. Change it in another tool with ALTER USER, then connect with the new one.`;
@@ -135,7 +137,7 @@ function adviceFor(kind: ConnectionFailure, connection: Connection, error: unkno
     case 'tls-unsupported':
       return `${target} does not answer with TLS. Check the port. Turn TLS off only if the server does not support it.`;
     case 'certificate-untrusted':
-      return `The certificate of the server comes from an unknown authority. ${tls.caFile ? 'Check the file with the certificate authority.' : 'Choose the file with the certificate authority of the system.'}`;
+      return `The certificate of the server comes from an unknown authority. ${tls.caFile ? 'Check the file with the certificate authority.' : tls.ca ? 'The certificate in its service key or binding does not fit. Choose the file with the certificate authority of the system.' : 'Choose the file with the certificate authority of the system.'}`;
     case 'certificate-expired':
       return 'The certificate of the server has expired or is not valid yet. Ask an administrator to renew it, and check the clock of this computer.';
     case 'certificate-host':
@@ -163,6 +165,13 @@ function adviceFor(kind: ConnectionFailure, connection: Connection, error: unkno
 export function toConnectionError(error: unknown, connection: Connection): ConnectionError {
   const kind = failureOf(error);
   return new ConnectionError(kind, `${connection.name}: ${adviceFor(kind, connection, error)}`, { cause: error });
+}
+
+/** The login of the user for the HDI container works, and the container refuses it. */
+export function toContainerError(error: unknown, connection: Connection): ConnectionError {
+  const { container, user } = hdiOf(connection)!;
+  const advice = 'Check the name of the container, and whether the user has the privileges for its API.';
+  return new ConnectionError('hdi-container', `${connection.name}: ${user} cannot use the HDI container ${container}: ${messageOf(error)}. ${advice}`, { cause: error });
 }
 
 function xsClassicAdviceFor(kind: ConnectionFailure, connection: Connection, error: unknown): string {

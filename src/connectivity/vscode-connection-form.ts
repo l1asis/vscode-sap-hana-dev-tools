@@ -4,14 +4,14 @@ import {
   addressOf,
   DEFAULT_TLS,
   defaultXsClassicUrl,
+  hdiOf,
   isEncrypted,
+  hdiLoginOf,
   loginOf,
-  parseConnection,
   parseHost,
   parsePort,
   parseXsClassicUrl,
   ROLES,
-  toSetting,
   type Connection,
   type ConnectionRole,
   type Place,
@@ -36,6 +36,10 @@ export interface FormActions {
   readonly hasPassword: boolean;
   /** The same for the one of another user for XS Classic. */
   readonly hasXscPassword: boolean;
+  /** The same for the one of another user for the HDI container. */
+  readonly hasHdiPassword: boolean;
+  /** Why the connection cannot be saved in the settings of `place`. */
+  problemOf(connection: Connection, place: Place): string | undefined;
 }
 
 const ROLE_TEXT: Readonly<Record<ConnectionRole, string>> = {
@@ -210,7 +214,9 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
   const change = (connection: Partial<Connection>): Draft => {
     const next = { ...draft.connection, ...connection };
     // a password belongs to its user and database
-    return { ...draft, connection: next, password: loginOf(next) === loginOf(draft.connection) ? draft.password : undefined };
+    const { password, hdiPassword } = draft;
+    const same = (login: (c: Connection) => string): boolean => login(next) === login(draft.connection);
+    return { ...draft, connection: next, password: same(loginOf) ? password : undefined, hdiPassword: same(hdiLoginOf) ? hdiPassword : undefined };
   };
   const askText = async (key: 'database' | 'schema' | 'user' | 'name', prompt: string): Promise<Draft | undefined> => {
     const needed = key === 'user' || key === 'name';
@@ -219,8 +225,7 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
   };
 
   const save = async (): Promise<undefined> => {
-    const parsed = parseConnection(toSetting(draft.connection));
-    const problem = 'problem' in parsed ? parsed.problem : actions.isTaken(draft.connection.name, draft.place) ? 'another connection has the same name' : undefined;
+    const problem = actions.problemOf(draft.connection, draft.place) ?? (actions.isTaken(draft.connection.name, draft.place) ? 'another connection has the same name' : undefined);
     if (problem) void vscode.window.showErrorMessage(`SAP HANA: the connection cannot be saved: ${problem}.`);
     else saved = true;
     return undefined;
@@ -233,11 +238,9 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
     const checksCertificate = c.tls.enabled || (!!xsClassic && isEncrypted(xsClassic.url));
     const before = xsClassicOf(first.connection);
     const sameXsClassic = xsClassic?.url === before?.url && xsClassic?.user === before?.user;
-    return [
-      { label: '$(check) Save', run: save },
-      { label: '$(plug) Test Connection', run: () => actions.test(draft) },
-      separator('Connection'),
-      { label: 'Name', description: c.name, run: () => askText('name', 'Name of the connection, as the status bar shows it') },
+    const hdi = hdiOf(c);
+    /** What the file of a service binding has instead of the settings. */
+    const address: FormItem[] = [
       {
         label: 'Host',
         description: c.host,
@@ -274,14 +277,8 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
         },
       },
       { label: 'Default schema', description: c.schema ?? 'the schema of the user', run: () => askText('schema', 'Schema for names without one. Leave it empty for the schema of the user.') },
-      {
-        label: 'Role',
-        description: c.role,
-        run: async () => {
-          const role = await pickRole(title, c.role);
-          return role && change({ role });
-        },
-      },
+    ];
+    const targets: FormItem[] = [
       separator('Repository'),
       {
         label: 'XS Classic',
@@ -327,6 +324,55 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
             },
           ]
         : []),
+      separator('HDI'),
+      {
+        label: 'HDI container',
+        description: hdi?.container ?? 'not used',
+        run: async () => {
+          const typed = await ask(title, { value: hdi?.container ?? c.schema, prompt: 'Name of the container, which is also the name of its schema. Leave it empty for none.' });
+          return typed === undefined ? undefined : change({ hdi: typed.trim() ? { ...c.hdi, container: typed.trim() } : undefined });
+        },
+      },
+      ...(hdi
+        ? [
+            {
+              label: 'User for the HDI container',
+              description: c.hdi?.user ?? 'the user of the connection',
+              run: async () => {
+                const typed = await ask(title, { value: c.hdi?.user, prompt: 'The user that deploys, "hdi_user" in a service key. Leave it empty for the user and password of the connection.' });
+                return typed === undefined ? undefined : change({ hdi: { container: hdi.container, user: typed.trim() || undefined } });
+              },
+            },
+          ]
+        : []),
+      ...(hdi?.ownUser
+        ? [
+            {
+              label: 'Password for the HDI container',
+              description: draft.hdiPassword ? 'entered' : hdiLoginOf(c) === hdiLoginOf(first.connection) && actions.hasHdiPassword ? 'stored' : 'asked when you connect',
+              run: async () => {
+                const typed = await askPassword(title, `Password of ${hdi.user}.`);
+                return typed === undefined ? undefined : { ...draft, hdiPassword: typed || undefined };
+              },
+            },
+          ]
+        : []),
+    ];
+    return [
+      { label: '$(check) Save', run: save },
+      { label: '$(plug) Test Connection', run: () => actions.test(draft) },
+      separator(c.binding ? `Service binding: ${c.binding.service ? `${c.binding.service} in ` : ''}${vscode.workspace.asRelativePath(c.binding.file)}` : 'Connection'),
+      { label: 'Name', description: c.name, run: () => askText('name', 'Name of the connection, as the status bar shows it') },
+      ...(c.binding ? [] : address),
+      {
+        label: 'Role',
+        description: c.role,
+        run: async () => {
+          const role = await pickRole(title, c.role);
+          return role && change({ role });
+        },
+      },
+      ...(c.binding ? [] : targets),
       separator('Encryption'),
       {
         label: 'TLS',
@@ -346,10 +392,10 @@ export async function showConnectionForm(title: string, first: Draft, isNew: boo
         ? [
             {
               label: 'Certificate authority',
-              description: c.tls.caFile ?? 'the ones that this computer trusts',
+              description: c.tls.caFile ?? (c.tls.ca ? `the one of the service ${c.binding ? 'binding' : 'key'}` : 'the ones that this computer trusts'),
               run: async () => {
                 const picked = await pickCaFile(title, c.tls.caFile);
-                return picked && change({ tls: { ...c.tls, caFile: picked.caFile } });
+                return picked && change({ tls: { ...c.tls, caFile: picked.caFile, ca: undefined } });
               },
             },
             {

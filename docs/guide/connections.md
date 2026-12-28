@@ -20,6 +20,39 @@ The user needs no special privileges.
 
 **SAP HANA: Edit Connection…** shows the same list for a saved connection. **SAP HANA: Remove Connection…** deletes a connection with its password.
 
+## Add a connection from a service binding
+
+An HDI container has no user of your own. Its users and passwords are in a service binding or a service key, and the extension reads them from there.
+
+Run **SAP HANA: Add Connection from Service Binding…**, or click its button in the title of the **Connections** view. Then choose one of these:
+
+- **A service that the list shows.** It finds the services for SAP HANA in every `default-env.json` and `.env` of the workspace that has `VCAP_SERVICES`.
+- **Paste a Service Key…** takes the output of `xs service-key <service> <key>` or `cf service-key <service> <key>`. Run the command yourself, since the extension doesn't.
+- **Choose a File…** reads one of these formats from any other file.
+
+Choose the role next, check the list, and choose **Save**.
+
+| | From a file | From a pasted key |
+| :--- | :--- | :--- |
+| Address, users and schema | Stay in the file. The settings only name the file and the service | In the settings |
+| Passwords | Stay in the file | In the secret storage of VS Code |
+| When a new binding is created | Update the file. The connection follows it | Add the new key |
+
+A file in the workspace gives a connection in the settings of the workspace, with a relative path. Your team can share it, and everyone has their own file.
+
+**Keep the file out of Git.** The extension warns you when a file with passwords is not ignored, or is in the repository already.
+
+### HDI containers
+
+A binding has two users, and the connection keeps both:
+
+- **The application user** reads and changes the data of the container. The connection runs SQL with it.
+- **The HDI user** deploys to the container, and can't read its data.
+
+**Test Connection** logs in with both, and asks the container for its status.
+
+You can also enter a container by hand in the [settings](settings.md#hanasqlconnections), with `hdi`. The password of its user is asked for when you test the connection.
+
 ## Import connections from SAP HANA studio
 
 You don't have to enter the systems that you already have in SAP HANA studio, or in SAP HANA Tools for Eclipse, again.
@@ -58,9 +91,9 @@ Once the workspace has [connections of its own](#connections-in-the-settings), t
 
 ## Passwords
 
-Passwords are kept in the secret storage of VS Code, never in the settings. Leave the password empty to be asked when you connect.
+Passwords are kept in the secret storage of VS Code, never in the settings. Those of a [service binding](#add-a-connection-from-a-service-binding) stay in its file. Leave the password empty to be asked when you connect.
 
-- A stored password belongs to one address and user. When the host, the port, the database, the user, the proxy, the encryption or XS Classic changes in a connection, it is not used any more. Changes of the encryption, the proxy or XS Classic in the list of **Edit Connection** keep it.
+- A stored password belongs to one address and user. When the host, the port, the database, the user, the proxy, the encryption, the user of the HDI container or XS Classic changes in a connection, it is not used any more. Changes of the encryption, the proxy or XS Classic in the list of **Edit Connection** keep it.
 - When the database refuses a login, the stored password is deleted, and the next test asks for it. The extension never repeats a failed login by itself, because SAP HANA locks a user after several failures.
 
 ## Select a connection for a file
@@ -106,6 +139,8 @@ The system needs the SAP HANA REST API, which comes with SAP HANA Platform as th
 | Message | What to do |
 | :--- | :--- |
 | The user or the password is wrong | Enter the password again. After several failures the database locks the user |
+| The user or the password in a file is wrong | The binding or the key was probably deleted or renewed. Get the new one, and update the file |
+| The HDI container could not be reached | The login works, but the user can't use the container. Check its name, or create a new service key |
 | The user has to change the password first | The password has expired, or it is the first one. Change it in another tool with `ALTER USER <user> PASSWORD "<new password>"` |
 | The user is locked | Wait until the lock ends, or ask an administrator |
 | The host was not found, or cannot be reached | Check the host and the port, and whether you need a VPN |
@@ -130,8 +165,9 @@ The extension opens a session of the database only when you test a connection, a
 ## Limits
 
 - A login needs a user and a password. Kerberos, SAML, JWT, certificates of the user, and the secure user store (`hdbuserstore`) are not supported.
-- HDI containers need the user and password from their service key. Reading service keys is planned.
+- A service binding needs a user and a password as well. One that logs in with a certificate is not supported.
+- Service keys of SAP HANA Cloud have the same format, but have not been tested with a real system yet.
 
 ## Learn more
 
-The [specification](../specs/connectivity/connections.md) has every option and error code.
+The specifications have every option and error code: [connections](../specs/connectivity/connections.md) and [service bindings](../specs/connectivity/service-bindings.md).

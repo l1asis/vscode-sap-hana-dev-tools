@@ -5,13 +5,17 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { HttpClient } from '../../src/connectivity/http';
+import { BindingFiles } from '../../src/connectivity/binding-files';
+import { asHdiUser, parseConnection } from '../../src/connectivity/connection-settings';
 import { readDatabaseInfo } from '../../src/connectivity/database-info';
 import { readContainerStatus } from '../../src/connectivity/hdi-container';
 import { connectHdb } from '../../src/connectivity/hdb-driver';
 import { createHttpClient } from '../../src/connectivity/node-http';
+import { openConnection } from '../../src/connectivity/open-connection';
 import { Repository, type ActivationResult } from '../../src/connectivity/repository';
 import { fileKey, packagePath, type RepositoryFile } from '../../src/connectivity/repository-names';
 import {
@@ -56,6 +60,7 @@ const NAMES = {
   developer: 'HANA_TEST_USER and HANA_TEST_PASSWORD',
   xscUser: 'HANA_TEST_USER and HANA_TEST_PASSWORD',
   hdiUser: 'HANA_TEST_USER and HANA_TEST_PASSWORD',
+  hdiApp: 'HANA_TEST_HDI_APP_USER and HANA_TEST_HDI_APP_PASSWORD',
   unprivileged: 'HANA_TEST_NOPRIV_USER and HANA_TEST_NOPRIV_PASSWORD',
   probes: 'HANA_TEST_PROBES=true',
 } as const satisfies Partial<Record<keyof LiveSettings, string>>;
@@ -104,6 +109,53 @@ test('live: the API of the HDI container answers', { skip: missing('sql', 'conta
   const status = await readContainerStatus(await session(settings.hdiUser!), settings.container!);
   assert.match(status.requestId, /^\d+$/);
   t.diagnostic(`changed files in the container: ${status.files.length}`);
+});
+
+test('live: a service binding opens a session for each of its two users', { skip: missing('sql', 'container', 'hdiUser', 'hdiApp') }, async (t) => {
+  const { sql, container, hdiUser, hdiApp } = settings as Required<LiveSettings>;
+  // a wrong password fails here, and is not sent a second time
+  await Promise.all([session(hdiUser), session(hdiApp)]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hana-live-'));
+  try {
+    // no service broker here: the binding is written by hand, with one password that is put together
+    const [first, second] = [hdiUser.password.slice(0, 5), hdiUser.password.slice(5)];
+    const credentials = {
+      schema: container, host: sql.host, port: String(sql.port), certificate: ca, tags: ['hana'],
+      user: hdiApp.user, password: hdiApp.password, hdi_user: hdiUser.user, hdi_password: ['first', 'second'],
+    };
+    const provided = [{ name: 'live', credentials }, { name: 'first', credentials: { hdi_password: first } }, { name: 'second', credentials: { hdi_password: second } }];
+    fs.writeFileSync(path.join(dir, 'default-env.json'), JSON.stringify({ VCAP_SERVICES: { 'user-provided': provided } }), { mode: 0o600 });
+    const files = new BindingFiles(() => [{ name: 'live', path: dir }]);
+    const binding = { file: 'default-env.json', service: 'live' };
+    const connection = parseConnection({ name: 'LIVE', role: 'test', tls: { enabled: sql.tls }, binding }, (ref, place) => files.service(ref, place), 'workspace');
+    assert.ok(!('problem' in connection), 'problem' in connection ? connection.problem : '');
+    const service = files.service(binding, 'workspace');
+    assert.ok(!('problem' in service));
+
+    const app = await openConnection(connection, service.credentials);
+    try {
+      const [row] = await app.query('SELECT CURRENT_USER AS U, CURRENT_SCHEMA AS S FROM SYS.DUMMY');
+      assert.deepEqual({ ...row }, { U: hdiApp.user, S: container });
+      const [schema] = await app.query('SELECT HAS_PRIVILEGES FROM SYS.SCHEMAS WHERE SCHEMA_NAME = ?', [container]);
+      assert.equal(schema?.HAS_PRIVILEGES, 'TRUE');
+      // why a feature has to choose between the two
+      await assert.rejects(readContainerStatus(app, container), (error) => error instanceof SqlError && error.code === 258);
+    } finally {
+      await app.close();
+    }
+    const deployer = await openConnection(asHdiUser(connection), { password: service.credentials.hdiPassword });
+    try {
+      assert.match((await readContainerStatus(deployer, container)).requestId, /^\d+$/);
+      assert.match((await readDatabaseInfo(deployer)).version, /^\d/);
+      // a schema is accepted without a privilege for it, so a login with one shows nothing about the container
+      await deployer.query(`SET SCHEMA ${delimited(container)}`);
+    } finally {
+      await deployer.close();
+    }
+    t.diagnostic(`sessions of ${hdiApp.user} and ${hdiUser.user}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('live: the REST Info API refuses an unknown user', { skip: missing('xscUrl') }, async (t) => {

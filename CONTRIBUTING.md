@@ -255,6 +255,10 @@ HANA_TEST_XSC_PACKAGE=live_test
 HANA_TEST_HDI_CONTAINER=LIVE_TEST
 HANA_TEST_HDI_USER=
 HANA_TEST_HDI_PASSWORD=
+# The application user of the container, for the test of a service binding:
+# the default privileges for the schema, and none for the API of the container
+HANA_TEST_HDI_APP_USER=
+HANA_TEST_HDI_APP_PASSWORD=
 
 HANA_TEST_NOPRIV_USER=NO_RIGHTS
 HANA_TEST_NOPRIV_PASSWORD=
