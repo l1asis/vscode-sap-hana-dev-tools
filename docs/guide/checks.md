@@ -61,7 +61,7 @@ These checks cover SQL, SQLScript, CDS, classic key-value files, JSON, XML, XSJS
 They also report SQLScript that SAP HANA rejects when it creates the routine:
 
 - a default value for an `OUT` or `INOUT` parameter
-- a label of a block or loop (`l: LOOP ... END LOOP l;`), with a QuickFix that removes it. This is a warning when SAP HANA Cloud is the only [target platform](settings.md#hanasqltargetplatforms)
+- a label of a block, loop or any other statement (`l: LOOP ... END LOOP l;`, `l: SELECT ...`), with a QuickFix that removes it. `lib: v = 1` has none: it writes a variable of the library `lib`. This is a warning when SAP HANA Cloud is the only [target platform](settings.md#hanasqltargetplatforms)
 - a `CONSTANT` table variable without rows
 - two statements of a `BEGIN PARALLEL EXECUTION` block that change the same table, or where one changes a table that the other reads
 - a trigger that changes its own table

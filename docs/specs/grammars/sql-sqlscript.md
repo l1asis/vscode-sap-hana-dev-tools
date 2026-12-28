@@ -720,7 +720,7 @@ sql_statistics_stmt ::=
 
 A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). A label is `HANA-SYN-020` *Labels*.
 
-**Labels.** SQLScript has none: `<proc_block>`, `<proc_loop>`, `<proc_while>`, `<proc_for>` and `<proc_foreach>` start with their keyword and end with `END [LOOP | WHILE | FOR] ;` in the SQLScript references for SAP HANA Platform and SAP HANA Cloud, and `BREAK` and `CONTINUE` take none. SAP HANA 2.0 SPS 08 (2.00.089.06) rejects every label with error 257 (syntax error); SAP HANA Cloud is not confirmed. Labels come from data lake Relational Engine, whose loops with a condition end with `END LOOP`. The parser reads them as defined there, and after `END WHILE` as after `END LOOP`, so that a label is the only finding about its block or loop.
+**Labels.** SQLScript has none: `<proc_block>`, `<proc_loop>`, `<proc_while>`, `<proc_for>` and `<proc_foreach>` start with their keyword and end with `END [LOOP | WHILE | FOR] ;` in the SQLScript references for SAP HANA Platform and SAP HANA Cloud, and `BREAK` and `CONTINUE` take none. No other statement has a label in its syntax either. SAP HANA 2.0 SPS 08 (2.00.089.06) rejects every label with error 257 (syntax error), also before an `IF` or a `SELECT` and after `END IF`; SAP HANA Cloud is not confirmed. Labels come from data lake Relational Engine, whose loops with a condition end with `END LOOP`. The parser reads them as defined there, after `END WHILE` and `END IF` as after `END LOOP`, and before every statement, so that a label is the only finding about its statement. `l: v = 1;` has no label: it writes the member `v` of the library `l` (§4.1b), and SAP HANA reports a missing library (error 724).
 
 A label is any name that is not reserved (§3.1), also a statement verb: `load: BEGIN ... END load;`. It may be in double quotes, and compares as other names do (`"L"` is `l`): `"My l": LOOP ... END LOOP "My l";`. A labeled `LOOP`, `WHILE` or `FOR` is a loop like any other: `BREAK` and `CONTINUE` are allowed in it. A labeled `BEGIN` block is none.
 
@@ -750,8 +750,8 @@ tv_insert         ::= ":" table_var [ "." tv_column_list ] "." "INSERT" "(" ( ro
 tv_update         ::= ":" table_var [ "." tv_column_list ] "." "UPDATE" "(" row_value "," index ")"
                     | table_var [ "." tv_column_list ] "[" index "]" "=" row_value ;
 
-(* Library member reference: an operand (variable, scalar function) or a CALL target; one ":" and no blank.
-   The member may be a delimited identifier: lib:"get_rate"(1) *)
+(* Library member reference: an operand (variable, scalar function), a CALL target, a call without CALL, or the
+   target of an assignment. The member may be a delimited identifier: lib:"get_rate"(1) *)
 lib_member_ref    ::= [ schema_name "." ] ( library_name | library_alias ) ":" member_name ;
 
 (* SQL embedded table function in a FROM clause; each parameter is assigned with "=>" *)
@@ -767,7 +767,8 @@ test_annotation   ::= "@" ( "Test" | "TestClassification" | "TestSetUp" | "TestT
                           | "TestTearDownLibrary" ) "(" [ string_literal { "," string_literal } ] ")" ;
 ```
 
-- **Label without a space:** `l:BEGIN` and `l :BEGIN` read as `l: BEGIN`; the same before `FOR`, `LOOP` and `WHILE` (`l:WHILE(:i < 3) DO` is no library call). The four words are reserved (§3.1), so none of them names a variable or a library member without double quotes. The guides' examples have a space after the `:`. The tokenizer (`isLabelColon`, `src/formatter/tokenizer.ts`) splits the `:` from the word after a name at the start of a statement, also where the `;` before it is missing. Only a label named like a keyword with a space before the `:` (`load :BEGIN`) needs the `;`, because it looks like `LIKE :begin`. `:BEGIN` anywhere else, as in `WHERE d > :begin`, stays one variable token.
+- **Blanks around the `:` of a library member:** SAP HANA 2.0 SPS 08 (2.00.089.06) accepts them, and a line break too: `lib: v = 1;`, `lib :v = 1;`, `n = lib: v;`, `CALL lib: p();`. The parser reads them at the start of a statement and after `CALL`. In an expression it does not: there `lib: v` is reported although it is valid.
+- **Label without a space:** `l:BEGIN` and `l :BEGIN` read as `l: BEGIN`; the same before every other statement verb that is reserved (§3.1), as in `l:IF(:i < 3) THEN`, which is no library call. None of these words names a variable or a library member without double quotes. Another verb can (`lib:load = 1`), so `l:COMMIT;` is a label only at the start of a statement and by the token after the verb (`HANA-SYN-020` *Labels*). The guides' examples have a space after the `:`. The tokenizer (`isLabelColon`, `src/formatter/tokenizer.ts`) splits the `:` from the word after a name at the start of a statement, also where the `;` before it is missing. Only a label named like a keyword with a space before the `:` (`load :BEGIN`) needs the `;`, because it looks like `LIKE :begin`. `:BEGIN` anywhere else, as in `WHERE d > :begin`, stays one variable token.
 - The formatter writes no blank before or after the `:` of a library member or a variable (`lib:rowcount`, `lib:"get_rate"(1)`, `:"my var"`).
 - `c:ISCLOSED` (one `:`) on a declared cursor is a cursor attribute written wrong, not a library member (`HANA-SYN-024`, QuickFix `Replace ':' with '::'`).
 - Test annotations belong only to `LANGUAGE SQLSCRIPT TEST` libraries, and only to member procedures without parameters (`HANA-SYN-029`). A test library may also hold members without annotations (helpers), and those may take parameters.

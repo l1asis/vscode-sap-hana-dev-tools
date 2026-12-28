@@ -18,7 +18,7 @@ import { CE_FUNCTIONS, EXPR_INFIX_DIRECT, HEADER_WORDS, SQL_STATEMENT_STARTERS, 
 import { withoutMacroLines } from './macro-branches';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { endKindWord, isGeneratedRowEnd } from './sql-lexical';
-import { isEndLabelAt, sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
+import { isEndLabelAt, isLabelAt, sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
 
 export type SqlScriptSymbolKind =
   | 'parameter'
@@ -585,14 +585,15 @@ class Resolver {
   /**
    * The index of the member when the name at `k` is the library of `<library>:<member>` (§8.2), `-1` otherwise:
    * `lib:v` is `lib` and the glued `:v`, `"lib":"v"` the glued `:` and `"v"`. `lib:f(` is one word, read as a call.
+   * `blanks`: also with blanks around the `:`, at the start of a statement.
    */
-  private libraryMemberAt(k: number): number {
+  private libraryMemberAt(k: number, blanks = false): number {
     const t = this.t(k);
     if (!t || !(t.type === 'qident' || (t.type === 'word' && !t.text.includes(':')))) return -1;
     const next = this.t(k + 1);
-    if (!next || next.wsBefore) return -1;
+    if (!next || (next.wsBefore && !blanks)) return -1;
     if (next.type === 'var') return k + 1;
-    return next.text === ':' && this.isName(k + 2) && !this.t(k + 2)!.wsBefore ? k + 2 : -1;
+    return next.text === ':' && this.isName(k + 2) && (blanks || !this.t(k + 2)!.wsBefore) ? k + 2 : -1;
   }
 
   /** Skips `<library>:<member>` at `k`: neither part is an occurrence (§8.2). The index of the member, or `-1`. */
@@ -1340,7 +1341,7 @@ class Resolver {
         continue;
       }
       // `load: BEGIN ... END load;`: the label is no symbol
-      if (this.isLabel(i)) {
+      if (isLabelAt(this.code, i)) {
         i += 2;
         continue;
       }
@@ -1446,11 +1447,6 @@ class Resolver {
   private logical(from: number, to: number, closer: string): void {
     this.walk(from, to, 'imperative');
     if (this.up(to) === closer) this.operands(from, to);
-  }
-
-  /** `<label>:` before a block or a loop. */
-  private isLabel(i: number): boolean {
-    return this.isName(i) && this.text(i + 1) === ':' && this.is(i + 2, /^(?:BEGIN|LOOP|WHILE|FOR)$/);
   }
 
   /**
@@ -1691,10 +1687,12 @@ class Resolver {
       return true;
     }
     if (!this.isName(i)) return false;
-    // `<library>:<variable> = <value>` writes a member of a library (§8.2)
-    const member = this.libraryMemberAt(i);
+    // `[<schema>.]<library>:<variable> = <value>` writes a member of a library (§8.2)
+    const library = this.text(i + 1) === '.' ? i + 2 : i;
+    const member = this.libraryMemberAt(library, true);
     if (member >= 0 && (this.text(member + 1) === '=' || this.text(member + 1) === ':=')) {
-      this.skipLibraryMember(i);
+      this.objectName(i);
+      this.role(member, 'object');
       this.walk(member + 2, end, 'imperative');
       return true;
     }
@@ -1788,7 +1786,7 @@ class Resolver {
     return this.text(i + 1) === '.' || this.t(i)?.type === 'qident' || !FUNCTIONS.has(this.up(i));
   }
 
-  /** `true` when the statement `[i, end)` is exactly `<name> {. <name>} ( ... )`. */
+  /** `true` when the statement `[i, end)` is exactly `<name> {. <name>} ( ... )`, or `<library>: <name> ( ... )`. */
   private isBareCall(i: number, end: number): boolean {
     let k = i;
     for (;;) {
@@ -1797,6 +1795,7 @@ class Resolver {
       if (this.text(k + 1) !== '.') break;
       k += 2;
     }
+    k = Math.max(k, this.libraryMemberAt(k, true));
     return this.text(k + 1) === '(' && this.matchClose(k + 1, end) + 1 === end;
   }
 
@@ -1813,9 +1812,11 @@ class Resolver {
   private call(i: number, end: number): void {
     const statement = this.span(i - 1, end - 1);
     let k = this.objectName(i);
-    // `"lib":member(...)`: a quoted library and the member glued to it.
-    const quotedLibrary = k > i && this.t(k - 1)?.type === 'qident' && this.t(k)?.type === 'var' && this.t(k)!.start === this.t(k - 1)!.end && this.text(k + 1) === '(';
-    if (quotedLibrary) k++;
+    // `"lib":member(...)`, `lib: member(...)`: the library and its member are tokens of their own.
+    const libraryAt = k - 1;
+    const member = k > i ? this.libraryMemberAt(libraryAt, true) : -1;
+    const ownLibrary = member >= 0 && this.text(member + 1) === '(';
+    if (ownLibrary) k = member + 1;
     if (this.text(k) !== '(') {
       this.walk(k, end, 'imperative');
       return;
@@ -1824,10 +1825,10 @@ class Resolver {
     const calleeTok = this.t(k - 1);
     let callee = '';
     let library: string | null = null;
-    let nameEnd = quotedLibrary ? k - 2 : k - 1;
-    if (quotedLibrary && calleeTok) {
-      library = normalizeSqlScriptName(this.code[k - 2]);
-      callee = calleeTok.text.slice(1).toUpperCase();
+    let nameEnd = ownLibrary ? libraryAt : k - 1;
+    if (ownLibrary && calleeTok) {
+      library = normalizeSqlScriptName(this.code[libraryAt]);
+      callee = calleeTok.type === 'var' ? calleeTok.text.slice(1).toUpperCase() : normalizeSqlScriptName(calleeTok);
     } else if (calleeTok && (calleeTok.type === 'word' || calleeTok.type === 'qident')) {
       const calleeText = normalizeSqlScriptName(calleeTok);
       // A library member call `lib:member(...)` is one word: its callee is the member.
@@ -1851,7 +1852,7 @@ class Resolver {
             schema: parts.length > 0 ? parts[parts.length - 1] : null,
             libraryMember,
             library,
-            nameStart: quotedLibrary ? this.code[k - 2].start : calleeTok.start,
+            nameStart: ownLibrary ? this.code[libraryAt].start : calleeTok.start,
             nameEnd: calleeTok.end,
             args,
             routine: this.routine,

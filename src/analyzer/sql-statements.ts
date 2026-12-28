@@ -13,7 +13,7 @@
  * {@link StatementWalkerHooks} so clause-level parsers can validate their tokens.
  */
 import { KEYWORDS, RESERVED } from '../formatter/keywords';
-import { type Token } from '../formatter/tokenizer';
+import { startsLabeledStatement, type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { endKindWord, isGeneratedRowEnd, isIdentityCaseAt, isTableVariableColumnList, QUERY_FOR } from './sql-lexical';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
@@ -195,6 +195,29 @@ export function isLibraryCallStatement(tokens: readonly Token[], i: number): boo
   return !next || next.text === ';' || (next.type === 'word' && BLOCK_STOPS.has(next.text.toUpperCase()));
 }
 
+/**
+ * `tokens[i]` starts `[<schema>.]<library>:<member> =` or `[<schema>.]<library>:<procedure>(` at the start of a statement.
+ * Blanks may stand around the `:` (sql-sqlscript.md §4.1b), so `lib: v = 1` writes a member and has no label. A member
+ * holds one value, so `l: lt = SELECT ...` writes none.
+ */
+export function isLibraryTarget(tokens: readonly Token[], i: number): boolean {
+  const isLibrary = (k: number): boolean => isNameToken(tokens[k]) && !(tokens[k].type === 'word' && RESERVED.has(tokens[k].text.toUpperCase()));
+  let j = i;
+  if (tokens[j + 1]?.text === '.' && isLibrary(j)) j += 2;
+  if (!isLibrary(j)) return false;
+  const at = tokens[j + 1];
+  let after: number;
+  if (at?.type === 'var') after = j + 2;
+  else if (at?.type === 'punct' && at.text === ':' && isLibrary(j + 2)) after = j + 3;
+  else return false;
+  const op = tokens[after]?.text;
+  if (op === '(') return true;
+  if (op !== '=' && op !== ':=') return false;
+  // glued, it is meant as a member, also with a query
+  const next = tokens[after + 1];
+  return !(tokens[after - 1].wsBefore && next?.type === 'word' && /^(?:SELECT|WITH)$/i.test(next.text));
+}
+
 /** Returns `true` when `tokens[i]` starts an imperative assignment / method-call target. */
 export function isImperativeTarget(tokens: readonly Token[], i: number): boolean {
   const t = tokens[i];
@@ -214,7 +237,7 @@ export function isImperativeTarget(tokens: readonly Token[], i: number): boolean
     }
   }
   // Library member procedure call: `lib:proc(...)` (tokenized as one word).
-  if (isLibraryCall(tokens, i)) return true;
+  if (isLibraryCall(tokens, i) || isLibraryTarget(tokens, i)) return true;
   let j = i;
   if (t.type === 'var' || t.type === 'qident') {
     j++;
@@ -619,39 +642,81 @@ export function isDeclaredType(tokens: readonly Token[], i: number): boolean {
   return isNameToken(tokens[k]) && up(k - 1) === 'DECLARE';
 }
 
-/** `tokens[i]` is the label of a block or loop: `l: BEGIN`, `"l": LOOP`, `l: WHILE`, `l: FOR` (sql-sqlscript.md §4.1). */
+/** `tokens[i]` and the `:` after it can be a label: a name that is not reserved. */
+const isLabelName = (tokens: readonly Token[], i: number): boolean =>
+  isNameToken(tokens[i]) &&
+  !(tokens[i].type === 'word' && RESERVED.has(tokens[i].text.toUpperCase())) &&
+  tokens[i + 1]?.type === 'punct' &&
+  tokens[i + 1].text === ':';
+
+/**
+ * `tokens[i]` is the label of a statement: `l: BEGIN`, `"l": IF`, `l: SELECT`, `l: lt = SELECT` (sql-sqlscript.md §4.1).
+ * Only what cannot be a library member (`lib: v = 1`) or a variable (`:"v"`) follows it, so the readers need not know
+ * that a statement starts at `i`.
+ */
 export function isLabelAt(tokens: readonly Token[], i: number): boolean {
-  const colon = tokens[i + 1];
+  if (!isLabelName(tokens, i)) return false;
   const labeled = tokens[i + 2];
-  return isNameToken(tokens[i]) && colon?.type === 'punct' && colon.text === ':' && labeled?.type === 'word' && /^(?:BEGIN|FOR|LOOP|WHILE)$/i.test(labeled.text);
+  const next = tokens[i + 3];
+  if (!labeled) return false;
+  if (labeled.type === 'word' && startsLabeledStatement(labeled.text, next)) return true;
+  if (labeled.type === 'var') return next?.text === '.';
+  if (labeled.text === '(') {
+    let k = i + 3;
+    while (tokens[k]?.text === '(') k++;
+    return tokens[k]?.type === 'word' && /^(?:SELECT|WITH)$/i.test(tokens[k].text);
+  }
+  if (!isNameToken(labeled) || !labeled.wsBefore) return false;
+  // `l: lt[1] = ...`, `l: lt.c[1] = ...`, `l: lt = SELECT ...`, `l: m: LOOP`
+  if (next?.text === '[' || next?.text === '.') return true;
+  if (next?.text === '=' || next?.text === ':=') return /^(?:SELECT|WITH)$/i.test(tokens[i + 4]?.text ?? '');
+  return isLabelAt(tokens, i + 2);
+}
+
+/**
+ * {@link isLabelAt} at the start of a statement, where a name and a `:` are a label before anything but a library member:
+ * also in code that is broken (`l: ;`, `l: SELCT`). Not in `OPEN :"c"`, where the `:` belongs to a variable.
+ */
+function startsWithLabel(tokens: readonly Token[], i: number): boolean {
+  if (isLabelAt(tokens, i)) return true;
+  if (!isLabelName(tokens, i) || isLibraryTarget(tokens, i)) return false;
+  return !(tokens[i + 2]?.type === 'qident' && !tokens[i + 2].wsBefore);
 }
 
 /** `tokens[i]` is a verb that starts a statement. */
 const isStatementVerb = (t: Token | undefined): boolean =>
   t?.type === 'word' && (SQL_STATEMENT_STARTERS.has(t.text.toUpperCase()) || SQLSCRIPT_STATEMENT_STARTERS.has(t.text.toUpperCase()));
 
+/** The words after an `END` that take a label only on their line: `END IF` + newline + `l;` misses a `;`. */
+const LABEL_ON_LINE = /^(?:CASE|IF)$/;
+
 /**
- * `tokens[i]` is the label after an `END`, `END FOR`, `END LOOP` or `END WHILE` (sql-sqlscript.md §4.1): a name before
- * `;`. On a line of its own, a statement verb is no label: `END LOOP` + newline + `BREAK;` misses its `;`. For readers
- * that do not know the label of the block; the caller knows that the `END` closes one.
+ * `tokens[i]` is the label after an `END`, `END FOR`, `END IF`, `END LOOP` or `END WHILE` (sql-sqlscript.md §4.1): a name
+ * before `;`. On a line of its own, a statement verb is no label: `END LOOP` + newline + `BREAK;` misses its `;`. After
+ * `END IF`, no name there is one. For readers that do not know the label of the block; the caller knows that the `END`
+ * closes one.
  */
 export function isEndLabelAt(tokens: readonly Token[], i: number): boolean {
   const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
   if (!isNameToken(tokens[i]) || tokens[i + 1]?.text !== ';' || END_SUFFIXES.has(up(i)) || up(i) === 'CASE' || up(i) === 'END') return false;
   // not the `UPDATE` of `CASE ... END FOR UPDATE`
-  if (up(i - 1) !== 'END' && !(up(i - 2) === 'END' && /^(?:FOR|LOOP|WHILE)$/.test(endKindWord(tokens, i - 2)))) return false;
+  const kind = up(i - 1) !== 'END' && up(i - 2) === 'END' ? endKindWord(tokens, i - 2) : '';
+  if (!kind && up(i - 1) !== 'END') return false;
+  if (LABEL_ON_LINE.test(kind)) return tokens[i].nlBefore === 0 && !isStatementVerb(tokens[i]);
   return tokens[i].nlBefore === 0 || !isStatementVerb(tokens[i]);
 }
 
 /**
  * `tokens[i]` is the label after the `END` that closes a block or loop with the label `label` (`-1`: none), as in
  * {@link isEndLabelAt}, or the last token of the text (`END l`). A statement verb is one only when the block has that
- * label: `END` + newline + `COMMIT;` misses its `;` (`HANA-SYN-025` items 2c and 6a).
+ * label: `END` + newline + `COMMIT;` misses its `;` (`HANA-SYN-025` items 2c and 6a). After `END IF`, the same holds for
+ * every name on a line of its own; `suffix` is the word after the `END`.
  */
-export function closesWithLabel(tokens: readonly Token[], i: number, label: number): boolean {
+export function closesWithLabel(tokens: readonly Token[], i: number, label: number, suffix: string | null = null): boolean {
   const t = tokens[i];
   if (!isNameToken(t) || (t.type === 'word' && t.text.toUpperCase() === 'END')) return false;
-  if (isStatementVerb(t) && !(label >= 0 && variableKey(tokens[label]) === variableKey(t))) return false;
+  const other = suffix && LABEL_ON_LINE.test(suffix) && t.nlBefore > 0;
+  if ((other || isStatementVerb(t)) && !(label >= 0 && variableKey(tokens[label]) === variableKey(t))) return false;
   return tokens[i + 1]?.text === ';' || (i + 1 >= tokens.length && t.nlBefore === 0);
 }
 
@@ -744,7 +809,7 @@ export function leavesLoopAfterMissingSemicolon(tokens: readonly Token[], i: num
 
 /**
  * `tokens[i]` opens a compound statement (`IF ... THEN`, `WHILE ... DO`, `FOR ... DO`, `LOOP`, a nested `BEGIN`), or
- * is the label of a block or loop, on a line after a statement whose `;` is missing (`HANA-SYN-025` item 2a). The block
+ * is the label of a statement, on a line after a statement whose `;` is missing (`HANA-SYN-025` item 2a). The block
  * trackers open its block as after a `;`, so the one missing `;` is not also reported at the statement's `END <kind>`
  * (`HANA-SYN-020`) or inside its body (`HANA-SYN-029`). The caller checks that `tokens[i]` lies in a block's statement
  * list at parenthesis depth 0.
@@ -861,8 +926,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const up = (i: number): string => (T[i]?.type === 'word' ? T[i].text.toUpperCase() : '');
   const text = (i: number): string => T[i]?.text ?? '';
   const existingStarts = new Set(diagnostics.map((d) => d.start));
-  /** The findings of {@link checkLabels}, added at the end: a label says nothing against the statement around its block. */
+  /** The findings of {@link checkLabels}, added at the end: a label says nothing against the statement around its own. */
   const labels: AnalyzerDiagnostic[] = [];
+  /** The labels before a statement that {@link checkLabels} has read. */
+  const checked = new Set<number>();
   const embedded = sqlFunctionBlocks(T);
   /** The word that the `END` at `k` names (`END IF`), or `''`. The `END` of an `SQL FUNCTION` names none: `END FOR UPDATE`. */
   const endSuffix = (k: number): string => (embedded.byEnd.has(k) ? '' : endKindWord(T, k));
@@ -906,16 +973,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (end > start) hooks?.onPart?.({ kind: 'branch', start, end, keyword: up(start), compound: false, owner });
   };
 
-  /**
-   * `T[k]` is the name of a `label:` prefix; a double-quoted one stands before a block or loop. In `IF :"lv_x" = 1`, the
-   * `:` belongs to a quoted variable.
-   */
-  const isLabel = (k: number): boolean =>
-    isLabelAt(T, k) ||
-    (T[k]?.type === 'word' && text(k + 1) === ':' && T[k + 1].type === 'punct' && !(T[k + 2]?.type === 'qident' && !T[k + 2].wsBefore));
-
-  /** Skips `@pragma(...)`, `#[INLINE]`-style hints, and `label:` prefixes. */
-  const skipPrefixes = (i: number): number => {
+  /** Skips `@pragma(...)`, `#[INLINE]`-style hints, and `label:` prefixes. The reported labels go to `labeled`. */
+  const skipPrefixes = (i: number, scope: StatementScope, labeled: number[]): number => {
     for (;;) {
       if (text(i) === '@' && T[i]?.type === 'other' && T[i + 1]?.type === 'word') {
         i += 2;
@@ -926,7 +985,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         i = matchClose(i + 1, '[', ']') + 1;
         continue;
       }
-      if (isLabel(i)) {
+      // Outside a body, only a statement makes a name and a `:` a label: `"id": {` and `Result: 10` are no SQL.
+      const certain = scope !== 'top' || isLabelAt(T, i);
+      if (startsWithLabel(T, i) && (certain || T[i].type === 'word')) {
+        if (certain) labeled.push(i);
         i += 2; // `label:`
         continue;
       }
@@ -1120,12 +1182,13 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   };
 
   /**
-   * `HANA-SYN-020` *Labels*: the block or loop has the label at `open`, the label at `end` after its `END [<suffix>]`,
-   * or both (`-1`: none). One finding for the two, on the first.
+   * `HANA-SYN-020` *Labels*: the statement has the label at `open`, the label at `end` after its `END [<suffix>]`, or
+   * both (`-1`: none). One finding for the two, on the first.
    */
   const checkLabels = (open: number, end: number, suffix: string | null): void => {
     const at = open >= 0 ? open : end;
     if (at < 0 || isBlocked(T[at])) return;
+    checked.add(open);
     /** The white space between two tokens; a comment there stays. */
     const isBlank = (from: number, to: number): boolean => !/\S/.test(opts.text.slice(from, to));
     const edits: TextEditSpan[] = [];
@@ -1141,12 +1204,13 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       }
     }
     if (end >= 0) remove(isBlank(T[end - 1].end, T[end].start) ? T[end - 1].end : T[end].start, T[end].end);
-    const where = open >= 0 ? `before '${up(open + 2)}'` : `after 'END${suffix ? ` ${suffix}` : ''}'`;
+    const before = isStatementVerb(T[open + 2]) ? up(open + 2) : text(open + 2);
+    const where = open >= 0 ? `before '${before}'` : `after 'END${suffix ? ` ${suffix}` : ''}'`;
     labels.push({
       ruleId: 'HANA-SYN-020',
       category: 'syntax',
       severity: opts.cloudOnly ? 'warning' : 'error',
-      message: `Unexpected label '${T[at].text}' ${where}: SQLScript has no labels for blocks and loops.`,
+      message: `Unexpected label '${T[at].text}' ${where}: SQLScript has no labels.`,
       start: baseOffset + T[at].start,
       end: baseOffset + T[at].end,
       fixes: [{ title: `Remove label '${T[at].text}'`, kind: 'quickfix', isPreferred: true, edits }],
@@ -1155,8 +1219,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
   /**
    * Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. `start` is the first word of the
-   * block and `head` that of the routine whose body it is (see {@link StatementBlock}). `label` is the label of the block
-   * or loop (`-1`: none), when its labels are checked. An `END` that closes an enclosing block instead is left to it, as in
+   * block and `head` that of the routine whose body it is (see {@link StatementBlock}). `label` is the label of the
+   * statement (`-1`: none), when its labels are checked. An `END` that closes an enclosing block instead is left to it, as in
    * the block check of `HANA-SYN-020`: this block lacks its own.
    */
   const consumeEnd = (i: number, suffix: string | null, start: number, head = start, label?: number): number => {
@@ -1181,8 +1245,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     i++;
     // `FOR ... END LOOP;`: the `END` of this block with the wrong word
     if (suffix && END_SUFFIXES.has(up(i))) i++;
-    // `END label;`, `END LOOP label;`; none after `END IF` and `END CASE`
-    if ((!suffix || label !== undefined) && closesWithLabel(T, i, label ?? -1)) {
+    // `END label;`, `END LOOP label;`
+    if (closesWithLabel(T, i, label ?? -1, suffix)) {
       endLabel = i;
       i++;
     }
@@ -1232,15 +1296,22 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   };
 
   const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody = false): number => {
-    const i = skipPrefixes(start);
+    // `lbl: BEGIN`: the labels among the prefixes; the last one belongs to the statement
+    const own: number[] = [];
+    const i = skipPrefixes(start, scope, own);
     if (i >= n) return n;
-    // A pragma before the `END` / `ELSE` that ends the list (`@popscope()` + newline + `END IF;`) prefixes nothing.
-    if (i > start && stops.has(up(i))) return i;
-    // `lbl: BEGIN`: the label among the prefixes
-    let label = -1;
-    for (let k = start; k < i; k++) if (isLabel(k)) label = k;
+    const unread = (): void => {
+      for (const k of own) if (!checked.has(k)) checkLabels(k, -1, null);
+    };
+    // A pragma before the `END` / `ELSE` that ends the list (`@popscope()` + newline + `END IF;`) prefixes nothing, and
+    // neither does a label there or before a `;`.
+    if (i > start && (stops.has(up(i)) || (own.length > 0 && text(i) === ';'))) {
+      unread();
+      return i;
+    }
     ending = 'simple';
-    const next = parseCompoundOrSimple(i, scope, stops, handlerBody, label);
+    const next = parseCompoundOrSimple(i, scope, stops, handlerBody, own[own.length - 1] ?? -1);
+    unread();
     if (endedBy() !== 'missing') {
       part('statement', i, next, endedBy() === 'end');
       if (i > start) part('prefixed', start, next);
@@ -1379,7 +1450,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
               j = bodyStart(up(j) === 'ELSE' ? j + 1 : condition(j + 1, 'THEN') + 1);
               continue;
             }
-            const next = consumeEnd(j, 'IF', i);
+            const next = consumeEnd(j, 'IF', i, i, label);
             if (ending === 'end') branch(i, from, j);
             return next;
           }
@@ -1417,7 +1488,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
             part('list', list, j);
             if (up(j) === 'WHEN' || up(j) === 'ELSE') branch(i, from, j);
           }
-          const next = consumeEnd(j, 'CASE', i);
+          const next = consumeEnd(j, 'CASE', i, i, label);
           if (ending === 'end' && from >= 0) branch(i, from, j);
           return next;
         }

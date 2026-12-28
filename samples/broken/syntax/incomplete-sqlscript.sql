@@ -1,5 +1,5 @@
 -- HANA-SYN-025: SQLScript statements and routine parameters without a required part.
--- HANA-SYN-020: end labels that name no label of their block.
+-- HANA-SYN-020: labels of blocks and statements.
 
 -- A parameter without a type, a table parameter without columns.
 CREATE PROCEDURE p_ship_orders (IN p_region, OUT p_shipped TABLE)
@@ -42,4 +42,10 @@ DO BEGIN
   step_two: BEGIN
     v_id = 2;
   END step_three;
+  step_four: IF :v_id = 2 THEN
+    v_id = 3;
+  END IF;
+  IF :v_id = 3 THEN
+    v_id = 4;
+  END IF step_five;
 END;
