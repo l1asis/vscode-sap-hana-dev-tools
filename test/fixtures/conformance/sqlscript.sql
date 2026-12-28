@@ -1159,6 +1159,35 @@ DO BEGIN
   END IF;
 END;
 
+-- @case members of a library in expressions, with blanks around the colon
+DO BEGIN
+  USING stock_tools AS tools;
+  DECLARE v_n INTEGER = tools: limit_n;
+  v_n = tools:limit_n;
+  v_n = tools: limit_n;
+  v_n = :v_n + tools : limit_n;
+  v_n = demo.stock_tools: free_places(1) * "TOOLS": "FREE_PLACES"(2);
+  v_n = CASE tools: limit_n WHEN 1 THEN tools: limit_n ELSE tools : free_places(3) END;
+  SELECT tools: limit_n INTO v_n FROM DUMMY;
+  IF tools: limit_n = 1 THEN
+    CALL demo.log_count(tools: limit_n);
+  END IF;
+  FOR i IN 1..tools: limit_n DO
+    SELECT COUNT(*) INTO v_n FROM parcels WHERE parcel_id BETWEEN 1 AND tools: limit_n;
+  END FOR;
+  SELECT s.shelf_id FROM tools: shelves(1) AS s;
+END;
+
+-- @case members of a library in expressions, with a blank before the colon only
+DO BEGIN
+  USING stock_tools AS counters;
+  DECLARE v_n INTEGER = counters :limit_n;
+  v_n = :v_n + counters :limit_n;
+  v_n = demo.stock_tools :free_places(1);
+  SELECT counters :limit_n INTO v_n FROM parcels WHERE parcel_id < counters :limit_n;
+  CALL demo.log_count(counters :limit_n);
+END;
+
 -- @case members of a library that are named like statements
 DO BEGIN
   USING stock_tools AS tools;

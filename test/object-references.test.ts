@@ -733,6 +733,21 @@ test('library members: references from the header, a qualified name, an alias, a
   assert.equal(ws.prepare('l.hdblibrary: FUNCTION bo|und'), 'bound');
 });
 
+test('library members: blanks around the colon', () => {
+  for (const colon of [': ', ' :', ' : ', '\n:\n', ' /* c */ : ']) {
+    const spaced = (text: string): string => text.replace(/(\bu|"app::lib"|\bsyn|\bother):(?=\w)/g, (_, library: string) => library + colon);
+    const files = (bound?: string, maxval?: string): Files => ({ ...MEMBERS, 'l.hdblibrary': spaced(LIBRARY(bound, maxval)), 'q.hdbprocedure': spaced(USER(bound, maxval)) });
+    const ws = new Workspace(files());
+    assert.equal(ws.references('l.hdblibrary: FUNCTION bo|und').length, 6, colon);
+    assert.equal(ws.references('l.hdblibrary: VARIABLE max|val').length, 5, colon);
+    for (const [cursor, name] of [['l.hdblibrary: FUNCTION bo|und', 'clamp'], ['l.hdblibrary: VARIABLE max|val', 'cap']] as const) {
+      const want = name === 'clamp' ? files(name) : files('bound', name);
+      const got = ws.rename(cursor, name).files;
+      assert.deepEqual([got['l.hdblibrary'], got['q.hdbprocedure']], [want['l.hdblibrary'], want['q.hdbprocedure']], colon);
+    }
+  }
+});
+
 test('library members: rename of a function updates the header, the calls and the qualified names', () => {
   const ws = new Workspace(MEMBERS);
   const want = { 'l.hdblibrary': LIBRARY('clamp'), 'q.hdbprocedure': USER('clamp') };
