@@ -8,6 +8,8 @@ For Go to Definition, references and renames, see [Navigation and renames](navig
 
 ![Completing a JOIN with its whole condition, then a column of the joined table, and opening the card of the function ADD_DAYS](../media/completion.gif)
 
+With a connection, completion, hover and parameter hints also know the [objects that only the database has](#objects-of-the-connected-database).
+
 ## Completion
 
 ### Keywords, types and functions
@@ -144,6 +146,39 @@ An artifact comes before a script that creates the same name. The checks don't r
 - **SAP HANA: Rebuild Workspace Index** reads all files again.
 
 An open file is checked again when a procedure that it calls changes in another file.
+
+## Objects of the connected database
+
+Many names in your code stand for objects that no file of the workspace defines: tables of another schema or another HDI container, or what someone created by hand. With a [connection for the file](connections.md#select-a-connection-for-a-file), the extension reads them from the database:
+
+- **Completion** offers the schemas, and the tables, views, routines, sequences and synonyms with their columns. An item from the database has the name of the connection at its end: `table · DEV`.
+- **Hover** shows the columns or parameters of the object. The last line names the connection.
+- **Parameter hints** work for the procedures and functions of the database.
+- **One check**, for [unknown columns](checks.md#unknown-columns), also uses these tables.
+
+**Your files always win.** When a file defines an object, the extension uses the file, even when the database has an older version of it.
+
+### Turn it on
+
+The editor never logs in by itself. It uses the database once you do one of these in the current window:
+
+- **Select the connection** for the file in the status bar. This needs a stored password.
+- Expand the **Catalog** of the connection in the **SAP HANA** view.
+- Run **SAP HANA: Refresh Database Catalog in the Editor**. It asks for a password that is not stored.
+
+Point at the connection in the status bar to see whether the editor uses its catalog.
+
+### Which object a name means
+
+A name without a schema is searched in the schema that your file names with `DEFAULT SCHEMA` or `SET SCHEMA`. Without one, a script starts in your current schema, and a file of an HDI project in the schema of the container. Public synonyms come last. To see an object of another schema, write the schema in front of its name.
+
+### When the database changes
+
+The extension keeps what it has read for 10 minutes. Run **SAP HANA: Refresh Database Catalog in the Editor** to see a change at once.
+
+All queries run in the background, so typing never waits for the database. The first list may open without the names of the database. It opens again when they are there.
+
+Set [`hanasql.sql.databaseCatalog`](settings.md#hanasqlsqldatabasecatalog) to `false` to work with your files alone. This is not tested on SAP HANA Cloud yet.
 
 ## Other file types
 
@@ -287,8 +322,9 @@ On a chain of literals, **Join string literals** makes one of them.
 | :--- | :--- |
 | `hanasql.sql.enableIntelliSense` | Completion, hover, parameter hints, navigation and renames of SQL, and completion and hover in classic files and JSON |
 | `hanasql.sql.workspaceIndex` | Everything that needs the [objects of other files](#workspace-objects) |
+| `hanasql.sql.databaseCatalog` | The [objects of the connected database](#objects-of-the-connected-database) |
 | `hanasql.sql.blockSnippets` | The blocks in completion, in [SQL](new-artifacts.md#blocks-in-sql-completion) and in [other files](new-artifacts.md#blocks-in-cds-odata-services-and-classic-roles) |
 
 ## Learn more
 
-The specifications have the exact behavior of the [language features](../specs/diagnostics/sql-intellisense.md) and the [workspace index](../specs/diagnostics/workspace-index.md).
+The specifications have the exact behavior of the [language features](../specs/diagnostics/sql-intellisense.md), the [workspace index](../specs/diagnostics/workspace-index.md) and the [database catalog in the editor](../specs/connectivity/editor-catalog.md).

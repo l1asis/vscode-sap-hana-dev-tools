@@ -2544,6 +2544,11 @@
         "category": "SAP HANA Catalog"
       },
       {
+        "command": "hanasql.refreshEditorCatalog",
+        "title": "Refresh Database Catalog in the Editor",
+        "category": "SAP HANA"
+      },
+      {
         "command": "hanasql.updateComparison",
         "title": "Update from Repository…",
         "category": "SAP HANA Repository",
@@ -2770,6 +2775,10 @@
         {
           "command": "hanasql.loadMoreCatalog",
           "when": "false"
+        },
+        {
+          "command": "hanasql.refreshEditorCatalog",
+          "when": "config.hanasql.connections =~ /\"name\"/ && config.hanasql.sql.databaseCatalog && config.hanasql.sql.enableIntelliSense"
         },
         {
           "command": "hanasql.showInCatalog",
@@ -3841,6 +3850,11 @@
             "type": "boolean",
             "default": true,
             "markdownDescription": "Read the tables, views, procedures and other objects of the workspace files in the background. Completion, navigation, the database diagram and many checks need them. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqlworkspaceindex)"
+          },
+          "hanasql.sql.databaseCatalog": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Use the objects of the connected database in completion, hover, parameter hints and one check, for names that no file of the workspace defines. Needs `#hanasql.sql.enableIntelliSense#`. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqldatabasecatalog)"
           },
           "hanasql.repositoryRoot": {
             "type": "string",

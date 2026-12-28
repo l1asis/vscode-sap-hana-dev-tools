@@ -40,7 +40,7 @@ import {
 import { NullWriteChecker, type WrittenTable } from './null-writes';
 import { cteColumns, queryColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryShape, type QuerySource, type ResultColumns, type SelectItem, type SelectShape } from './query-columns';
 import { fromSources, isAlias, isQuery, readCtes, readQuery, readSelect } from './query-shape';
-import { normalizeNamePart, quoteNamePart } from './schema-index';
+import { normalizeNamePart, quoteNamePart, type SchemaIndex } from './schema-index';
 import { closeOf, isName, readName, splitTop, up } from './schema-tokens';
 import { checkGrouping, misplacedAggregates, readClauses, type ColumnReference } from './sql-grouping';
 import type { Callees, CalleeSource } from './sqlscript-callees';
@@ -994,4 +994,17 @@ class ColumnNameChecker {
 export function checkColumnNames(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   if (!/\b(?:select|insert|update|upsert|replace|merge|delete)\b/i.test(text)) return;
   new ColumnNameChecker(sqlScriptSymbolsOf(text), platforms, source, out).run();
+}
+
+/**
+ * Adds the `HANA-LINT-415` findings that only the catalog of the connected database gives, after those of
+ * {@link checkColumnNames} (`docs/specs/connectivity/editor-catalog.md` §7).
+ */
+export function checkDatabaseColumns(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], { index, connection }: { readonly index: SchemaIndex; readonly connection: string }, file?: string): void {
+  // a file that is not read yet may define the object
+  if (!index.complete) return;
+  const found: AnalyzerDiagnostic[] = [];
+  checkColumnNames(text, platforms, found, { index, ...(file !== undefined ? { file } : {}) });
+  const known = new Set(out.filter((d) => d.ruleId === RULE).map((d) => d.start));
+  for (const d of found) if (d.ruleId === RULE && !known.has(d.start)) out.push({ ...d, message: `${d.message} The columns come from the database of the connection ${connection}.` });
 }

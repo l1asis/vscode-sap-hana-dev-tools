@@ -39,6 +39,7 @@ The checks run on open files. To check a whole project, see [Analyze a whole wor
 A wrong warning costs more time than a missing one. So a check reports a problem only when the files show it for certain:
 
 - **Other files:** many checks read the tables, views and routines of other files from the [workspace index](intellisense.md#workspace-objects). An object that the index doesn't have, or whose columns are not all known, is not checked against. Without the index (`hanasql.sql.workspaceIndex` set to `false`), these checks only see the file itself.
+- **Tables that only the database has:** with a [connection](intellisense.md#objects-of-the-connected-database), the check for [unknown columns](#unknown-columns) also knows them. All other checks read your files alone.
 - **Several objects with one name:** when a name fits objects with different parameters or columns, the check stays silent.
 - **Scripts:** a check doesn't rely on an object that the script creates, changes or drops itself later on.
 
@@ -248,6 +249,8 @@ A QuickFix writes the declared name as the alias. The check stays silent when a 
 - the columns that `INSERT`, `UPDATE`, `UPSERT`, `MERGE` and `DELETE` name in the table they change
 
 A QuickFix writes a column with a close name. The check stays silent when the query also reads a table whose columns are not all known, because the name may belong to that one.
+
+**With a connection**, the check also covers tables that [only the database has](intellisense.md#objects-of-the-connected-database), in open files. The message then ends with `The columns come from the database of the connection DEV.` It stays silent when it is not certain which schema a name stands for, such as after `SET SCHEMA`. A difference between a file and the database is not reported. **Analyze Workspace** gives the same results with and without a connection.
 
 ### Grouped queries
 

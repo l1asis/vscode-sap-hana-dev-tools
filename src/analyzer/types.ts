@@ -130,6 +130,11 @@ export interface AnalyzerOptions {
   readonly schemaIndexFile?: string;
   /** `false` for a document in a folder that the index leaves out: its `.hdiconfig` may be missing there (hdi-config-rules.md §3.1). */
   readonly schemaIndexCovers?: boolean;
+  /**
+   * The workspace schema index with the catalog of the connected database behind it, for the rules that read it
+   * (`docs/specs/connectivity/editor-catalog.md` §7). Absent without a connection, and in the analysis of the workspace.
+   */
+  readonly database?: { readonly index: SchemaIndex; readonly connection: string };
 }
 
 /** A `hanasql.analyze.rules` value: turn the rule off or give it another severity. */

@@ -36,7 +36,7 @@ import {
   type ObjectCompletion,
   type SystemObjectsMode,
 } from './object-intellisense';
-import { SchemaIndex } from '../analyzer/schema-index';
+import { SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
 import { inputParameterCompletions, inputParameterHover } from './input-parameters';
 import {
   activeWorkspaceParameter,
@@ -44,6 +44,7 @@ import {
   getAliasHover,
   getWorkspaceHover,
   getWorkspaceSignatures,
+  type DatabaseNames,
   type WorkspaceCompletion,
 } from './workspace-intellisense';
 import { typeFactsMarkdown } from './type-facts';
@@ -92,6 +93,8 @@ export interface SqlIntelliSenseOptions {
   readonly topLevelStatements?: boolean;
   /** The workspace schema index (workspace-index.md §6); absent when the index is off. */
   readonly schemaIndex?: SchemaIndex;
+  /** The names of the connected database (`docs/specs/connectivity/editor-catalog.md` §5); its objects come through `schemaIndex`. */
+  readonly database?: DatabaseNames;
   /** The key of the document in `schemaIndex` (its URI): the types of a call do not read its own objects there (§6.6). */
   readonly schemaIndexFile?: string;
   /** `SYS` objects for bare names too (`all`, default) or only after `SYS.` / `PUBLIC.` (§7.6). */
@@ -135,6 +138,8 @@ export interface SqlCompletionCandidate {
   readonly detail: string;
   readonly documentation: string;
   readonly deprecated?: string;
+  /** An object of the database whose card is not there yet. */
+  readonly databaseObject?: IndexedObject;
   readonly sortPrefix: string;
   readonly replaceStart?: number;
   readonly replaceEnd?: number;
@@ -766,6 +771,7 @@ function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate
     kind: c.kind,
     detail: c.detail,
     documentation: c.documentation,
+    ...(c.databaseObject ? { databaseObject: c.databaseObject } : {}),
     sortPrefix: c.kind === 'relation' ? '00' : c.last ? '0~' : '0',
     replaceStart: c.replaceStart,
     replaceEnd: c.replaceEnd,
@@ -824,7 +830,8 @@ export function getSqlCompletions(
     options.schemaIndex ?? NO_INDEX,
     state.inDoubleQuote,
     (w) => applyCase(w, options.keywordCase),
-    systemViewReader(platforms, options.systemObjects ?? 'all')
+    systemViewReader(platforms, options.systemObjects ?? 'all'),
+    options.database
   );
   if (state.inDoubleQuote) return (workspace ?? []).map(fromWorkspaceCompletion);
 

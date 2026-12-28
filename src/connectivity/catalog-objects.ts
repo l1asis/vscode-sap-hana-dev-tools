@@ -15,6 +15,7 @@ import {
   type SynonymTarget,
 } from '../analyzer/schema-index';
 import { describeObject, type StatementObject } from '../sql/statement-generator';
+import type { DatabaseObject } from '../sql/workspace-intellisense';
 import { delimited, type SqlRow } from './sql';
 
 /** The index has no triggers. */
@@ -222,9 +223,25 @@ function membersOf(rows: readonly SqlRow[]): { readonly members: IndexedMember[]
   return { members, variables };
 }
 
+const targetOf = ({ target, kind, comment }: CatalogObject): Pick<IndexedObject, 'comment' | 'target'> => ({
+  ...(comment ? { comment } : {}),
+  ...(kind === 'synonym' && target ? { target: withoutType(target) } : {}),
+});
+
+/** The kind of what a synonym stands for, by the name of its type in the catalog. */
+const SYNONYM_KINDS: Readonly<Partial<Record<string, IndexedObjectKind>>> = { TABLE: 'table', VIEW: 'view', PROCEDURE: 'procedure', FUNCTION: 'function', LIBRARY: 'library', SEQUENCE: 'sequence' };
+
+/** An object of a list for the completion, without its columns and parameters. */
+export function listedObject(listed: CatalogObject & { readonly kind: IndexedObjectKind }, connection: string): DatabaseObject {
+  const { kind, schema, name, type, target } = listed;
+  const object = indexed(kind, schema, name, { connection, ...targetOf(listed), ...(kind === 'function' && type === 'TABLE' ? { returns: 'TABLE' } : {}) });
+  const stands = kind === 'synonym' ? SYNONYM_KINDS[target?.type ?? ''] : kind;
+  return { object, ...(stands ? { kind: stands } : {}) };
+}
+
 /** An object of the catalog with its parts, as the workspace index has it. */
 export function detailsOf(listed: CatalogObject & { readonly kind: IndexedObjectKind }, rows: CatalogRows, triggers: readonly CatalogObject[] = [], target?: CatalogDetails): CatalogDetails {
-  const { kind, schema, name, comment } = listed;
+  const { kind, schema, name } = listed;
   const indexes = indexesOf(rows.indexColumns ?? []);
   const primary = indexes.find((index) => index.kind === 'primary');
   const unique = indexes.filter((index) => index.kind === 'unique').map(({ columns }) => columns);
@@ -234,14 +251,13 @@ export function detailsOf(listed: CatalogObject & { readonly kind: IndexedObject
   const { types, returned, ...signature } = rows.parameters ? parametersOf(rows.parameters, rows.parameterColumns ?? []) : { types: [], returned: [] };
   const isRoutine = kind === 'procedure' || kind === 'function';
   const object = indexed(kind, schema, name, {
-    ...(comment ? { comment } : {}),
+    ...targetOf(listed),
     ...(columns.length ? { columns } : {}),
     ...(primary ? { primaryKey: primary.columns } : {}),
     ...(unique.length ? { uniqueKeys: unique } : {}),
     ...(relations.length ? { relations } : {}),
     ...(isRoutine || signature.parameters?.length ? signature : {}),
     ...(rows.members ? membersOf(rows.members) : {}),
-    ...(listed.target ? { target: withoutType(listed.target) } : {}),
   });
   return { object, others: [...types, ...(target ? [target.object, ...target.others] : [])], indexes, triggers, returns: returned };
 }

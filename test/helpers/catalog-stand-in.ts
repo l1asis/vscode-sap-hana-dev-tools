@@ -13,6 +13,8 @@ export interface CatalogContent {
   readonly views: Readonly<Record<string, readonly SqlRow[]>>;
   /** The definitions by `<schema>.<name>`, or the error code for them. */
   readonly definitions?: Readonly<Record<string, string | number>>;
+  /** Columns that the database does not have, such as `HAS_SCHEMA_FLEXIBILITY` in SAP HANA Cloud. */
+  readonly unknownColumns?: readonly string[];
 }
 
 export interface CatalogStandIn extends SqlConnection {
@@ -35,10 +37,14 @@ const before = (a: unknown, b: unknown): number => (a === b ? 0 : (a as string) 
 /** Reads one condition, which takes its values from `next`. */
 function conditionOf(text: string, next: () => unknown): (row: SqlRow) => boolean {
   let m: RegExpExecArray | null;
-  if ((m = /^([A-Z_]+) (=|>) (\?|'[^']*')$/.exec(text))) {
+  if ((m = /^\((.+ OR .+)\)$/.exec(text))) {
+    const either = m[1].split(' OR ').map((part) => conditionOf(part, next));
+    return (row) => either.some((holds) => holds(row));
+  }
+  if ((m = /^([A-Z_]+) (=|>|<>) (\?|'[^']*')$/.exec(text))) {
     const [, column, operator, value] = m;
     const wanted = value === '?' ? next() : value.slice(1, -1);
-    return (row) => (operator === '=' ? row[column] === wanted : before(row[column], wanted) > 0);
+    return (row) => (operator === '>' ? before(row[column], wanted) > 0 : (row[column] === wanted) === (operator === '='));
   }
   if ((m = /^([A-Z_]+) (NOT )?IN \(([?, ]+)\)$/.exec(text))) {
     const [, column, not, marks] = m;
@@ -58,13 +64,26 @@ function conditionOf(text: string, next: () => unknown): (row: SqlRow) => boolea
 }
 
 export function catalogStandIn(content: CatalogContent): CatalogStandIn {
-  const { database = 'UNIT', currentSchema, views, definitions = {} } = content;
+  const { database = 'UNIT', currentSchema, views, definitions = {}, unknownColumns = [] } = content;
   const valueOf = (row: SqlRow, item: string): [string, unknown] => {
     if (item === TARGET_DATABASE) return ['TARGET_DATABASE', row.OBJECT_DATABASE === database ? null : row.OBJECT_DATABASE];
+    const constant = /^'([^']*)' AS ([A-Z_]+)$/.exec(item);
+    if (constant) return [constant[2], constant[1]];
     const [, column, name = column] = /^"?([A-Z_]+)"?(?: AS ([A-Z_]+))?$/.exec(item) ?? [];
     if (!column) throw new Error(`The stand-in does not know the column: ${item}`);
     if (!(column in row)) return [name, null];
     return [name, row[column]];
+  };
+  /** The rows of one `SELECT`, which takes its values from `next`. */
+  const select = (sql: string, next: () => unknown): SqlRow[] => {
+    const [, columns, view, where, order, limit] = QUERY.exec(sql) ?? [];
+    if (!view) throw new Error(`The stand-in does not know the query: ${sql}`);
+    const conditions = (where?.split(' AND ') ?? []).map((text) => conditionOf(text, next));
+    const rows = view === 'DUMMY' ? [{ CURRENT_SCHEMA: currentSchema }] : (views[view] ?? []).filter((row) => conditions.every((holds) => holds(row)));
+    const by = order?.split(', ') ?? [];
+    const sorted = [...rows].sort((a, b) => by.reduce((found, column) => found || before(a[column], b[column]), 0));
+    const items = columns.replace(TARGET_DATABASE, '@').split(', ').map((item) => (item === '@' ? TARGET_DATABASE : item));
+    return sorted.slice(0, limit === undefined ? undefined : Number(limit)).map((row) => Object.fromEntries(items.map((item) => valueOf(row, item))));
   };
   const standIn: CatalogStandIn = {
     statements: [],
@@ -72,16 +91,12 @@ export function catalogStandIn(content: CatalogContent): CatalogStandIn {
       standIn.statements.push({ sql, parameters });
       if (standIn.failure) throw standIn.failure;
       if (sql.startsWith('SET SCHEMA ')) return [];
-      const [, columns, view, where, order, limit] = QUERY.exec(sql) ?? [];
-      if (!view) throw new Error(`The stand-in does not know the query: ${sql}`);
+      const unknown = unknownColumns.find((name) => sql.includes(name));
+      if (unknown) throw new SqlError(260, `invalid column name: ${unknown}`);
       const values = [...parameters];
-      const conditions = (where?.split(' AND ') ?? []).map((text) => conditionOf(text, () => values.shift()));
+      const rows = sql.split(' UNION ALL ').flatMap((part) => select(/^SELECT \* FROM \((.+)\)$/.exec(part)?.[1] ?? part, () => values.shift()));
       if (values.length) throw new Error(`${values.length} parameters without a place: ${sql}`);
-      const rows = view === 'DUMMY' ? [{ CURRENT_SCHEMA: currentSchema }] : (views[view] ?? []).filter((row) => conditions.every((holds) => holds(row)));
-      const by = order?.split(', ') ?? [];
-      const sorted = [...rows].sort((a, b) => by.reduce((found, column) => found || before(a[column], b[column]), 0));
-      const items = columns.replace(TARGET_DATABASE, '@').split(', ').map((item) => (item === '@' ? TARGET_DATABASE : item));
-      return sorted.slice(0, limit === undefined ? undefined : Number(limit)).map((row) => Object.fromEntries(items.map((item) => valueOf(row, item))));
+      return rows;
     },
     call: async (sql, parameters = []) => {
       standIn.statements.push({ sql, parameters });

@@ -62,6 +62,12 @@ export interface OpenSession {
   readonly connection: Connection;
 }
 
+/** The user selected a connection for a file. */
+export interface Selection {
+  readonly uri: vscode.Uri;
+  readonly entry: PickedConnection;
+}
+
 /** Where the secrets for one login come from, and what happens to them after it. */
 interface CredentialSource {
   get(): Promise<Credentials>;
@@ -127,6 +133,14 @@ export class Connections implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[];
   /** The entries may be others now. */
   readonly onDidChange = this.changed.event;
+  private readonly choiceChanged = new vscode.EventEmitter<void>();
+  /** The choice for a file, or the default, may be another one now. */
+  readonly onDidChangeChoice = this.choiceChanged.event;
+  private readonly selected = new vscode.EventEmitter<Selection>();
+  /** After a command that selects a connection for a file. */
+  readonly onDidSelect = this.selected.event;
+  /** What the tooltip of the status bar says about the catalog of a connection. */
+  private catalogText: (entry: PickedConnection) => string | undefined = () => undefined;
 
   constructor(
     private readonly context: Pick<vscode.ExtensionContext, 'secrets' | 'workspaceState' | 'globalState'>,
@@ -146,6 +160,8 @@ export class Connections implements vscode.Disposable {
     this.disposables = [
       this.status,
       this.changed,
+      this.choiceChanged,
+      this.selected,
       command('addConnection', async () => void (await this.add())),
       command('addConnectionFromBinding', async () => void (await this.addFromBinding())),
       command('importConnections', () => this.import()),
@@ -168,7 +184,10 @@ export class Connections implements vscode.Disposable {
         const list = event.affectsConfiguration(`${SECTION}.${LIST}`);
         if (list) for (const key of this.repositories.keys()) if (!this.usedKeys().has(key)) this.repositories.delete(key);
         if (list) this.refresh();
-        else if (event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) refresh();
+        else if (event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) {
+          refresh();
+          this.choiceChanged.fire();
+        }
       }),
     ];
     this.showStatus();
@@ -240,10 +259,18 @@ export class Connections implements vscode.Disposable {
     if (uri.scheme === 'untitled') {
       if (name === undefined) this.untitled.delete(key);
       else this.untitled.set(key, name);
-      return;
+    } else {
+      const { [key]: _, ...others } = this.context.workspaceState.get<Record<string, string>>(CHOICES, {});
+      await this.context.workspaceState.update(CHOICES, name === undefined ? others : { ...others, [key]: name });
     }
-    const { [key]: _, ...others } = this.context.workspaceState.get<Record<string, string>>(CHOICES, {});
-    await this.context.workspaceState.update(CHOICES, name === undefined ? others : { ...others, [key]: name });
+    this.choiceChanged.fire();
+  }
+
+  /** As {@link choose}, for a command that does only this. */
+  private async selectFor(uri: vscode.Uri, name: string): Promise<void> {
+    await this.choose(uri, name);
+    const entry = this.entryFor(uri);
+    if (entry) this.selected.fire({ uri, entry });
   }
 
   private defaultFor(uri: vscode.Uri): string | undefined {
@@ -257,13 +284,27 @@ export class Connections implements vscode.Disposable {
     return activeConnection(this.entries(), this.choiceOf(uri), this.defaultFor(uri));
   }
 
+  /** As {@link activeFor}, with the place of its setting. */
+  entryFor(uri: vscode.Uri): PickedConnection | undefined {
+    const entries = this.entries();
+    const active = activeConnection(entries, this.choiceOf(uri), this.defaultFor(uri));
+    return active && entries.find((entry): entry is PickedConnection => entry.connection === active.connection);
+  }
+
+  /** Shows `text` about the catalog of a connection in the status bar, or nothing. Call it again when the text changes. */
+  showCatalogText(text: (entry: PickedConnection) => string | undefined): void {
+    this.catalogText = text;
+    this.showStatus();
+  }
+
   private showStatus(): void {
     const document = vscode.window.activeTextEditor?.document;
     if (!document || !this.languages.has(document.languageId) || this.entries().length === 0) {
       this.status.hide();
       return;
     }
-    const { text, tooltip, productive } = statusOf(this.activeFor(document.uri));
+    const entry = this.entryFor(document.uri);
+    const { text, tooltip, productive } = statusOf(this.activeFor(document.uri), entry && this.catalogText(entry));
     this.status.text = text;
     this.status.tooltip = tooltip;
     this.status.backgroundColor = productive ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
@@ -335,19 +376,21 @@ export class Connections implements vscode.Disposable {
 
   /**
    * Opens a session of one of the two users with one login, and asks for a missing password first. `undefined` when the
-   * user cancels; every other failure is a `ConnectionError`. The caller closes the session.
+   * user cancels; every other failure is a `ConnectionError`. The caller closes the session. `quiet`: nothing is asked, and
+   * a missing password gives `undefined` as well.
    */
-  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection'): Promise<SqlConnection | undefined> {
+  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection', quiet = false): Promise<SqlConnection | undefined> {
     const target = by === 'hdi' ? asHdiUser(connection) : connection;
     const kind = by === 'hdi' && hdiOf(connection)?.ownUser ? 'hdiPassword' : 'password';
     const { user, proxy } = target;
     this.needTrust(connection);
     const known = await source.get();
+    if (quiet && (!known[kind] || (proxy?.user && !known.proxyPassword))) return undefined;
     const password = known[kind] ?? (await this.askPassword(connection, `Password of ${user} at ${addressOf(connection)}`));
     if (!password) return undefined;
     const proxyPassword = proxy?.user ? known.proxyPassword ?? (await this.askPassword(connection, `Password of ${proxy.user} for the proxy ${proxy.host}:${proxy.port}`)) : undefined;
     if (proxy?.user && !proxyPassword) return undefined;
-    return this.attempt(connection, source, { [kind]: password, proxyPassword }, (_, signal) => openConnection(target, { password, proxyPassword }, { signal }), by);
+    return this.attempt(connection, source, { [kind]: password, proxyPassword }, (_, signal) => openConnection(target, { password, proxyPassword }, { signal }), by, quiet);
   }
 
   /** As {@link login}, for the XS Classic repository of a connection. */
@@ -415,14 +458,14 @@ export class Connections implements vscode.Disposable {
     return this.sessionFor(entry, 'hdi');
   }
 
-  /** As {@link hdiSessionOf}, for the user of the connection. */
-  sessionOf(entry: PickedConnection): Promise<OpenSession | undefined> {
-    return this.sessionFor(entry, 'connection');
+  /** As {@link hdiSessionOf}, for the user of the connection. `quiet`: `undefined` without a stored password. */
+  sessionOf(entry: PickedConnection, quiet = false): Promise<OpenSession | undefined> {
+    return this.sessionFor(entry, 'connection', quiet);
   }
 
-  private async sessionFor({ connection: given, place }: PickedConnection, by: SqlUser): Promise<OpenSession | undefined> {
+  private async sessionFor({ connection: given, place }: PickedConnection, by: SqlUser, quiet = false): Promise<OpenSession | undefined> {
     const { connection, source } = this.ready(given, place, this.stored(given, place));
-    const session = await this.login(connection, source, by);
+    const session = await this.login(connection, source, by, quiet);
     return session && { session, connection };
   }
 
@@ -459,11 +502,12 @@ export class Connections implements vscode.Disposable {
     credentials: Credentials,
     open: (credentials: Credentials, signal: AbortSignal) => Promise<T>,
     by: SqlUser = 'connection',
+    quiet = false,
   ): Promise<T | undefined> {
     const { name } = connection;
     try {
       const opened = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Connecting to ${name}…`, cancellable: true },
+        { location: quiet ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification, title: `Connecting to ${name}…`, cancellable: !quiet },
         async (_progress, token) => {
           const abort = new AbortController();
           const listener = token.onCancellationRequested(() => abort.abort(new vscode.CancellationError()));
@@ -759,7 +803,7 @@ export class Connections implements vscode.Disposable {
   private async useForActiveFile({ connection }: PickedConnection): Promise<void> {
     const uri = this.activeFile();
     if (!uri) return;
-    await this.choose(uri, connection.name);
+    await this.selectFor(uri, connection.name);
     this.showStatus();
   }
 
@@ -782,8 +826,8 @@ export class Connections implements vscode.Disposable {
     if (!picked) return;
     if (picked === add) {
       const name = await this.add();
-      if (name !== undefined) await this.choose(uri, name);
-    } else if (picked.entry) await this.runOrOpenSettings(picked.entry, ({ connection }) => this.choose(uri, connection.name));
+      if (name !== undefined) await this.selectFor(uri, name);
+    } else if (picked.entry) await this.runOrOpenSettings(picked.entry, ({ connection }) => this.selectFor(uri, connection.name));
     else await this.choose(uri, undefined);
     this.showStatus();
   }

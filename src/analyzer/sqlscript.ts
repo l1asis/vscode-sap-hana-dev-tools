@@ -32,7 +32,7 @@ import { readSelect } from './query-shape';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, isEndLabelAt, isLabelAt, sqlFunctionBlocks } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
-import { checkColumnNames } from './sql-column-names';
+import { checkColumnNames, checkDatabaseColumns } from './sql-column-names';
 import { checkCallArguments } from './sqlscript-calls';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { checkCursors } from './sqlscript-cursors';
@@ -1841,6 +1841,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTypeNames(text, diagnostics, callees);
     checkReturnedColumns(text, diagnostics, callees);
     checkColumnNames(text, platforms, diagnostics, callees);
+    if (opts.database) checkDatabaseColumns(text, platforms, diagnostics, opts.database, opts.schemaIndexFile);
     checkFunctionCallArguments(text, platforms, diagnostics, callees);
     checkTypeSizes(text, platforms, diagnostics);
     checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');

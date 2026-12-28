@@ -25,6 +25,7 @@ import { ConnectionView } from './connectivity/vscode-connection-view';
 import { CatalogCommands } from './connectivity/vscode-catalog';
 import { CatalogAccess } from './connectivity/vscode-catalog-access';
 import { CatalogTree } from './connectivity/vscode-catalog-tree';
+import { EditorCatalog } from './connectivity/vscode-editor-catalog';
 import { Connections } from './connectivity/vscode-connections';
 import { RepositoryCommands } from './connectivity/vscode-repository';
 import { RepositoryAccess } from './connectivity/vscode-repository-access';
@@ -271,6 +272,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const repositoryTree = new RepositoryTree(repository);
   const catalog = new CatalogAccess(connections);
   const catalogTree = new CatalogTree(catalog, connections);
+  const editorCatalog = new EditorCatalog(connections, catalog, catalogTree, log);
   const packageFinder = new PackageFinder(sessionSchemaIndex);
   context.subscriptions.push(
     output,
@@ -284,12 +286,12 @@ export function activate(context: vscode.ExtensionContext): void {
     registerXsjsImportFeatures(xsjsSelector),
     registerXsjsTypeScriptPlugin(),
     registerXsjsContentMapper(context),
-    ...registerSqlIntelliSense(languages),
+    ...registerSqlIntelliSense(languages, editorCatalog),
     registerSqlSemanticTokens(sessionSchemaIndex()),
     registerXsjsEntityFeatures(xsjsSelector, sessionSchemaIndex())
   );
   // after the SQL features, which create the workspace index
-  const analyzer = registerAnalyzerFeatures(languages, sessionSchemaIndex(), sessionObjectReferences());
+  const analyzer = registerAnalyzerFeatures(languages, sessionSchemaIndex(), sessionObjectReferences(), editorCatalog);
   context.subscriptions.push(
     ...analyzer.disposables,
     ...registerDatabaseDiagram(context.extensionUri, sessionSchemaIndex),
@@ -303,6 +305,7 @@ export function activate(context: vscode.ExtensionContext): void {
     repository,
     repositoryDocuments,
     repositoryTree,
+    editorCatalog,
     catalog,
     catalogTree,
     new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),

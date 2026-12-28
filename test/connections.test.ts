@@ -381,6 +381,7 @@ test('status: a productive connection and weak TLS are marked', () => {
   assert.match(productive.tooltip, /Warning: the certificate is not checked/);
   assert.match(productive.tooltip, /XS Classic: XSC at https:\/\/t1\.test:4307/);
   assert.match(status({ ...DEV, tls: { enabled: false } }).tooltip, /Warning: not encrypted/);
+  assert.match(statusOf({ connection: connection(DEV), from: 'default' }, 'The editor uses the catalog of the database').tooltip, /\nThe default connection\nThe editor uses the catalog of the database$/);
 });
 
 // ---- view (§6)

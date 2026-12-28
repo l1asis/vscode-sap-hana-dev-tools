@@ -1126,6 +1126,14 @@ Reads the tables, views, procedures and other [objects of your files](intellisen
 
 [`hanasql.analyze.workspace.exclude`](#hanasqlanalyzeworkspaceexclude) leaves out single folders instead.
 
+### `hanasql.sql.databaseCatalog`
+
+**Type:** boolean · **Default:** `true`
+
+Uses the [objects of the connected database](intellisense.md#objects-of-the-connected-database) for names that no file of the workspace defines: in completion, hover, parameter hints and the check for [unknown columns](checks.md#unknown-columns). With `false`, or without a [connection for the file](connections.md#select-a-connection-for-a-file), only your files count.
+
+Needs [`hanasql.sql.enableIntelliSense`](#hanasqlsqlenableintellisense). The check also needs [`hanasql.sql.workspaceIndex`](#hanasqlsqlworkspaceindex).
+
 ### `hanasql.repositoryRoot`
 
 **Type:** string · **Default:** `""`

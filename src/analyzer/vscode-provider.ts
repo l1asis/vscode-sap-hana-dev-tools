@@ -27,6 +27,7 @@ import { registerWorkspaceAnalysis, type WorkspaceAnalysis } from './vscode-work
 import { createPositionMapper } from './workspace-summary';
 import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
+import type { EditorCatalog } from '../connectivity/vscode-editor-catalog';
 
 /** Documents that no user writes: the text that a formatter works on, and definitions that the database gives. */
 const UNCHECKED_SCHEMES: ReadonlySet<string> = new Set(['hanasql-xsjs-format', 'hanasql-catalog']);
@@ -186,9 +187,10 @@ function toVsDiagnostics(
  * Registers the Phase 3 offline diagnostic engine, CodeAction QuickFix provider,
  * and interactive XSC <-> HDI migration commands. `schemaIndex`: the workspace schema index, for the procedures of
  * other files that open documents call (type-rules.md §11.2, workspace-index.md §4.4). `references`: changes the names
- * of an object in other files for the QuickFixes of naming-rules.md.
+ * of an object in other files for the QuickFixes of naming-rules.md. `catalog`: the catalog of the connected database, for
+ * open documents (docs/specs/connectivity/editor-catalog.md §7).
  */
-export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost): Pick<WorkspaceAnalysis, 'disposables' | 'errorsIn'> {
+export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost, catalog?: EditorCatalog): Pick<WorkspaceAnalysis, 'disposables' | 'errorsIn'> {
   const languageSet = new Set(ANALYZER_LANGUAGES);
   /** The options of a file, with whether the index reads its folder (hdi-config-rules.md §3.1). */
   const optionsFor = (uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined => {
@@ -233,11 +235,17 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
     }
 
     const index = schemaIndex?.isEnabled() ? schemaIndex.index : undefined;
+    const text = doc.getText();
+    const database = index && catalog?.of(doc, text, true);
+    // the check waits until every file is read
+    if (database && !index.complete) void schemaIndex!.whenBuilt().then(() => schemaIndex!.index.complete && !doc.isClosed && scheduleRefresh(doc));
     const analyzerDiagnostics = analyzeDocument({
-      text: doc.getText(),
+      text,
       languageId: doc.languageId,
       filePath: doc.uri.fsPath,
-      options: index ? { ...options, schemaIndex: index, schemaIndexFile: key } : options,
+      options: index
+        ? { ...options, schemaIndex: index, schemaIndexFile: key, ...(database ? { database: { index: index.withCatalog(database), connection: database.connection } } : {}) }
+        : options,
     });
     resultsByUri.set(key, analyzerDiagnostics);
     collection.set(doc.uri, toVsDiagnostics(analyzerDiagnostics, (offset) => doc.positionAt(offset)));
@@ -382,6 +390,13 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
     }),
     vscode.commands.registerCommand(TURN_OFF_RULE_COMMAND, turnOffRule),
     ...(schemaIndex ? [schemaIndex.onDidChangeSignatures(signaturesChanged)] : []),
+    ...(catalog
+      ? [
+          catalog.onDidChange((isAffected) => {
+            for (const doc of vscode.workspace.textDocuments) if (resultsByUri.has(doc.uri.toString()) && isAffected(doc.uri)) scheduleRefresh(doc);
+          }),
+        ]
+      : []),
     vscode.workspace.onDidOpenTextDocument(refreshDocument),
     vscode.workspace.onDidChangeTextDocument((e) => scheduleRefresh(e.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => {

@@ -166,7 +166,10 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
   private readonly states = new Map<string, State>();
   private readonly listener: vscode.Disposable;
+  private readonly refreshed = new vscode.EventEmitter<PickedConnection>();
   readonly onDidChange = this.changed.event;
+  /** The user wants to see the database as it is now. */
+  readonly onDidRefresh = this.refreshed.event;
 
   constructor(
     private readonly access: Pick<CatalogAccess, 'use'>,
@@ -181,6 +184,7 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
 
   dispose(): void {
     this.listener.dispose();
+    this.refreshed.dispose();
     this.changed.dispose();
   }
 
@@ -199,6 +203,7 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
     const { rows } = this.stateOf(entry);
     for (const key of [...rows.keys()]) if (key === id || key.startsWith(`${id}/`)) rows.delete(key);
     this.changed.fire();
+    this.refreshed.fire(entry);
   }
 
   /** The filter for the rows of a node: those of a schema, or the schemas. */

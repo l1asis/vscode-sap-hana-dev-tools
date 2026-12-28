@@ -15,7 +15,6 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 
 Everything that works offline today keeps working without a connection.
 
-* **Database objects in the editor:** completion, hover and checks also know the objects that exist only in the database.
 * **Run SQL:** run a statement or file and read the results in a grid, preview the data of a table, and see the plan of a query.
 * **Live database diagram:** draw the diagram from the connected database, to see what is really deployed.
 * **Git and SAP HANA in step:** activate or deploy the changed files before a commit and after a branch switch.
@@ -77,5 +76,6 @@ These ideas are looked into first and may not be built:
 
 * [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases and HDI containers, also from service bindings and service keys, with a role, encryption and the password in the secret storage of VS Code.
 * [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog): browse schemas and objects, open definitions, generate SQL, and go from an object to its file and back.
+* [Database objects in the editor](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database): completion, hover, parameter hints and the check for unknown columns also know the objects that exist only in the database.
 * [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): download and compare packages, and check, activate, save and delete files from the editor, with the errors on their lines.
 * [HDI deployment](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment): deploy, compare and undeploy files of an HDI container from the editor, with the errors on their lines.
