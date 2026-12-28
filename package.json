@@ -2345,6 +2345,10 @@
         "title": "SAP HANA: Show in Database Diagram"
       },
       {
+        "command": "hanasql.showInCatalog",
+        "title": "SAP HANA: Show in Catalog"
+      },
+      {
         "command": "hanasql.openCalculationViewGraph",
         "title": "SAP HANA: Open Calculation View Graph",
         "icon": "$(type-hierarchy)"
@@ -2493,6 +2497,51 @@
         "title": "Refresh",
         "category": "SAP HANA Repository",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "hanasql.openCatalogDefinition",
+        "title": "Open Definition",
+        "category": "SAP HANA Catalog",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "hanasql.openCatalogSource",
+        "title": "Go to Workspace File",
+        "category": "SAP HANA Catalog",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "hanasql.generateCatalogStatement",
+        "title": "Generate SQL Statement…",
+        "category": "SAP HANA Catalog"
+      },
+      {
+        "command": "hanasql.copyCatalogName",
+        "title": "Copy Name",
+        "category": "SAP HANA Catalog"
+      },
+      {
+        "command": "hanasql.filterCatalog",
+        "title": "Filter…",
+        "category": "SAP HANA Catalog",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "hanasql.clearCatalogFilter",
+        "title": "Clear Filter",
+        "category": "SAP HANA Catalog",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "hanasql.refreshCatalog",
+        "title": "Refresh",
+        "category": "SAP HANA Catalog",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "hanasql.loadMoreCatalog",
+        "title": "Load More",
+        "category": "SAP HANA Catalog"
       },
       {
         "command": "hanasql.updateComparison",
@@ -2689,6 +2738,42 @@
         {
           "command": "hanasql.closeComparison",
           "when": "false"
+        },
+        {
+          "command": "hanasql.openCatalogDefinition",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.openCatalogSource",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.generateCatalogStatement",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.copyCatalogName",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.filterCatalog",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.clearCatalogFilter",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.refreshCatalog",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.loadMoreCatalog",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.showInCatalog",
+          "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/"
         }
       ],
       "editor/context": [
@@ -2711,6 +2796,11 @@
           "command": "hanasql.openCalculationViewGraph",
           "when": "editorLangId =~ /^(calculationview|hdbcalculationview)$/",
           "group": "navigation@91"
+        },
+        {
+          "command": "hanasql.showInCatalog",
+          "when": "config.hanasql.connections =~ /\"name\"/ && resourceScheme != hanasql-catalog && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "navigation@94"
         }
       ],
       "editor/title": [
@@ -2770,6 +2860,11 @@
           "command": "hanasql.generateStatement",
           "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
           "group": "7_modification@91"
+        },
+        {
+          "command": "hanasql.showInCatalog",
+          "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "7_modification@95"
         }
       ],
       "file/newFile": [
@@ -2935,6 +3030,71 @@
           "command": "hanasql.saveToRepository",
           "when": "view == hanasql.repositoryComparison && viewItem =~ /^(changed-(both|local)|local)$/",
           "group": "3_change@3"
+        },
+        {
+          "command": "hanasql.clearCatalogFilter",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema|Folder)?Filtered$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "hanasql.filterCatalog",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema|Folder)?(Filtered)?$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "hanasql.refreshCatalog",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema|Folder)?(Filtered)?$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "hanasql.filterCatalog",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema|Folder)?(Filtered)?$/",
+          "group": "1_filter@1"
+        },
+        {
+          "command": "hanasql.clearCatalogFilter",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema|Folder)?Filtered$/",
+          "group": "1_filter@2"
+        },
+        {
+          "command": "hanasql.openCatalogDefinition",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object|Trigger)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "hanasql.openCatalogSource",
+          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "group": "inline@2"
+        },
+        {
+          "command": "hanasql.openCatalogDefinition",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object|Trigger)$/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "hanasql.openCatalogSource",
+          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "group": "1_open@2"
+        },
+        {
+          "command": "hanasql.generateCatalogStatement",
+          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "group": "2_generate@1"
+        },
+        {
+          "command": "hanasql.copyCatalogName",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema(Filtered)?|Object|Trigger|Part)$/",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "hanasql.refreshCatalog",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema|Folder)?(Filtered)?$/",
+          "group": "4_view@1"
+        },
+        {
+          "command": "hanasql.refreshCatalog",
+          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "group": "4_view@1"
         }
       ]
     },
@@ -2964,7 +3124,7 @@
       {
         "view": "hanasql.connections",
         "when": "!(config.hanasql.connections =~ /name/)",
-        "contents": "With a connection to a SAP HANA database, you can download, check and activate files of the XS Classic repository, and deploy files to an HDI container. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)\n[Add from Service Binding](command:hanasql.addConnectionFromBinding)\n[Import from SAP HANA Studio](command:hanasql.importConnections)"
+        "contents": "With a connection to a SAP HANA database, you can browse the schemas and objects of its catalog, download, check and activate files of the XS Classic repository, and deploy files to an HDI container. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)\n[Add from Service Binding](command:hanasql.addConnectionFromBinding)\n[Import from SAP HANA Studio](command:hanasql.importConnections)"
       }
     ],
     "configurationDefaults": {

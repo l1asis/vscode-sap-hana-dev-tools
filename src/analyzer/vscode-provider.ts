@@ -28,6 +28,9 @@ import { createPositionMapper } from './workspace-summary';
 import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
 
+/** Documents that no user writes: the text that a formatter works on, and definitions that the database gives. */
+const UNCHECKED_SCHEMES: ReadonlySet<string> = new Set(['hanasql-xsjs-format', 'hanasql-catalog']);
+
 /** The `source` of the analyzer's diagnostics. */
 export const DIAGNOSTIC_SOURCE = 'SAP HANA';
 
@@ -216,7 +219,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
 
   const refreshDocument = (doc: vscode.TextDocument): void => {
     const key = doc.uri.toString();
-    if (!languageSet.has(doc.languageId) || doc.uri.scheme === 'hanasql-xsjs-format') {
+    if (!languageSet.has(doc.languageId) || UNCHECKED_SCHEMES.has(doc.uri.scheme)) {
       collection.delete(doc.uri);
       resultsByUri.delete(key);
       return;

@@ -22,6 +22,9 @@ import { registerSqlSemanticTokens } from './sql/semantic-tokens';
 import { registerNewArtifact } from './artifacts/vscode-new-artifact';
 import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-graph';
 import { ConnectionView } from './connectivity/vscode-connection-view';
+import { CatalogCommands } from './connectivity/vscode-catalog';
+import { CatalogAccess } from './connectivity/vscode-catalog-access';
+import { CatalogTree } from './connectivity/vscode-catalog-tree';
 import { Connections } from './connectivity/vscode-connections';
 import { RepositoryCommands } from './connectivity/vscode-repository';
 import { RepositoryAccess } from './connectivity/vscode-repository-access';
@@ -266,6 +269,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const repository = new RepositoryAccess(context.storageUri, connections, log);
   const repositoryDocuments = new RepositoryDocuments();
   const repositoryTree = new RepositoryTree(repository);
+  const catalog = new CatalogAccess(connections);
+  const catalogTree = new CatalogTree(catalog, connections);
   const packageFinder = new PackageFinder(sessionSchemaIndex);
   context.subscriptions.push(
     output,
@@ -293,10 +298,14 @@ export function activate(context: vscode.ExtensionContext): void {
     connections,
     connectionView,
     connectionView.register(),
+    connectionView.add(catalogTree),
     connectionView.add(repositoryTree),
     repository,
     repositoryDocuments,
     repositoryTree,
+    catalog,
+    catalogTree,
+    new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
     sessionComparison().register(),
     new RepositoryCommands(repository, packageFinder, repositoryDocuments, sessionComparison(), languageIds),
     new HdiCommands(repository, repositoryDocuments, analyzer.errorsIn),

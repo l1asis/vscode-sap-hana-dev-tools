@@ -56,6 +56,12 @@ const TARGET: Readonly<Record<Place, vscode.ConfigurationTarget>> = {
 /** An entry of the settings with a valid connection. */
 export type PickedConnection = ConnectionEntry & { readonly connection: Connection };
 
+/** A session with the connection that it was opened for, as its service binding is now. */
+export interface OpenSession {
+  readonly session: SqlConnection;
+  readonly connection: Connection;
+}
+
 /** Where the secrets for one login come from, and what happens to them after it. */
 interface CredentialSource {
   get(): Promise<Credentials>;
@@ -383,9 +389,8 @@ export class Connections implements vscode.Disposable {
    * file. `undefined` when the user cancels.
    */
   xsClassicFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
-    return this.connectionFor(uris, (connection) => xsClassicOf(connection) !== undefined, {
+    return this.connectionFor(uris, (connection) => xsClassicOf(connection) !== undefined, 'Connection for the XS Classic Repository', {
       what: 'an XS Classic address',
-      title: 'Connection for the XS Classic Repository',
       add: 'Add it with SAP HANA: Edit Connection…',
       addFirst: 'Add one with SAP HANA: Add Connection…',
     });
@@ -393,32 +398,46 @@ export class Connections implements vscode.Disposable {
 
   /** As {@link xsClassicFor}, for the HDI container of a connection. */
   hdiFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
-    return this.connectionFor(uris, (connection) => hdiOf(connection) !== undefined, {
+    return this.connectionFor(uris, (connection) => hdiOf(connection) !== undefined, 'Connection with the HDI Container', {
       what: 'an HDI container',
-      title: 'Connection with the HDI Container',
       add: 'Select another one for the file, or add the container with SAP HANA: Add Connection from Service Binding…',
       addFirst: 'Add one with SAP HANA: Add Connection from Service Binding…',
     });
   }
 
+  /** As {@link xsClassicFor}, for a command that works with every connection. */
+  anyFor(uris: readonly vscode.Uri[]): Promise<PickedConnection | undefined> {
+    return this.connectionFor(uris, () => true, 'Connection for the Database Catalog');
+  }
+
   /** Logs in as the user of the HDI container. `undefined` when the user cancels. The caller closes the session. */
-  async hdiSessionOf({ connection: given, place }: PickedConnection): Promise<{ readonly session: SqlConnection; readonly connection: Connection } | undefined> {
+  hdiSessionOf(entry: PickedConnection): Promise<OpenSession | undefined> {
+    return this.sessionFor(entry, 'hdi');
+  }
+
+  /** As {@link hdiSessionOf}, for the user of the connection. */
+  sessionOf(entry: PickedConnection): Promise<OpenSession | undefined> {
+    return this.sessionFor(entry, 'connection');
+  }
+
+  private async sessionFor({ connection: given, place }: PickedConnection, by: SqlUser): Promise<OpenSession | undefined> {
     const { connection, source } = this.ready(given, place, this.stored(given, place));
-    const session = await this.login(connection, source, 'hdi');
+    const session = await this.login(connection, source, by);
     return session && { session, connection };
   }
 
-  private async connectionFor(uris: readonly vscode.Uri[], isUsable: (connection: Connection) => boolean, { what, title, add, addFirst }: { readonly what: string; readonly title: string; readonly add: string; readonly addFirst: string }): Promise<PickedConnection | undefined> {
+  /** `need`: what `isUsable` asks for, and how to add it. */
+  private async connectionFor(uris: readonly vscode.Uri[], isUsable: (connection: Connection) => boolean, title: string, need?: { readonly what: string; readonly add: string; readonly addFirst: string }): Promise<PickedConnection | undefined> {
     const names = [...new Set(uris.flatMap((uri) => this.activeFor(uri)?.connection.name ?? []))];
     if (names.length > 1) throw new Error(`the files have different connections: ${names.join(', ')}. Choose files with the same one.`);
     const entries = this.entries().filter((entry): entry is PickedConnection => entry.connection !== undefined);
     if (names.length) {
       const picked = entries.find(({ connection }) => connection.name === names[0])!;
-      if (!isUsable(picked.connection)) throw new Error(`the connection ${names[0]} does not have ${what}. ${add}`);
+      if (!isUsable(picked.connection)) throw new Error(`the connection ${names[0]} does not have ${need?.what}. ${need?.add}`);
       return picked;
     }
     const usable = entries.filter(({ connection }) => isUsable(connection));
-    if (!usable.length) throw new Error(`no connection has ${what}. ${addFirst}`);
+    if (!usable.length) throw new Error(need ? `no connection has ${need.what}. ${need.addFirst}` : 'there is no connection yet. Add one with SAP HANA: Add Connection….');
     const item = await vscode.window.showQuickPick(this.itemsOf(usable), { title: `SAP HANA: ${title}`, matchOnDescription: true });
     if (!item) return undefined;
     const { entry } = item;
