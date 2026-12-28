@@ -10,8 +10,11 @@ CACHE=${DEMO_CACHE:-$HOME/.cache/sap-hana-demo}
 VSIX=$(realpath "${1:?usage: record.sh <extension.vsix> [scene...]}")
 shift
 OUT=$(realpath -m "${DEMO_OUT:-$HERE/../../docs/media}")
-FPS=12
-WIDTH=${DEMO_WIDTH:-1200}
+# A GIF counts in hundredths of a second: at 25 frames per second, all of them last the same time
+FPS=25
+# A lower quality leaves traces of closed lists and old captions on the dark background
+QUALITY=${DEMO_QUALITY:-100}
+WIDTH=${DEMO_WIDTH:-1920}
 
 SCENES=("$@")
 [ $# -gt 0 ] || SCENES=($(ls "$HERE/scenes"))
@@ -101,7 +104,7 @@ record() (
     cp "${frames[0]}" "$out"
   else
     out=$OUT/$scene.gif
-    "$GIFSKI" --quiet --fps "$FPS" --width "$WIDTH" --quality "${DEMO_QUALITY:-90}" -o "$out" "${frames[@]}"
+    "$GIFSKI" --quiet --fps "$FPS" --width "$WIDTH" --quality "$QUALITY" -o "$out" "${frames[@]}"
   fi
   echo "$scene: $(du -h --apparent-size "$out" | cut -f1) $out"
 )

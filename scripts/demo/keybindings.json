@@ -1,3 +1,4 @@
 [
-  { "key": "shift+alt+f", "command": "editor.action.formatDocument", "when": "editorTextFocus" }
+  { "key": "shift+alt+f", "command": "editor.action.formatDocument", "when": "editorTextFocus" },
+  { "key": "ctrl+alt+shift+t", "command": "editor.action.forceRetokenize" }
 ]

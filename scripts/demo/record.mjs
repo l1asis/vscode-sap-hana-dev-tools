@@ -8,10 +8,10 @@
 //   prepare       gets the folder of the workspace before VS Code opens it, and returns what ends its work
 // A scene with a connection has a stand-in for the database driver next to it, in database.cjs.
 //
-// Every frame is a screenshot of a settled state, and its time on screen is a frame count. The speed of the
-// machine therefore never shows in the GIF.
+// Every frame is a screenshot of a settled state, or a mix of two while a caption changes. Its time on screen is a
+// frame count, so the speed of the machine never shows in the GIF: a character or a step of the mouse is a state, too.
 import { chromium } from 'playwright';
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { linkSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -43,7 +43,12 @@ await page.addInitScript(
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(
         '.monaco-workbench { font-family: "Demo Sans", sans-serif !important; }' +
-          'html { --vscode-font-family: "Demo Sans" !important; --vscode-editor-font-family: "Demo Mono" !important; }'
+          'html { --vscode-font-family: "Demo Sans" !important; --vscode-editor-font-family: "Demo Mono" !important; }' +
+          // These change a moment after the rest of the screen, so they would flicker. A scene can still wait for them.
+          '[id="status.problems"], [id*="forwardedPorts"], .monaco-sash { opacity: 0 !important; }' +
+          // The analyzer waits until the typing stops. A list that was not there before opens after the last character.
+          '.demo-typing :is(.squiggly-error, .squiggly-warning, .squiggly-info, .squiggly-hint, .decorationsOverviewRuler),' +
+          '.demo-quiet .suggest-widget { visibility: hidden !important; }'
       );
       document.adoptedStyleSheets = [sheet];
     };
@@ -67,25 +72,170 @@ const framePath = (n) => path.join(framesDir, `${String(n).padStart(5, '0')}.png
 
 /** Takes screenshots until the screen has stayed the same for half a second: colors and icons can arrive late. */
 async function settledScreen() {
-  let last = await page.screenshot();
+  let before = await page.screenshot();
   let same = 0;
   for (let attempt = 0; attempt < 40; attempt++) {
     await page.waitForTimeout(250);
     const next = await page.screenshot();
-    same = next.equals(last) ? same + 1 : 0;
+    same = next.equals(before) ? same + 1 : 0;
     if (same === 2) return next;
-    last = next;
+    before = next;
   }
   throw new Error('The screen keeps changing');
 }
 
-/** Adds the current screen to the GIF for `seconds`. */
+/** A page that mixes two screenshots. */
+const mixer = await (await browser.newContext()).newPage();
+/** The frames in which a caption changes. */
+const FADE = 5;
+let last;
+let first;
+
+/** Adds one screenshot to the GIF, `count` frames long. */
+function addFrame(image, count) {
+  const at = frame++;
+  writeFileSync(framePath(at), image);
+  for (let i = 1; i < count; i++) linkSync(framePath(at), framePath(frame++));
+  last = image;
+  first ??= image;
+}
+
+/** Where the captions are, in pixels of a screenshot, with their shadow; and what they say. */
+const captions = () => page.evaluate(() => [...document.querySelectorAll('.demo-caption')].map((bar) => {
+  const { x, y, width, height } = bar.getBoundingClientRect();
+  return { text: bar.textContent, box: [x - 24, y - 20, width + 48, height + 44].map((n) => Math.round(n * devicePixelRatio)) };
+}));
+let lastCaptions = [];
+let firstCaptions;
+
+/** Adds the frames in which the caption turns into the one of `next`. All else changes at once, as it does in VS Code. */
+async function fadeTo(next, now) {
+  const before = lastCaptions;
+  lastCaptions = now;
+  if (!last || JSON.stringify(before) === JSON.stringify(now)) return 0;
+  const boxes = [...before, ...now].map(({ box }) => box);
+  const mixed = await mixer.evaluate(async ([from, to, steps, areas]) => {
+    const load = async (data) => createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
+    const [a, b] = [await load(from), await load(to)];
+    const canvas = new OffscreenCanvas(a.width, a.height);
+    const context = canvas.getContext('2d');
+    const result = [];
+    for (let i = 1; i <= steps; i++) {
+      const t = i / (steps + 1);
+      context.globalAlpha = 1;
+      context.drawImage(b, 0, 0);
+      context.save();
+      context.beginPath();
+      for (const area of areas) context.rect(...area);
+      context.clip();
+      context.drawImage(a, 0, 0);
+      context.globalAlpha = t * t * (3 - 2 * t);
+      context.drawImage(b, 0, 0);
+      context.restore();
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      result.push(bytes.toBase64());
+    }
+    return result;
+  }, [last.toString('base64'), next.toString('base64'), FADE, boxes]);
+  for (const image of mixed) writeFileSync(framePath(frame++), Buffer.from(image, 'base64'));
+  return FADE;
+}
+
+/** Adds the current screen to the GIF for `seconds`, with the change of the caption. */
 async function show(seconds) {
-  const first = frame++;
-  writeFileSync(framePath(first), await settledScreen());
-  const count = Math.max(1, Math.round(seconds * fps));
-  for (let i = 1; i < count; i++) copyFileSync(framePath(first), framePath(frame++));
-  if (debugDir) copyFileSync(framePath(first), path.join(debugDir, `${name}-${path.basename(framePath(first))}`));
+  if (!first) await page.waitForTimeout(2000); // the extension colors the first file when it is ready
+  const image = await settledScreen();
+  if (debugDir) writeFileSync(path.join(debugDir, `${name}-${path.basename(framePath(frame))}`), image);
+  const now = await captions();
+  firstCaptions ??= now;
+  const used = await fadeTo(image, now);
+  addFrame(image, Math.max(1, Math.round(seconds * fps) - used));
+}
+
+/** A screenshot after a small step, such as one character, that nothing follows later. */
+async function quickScreen() {
+  let before = await page.screenshot();
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await page.waitForTimeout(90);
+    const next = await page.screenshot();
+    if (next.equals(before)) return next;
+    before = next;
+  }
+  throw new Error('The screen keeps changing');
+}
+
+const POINTER = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 26"><path d="M2 2v18l4.6-4.2 3 7 3.2-1.4-3-6.8H16z" fill="#fff" stroke="#111" stroke-width="1.3"/></svg>'
+)}")`;
+let pointer = { x: Math.round(viewport.width / 2), y: Math.round(viewport.height / 2) };
+
+/** Draws the mouse, with a disk of the size `ring` for a click. A headless browser has none. */
+const drawPointer = (ring = 0) =>
+  page.evaluate(
+    ([{ x, y }, size, image]) => {
+      let mouse = document.querySelector('.demo-pointer');
+      if (!mouse) {
+        mouse = document.createElement('div');
+        mouse.className = 'demo-pointer';
+        const disk = document.createElement('div');
+        disk.style.cssText = 'position:absolute;border-radius:50%;transform:translate(-50%,-50%);background:rgba(0,120,212,.45)';
+        const arrow = document.createElement('div');
+        arrow.style.cssText = `position:absolute;left:-2px;top:-2px;width:20px;height:26px;background:${image};filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))`;
+        mouse.append(disk, arrow);
+        document.body.append(mouse);
+      }
+      mouse.style.cssText = `position:fixed;z-index:100001;pointer-events:none;left:${x}px;top:${y}px`;
+      mouse.firstChild.style.width = mouse.firstChild.style.height = `${size}px`;
+    },
+    [pointer, ring, POINTER]
+  );
+
+/** Shows the mouse. Scenes that need only the keyboard go without it. */
+async function showPointer() {
+  await page.mouse.move(pointer.x, pointer.y);
+  await drawPointer();
+}
+
+const hidePointer = () => page.evaluate(() => document.querySelector('.demo-pointer')?.remove());
+
+/** Moves the mouse to a place, and shows its way. */
+async function glideTo(to) {
+  const from = pointer;
+  const steps = Math.round(Math.min(18, Math.max(5, Math.hypot(to.x - from.x, to.y - from.y) / 28)));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    pointer = { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased };
+    await showPointer();
+    addFrame(await quickScreen(), 1);
+  }
+}
+
+/** Moves the mouse to an element. */
+async function moveTo(target) {
+  await target.waitFor();
+  const { x, y, width, height } = await target.boundingBox();
+  await glideTo({ x: x + Math.min(width / 2, 40), y: y + height / 2 });
+}
+
+/** Moves the mouse to an entry of a submenu: sideways first, because another entry on the way would close it. */
+async function moveToSubmenu(target) {
+  await target.waitFor();
+  const { x } = await target.boundingBox();
+  await glideTo({ x: x + 40, y: pointer.y });
+  await moveTo(target);
+}
+
+/** Moves the mouse to an element and clicks it. */
+async function clickOn(target, button = 'left') {
+  await moveTo(target);
+  addFrame(last, 2);
+  for (const ring of [14, 22, 28]) {
+    await drawPointer(ring);
+    addFrame(await quickScreen(), 1);
+  }
+  await drawPointer();
+  await page.mouse.click(pointer.x, pointer.y, { button });
 }
 
 /** The place of a caption in a scene that shows notifications. */
@@ -126,6 +276,17 @@ const editor = page.locator('.editor-group-container.active .monaco-editor').fir
 /** Monaco renders spaces as no-break spaces. */
 const line = (text) => editor.locator('.view-line', { hasText: new RegExp(text.replaceAll(' ', '\\s')) }).first();
 
+/**
+ * Colors the open file again. VS Code gives up on a line after half a second, which happens to the first file on a busy
+ * machine, and the rest of the line keeps the color of the last word.
+ */
+async function recolor() {
+  // a file without a language has no colors
+  await editor.locator('.view-line span span:not(.mtk1)').first().waitFor({ timeout: 5000 }).catch(() => undefined);
+  await settledScreen();
+  await page.keyboard.press('Control+Alt+Shift+T');
+}
+
 /** Opens a file. `file` may name its folder, to tell files of the same name apart: `before/ORDERS.hdbview`. */
 async function open(file) {
   const [name, folder = ''] = file.split('/').reverse();
@@ -135,6 +296,7 @@ async function open(file) {
   await page.keyboard.press('Enter');
   await page.locator('.editor-group-container.active .tab.active', { hasText: name }).waitFor();
   await page.locator('.quick-input-widget').waitFor({ state: 'hidden' });
+  await recolor();
 }
 
 /** Opens a file in an editor group on the right. */
@@ -197,6 +359,18 @@ async function findCommand(title) {
   throw new Error(`No command ${title}`);
 }
 
+/** Shows how `text` finds the command `title` in the Command Palette. */
+async function typeCommand(text, title) {
+  await findCommand(title); // now the palette knows it
+  await page.keyboard.press('Escape');
+  await page.locator('.quick-input-widget').waitFor({ state: 'hidden' });
+  await page.keyboard.press('F1');
+  await page.locator('.quick-input-widget input').first().waitFor();
+  await show(0.4);
+  await type(text);
+  await page.locator('.quick-input-list .monaco-list-row.focused', { hasText: title }).waitFor();
+}
+
 /** Runs a command, without showing the palette in the GIF. */
 async function command(title) {
   await findCommand(title);
@@ -217,7 +391,8 @@ async function cursorAt(lineNumber, column) {
 /** Types `text` over the word at the cursor, and closes the suggestions for it. */
 async function replaceWord(text) {
   await page.keyboard.press('Control+Shift+ArrowRight');
-  await page.keyboard.type(text);
+  await show(0.4);
+  await type(text);
   await line(text).waitFor();
   // they can take a moment to open
   await page.waitForTimeout(700);
@@ -226,12 +401,17 @@ async function replaceWord(text) {
   await suggestions.waitFor({ state: 'hidden' });
 }
 
-/** Types `text` and shows it as it grows, a few characters at a time. */
-async function type(text, step = 3) {
-  for (let i = 0; i < text.length; i += step) {
-    await page.keyboard.type(text.slice(i, i + step));
-    await show(0.12);
+/** Types `text` one character at a time, as a person does: a little slower after a space or a dot. `fast` is for long values. */
+async function type(text, { fast = false } = {}) {
+  await page.evaluate(() => {
+    document.body.classList.add('demo-typing');
+    document.body.classList.toggle('demo-quiet', !document.querySelector('.suggest-widget.visible'));
+  });
+  for (const [i, char] of [...text].entries()) {
+    await page.keyboard.type(char);
+    addFrame(await quickScreen(), fast ? 1 : ' .'.includes(char) || i % 4 === 2 ? 3 : 2);
   }
+  await page.evaluate(() => document.body.classList.remove('demo-typing', 'demo-quiet'));
 }
 
 /** The page of the webview that has an element `selector`. */
@@ -251,13 +431,23 @@ const openConnections = () => page.locator('.activitybar .action-item', { has: p
 /** A row of that view, by its label. */
 const treeItem = (label) => page.locator('.part.sidebar .pane-body .monaco-list-row', { has: page.locator('.label-name', { hasText: new RegExp(`^${label}$`) }) }).first();
 
-/** Types into the input box that a command shows. */
-async function answer(text) {
+/** Waits for the input box that a command shows. */
+async function answerBox() {
   const input = page.locator('.quick-input-widget:visible input').first();
   // the box before it can still be there
   await page.waitForTimeout(300);
   await input.waitFor();
-  await input.fill(text);
+  return input;
+}
+
+/** Fills that box, without showing how. */
+const answer = async (text) => (await answerBox()).fill(text);
+
+/** Types into that box, over the text that it proposes. */
+async function typeAnswer(text, options) {
+  await answerBox();
+  await show(0.3);
+  await type(text, options);
 }
 
 /** Moves to an entry of the list that a command shows. */
@@ -308,7 +498,8 @@ async function start() {
 
 try {
   await start();
-  await scene({ page, editor, line, open, openBeside, show, caption, captionAbove, nextProblem, openQuickFix, findCommand, command, cursorAt, replaceWord, type, webview, closeProblem, openConnections, treeItem, answer, pick, message, clearMessages, logIn });
+  await scene({ page, editor, line, open, openBeside, show, caption, captionAbove, nextProblem, openQuickFix, findCommand, command, cursorAt, replaceWord, type, webview, closeProblem, openConnections, treeItem, answer, pick, message, clearMessages, logIn, typeCommand, typeAnswer, showPointer, hidePointer, moveTo, moveToSubmenu, clickOn });
+  await fadeTo(first, firstCaptions); // the GIF starts again without a jump
   console.log(`${name}: ${frame} frames, ${(frame / fps).toFixed(1)} s`);
 } catch (error) {
   if (debugDir) await page.screenshot({ path: path.join(debugDir, `${name}-failure.png`) });
