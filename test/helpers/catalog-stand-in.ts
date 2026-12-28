@@ -113,12 +113,15 @@ export function catalogStandIn(content: CatalogContent): CatalogStandIn {
   return standIn;
 }
 
-const column = (owner: SqlRow, name: string, type: string, more: SqlRow = {}): SqlRow => {
+/** A row of a view with columns. `type` is as SQL writes it. */
+export const column = (owner: SqlRow, name: string, type: string, more: SqlRow = {}): SqlRow => {
   const [, dataType, length, scale] = /^(\w+)(?:\((\d+)(?:,(\d+))?\))?$/.exec(type)!;
   return { ...owner, COLUMN_NAME: name, DATA_TYPE_NAME: dataType, LENGTH: length ? Number(length) : 10, SCALE: scale ? Number(scale) : null, IS_NULLABLE: 'TRUE', COMMENTS: null, IS_HIDDEN: 'FALSE', GENERATION_TYPE: null, ...more };
 };
-const placed = (rows: readonly SqlRow[]): SqlRow[] => rows.map((row, i) => ({ ...row, POSITION: i + 1 }));
-const table = (schema: string, name: string, more: SqlRow = {}): SqlRow => ({ SCHEMA_NAME: schema, TABLE_NAME: name, IS_USER_DEFINED_TYPE: 'FALSE', TABLE_TYPE: 'COLUMN', COMMENTS: null, ...more });
+/** The rows with their places. */
+export const placed = (rows: readonly SqlRow[]): SqlRow[] => rows.map((row, i) => ({ ...row, POSITION: i + 1 }));
+/** A row of `TABLES`. */
+export const table = (schema: string, name: string, more: SqlRow = {}): SqlRow => ({ SCHEMA_NAME: schema, TABLE_NAME: name, IS_USER_DEFINED_TYPE: 'FALSE', TABLE_TYPE: 'COLUMN', COMMENTS: null, ...more });
 const parameter = (owner: SqlRow, name: string, type: string, mode: string, more: SqlRow = {}): SqlRow => {
   const { DATA_TYPE_NAME, LENGTH, SCALE } = column({}, name, type);
   return { ...owner, PARAMETER_NAME: name, DATA_TYPE_NAME, LENGTH, SCALE, PARAMETER_TYPE: mode, HAS_DEFAULT_VALUE: 'FALSE', TABLE_TYPE_SCHEMA: null, TABLE_TYPE_NAME: null, IS_INPLACE_TYPE: 'FALSE', ...more };

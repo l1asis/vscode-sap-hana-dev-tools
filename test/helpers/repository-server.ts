@@ -35,6 +35,10 @@ export interface RepositoryServerOptions {
   readonly packages?: readonly string[];
   /** Change tracking is on. */
   readonly changeTracking?: boolean;
+  /** What an activation or a check finds in a file, besides the errors that its text asks for. `path` is `<a/b>/<name>`. */
+  readonly inspect?: (path: string, text: string) => readonly { readonly code: number; readonly message: string }[];
+  /** The milliseconds until each answer, as over a network. */
+  readonly delay?: number;
 }
 
 export interface RepositoryServer {
@@ -172,6 +176,7 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
       const broken = pack.ActivationMode === 0 ? brokenBy(version.content) : undefined;
       return [
         ...Array.from({ length: errorsIn(version.content) }, (_, i) => ({ object, location: `line ${i + 1} position 2`, error_code: 40117, error_msg: `error ${i + 1}`, severity: 3 })),
+        ...(options.inspect?.(key, version.content.toString()) ?? []).map(({ code, message }) => ({ object, location: '', error_code: code, error_msg: message, severity: 3 })),
         ...(broken ? [{ object: objectOf(broken, 'stype'), location: '', error_code: 40136, error_msg: 'made up: the object is not valid any more', severity: 3 }] : []),
       ];
     });
@@ -311,8 +316,12 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
       lastHeaders = request.headers;
       const headers: Record<string, string> = {};
       const send = (status: number, body?: object | Buffer): void => {
-        response.writeHead(status, headers);
-        response.end(body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body));
+        const end = (): void => {
+          response.writeHead(status, headers);
+          response.end(body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body));
+        };
+        if (options.delay) setTimeout(end, options.delay);
+        else end();
       };
       let id = /xsId1=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? '';
       const known = sessions.has(id);

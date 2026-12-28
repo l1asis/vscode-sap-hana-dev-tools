@@ -1,0 +1,6 @@
+VIEW "CUSTOMER_REGIONS" AS
+  SELECT "ID",
+         "NAME",
+         "REGION"
+    FROM "ERP_CUSTOMERS"
+   WHERE "ACTIVE" = 1

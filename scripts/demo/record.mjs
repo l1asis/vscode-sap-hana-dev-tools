@@ -5,6 +5,8 @@
 //   scene(tools)  what happens, with the tools at the end of this file
 //   viewport      the size of the window, when it is not 960 x 600
 //   sidebar       true keeps the Explorer open
+//   prepare       gets the folder of the workspace before VS Code opens it, and returns what ends its work
+// A scene with a connection has a stand-in for the database driver next to it, in database.cjs.
 //
 // Every frame is a screenshot of a settled state, and its time on screen is a frame count. The speed of the
 // machine therefore never shows in the GIF.
@@ -16,8 +18,9 @@ import path from 'node:path';
 const [name, url, framesDir, fpsArg] = process.argv.slice(2);
 const fps = Number(fpsArg);
 const debugDir = process.env.DEMO_DEBUG;
-const { scene, viewport = { width: 960, height: 600 }, sidebar = false } = await import(`./scenes/${name}/scene.mjs`);
+const { scene, viewport = { width: 960, height: 600 }, sidebar = false, prepare } = await import(`./scenes/${name}/scene.mjs`);
 
+const finish = await prepare?.(new URL(url).searchParams.get('folder'));
 const browser = await chromium.launch();
 const page = await browser.newPage({
   viewport,
@@ -85,6 +88,9 @@ async function show(seconds) {
   if (debugDir) copyFileSync(framePath(first), path.join(debugDir, `${name}-${path.basename(framePath(first))}`));
 }
 
+/** The place of a caption in a scene that shows notifications. */
+const ABOVE_NOTIFICATIONS = 'right:24px;bottom:165px';
+
 /** Shows what happens, and the shortcut for it, in the bottom right corner or at `place`. */
 async function caption(text, keys = '', place = 'right:24px;bottom:44px') {
   await page.evaluate(
@@ -113,6 +119,8 @@ async function caption(text, keys = '', place = 'right:24px;bottom:44px') {
     [text, keys, place]
   );
 }
+
+const captionAbove = (text, keys) => caption(text, keys, ABOVE_NOTIFICATIONS);
 
 const editor = page.locator('.editor-group-container.active .monaco-editor').first();
 /** Monaco renders spaces as no-break spaces. */
@@ -153,6 +161,16 @@ async function nextProblem(message, lineNumber) {
     await page.waitForTimeout(250);
   }
   throw new Error(`No problem on line ${lineNumber}: ${message}`);
+}
+
+/** Closes what {@link nextProblem} shows. The first key can close a notification instead. */
+async function closeProblem() {
+  const widget = page.locator('.marker-widget');
+  for (let attempt = 0; attempt < 5 && (await widget.count()); attempt++) {
+    await page.keyboard.press('Escape');
+    await widget.waitFor({ state: 'detached', timeout: 1000 }).catch(() => undefined);
+  }
+  await widget.waitFor({ state: 'detached' });
 }
 
 /** Opens the QuickFix menu and moves to the entry named `title`. */
@@ -196,6 +214,18 @@ async function cursorAt(lineNumber, column) {
   await page.locator('.statusbar-item', { hasText: `Ln ${lineNumber}, Col ${column}` }).waitFor();
 }
 
+/** Types `text` over the word at the cursor, and closes the suggestions for it. */
+async function replaceWord(text) {
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  await page.keyboard.type(text);
+  await line(text).waitFor();
+  // they can take a moment to open
+  await page.waitForTimeout(700);
+  const suggestions = page.locator('.suggest-widget.visible');
+  if (await suggestions.count()) await page.keyboard.press('Escape');
+  await suggestions.waitFor({ state: 'hidden' });
+}
+
 /** Types `text` and shows it as it grows, a few characters at a time. */
 async function type(text, step = 3) {
   for (let i = 0; i < text.length; i += step) {
@@ -213,6 +243,49 @@ async function webview(selector) {
     await page.waitForTimeout(250);
   }
   throw new Error(`No webview with ${selector}`);
+}
+
+/** Opens the view with the connections, whose icon is in the activity bar. */
+const openConnections = () => page.locator('.activitybar .action-item', { has: page.locator('[aria-label="SAP HANA"]') }).click();
+
+/** A row of that view, by its label. */
+const treeItem = (label) => page.locator('.part.sidebar .pane-body .monaco-list-row', { has: page.locator('.label-name', { hasText: new RegExp(`^${label}$`) }) }).first();
+
+/** Types into the input box that a command shows. */
+async function answer(text) {
+  const input = page.locator('.quick-input-widget:visible input').first();
+  // the box before it can still be there
+  await page.waitForTimeout(300);
+  await input.waitFor();
+  await input.fill(text);
+}
+
+/** Moves to an entry of the list that a command shows. */
+async function pick(label) {
+  const focused = page.locator('.quick-input-list .monaco-list-row.focused', { hasText: label });
+  await page.locator('.quick-input-list .monaco-list-row', { hasText: label }).first().waitFor();
+  for (let i = 0; i < 20; i++) {
+    if (await focused.count()) return;
+    await page.keyboard.press('ArrowDown');
+  }
+  throw new Error(`Entry not reachable with the keyboard: ${label}`);
+}
+
+/** Waits for a notification. */
+const message = (text) => page.locator('.notifications-toasts .notification-list-item', { hasText: text }).first().waitFor();
+
+/** Closes the notifications. How long they stay by themselves depends on the time. */
+const clearMessages = () => command('Notifications: Clear All Notifications');
+
+/** Logs in to a connection, so that the scene starts with its password. */
+async function logIn(connection, password) {
+  await command('SAP HANA: Test Connection');
+  await pick(connection);
+  await page.keyboard.press('Enter');
+  await answer(password);
+  await page.keyboard.press('Enter');
+  await message(`${connection} works`);
+  await clearMessages();
 }
 
 async function start() {
@@ -235,11 +308,12 @@ async function start() {
 
 try {
   await start();
-  await scene({ page, editor, line, open, openBeside, show, caption, nextProblem, openQuickFix, findCommand, command, cursorAt, type, webview });
+  await scene({ page, editor, line, open, openBeside, show, caption, captionAbove, nextProblem, openQuickFix, findCommand, command, cursorAt, replaceWord, type, webview, closeProblem, openConnections, treeItem, answer, pick, message, clearMessages, logIn });
   console.log(`${name}: ${frame} frames, ${(frame / fps).toFixed(1)} s`);
 } catch (error) {
   if (debugDir) await page.screenshot({ path: path.join(debugDir, `${name}-failure.png`) });
   throw error;
 } finally {
   await browser.close();
+  await finish?.();
 }

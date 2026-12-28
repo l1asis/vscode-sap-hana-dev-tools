@@ -36,6 +36,8 @@ When a deployment fails, the container keeps its objects as they were.
 
 ### Errors
 
+![Deploying a folder: the container doesn't know a column of a view, and the error is on its line. After the fix, both files are deployed](../media/deploy.gif)
+
 - **They are the container's own errors**, with the source `SAP HANA HDI`.
 - **An error can be in another file:** when you remove a column, a view that reads it becomes invalid. The error is shown in the view, when it is in your workspace.
 - **Not every error has a position.** Without one, the name that the message mentions is marked, or the first line.

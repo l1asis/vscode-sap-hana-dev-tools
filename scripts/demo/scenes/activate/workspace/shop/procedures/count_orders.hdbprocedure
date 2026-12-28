@@ -1,0 +1,14 @@
+PROCEDURE "SHOP"."shop.procedures::count_orders" (
+    IN iv_status NVARCHAR(10),
+    OUT ev_count INTEGER
+  )
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA
+AS
+BEGIN
+  SELECT COUNT(*)
+    INTO ev_count
+    FROM "SHOP"."ORDERS"
+   WHERE STATE = :iv_status;
+END

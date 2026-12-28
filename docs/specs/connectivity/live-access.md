@@ -240,3 +240,5 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 `test/helpers/catalog-stand-in.ts` is a catalog in memory. It evaluates the conditions, the order and the limit of the queries in `catalog.md` and `editor-catalog.md`.
 
 `test/helpers/hdi-stand-in.ts` is a container with files, objects and makes. A test sets what the next make answers, and whether another one runs. It implements the calls and views of `hdi-deployment.md` §1.
+
+`test/helpers/hdb-client.ts` is the client of the driver on top of these: the host tests and the scenes of `scripts/demo` put it into the extension. `test/helpers/repository-server.ts` is a server on this computer for the REST API of `xsc-repository.md`.

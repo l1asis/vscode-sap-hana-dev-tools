@@ -4,6 +4,8 @@ Browse the schemas and objects of a connected database: tables, views, procedure
 
 The catalog shows how the objects are built. It doesn't show their data, and it changes nothing.
 
+![Filtering a schema for the text order, opening the definition of a procedure, and going from a table to its file in the workspace](../media/catalog.gif)
+
 ## Open the catalog
 
 1. [Add a connection](connections.md#add-a-connection), if you have none.
