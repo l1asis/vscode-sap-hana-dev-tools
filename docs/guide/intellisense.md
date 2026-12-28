@@ -254,7 +254,7 @@ WHERE ID = ?;
 - The layout follows your format settings.
 - In a `.sql` script, the statement goes after the current statement. From any other file, it opens in a new SQL document.
 
-**SAP HANA: Generate SQL Statement…** does the same for any object of the workspace. Run it from the Command Palette, or from the Explorer menu of a file that defines objects.
+**SAP HANA: Generate SQL Statement…** does the same for any object of the workspace. Run it from the Command Palette, or from the Explorer menu of a file that defines objects. For an object that is only in a database, use the [database catalog](catalog.md#work-with-an-object).
 
 ### Split and join strings
 

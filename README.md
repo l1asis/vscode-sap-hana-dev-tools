@@ -132,9 +132,15 @@ More in the guide: [Migration between XS Classic and HDI](https://l1asis.github.
 
 More in the guide: [New artifacts and snippets](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/new-artifacts)
 
+## Browsing a Database
+
+Save a [connection to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) and expand it in the **SAP HANA** view to see the schemas and objects of the database. Open their definitions, go to the files that define them, or generate SQL.
+
+More in the guide: [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog)
+
 ## Working with the XS Classic Repository
 
-Save a [connection to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections), then browse the packages in the **SAP HANA** view and download them into your workspace. A comparison shows which files changed on which side.
+Browse the packages below a connection and download them into your workspace. A comparison shows which files changed on which side.
 
 Right-click a file or folder and open **SAP HANA Repository** to check, activate, save or delete it. The errors of the system appear on their lines. A newer version of a colleague is never overwritten without asking, and a productive system asks before every change.
 

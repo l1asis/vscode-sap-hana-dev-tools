@@ -185,7 +185,7 @@ export async function openSession(client: HdbClient): Promise<SqlConnection> {
   };
 
   const execute = async (sql: string, parameters: readonly unknown[]): Promise<unknown[]> => {
-    const [statement] = await promised<[HdbStatement]>((callback) => client.prepare(sql, callback));
+    const [statement] = await answered<[HdbStatement]>((callback) => client.prepare(sql, callback));
     try {
       return await answered((callback) => statement.exec(parameters, callback));
     } finally {

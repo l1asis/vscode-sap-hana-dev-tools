@@ -166,6 +166,7 @@ The calls that deploy files are in [hdi-deployment.md](hdi-deployment.md).
 | 258 | `ERR_SQL_INSUFF_PRIV` | A privilege is missing |
 | 328 | `ERR_SQL_INV_FUNC_PROC` | The procedure does not exist |
 | 362 | `ERR_SQL_INV_SCHEMA` | The schema does not exist, or the user may not access it |
+| 397 | `ERR_SQL_INV_OBJ_NAME` | The object does not exist |
 | 414 | `ERR_SQL_ALTER_PASSWORD_NEEDED` | The user has to change the password first |
 
 The codes that end the opening of a connection are in [connections.md](connections.md) §3.4.
@@ -179,7 +180,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- **The tests only read, except for those of the repository, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for those of the repository, the catalog, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. The test of the catalog creates objects with a random prefix in the schema of the developer, and drops them at the end. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -204,6 +205,7 @@ A user of the REST API or of the container counts only together with its passwor
 | REST Info API | `HANA_DT_BASE`, a version, and the path of the Info API among the commands (§3) |
 | HDI container | A return code of 0 or 1 (§4) |
 | Service binding | A `default-env.json` that is written by hand opens a session for each of its two users. The application user has the schema as its current one and gets error 258 from `STATUS`; the other one gets its answer (`service-bindings.md` §3) |
+| Catalog | The queries and the mapping of [catalog.md](catalog.md) on objects of every kind, their definitions, and what a user without privileges sees |
 | Deployment to the HDI container | Files are deployed, and skipped when they did not change. Errors have the positions of `hdi-deployment.md` §5.2, also in a dependent file. The plan of an undeployment has the dependent files and the objects. Skipped without a user of the container |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
 | Files of the workspace | Check, activation, deletion and the positions of errors, an inactive version that is used up or too old, and an error in a dependent object, as in `xsc-repository.md` §3.4, §3.5 and §8 |
@@ -231,5 +233,7 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 - `standInSql(replies)` answers a statement with the first reply whose pattern fits: rows, the result of a call, or an error. A statement without a reply fails the test.
 - `standInHttp(replies)` does the same by method and path.
 - Both keep what they were asked for, so that a test can check it.
+
+`test/helpers/catalog-stand-in.ts` is a catalog in memory. It evaluates the conditions, the order and the limit of the queries in `catalog.md`.
 
 `test/helpers/hdi-stand-in.ts` is a container with files, objects and makes. A test sets what the next make answers, and whether another one runs. It implements the calls and views of `hdi-deployment.md` §1.

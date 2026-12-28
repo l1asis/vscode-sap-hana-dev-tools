@@ -1,6 +1,6 @@
 # Connections to SAP HANA
 
-Save the SAP HANA databases that you work with, test them, and select one for each file. The commands for the [XS Classic repository](xs-classic-repository.md) and for [HDI containers](hdi-deployment.md) use the selected connection, and so will the live features of the coming releases.
+Save the SAP HANA databases that you work with, test them, and select one for each file. You can then browse the [catalog of the database](catalog.md), and work with the [XS Classic repository](xs-classic-repository.md) and with [HDI containers](hdi-deployment.md).
 
 Everything else works without a connection, as before: highlighting, formatting, checks, completion, diagrams and migration only read your files.
 
@@ -16,7 +16,7 @@ Everything else works without a connection, as before: highlighting, formatting,
 | SAP HANA Platform, by instance number | The two digits of the instance number, and the name of the tenant database. Without a name, you get the first tenant |
 | SAP HANA Platform, by port | The SQL port of the tenant, such as `30015` or `30041`. The name of the tenant database is not needed |
 
-The user needs no special privileges.
+The user needs no special privileges. The [catalog](catalog.md) shows what the user may see.
 
 **SAP HANA: Edit Connection…** shows the same list for a saved connection. **SAP HANA: Remove Connection…** deletes a connection with its password.
 
@@ -46,7 +46,7 @@ A file in the workspace gives a connection in the settings of the workspace, wit
 
 A binding has two users, and the connection keeps both:
 
-- **The application user** reads and changes the data of the container. The connection runs SQL with it.
+- **The application user** reads and changes the data of the container. The [catalog](catalog.md) is read with it.
 - **The HDI user** [deploys to the container](hdi-deployment.md), and can't read its data.
 
 **Test Connection** logs in with both, and asks the container for its status.
@@ -73,7 +73,7 @@ The file has no address for [XS Classic](#xs-classic). Add it with **Edit Connec
 
 ## The Connections view
 
-**SAP HANA** in the activity bar lists your connections in the order of the settings, with their role and address. Opening it doesn't log in anywhere.
+**SAP HANA** in the activity bar lists your connections in the order of the settings, with their role and address. Opening it doesn't log in anywhere. Expand a connection to see the [catalog of its database](catalog.md), and the packages of its [XS Classic repository](xs-classic-repository.md) if it has one.
 
 | Icon | Meaning |
 | :--- | :--- |

@@ -22,7 +22,7 @@ export const INSERT_STATEMENT_COMMAND = 'hanasql.insertGeneratedStatement';
 
 const GENERATE_KIND = vscode.CodeActionKind.Refactor.append('generate');
 
-const KIND_LABELS: Readonly<Record<IndexedObject['kind'], string>> = {
+export const KIND_LABELS: Readonly<Record<IndexedObject['kind'], string>> = {
   table: 'table',
   view: 'view',
   tableType: 'table type',
@@ -34,7 +34,7 @@ const KIND_LABELS: Readonly<Record<IndexedObject['kind'], string>> = {
 };
 
 /** The formatter options for a statement in or for `document` (§13.5); line breaks are `\n` in a snippet. */
-function formatOptions(document: vscode.TextDocument | undefined): ResolvedFormatterOptions {
+export function formatOptions(document: vscode.TextDocument | undefined): ResolvedFormatterOptions {
   const cfg = vscode.workspace.getConfiguration('hanasql.format', document);
   const raw: Record<string, unknown> = {};
   for (const key of Object.keys(DEFAULTS) as (keyof FormatterOptions)[]) raw[key] = cfg.get(key);
@@ -46,7 +46,7 @@ function formatOptions(document: vscode.TextDocument | undefined): ResolvedForma
 }
 
 /** Opens a new untitled `.sql` document and inserts `snippet` there. */
-async function insertInNewDocument(snippet: string): Promise<void> {
+export async function insertInNewDocument(snippet: string): Promise<void> {
   const document = await vscode.workspace.openTextDocument({ language: SCRIPT_LANGUAGE, content: '' });
   const editor = await vscode.window.showTextDocument(document);
   await editor.insertSnippet(new vscode.SnippetString(snippet), new vscode.Position(0, 0));
@@ -89,7 +89,7 @@ async function pickObject(index: SchemaIndex, objects: readonly IndexedObject[])
   return picked?.object;
 }
 
-async function pickStatement(statements: readonly GeneratedStatement[], object: string): Promise<GeneratedStatement | undefined> {
+export async function pickStatement(statements: readonly GeneratedStatement[], object: string): Promise<GeneratedStatement | undefined> {
   const items = statements.map((s) => ({ label: s.title.split(' ')[1], description: s.text.replace(/\s+/g, ' '), statement: s }));
   const picked = await vscode.window.showQuickPick(items, { title: `Generate SQL Statement for ${object}`, placeHolder: 'The statement' });
   return picked?.statement;

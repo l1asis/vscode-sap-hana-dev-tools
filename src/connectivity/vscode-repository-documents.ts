@@ -1,9 +1,7 @@
-/** Shows versions of the XS Classic repository and of an HDI container in the editor, read-only (`docs/specs/connectivity/xsc-repository.md` §9.4, `docs/specs/connectivity/hdi-deployment.md` §6). */
+/** Shows versions of the XS Classic repository and of an HDI container, and definitions of the catalog, in the editor, read-only (`docs/specs/connectivity/xsc-repository.md` §9.4, `docs/specs/connectivity/hdi-deployment.md` §6). */
 import * as vscode from 'vscode';
 import { isText } from './repository-packages';
 import { hashOf } from './version-store';
-
-const SCHEME = 'hanasql-repository';
 
 /** A version of a file with its content. */
 export interface ShownVersion {
@@ -20,10 +18,14 @@ export interface ShownVersion {
 export class RepositoryDocuments implements vscode.Disposable {
   /** The contents that editors show, by URI. */
   private readonly contents = new Map<string, string>();
-  private readonly disposables = [
-    vscode.workspace.registerTextDocumentContentProvider(SCHEME, { provideTextDocumentContent: (uri) => this.contents.get(uri.toString()) ?? '' }),
-    vscode.workspace.onDidCloseTextDocument(({ uri }) => void this.contents.delete(uri.toString())),
-  ];
+  private readonly disposables: vscode.Disposable[];
+
+  constructor(private readonly scheme: 'hanasql-repository' | 'hanasql-catalog' = 'hanasql-repository') {
+    this.disposables = [
+      vscode.workspace.registerTextDocumentContentProvider(scheme, { provideTextDocumentContent: (uri) => this.contents.get(uri.toString()) ?? '' }),
+      vscode.workspace.onDidCloseTextDocument(({ uri }) => void this.contents.delete(uri.toString())),
+    ];
+  }
 
   dispose(): void {
     for (const disposable of this.disposables) disposable.dispose();
@@ -51,7 +53,7 @@ export class RepositoryDocuments implements vscode.Disposable {
   }
 
   private keep({ path, title, id, content }: ShownVersion): vscode.Uri {
-    const uri = vscode.Uri.from({ scheme: SCHEME, path: `/${path}`, query: `${title} ${id}` });
+    const uri = vscode.Uri.from({ scheme: this.scheme, path: `/${path}`, query: `${title} ${id}` });
     this.contents.set(uri.toString(), content ? new TextDecoder().decode(content) : '');
     return uri;
   }
