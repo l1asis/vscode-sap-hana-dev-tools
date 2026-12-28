@@ -8,8 +8,10 @@ import { confirm } from './vscode-repository-access';
 export interface FileChange {
   readonly uri: vscode.Uri;
   readonly deleted: boolean;
-  /** Its content in that commit. Missing for a new file. */
-  readonly before?: Uint8Array;
+  /** Its contents in the commits that the database can have. A version there that is one of them is known. */
+  readonly known?: readonly Uint8Array[];
+  /** The file on the disk has changes that are not in the commit that is to be activated or deployed. */
+  readonly uncommitted?: boolean;
 }
 
 /** Reads a file as the next commit has it. */
@@ -22,6 +24,9 @@ export interface Checked {
   /** The first line has the result. */
   readonly lines: readonly string[];
 }
+
+/** What the list of files says about one with {@link FileChange.uncommitted}. */
+export const uncommittedText = ({ uncommitted }: FileChange): string => (uncommitted ? ', $(warning) has changes that are not committed' : '');
 
 /** The most lines of a list in a message. */
 const MOST = 10;

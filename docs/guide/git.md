@@ -21,9 +21,11 @@ Open the menu **…** of the repository in the **Source Control** view and choos
 | **Check Changed Files** | Asks SAP HANA whether it accepts the changes, and changes no object |
 | **Turn Check Before Commits On or Off** | Runs the same check before each commit of this repository |
 
+The button **Commit** can also [activate or deploy in the same step](#commit-and-activate-in-one-step).
+
 ## Activate or deploy changed files
 
-The list has the files that you changed, added or deleted, staged or not, and that differ from the database. After a branch switch, it also has the files that the switch changed.
+The list has the files that you changed, added or deleted, staged, committed or not, and that differ from the database. A file stays in it until the database has it. After a branch switch, it also has the files that the switch changed.
 
 - **One request:** the files of an XS Classic repository or HDI module are activated or deployed together: all of them, or none. So a view can move from a table that you delete to a new one in the same step.
 - **A deleted file** is deleted in the repository or undeployed from the container. **A renamed file** is a deleted and a new one: choose both.
@@ -39,6 +41,23 @@ A message asks you before the request when it would:
 - change a productive system
 
 > **A renamed column loses its data.** For SAP HANA, it is a removed column and a new, empty one. In HDI, a `.hdbmigrationtable` can keep the data.
+
+## Commit and activate in one step
+
+Open the arrow next to the button **Commit** and choose the entry for your connection:
+
+- **Commit & Activate** for XS Classic
+- **Commit & Deploy** for an HDI container
+- **Commit & Activate/Deploy** for a connection with both
+
+VS Code commits first. Then the list above opens with the committed files, and the same messages protect your data. Earlier commits that the database doesn't have yet are in the list too.
+
+- **A file that you changed again after staging it** has a warning and is not selected at first, because the content on the disk would go to the database.
+- **The commit stays** when you close the list or SAP HANA reports an error. Correct the files, and commit again or run **Activate or Deploy Changed Files…**.
+
+If the entry is missing, open one of your SAP HANA files: the extension may not have started yet. Without a connection that has XS Classic or a container, there is no entry.
+
+To make your last choice the main action of the button, turn on the VS Code setting `git.rememberPostCommitCommand`.
 
 ## Check before each commit
 
