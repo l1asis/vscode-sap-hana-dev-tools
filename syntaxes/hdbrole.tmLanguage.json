@@ -145,7 +145,7 @@
         },
         {
           "name": "keyword.other.grant-option.hdbrole",
-          "match": "(?i)\\bWITH\\s+GRANT\\s+OPTION\\b"
+          "match": "\\b[Ww][Ii][Tt][Hh]\\s+[Gg][Rr][Aa][Nn][Tt]\\s+[Oo][Pp][Tt][Ii][Oo][Nn]\\b"
         },
         {
           "name": "constant.other.privilege.hdbrole",

@@ -82,7 +82,7 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
 
 ## Performance and Robustness Tools
 
-Four tools in `scripts/perf/` find hangs, changed outputs and slow operations. They read the samples, the test fixtures and generated files. Compile first; each run then ends in about a minute:
+Five tools in `scripts/perf/` find hangs, changed outputs and slow operations. They read the samples, the test fixtures and generated files. Compile first; each run then ends in about a minute:
 
 ```bash
 npm run compile
@@ -95,12 +95,13 @@ npm run perf -- fuzz
 | `compare` | after a refactoring or a speedup | Runs the same operations in two builds, `main` and your checkout by default, and lists each output that differs. The first 20 pairs are saved in `out/perf/compare/`. |
 | `scale` | after a change that searches or loops over a file | Times each operation on files of growing size, and marks those whose time grows faster than the file. |
 | `profile <kind> <operation>` | when an operation is slow | Lists the functions that take the most time, on a generated file or on `--file <file>`. |
+| `colors` | after a change to the SQL grammar | Times how long the grammar takes for the first SQL file of a session, when VS Code compiles its regular expressions. Compare with `--build main`. |
 
 * `npm run perf -- --help` lists the options, the kinds of generated files and the operations.
 * `--build` and `--base` take a git revision or a folder with a compiled `out/`. A revision is compiled into `out/perf/builds/` once; delete that folder to free the space.
 * `--files <folder>` adds your own files to `fuzz` and `compare`, and `--only <text>` keeps the files whose path contains the text.
 * The last line of `fuzz` says how many of the variants ran before the time was up. To run all of them, give it more `--seconds`, or split it into parts such as `--part 1/3` to `--part 3/3`, which can run at the same time. A worker that meets an endless loop takes up to 500 MB, so lower `--workers` when several parts run at once.
-* Close other programs for `scale` and `profile`, and run them alone: load on the computer changes the times. No tool runs in CI for the same reason.
+* Close other programs for `scale`, `profile` and `colors`, and run them alone: load on the computer changes the times. No tool runs in CI for the same reason.
 
 ## Live Tests Against SAP HANA
 

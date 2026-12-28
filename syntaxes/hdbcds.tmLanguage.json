@@ -17,7 +17,7 @@
           "match": "\\$(?:user|env)\\b"
         },
         {
-          "match": "(?i)\\b(accesspolicy|role|aspect)\\s+([A-Za-z_][\\w.]*)",
+          "match": "\\b([Aa][Cc][Cc][Ee][Ss][Ss][Pp][Oo][Ll][Ii][Cc][Yy]|[Rr][Oo][Ll][Ee]|[Aa][Ss][Pp][Ee][Cc][Tt])\\s+([A-Za-z_][\\w.]*)",
           "captures": {
             "1": {
               "name": "storage.type.class.hdbcds"
@@ -28,7 +28,7 @@
           }
         },
         {
-          "match": "(?i)\\b(package)\\s+([\\w.:]+)(?:\\s+(depends)\\s+(on)\\s+([\\w.:]+(?:\\s*,\\s*[\\w.:]+)*))?",
+          "match": "\\b([Pp][Aa][Cc][Kk][Aa][Gg][Ee])\\s+([\\w.:]+)(?:\\s+([Dd][Ee][Pp][Ee][Nn][Dd][Ss])\\s+([Oo][Nn])\\s+([\\w.:]+(?:\\s*,\\s*[\\w.:]+)*))?",
           "captures": {
             "1": {
               "name": "keyword.other.package.hdbcds"
@@ -49,7 +49,7 @@
         },
         {
           "name": "keyword.control.hdbcds",
-          "match": "(?i)\\b(?:extend|grant|in\\s+package|with\\s+structured\\s+privilege\\s+check|from)\\b"
+          "match": "\\b(?:[Ee][Xx][Tt][Ee][Nn][Dd]|[Gg][Rr][Aa][Nn][Tt]|[Ii][Nn]\\s+[Pp][Aa][Cc][Kk][Aa][Gg][Ee]|[Ww][Ii][Tt][Hh]\\s+[Ss][Tt][Rr][Uu][Cc][Tt][Uu][Rr][Ee][Dd]\\s+[Pp][Rr][Ii][Vv][Ii][Ll][Ee][Gg][Ee]\\s+[Cc][Hh][Ee][Cc][Kk]|[Ff][Rr][Oo][Mm])\\b"
         }
       ]
     }

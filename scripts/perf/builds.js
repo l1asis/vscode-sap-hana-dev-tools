@@ -13,7 +13,7 @@ const { ROOT } = require('./texts');
 const OUTPUT = path.join(ROOT, 'out', 'perf');
 
 /** What a build needs. The tools take the samples and fixtures from this checkout. */
-const BUILD_PATHS = ['src', 'resources', 'package.json', 'tsconfig.json'];
+const BUILD_PATHS = ['src', 'resources', 'syntaxes', 'package.json', 'tsconfig.json'];
 
 const isCompiled = (dir) => fs.existsSync(path.join(dir, 'out', 'src', 'analyzer', 'dispatch.js'));
 
@@ -32,7 +32,8 @@ function commitOf(revision) {
 function compileCommit(commit, label) {
   const dir = path.join(OUTPUT, 'builds', commit.slice(0, 12));
   const complete = path.join(dir, 'complete');
-  if (fs.existsSync(complete)) return dir;
+  // a build of an older version of this tool can lack a path
+  if (fs.existsSync(complete) && BUILD_PATHS.every((p) => fs.existsSync(path.join(dir, p)))) return dir;
   console.log(`Compiling ${label} (${commit.slice(0, 8)}) ...`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });

@@ -75,7 +75,7 @@
     "service": {
       "patterns": [
         {
-          "match": "(?i)\\b(service)\\s+(namespace)\\b",
+          "match": "\\b([Ss][Ee][Rr][Vv][Ii][Cc][Ee])\\s+([Nn][Aa][Mm][Ee][Ss][Pp][Aa][Cc][Ee])\\b",
           "captures": {
             "1": {
               "name": "storage.type.service.xsxmla"
@@ -87,7 +87,7 @@
         },
         {
           "name": "storage.type.service.xsxmla",
-          "match": "(?i)\\bservice\\b"
+          "match": "\\b[Ss][Ee][Rr][Vv][Ii][Cc][Ee]\\b"
         }
       ]
     },
@@ -99,7 +99,7 @@
         },
         {
           "name": "keyword.control.xsxmla",
-          "match": "(?i)\\b(?:namespace|as|analytic|calculation|cube|dimension|measure|metadata|with|without|enable|disable|default|null)\\b"
+          "match": "\\b(?:[Nn][Aa][Mm][Ee][Ss][Pp][Aa][Cc][Ee]|[Aa][Ss]|[Aa][Nn][Aa][Ll][Yy][Tt][Ii][Cc]|[Cc][Aa][Ll][Cc][Uu][Ll][Aa][Tt][Ii][Oo][Nn]|[Cc][Uu][Bb][Ee]|[Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]|[Mm][Ee][Aa][Ss][Uu][Rr][Ee]|[Mm][Ee][Tt][Aa][Dd][Aa][Tt][Aa]|[Ww][Ii][Tt][Hh]|[Ww][Ii][Tt][Hh][Oo][Uu][Tt]|[Ee][Nn][Aa][Bb][Ll][Ee]|[Dd][Ii][Ss][Aa][Bb][Ll][Ee]|[Dd][Ee][Ff][Aa][Uu][Ll][Tt]|[Nn][Uu][Ll][Ll])\\b"
         }
       ]
     },
