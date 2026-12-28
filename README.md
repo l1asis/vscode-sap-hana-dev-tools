@@ -156,7 +156,7 @@ More in the guide: [Deploy to an HDI container](https://l1asis.github.io/vscode-
 
 Activate or deploy the files that you changed in Git with one command from the **Source Control** view, deleted ones included. You can also let SAP HANA check the staged files before each commit. After a branch switch, the extension offers to bring its files to the database.
 
-More in the guide: [Git and SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/git)
+More in the guide: [Git and SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/git), [Working in a team](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/team-workflow)
 
 ## Supported File Types
 
