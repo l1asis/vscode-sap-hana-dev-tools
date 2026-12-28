@@ -2365,6 +2365,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "hanasql.importConnections",
+        "title": "Import Connections…",
+        "category": "SAP HANA",
+        "icon": "$(desktop-download)"
+      },
+      {
         "command": "hanasql.editConnection",
         "title": "Edit Connection…",
         "category": "SAP HANA",
@@ -2707,6 +2713,11 @@
           "group": "navigation@1"
         },
         {
+          "command": "hanasql.importConnections",
+          "when": "view == hanasql.connections",
+          "group": "navigation@2"
+        },
+        {
           "command": "hanasql.updateComparison",
           "when": "view == hanasql.repositoryComparison",
           "group": "navigation@1"
@@ -2876,7 +2887,7 @@
       {
         "view": "hanasql.connections",
         "when": "!(config.hanasql.connections =~ /name/)",
-        "contents": "With a connection to a SAP HANA database, you can download, check and activate files of the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)"
+        "contents": "With a connection to a SAP HANA database, you can download, check and activate files of the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)\n[Import from SAP HANA Studio](command:hanasql.importConnections)"
       }
     ],
     "configurationDefaults": {

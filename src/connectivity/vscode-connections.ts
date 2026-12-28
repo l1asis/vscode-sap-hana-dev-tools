@@ -12,6 +12,7 @@ import {
   readConnections,
   serverOf,
   tlsWarning,
+  toSetting,
   updatedSetting,
   usedKeys,
   xsClassicOf,
@@ -25,6 +26,7 @@ import { readDatabaseInfo } from './database-info';
 import { openConnection } from './open-connection';
 import { openRepository, type OpenRepository } from './open-repository';
 import type { SqlConnection } from './sql';
+import { askImport, showImported } from './vscode-connection-import';
 import { ConnectionNode } from './vscode-connection-view';
 import { askNewConnection, showConnectionForm, type Draft, type FormActions } from './vscode-connection-form';
 
@@ -100,6 +102,7 @@ export class Connections implements vscode.Disposable {
       this.status,
       this.changed,
       command('addConnection', async () => void (await this.add())),
+      command('importConnections', () => this.import()),
       forEntry('editConnection', 'Edit Connection', (entry) => this.edit(entry)),
       forEntry('removeConnection', 'Remove Connection', (entry) => this.remove(entry)),
       forEntry('testConnection', 'Test Connection', (entry) => this.test(entry)),
@@ -500,6 +503,23 @@ export class Connections implements vscode.Disposable {
     await this.keep(draft.connection, draft.place, draft);
     this.showStatus();
     return draft.connection.name;
+  }
+
+  /** Adds the systems of an export of SAP HANA studio (§7). It has no passwords, and nothing is opened. */
+  private async import(): Promise<void> {
+    const { user, workspace } = this.lists();
+    // also the connections that another one with their name hides
+    const saved = [user, workspace].flatMap((list) => readConnections({ user: list, workspace: undefined }, true));
+    const names = [user, workspace].flatMap((list) => (Array.isArray(list) ? list.map(nameIn) : [])).filter((name) => typeof name === 'string');
+    const result = await askImport({ names: new Set(names), connections: saved.flatMap(({ connection }) => connection ?? []) });
+    if (!result) return;
+    const list = this.lists()[result.place];
+    await vscode.workspace
+      .getConfiguration(SECTION)
+      .update(LIST, [...(Array.isArray(list) ? (list as unknown[]) : []), ...result.connections.map(toSetting)], TARGET[result.place]);
+    for (const line of result.notes) this.log(`Import of connections: ${line}`);
+    this.showStatus();
+    showImported(result);
   }
 
   private async edit({ connection, place }: { readonly connection: Connection; readonly place: Place }): Promise<void> {

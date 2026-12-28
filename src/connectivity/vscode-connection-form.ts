@@ -43,13 +43,13 @@ const ROLE_TEXT: Readonly<Record<ConnectionRole, string>> = {
   test: 'A system to test in',
   productive: 'A system that a business runs on. The status bar marks it in red',
 };
-const PLACE_TEXT: Readonly<Record<Place, string>> = { user: 'User settings, for every folder', workspace: 'Workspace settings, shared with the folder' };
+export const PLACE_TEXT: Readonly<Record<Place, string>> = { user: 'User settings, for every folder', workspace: 'Workspace settings, shared with the folder' };
 
 const ask = (title: string, options: vscode.InputBoxOptions): Thenable<string | undefined> => vscode.window.showInputBox({ title, ignoreFocusOut: true, ...options });
 
 const required = (what: string) => (value: string): string | undefined => (value.trim() ? undefined : `Enter ${what}.`);
 
-async function pickRole(title: string, current?: ConnectionRole): Promise<ConnectionRole | undefined> {
+export async function pickRole(title: string, current?: ConnectionRole): Promise<ConnectionRole | undefined> {
   const items = ROLES.map((role) => ({ label: role, description: role === current ? 'current' : '', detail: ROLE_TEXT[role] }));
   return (await vscode.window.showQuickPick(items, { title, placeHolder: 'What the system is used for', ignoreFocusOut: true }))?.label;
 }
@@ -181,7 +181,7 @@ async function pickCaFile(title: string, current: string | undefined): Promise<{
   return files?.[0] && { caFile: files[0].fsPath };
 }
 
-const confirm = async (message: string, detail: string, button: string): Promise<boolean> =>
+export const confirm = async (message: string, detail: string, button: string): Promise<boolean> =>
   (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button;
 
 /** Turns a part of TLS on, or off once the user has confirmed it. */
