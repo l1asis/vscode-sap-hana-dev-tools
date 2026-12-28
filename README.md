@@ -134,7 +134,7 @@ More in the guide: [New artifacts and snippets](https://l1asis.github.io/vscode-
 
 ## Browsing a Database
 
-Save a [connection to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) and expand it in the **SAP HANA** view to see the schemas and objects of the database. Open their definitions, go to the files that define them, or generate SQL.
+Save a [connection to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) and expand it in the **SAP HANA** view to see the schemas and objects of the database. Open their definitions, go to the files that define them, or generate SQL. Completion and hover then also know the [objects that only the database has](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database).
 
 More in the guide: [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog)
 

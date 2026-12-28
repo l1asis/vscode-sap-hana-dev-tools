@@ -2,7 +2,7 @@
 
 Save the SAP HANA databases that you work with, test them, and select one for each file. You can then browse the [catalog of the database](catalog.md), and work with the [XS Classic repository](xs-classic-repository.md) and with [HDI containers](hdi-deployment.md).
 
-Everything else works without a connection, as before: highlighting, formatting, checks, completion, diagrams and migration only read your files.
+Completion, hover and one check use the [objects of the database](intellisense.md#objects-of-the-connected-database) in addition to your files. Everything works without a connection too.
 
 ## Add a connection
 
@@ -103,7 +103,7 @@ The status bar shows the connection of the file in the active editor. Click it, 
 | Status bar | Meaning |
 | :--- | :--- |
 | **Select Connection** | No connection for this file |
-| **DEV** | This connection is selected. It doesn't mean that a session is open |
+| **DEV** | This connection is selected. It doesn't mean that a session is open. The tooltip says whether the editor uses the [objects of the database](intellisense.md#objects-of-the-connected-database) |
 | **PRD (productive)** in red | The role of the connection is `productive` |
 | An open lock after the name | The connection is not encrypted, or any certificate is accepted |
 

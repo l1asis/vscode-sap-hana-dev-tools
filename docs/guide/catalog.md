@@ -23,6 +23,10 @@ Expand an object to see its columns with their types, its parameters, keys, inde
 - **Load More…** ends a long list. A list shows 500 names at a time, so a schema with thousands of tables opens quickly. The filter always searches the whole schema.
 - **Refresh** reads a part of the catalog again. The view keeps what it has read, and doesn't notice changes in the database by itself.
 
+## In the editor
+
+Once you have opened the catalog, completion, hover and the check for unknown columns also know [the objects of the database](intellisense.md#objects-of-the-connected-database), in the files that use this connection. **Refresh** in the view renews them too.
+
 ## Work with an object
 
 Right-click an object, or press `Shift+F10`:
