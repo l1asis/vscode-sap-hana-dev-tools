@@ -1,6 +1,6 @@
 /**
  * OData services `[XSC]` `[XSA]`: the objects and columns that an `.xsodata` file names (grammars/xsodata.md §5), and
- * their checks (docs/specs/diagnostics/odata-rules.md): `HANA-LINT-701` – `HANA-LINT-705`.
+ * their checks (docs/specs/diagnostics/odata-rules.md): `HANA-LINT-701` – `HANA-LINT-706`.
  */
 import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
 import { unescapeKvString } from './embedded-sql';
@@ -49,6 +49,9 @@ export interface ODataEntity {
   readonly lists: readonly ODataList[];
   /** The key clause generates a column (`generate local`); its name when it is written. */
   readonly generated?: { readonly name?: string };
+  /** The word `concurrencytoken`. */
+  readonly token?: Span;
+  readonly aggregates?: boolean;
 }
 
 type Role = 'principal' | 'dependent';
@@ -203,6 +206,8 @@ class ServiceReader {
     const end = this.entryEnd(i, b, ENTITY_STRINGS);
     const lists: ODataList[] = [];
     let generated: { name?: string } | undefined;
+    let token: Span | undefined;
+    let aggregates = false;
     for (; i < end; i++) {
       const w = this.word(i);
       const place = LIST_WORDS.get(w);
@@ -211,18 +216,20 @@ class ServiceReader {
         open = i + 1;
         const list = this.list(place, i, open, end);
         if (list) lists.push(list);
-        else if (place === 'key' && this.word(open) === 'generate') {
+        if (place === 'concurrencytoken') token ??= { start: this.toks[i].start, end: this.toks[i].end };
+        else if (!list && place === 'key' && this.word(open) === 'generate') {
           const name = this.word(open + 1) === 'local' && open + 2 < end ? this.string(open + 2) : undefined;
           generated = name !== undefined ? { name } : {};
         }
       } else if (w === 'aggregates') {
+        aggregates = true;
         open = this.word(i + 1) === 'always' ? i + 2 : i + 1;
         const list = this.list('aggregates', i, open, end);
         if (list) lists.push(list);
       }
       if (open < end && this.toks[open].text === '(') i = this.close(open, end);
     }
-    return { object: o.object, set, lists, ...(generated ? { generated } : {}) };
+    return { object: o.object, set, lists, ...(generated ? { generated } : {}), ...(token ? { token } : {}), ...(aggregates ? { aggregates } : {}) };
   }
 
   private association(a: number, b: number): ODataAssociation {
@@ -343,13 +350,18 @@ function removal(text: string, list: ODataList, at: number): TextEditSpan | unde
   return end > 0 && /^[\s,]*$/.test(between) ? { start, end, newText: '' } : undefined;
 }
 
+/** The columns of the object that are the key of the entity set (§3.3): none with a generated key, or when they are not known. */
+function keyColumns(e: ODataEntity, object: KnownObject | undefined, index: SchemaIndex | undefined): string[] {
+  const clauses = e.lists.filter((l) => l.place === 'key');
+  if (e.generated || clauses.length > 1 || clauses.some((l) => !l.whole)) return [];
+  const listed = clauses[0]?.columns.map((c) => c.name);
+  return [...new Set(listed ?? (object?.object.kind === 'table' ? index?.primaryKeyOf(object.object) : undefined) ?? [])].filter((k) => !object || object.columns.includes(k));
+}
+
 /** `HANA-LINT-703` (§3.3). `misspelled`: `HANA-LINT-701` reports a name of the property list. */
 function keyProperties(text: string, e: ODataEntity, list: ODataList, object: KnownObject | undefined, index: SchemaIndex | undefined, misspelled: boolean): AnalyzerDiagnostic[] {
-  if (e.generated || !list.whole) return [];
-  const clauses = e.lists.filter((l) => l.place === 'key');
-  if (clauses.length > 1 || clauses.some((l) => !l.whole)) return [];
-  const listed = clauses[0]?.columns.map((c) => c.name);
-  const keys = [...new Set(listed ?? (object?.object.kind === 'table' ? index?.primaryKeyOf(object.object) : undefined) ?? [])].filter((k) => !object || object.columns.includes(k));
+  if (!list.whole) return [];
+  const keys = keyColumns(e, object, index);
   if (list.place === 'without') {
     return list.columns.flatMap((c, i) => {
       if (!keys.includes(c.name)) return [];
@@ -382,13 +394,35 @@ function listLengths(a: ODataAssociation): AnalyzerDiagnostic[] {
   return out;
 }
 
-/** `HANA-LINT-705` (§3.5). Every name is a string, so a word at the start of an entry is a keyword. */
-function settingsOfXsa(text: string, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic[] {
+/** The first word of each clause and setting that XS Classic rejects (grammars/xsodata.md §3.2, §5.2). `COUNT` is one before `of`. */
+const ONLY_XSA = /^(?:hints|limits|noDimensionAnnoOnTextProperty|admindata|scopes|expand|count)$/i;
+
+/** `HANA-LINT-705` (§3.5). Every name is a string, so each word is a keyword. */
+function clausesOfXsa(text: string, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic[] {
   if (!targetsPlatform(platforms, 'xsc') || targetsPlatform(platforms, 'hdi')) return [];
   const toks = xsodataTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   return toks
-    .filter((t, i) => t.type === 'word' && /^(?:hints|limits)$/i.test(t.text) && /^[{;]$/.test(toks[i - 1]?.text ?? ''))
+    .filter((t) => t.type === 'word' && ONLY_XSA.test(t.text))
     .map((t) => diagnostic('HANA-LINT-705', `'${t.text}' is available in XS Advanced only. XS Classic rejects the service.`, t));
+}
+
+/** `HANA-LINT-706` (§3.6): reported when each target platform rejects the entity set, with its reason. */
+function tokenConflicts(text: string, e: ODataEntity, object: KnownObject | undefined, index: SchemaIndex | undefined, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic[] {
+  const { token, generated } = e;
+  if (!token) return [];
+  const xsc = generated ? [diagnostic('HANA-LINT-706', 'XS Classic does not take concurrencytoken with a generated key.', token)] : [];
+  const xsa = e.aggregates ? [diagnostic('HANA-LINT-706', 'XS Advanced does not take concurrencytoken with aggregates.', token)] : [];
+  const keys = generated ? [generated.name] : keyColumns(e, object, index);
+  for (const list of e.lists) {
+    if (list.place !== 'concurrencytoken' || !list.whole) continue;
+    list.columns.forEach((c, i) => {
+      if (!keys.includes(c.name)) return;
+      const edit = removal(text, list, i);
+      xsa.push(diagnostic('HANA-LINT-706', `"${c.name}" is a key column: XS Advanced does not take it in concurrencytoken.`, c, edit && { title: `Remove "${c.name}" from concurrencytoken`, edit }));
+    });
+  }
+  const targets = [...(targetsPlatform(platforms, 'xsc') ? [xsc] : []), ...(targetsPlatform(platforms, 'hdi') ? [xsa] : [])];
+  return targets.every((found) => found.length > 0) ? targets.flat() : [];
 }
 
 /** The rules of odata-rules.md on one `.xsodata` document. */
@@ -412,6 +446,7 @@ export function analyzeODataService(ctx: AnalyzerContext): AnalyzerDiagnostic[] 
       if (properties.length === 1 && list === properties[0]) out.push(...keyProperties(ctx.text, e, list, object, index, missing.length > 0));
     }
     for (const second of properties.slice(1)) out.push(diagnostic('HANA-LINT-704', 'An entity set takes one property list: with or without.', second.word));
+    out.push(...tokenConflicts(ctx.text, e, object, index, ctx.options?.targetPlatforms));
   }
   for (const a of associations) {
     for (const end of [a.ends.principal, a.ends.dependent]) {
@@ -424,6 +459,6 @@ export function analyzeODataService(ctx: AnalyzerContext): AnalyzerDiagnostic[] 
     }
     out.push(...listLengths(a));
   }
-  out.push(...settingsOfXsa(ctx.text, ctx.options?.targetPlatforms));
+  out.push(...clausesOfXsa(ctx.text, ctx.options?.targetPlatforms));
   return out;
 }

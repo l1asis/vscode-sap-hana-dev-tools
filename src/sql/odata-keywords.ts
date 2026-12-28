@@ -43,7 +43,12 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
   },
   concurrencytoken: {
     syntax: ['concurrencytoken', 'concurrencytoken ("<column>", "<column>")'],
-    text: 'Adds an ETag, so that an update fails when another user changed the row. It is made from the listed properties, or from all that are no key.',
+    text: 'Adds an ETag, so that an update fails when another user changed the row. It is made from the listed properties, or from all that are no key. XS Classic rejects it with a generated key, XS Advanced with `aggregates` and with key columns in the list.',
+  },
+  'generated concurrencytoken': {
+    syntax: ['key generate local "<property>" concurrencytoken', 'key generate local "<property>" concurrencytoken ("<column>", "<column>")'],
+    text: 'An ETag for an entity set with a generated key. The list cannot have the generated property.',
+    only: 'xsa',
   },
   navigates: {
     syntax: ['navigates ("<association>" as "<property>", "<association>" as "<property>" from principal)'],
@@ -63,8 +68,9 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
   },
   aggregate: {
     syntax: ['SUM of "<column>"', 'AVG of "<column>"', 'MIN of "<column>"', 'MAX of "<column>"'],
-    text: 'Function that aggregates the column. An `AVG` column cannot be in an ETag.',
+    text: 'Function that aggregates the column. In XS Advanced, the entity set cannot have a `concurrencytoken` as well.',
   },
+  'aggregate count': { syntax: ['COUNT of "<column>"'], text: 'Counts the values of the column.', only: 'xsa' },
   'parameters via': {
     syntax: ['parameters via entity "<entity set>" results property "<property>"', 'parameters via key and entity "<entity set>"'],
     text: 'Input parameters of a calculation or analytic view become an entity set of their own. From it, a navigation property leads to the results. With `key and`, the parameters are part of the key of the results. An association `via parameters` needs that.',
@@ -151,6 +157,31 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
     syntax: ['create forbidden', 'update forbidden', 'delete forbidden'],
     text: 'The service refuses such requests.',
   },
+  scopes: {
+    syntax: ['scopes (create ("<scope>"), read ("<scope>"), update ("<scope>"), delete ("<scope>"));', '"<object>" as "<entity set>" scopes (read ("<scope>"));'],
+    text: 'Scopes of `xs-security.json` that a user needs for each operation. An entry of the service names all four. An entity set can then ask for a second scope for some of them. `$metadata` and the service document need no scope.',
+    only: 'xsa',
+  },
+  scope: {
+    syntax: ['create ("<scope>")', 'read ("<scope>")', 'update ("<scope>")', 'delete ("<scope>")'],
+    text: 'The scope for this operation. Only one can stand here.',
+    only: 'xsa',
+  },
+  'scope debug': {
+    syntax: ['debug ("<scope>")'],
+    text: 'The scope for the debug view (`sap-ds-debug`), only in the entry of the service. Without it, a service with scopes refuses this view.',
+    only: 'xsa',
+  },
+  admindata: {
+    syntax: ['admindata add created by, add created at, add modified by, add modified at', 'admindata skip modified by'],
+    text: 'The service fills the columns `CREATED_BY`, `CREATED_AT`, `MODIFIED_BY` and `MODIFIED_AT` with the user and the time. In `settings` for all entity sets, at an entity set for this one, which wins.',
+    only: 'xsa',
+  },
+  'admindata entry': {
+    syntax: ['add created by', 'add created at', 'add modified by', 'add modified at', 'skip created by'],
+    text: '`add` fills the column and `skip` leaves it to the request. `created` is set when a row is inserted, `modified` also when it is updated.',
+    only: 'xsa',
+  },
   annotations: {
     syntax: ['annotations { enable OData4SAP; }'],
     text: 'Annotations in `$metadata`. The block stands directly after the `service` block.',
@@ -187,10 +218,17 @@ export const ODATA_CARDS: Readonly<Record<string, KeywordCard>> = {
   },
   max_records: { syntax: ['max_records = <n>'], text: 'The most records of a request without `$expand`. Default `1000`.', only: 'xsa' },
   max_expanded_records: { syntax: ['max_expanded_records = <n>'], text: 'The most records of a request with `$expand`. Default `10000`.', only: 'xsa' },
+  max_body_size: { syntax: ['max_body_size = <size>'], text: 'The largest body of a request, in bytes or with a unit, such as `5mb`. A larger one gets the status 413. Default `10mb`.', only: 'xsa' },
+  noDimensionAnnoOnTextProperty: {
+    syntax: ['noDimensionAnnoOnTextProperty true;'],
+    text: 'In an entity set for a calculation view, a property that is the text of another one gets no `sap:aggregation-role="dimension"` in `$metadata`.',
+    only: 'xsa',
+  },
 };
 
 const MODIFICATIONS = ['create', 'update', 'delete'] as const;
 const EVENTS = ['before', 'after', 'precommit', 'postcommit'] as const;
+const ADMINDATA = ['created by', 'created at', 'modified by', 'modified at'] as const;
 /** After these signs the next statement of a block starts. */
 const STATEMENT_START = /^[{;]$/;
 
@@ -200,10 +238,15 @@ const enum Clause {
   Columns,
   Key,
   Token,
+  Order,
   Navigation,
+  Expand,
   Aggregates,
   Parameters,
+  /** `create`; `update` and `delete` follow. */
   Modification,
+  /** `scopes` or `admindata`: only one of them can stand. */
+  Last = Modification + 3,
 }
 
 class ServiceKeywordReader extends KeywordReader<XsodataToken> {
@@ -266,11 +309,18 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
     // `settings` stands after the service (xsodata.md §5.1): one in here is read, but not offered
     if (this.take('settings', 'settings', false)) this.block(() => this.setting());
     else if (this.take('association')) this.association();
+    else if (this.take('scopes')) this.scopes([...MODIFICATIONS, 'read', 'debug']);
+    else if (this.passes('metadata using')) this.text();
     else {
       this.take('entity');
       this.object();
       let last = 0;
-      for (let next = this.clause(last); next > 0; next = this.clause(last)) last = Math.max(last, next);
+      let generated = false;
+      const clause = (): number => {
+        if (this.word() === 'key' || this.word() === 'keys') generated = this.word(1) === 'generate';
+        return this.clause(last, generated);
+      };
+      for (let next = clause(); next > 0; next = clause()) last = Math.max(last, next);
     }
   }
 
@@ -280,8 +330,36 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
     else if (required) this.stop();
   }
 
-  /** Reads a clause of an entity set and returns its number, 0 for none. `last`: the clause before. */
-  private clause(last: number): number {
+  /** Steps over the words of a clause that has no card, as nothing is known about what it does (xsodata.md §5.2). */
+  private passes(phrase: string): boolean {
+    if (!this.ahead(phrase)) return false;
+    this.i += phrase.split(' ').length;
+    return true;
+  }
+
+  /** `(<operation> ("<scope>"), ...)` */
+  private scopes(operations: readonly string[]): void {
+    const read = new Set<string>();
+    this.items(() => {
+      const operation = operations.find((o) => this.take(o, o === 'debug' ? 'scope debug' : 'scope', !read.has(o)));
+      if (operation === undefined) return this.stop();
+      read.add(operation);
+      this.list();
+    });
+  }
+
+  /** `add created by, skip modified at` */
+  private admindata(): void {
+    const read = new Set<string>();
+    do {
+      const entry = ADMINDATA.find((e) => ['add', 'skip'].some((mode) => this.take(`${mode} ${e}`, 'admindata entry', !read.has(e))));
+      if (entry === undefined) return this.stop();
+      read.add(entry);
+    } while (this.skip(','));
+  }
+
+  /** Reads a clause of an entity set and returns its number, 0 for none. `last`: the clause before. `generated`: the key is generated. */
+  private clause(last: number, generated: boolean): number {
     if (this.take('as', 'as', last < Clause.Name)) {
       this.text();
       return Clause.Name;
@@ -299,10 +377,12 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
       return Clause.Key;
     }
     // `etag` is a mistake for it (xsodata.md §3.2): it is read, but not offered
-    if (this.take('concurrencytoken', 'concurrencytoken', last < Clause.Token) || this.take('etag', 'concurrencytoken', false)) {
+    const token = generated ? 'generated concurrencytoken' : 'concurrencytoken';
+    if (this.take('concurrencytoken', token, last < Clause.Token) || this.take('etag', token, false)) {
       this.list(false);
       return Clause.Token;
     }
+    if (this.passes('retain order')) return Clause.Order;
     if (this.take('navigates', 'navigates', last < Clause.Navigation)) {
       this.items(() => {
         this.text();
@@ -312,8 +392,9 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
       });
       return Clause.Navigation;
     }
+    if (this.passes('expand via global temporary table')) return Clause.Expand;
     if (this.take('aggregates always', 'aggregates always', last < Clause.Aggregates)) {
-      if (this.is('(')) this.items(() => void ['SUM', 'AVG', 'MIN', 'MAX'].some((f) => this.take(`${f} of`, 'aggregate')));
+      if (this.is('(')) this.items(() => void ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT'].some((f) => this.take(`${f} of`, f === 'COUNT' ? 'aggregate count' : 'aggregate')));
       return Clause.Aggregates;
     }
     const parameters = last < Clause.Parameters;
@@ -324,7 +405,14 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
       if (this.take('results property')) this.text();
       return Clause.Parameters;
     }
-    // `create` (8), `update` (9), `delete` (10)
+    if (this.take('scopes', 'scopes', last < Clause.Last)) {
+      this.scopes([...MODIFICATIONS, 'read']);
+      return Clause.Last;
+    }
+    if (this.take('admindata', 'admindata', last < Clause.Last)) {
+      this.admindata();
+      return Clause.Last;
+    }
     return this.modification(last);
   }
 
@@ -390,13 +478,18 @@ class ServiceKeywordReader extends KeywordReader<XsodataToken> {
         read.add(name);
         return true;
       };
-      while (limit('max_records') || limit('max_expanded_records')) {
-        if (this.skip('=')) this.i++;
-        else this.stop();
+      while (limit('max_records') || limit('max_expanded_records') || limit('max_body_size')) {
+        if (this.skip('=')) {
+          this.i++;
+          // the unit of `5mb`
+          if (/^[kmgtp]b$/.test(this.word())) this.i++;
+        } else this.stop();
         this.skip(',');
       }
       return;
     }
+    if (this.take('admindata')) return this.admindata();
+    if (this.take('noDimensionAnnoOnTextProperty')) return this.stop();
     for (const setting of ['support null', 'content cache-control', 'metadata cache-control', 'hints']) if (this.take(setting)) return;
   }
 }
