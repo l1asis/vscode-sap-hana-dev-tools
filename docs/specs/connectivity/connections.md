@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form), `src/connectivity/connection-node.ts` and `src/connectivity/vscode-connection-view.ts` (view), `src/connectivity/studio-landscape.ts` and `src/connectivity/vscode-connection-import.ts` (import)
+**Implementation:** `src/connectivity/connection-settings.ts` (settings), `src/connectivity/credential-store.ts` (secrets), `src/connectivity/hdb-driver.ts` (driver), `src/connectivity/open-connection.ts` (opening a session), `src/connectivity/connection-error.ts` (failures), `src/connectivity/connection-choice.ts` (connection of an editor), `src/connectivity/vscode-connections.ts` and `src/connectivity/vscode-connection-form.ts` (commands, status bar, form), `src/connectivity/connection-node.ts` and `src/connectivity/vscode-connection-view.ts` (view), `src/connectivity/studio-landscape.ts` and `src/connectivity/vscode-connection-import.ts` (import). Connections of service bindings: [service-bindings.md](service-bindings.md)
 **Tests:** `test/connections.test.ts`, `test/hdb-driver.test.ts`, `test/studio-landscape.test.ts`, `test/host/connections.test.ts`, `test/host/connections-view.test.ts`, `test/host/connections-import.test.ts`. The live tests of `live-access.md` §6 open their sessions with the same driver file.
 
 The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-access.md` §1.
@@ -28,6 +28,8 @@ The interfaces that the features use (`SqlConnection`, `SqlError`) are in `live-
 | `tls` | `Object` | no | §3.1 |
 | `proxy` | `Object` | no | §3.2 |
 | `xsClassic` | `Object` | no | §1.2. `[XSC]` |
+| `hdi` | `Object` | no | §1.3. `[XSA]` `[HDI]` `[CLOUD]` |
+| `binding` | `Object` | no | §1.4. Instead of `host`, the port and `user`. `[XSA]` `[HDI]` `[CLOUD]` |
 
 - `role` has no default: a system without a role could be a productive one.
 - An entry that breaks a rule is not used. The list of connections shows it with the reason and leads to the settings.
@@ -73,15 +75,30 @@ The object says that the connection also leads to the XS Classic repository ([xs
 - The `proxy` of the connection does not count. The requests follow the proxy settings of VS Code.
 - The form asks before it takes an `http://` address. The places that show weak TLS (§3.1) show it too.
 
+### 1.3 HDI container
+
+**Platforms:** `[XSA]` `[HDI]` `[CLOUD]`
+
+| Key of `hdi` | Type | Required | Value |
+| :--- | :--- | :---: | :--- |
+| `container` | `String` | yes | Name of the container, which is the name of its schema |
+| `user` | `String` | no | The user for the container API, with a password of its own. The default is `user` of the connection, with the same password |
+
+### 1.4 Service binding
+
+**Platforms:** `[XSA]` `[HDI]` `[CLOUD]`
+
+`binding` names a service in a file, which has the address, the users and their passwords. Its keys and rules are in [service-bindings.md](service-bindings.md) §4.
+
 ---
 
 ## 2. Secrets
 
-- Passwords are kept in the `SecretStorage` of VS Code only: the password of the user, the one of the proxy, and the one of another user for XS Classic. Settings, logs, messages and the state of the workspace never hold one.
+- Passwords are kept in the `SecretStorage` of VS Code only: the password of the user, the one of the proxy, and the ones of another user for XS Classic and for the HDI container. Those of a service binding stay in its file (`service-bindings.md` §4). Settings, logs, messages and the state of the workspace never hold one.
 - All of them are in one secret, `hanasql.connections`, a JSON object. `SecretStorage` has no list of its keys in every supported version of VS Code, and passwords of deleted connections have to be found. When changes follow each other within milliseconds, `SecretStorage` can give the value before the last change for a moment. The extension therefore uses its own last value for two seconds after a change.
-- **A password belongs to an address, not to a name.** Its key is made of the host, port, instance number, database, user, all TLS and proxy options, and the address and user of XS Classic. A workspace that defines a connection with a known name but another host, another proxy or without certificate validation does not get the password.
+- **A password belongs to an address, not to a name.** Its key is made of the host, port, instance number, database, user, all TLS and proxy options, the address and user of XS Classic, and another user for the HDI container. A workspace that defines a connection with a known name but another host, another proxy or without certificate validation does not get the password.
 - A password that was typed for a login is stored after the login succeeded, or when the form is saved (§4).
-- **After a refused login (`credentials` and `password-change`, §3.4) the stored password is deleted.** The next login asks for it, so a wrong password is never sent again without the user. The same holds for the password of the proxy (`proxy-login`) and of another user for XS Classic (`xsc-login`).
+- **After a refused login (`credentials` and `password-change`, §3.4) the stored password is deleted.** The next login asks for it, so a wrong password is never sent again without the user. The same holds for the password of the proxy (`proxy-login`) and of another user for XS Classic (`xsc-login`) or for the HDI container.
 
 | Event | Effect on the password |
 | :--- | :--- |
@@ -114,10 +131,11 @@ The driver is loaded when the first connection opens, never at activation.
 | `enabled` | `Boolean` | `true` | `useTLS` |
 | `validateCertificate` | `Boolean` | `true` | `rejectUnauthorized` |
 | `caFile` | `String` | none | `ca`, with `sslUseDefaultTrustStore`: the file adds to the authorities that Node.js trusts |
+| `ca` | `String` | none | The same with the text of the certificate, from a service key. Not together with `caFile` |
 | `certificateHost` | `String` | `host` | `servername`: the host name that the certificate has to hold, for a tunnel |
 
 - `caFile` is an absolute path or starts with `~/`, and holds at least one certificate in PEM format.
-- Without `caFile`, the authorities are those of Node.js, and those of the operating system when VS Code adds them.
+- Without `caFile` and `ca`, the authorities are those of Node.js, and those of the operating system when VS Code adds them.
 - The driver always uses TLS on port 443. `enabled: false` with this port is an error of the settings.
 - The form asks before `enabled` or `validateCertificate` is turned off. The status bar, its tooltip, the list of connections, the view (§6) and the result of a test show that it is off.
 
@@ -158,7 +176,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 
 | Kind | Recognized by | What the message advises |
 | :--- | :--- | :--- |
-| `credentials` | 10 | Enter the password again; more failures lock the user |
+| `credentials` | 10 | Enter the password again, or correct the file of the service binding; more failures lock the user |
 | `password-change` | 414 | Change the password in another tool with `ALTER USER`, then enter the new one |
 | `deactivated` | 415 | Ask an administrator |
 | `locked` | 416 | Wait or ask an administrator, and don't try again before |
@@ -177,6 +195,7 @@ A failure is a `ConnectionError` with a `kind`. Its message says what happened a
 | `proxy` | `ERR_NETWORK_PROXY_*` | Check the proxy |
 | `proxy-login` | `ERR_NETWORK_PROXY_AUTH_USERPASS_REJECT`, HTTP status 407 | Enter the password of the proxy again |
 | `settings` | The file of `caFile` can't be read or has no certificate | Correct the setting |
+| `hdi-container` | The login works, and `STATUS` of the container (`live-access.md` §4) fails | Check the name of the container and the privileges for its API |
 | `other` | Anything else | The text of the driver or the database |
 
 - The driver puts the errors of opening a socket into one text, `Could not connect to any host: [ <host>:<port> - <message> ]`, and drops their codes. They are recognized by the system error code or the wording in `<message>`. Node.js and VS Code use different TLS libraries: both write the reasons of a certificate in the same words, apart from a hyphen in "self-signed".
@@ -208,10 +227,11 @@ The commands of the repository (`xsc-repository.md` §8, §9) and the nodes with
 | Command | Title | Does |
 | :--- | :--- | :--- |
 | `hanasql.addConnection` | SAP HANA: Add Connection… | Asks for host, port or instance number, user, password, role and name, then shows the form |
+| `hanasql.addConnectionFromBinding` | SAP HANA: Add Connection from Service Binding… | Adds a connection from a service binding or a service key (`service-bindings.md` §6) |
 | `hanasql.importConnections` | SAP HANA: Import Connections… | Adds the systems of an export of SAP HANA studio (§7) |
 | `hanasql.editConnection` | SAP HANA: Edit Connection… | Shows the form |
 | `hanasql.removeConnection` | SAP HANA: Remove Connection… | Asks, then removes the entry and its password |
-| `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it. With `xsClassic`, it then opens the repository (§3.5). This shows that the login works, and nothing about privileges |
+| `hanasql.testConnection` | SAP HANA: Test Connection… | Opens a session, reads the version (`live-access.md` §2) and closes it. With `hdi`, a session of the user of the container calls `STATUS`. With `xsClassic`, it then opens the repository (§3.5). Apart from the container, this shows that the login works, and nothing about privileges |
 | `hanasql.selectConnection` | SAP HANA: Select Connection for This File… | Chooses the connection of the editor (§5), also a new one, or clears the choice |
 | `hanasql.copyConnectionAddress` | SAP HANA: Copy Connection Address | Copies the address (§6.2) |
 
@@ -248,7 +268,7 @@ The item shows which connection a feature will use. It does not mean that a sess
 
 ## 6. View
 
-The container **SAP HANA** in the activity bar has the view **Connections** (`hanasql.connections`). It shows the same entries as the lists of the commands (§1), also in an untrusted workspace, and reads nothing but the settings.
+The container **SAP HANA** in the activity bar has the view **Connections** (`hanasql.connections`). It shows the same entries as the lists of the commands (§1), also in an untrusted workspace, and reads nothing but the settings and the files of service bindings.
 
 ### 6.1 Nodes
 
@@ -258,7 +278,7 @@ The container **SAP HANA** in the activity bar has the view **Connections** (`ha
 | Connection | Below its place, or at the top while only the user has entries | `connection` |
 | Entry that breaks a rule of §1 | At its position in the list | `invalidConnection` |
 
-The order is the one of the settings, with the workspace first. The list follows every change of `hanasql.connections` and the trust of the workspace.
+The order is the one of the settings, with the workspace first. The list follows every change of `hanasql.connections`, of the files of service bindings, and of the trust of the workspace.
 
 | Connection | Icon | Color | Description after the name |
 | :--- | :--- | :--- | :--- |
@@ -270,13 +290,14 @@ The order is the one of the settings, with the workspace first. The list follows
 - No state is told by the color alone.
 - The tooltip has the lines of the status bar (§5) without the last one.
 - The label for screen readers has the name, the role, the warning, the user and the address.
-- Without an entry, the view says what a connection is for, with buttons for `hanasql.addConnection` and `hanasql.importConnections`. The text depends on the setting too, so it does not appear for a moment while the extension starts.
+- Without an entry, the view says what a connection is for, with buttons for `hanasql.addConnection`, `hanasql.addConnectionFromBinding` and `hanasql.importConnections`. The text depends on the setting too, so it does not appear for a moment while the extension starts.
 
 ### 6.2 Actions
 
 | Action | Command | Where |
 | :--- | :--- | :--- |
 | Add | `hanasql.addConnection` | Title of the view |
+| Add from a service binding | `hanasql.addConnectionFromBinding` | Title of the view |
 | Import | `hanasql.importConnections` | Title of the view |
 | Test | `hanasql.testConnection` | Row and context menu |
 | Edit | `hanasql.editConnection` | Row and context menu. For an entry that breaks a rule, also a click or `Enter`: it opens the settings |
