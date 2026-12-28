@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { applyTextEdits, type AnalyzerDiagnostic } from '../src/analyzer/types';
 import { formatDocument } from '../src/formatter/dispatch';
-import { DOUBLE_BLOCK_FORMS, ETAG_FORMS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS } from './helpers/odata-block-forms';
+import { DOUBLE_BLOCK_FORMS, ETAG_FORMS, REJECTED_BLOCK_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS, XSA_CLAUSE_TEXTS, XSA_WRONG_CASE_FORMS } from './helpers/odata-block-forms';
 
 const analyze = (text: string): AnalyzerDiagnostic[] => analyzeDocument({ text, languageId: 'xsodata' });
 const ids = (text: string): string[] => analyze(text).map((d) => d.ruleId);
@@ -131,7 +131,10 @@ test('HANA-SYN-047: follows the suppression comments and the setting of the synt
 
 test('HANA-SYN-021: a keyword in another letter case, with the QuickFix', () => {
   assert.ok(WRONG_CASE_FORMS.length > 50, String(WRONG_CASE_FORMS.length));
-  for (const { form, at, word, keyword } of WRONG_CASE_FORMS) {
+  for (const word of 'retain order expand global temporary table scopes read debug admindata add skip created modified by at COUNT max_body_size noDimensionAnnoOnTextProperty'.split(' ')) {
+    assert.ok(XSA_WRONG_CASE_FORMS.some((f) => f.keyword === word), word);
+  }
+  for (const { form, at, word, keyword } of [...WRONG_CASE_FORMS, ...XSA_WRONG_CASE_FORMS]) {
     const found = analyze(form).filter((d) => d.category === 'syntax');
     assert.deepEqual(found.map((d) => [d.ruleId, d.severity, d.start, form.slice(d.start, d.end)]), [['HANA-SYN-021', 'error', at, word]], form);
     assert.equal(found[0].message, `Unknown keyword '${word}' in .xsodata: keywords are case-sensitive. Did you mean '${keyword}'?`);
@@ -158,4 +161,17 @@ test('HANA-SYN-021: `etag` is no keyword, and its QuickFix writes `concurrencyto
   }
   // names and comments
   assert.deepEqual(ids('service { "a::etag" as "etag" concurrencytoken ("etag"); /* etag */ } // etag\n'), []);
+});
+
+test('the clauses that the guides do not describe have no findings, and the formatter changes only their layout', () => {
+  const code = (text: string): string => text.replace(/\s+/g, '');
+  for (const text of XSA_CLAUSE_TEXTS) {
+    assert.deepEqual(ids(text), [], text);
+    for (const maxLineLength of [0, 60, 120]) {
+      const out = formatDocument('xsodata', text, { maxLineLength });
+      assert.equal(code(out), code(text));
+      assert.deepEqual(ids(out), [], out);
+      assert.equal(formatDocument('xsodata', out, { maxLineLength }), out, 'idempotent');
+    }
+  }
 });

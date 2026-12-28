@@ -200,7 +200,8 @@ const KEYWORDS: ReadonlyMap<string, string> = new Map(
     'service namespace entity as with without key keys generate local concurrencytoken navigates from association principal dependent ' +
     'multiplicity over referential constraint storage no on aggregates always of parameters via and results property create update delete ' +
     'using events before after precommit postcommit forbidden annotations enable settings support null content metadata cache-control ' +
-    'hints limits max_records max_expanded_records OData4SAP SUM AVG MIN MAX'
+    'hints limits max_records max_expanded_records OData4SAP SUM AVG MIN MAX COUNT retain order expand global temporary table scopes read debug ' +
+    'admindata add skip created modified by at max_body_size noDimensionAnnoOnTextProperty'
   )
     .split(' ')
     .map((word) => [word.toLowerCase(), word])

@@ -98,6 +98,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-702` | error | — |
 | [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-703` | warning | `Add "PARCEL_ID" to with` |
 | [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-704` | error | — |
+| [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-706` | error | — |
 | [`parcel-tracking.xsodata`](odata/parcel-tracking.xsodata) | `HANA-SYN-021` | error | `Replace with 'concurrencytoken'` |
 | [`parcel-tracking.xsodata`](odata/parcel-tracking.xsodata) | `HANA-SYN-047` | error | `Move 'settings' after the service`<br>`Remove ';'` |
 

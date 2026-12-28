@@ -401,12 +401,16 @@ const ENTITY_SUBCLAUSE_KEYWORDS = new Set([
   'concurrencytoken',
   // a mistake for `concurrencytoken` (xsodata.md §3.2)
   'etag',
+  'retain',
   'navigates',
+  'expand',
   'aggregates',
   'parameters',
   'create',
   'update',
   'delete',
+  'scopes',
+  'admindata',
 ]);
 
 const ASSOC_SUBCLAUSE_KEYWORDS = new Set([
@@ -436,7 +440,8 @@ function needSpaceBetween(prev: XsodataToken | null, curr: XsodataToken): boolea
     return prev.type === 'word';
   }
   if (curr.text === ')') return false;
-  if (prev.text === '=' || curr.text === '=') return true;
+  // `limits max_body_size = 5mb`: one value, in which no blank can stand
+  if (prev.type === 'number' && curr.type === 'word' && !curr.wsBefore) return false;
   return true;
 }
 
@@ -638,7 +643,7 @@ function tryWrapParenListClause(
 }
 
 /**
- * Wrap comma-separated settings entries (`hints "a", "b";` or `limits k = v, k2 = v2;`) when exceeding maxLineLength.
+ * Wrap comma-separated settings entries (`hints "a", "b";`, `limits k = v, k2 = v2;` or `admindata add created by, add created at;`) when exceeding maxLineLength.
  */
 function tryWrapCommaKeywordList(
   tokens: readonly XsodataToken[],
@@ -648,7 +653,7 @@ function tryWrapCommaKeywordList(
 ): string[] | null {
   if (o.maxLineLength === 0 || tokens.length < 3) return null;
   const firstLow = tokens[0].text.toLowerCase();
-  if (firstLow !== 'hints' && firstLow !== 'limits') return null;
+  if (firstLow !== 'hints' && firstLow !== 'limits' && firstLow !== 'admindata') return null;
 
   const items: XsodataToken[][] = [[]];
   for (let k = 1; k < tokens.length; k++) {

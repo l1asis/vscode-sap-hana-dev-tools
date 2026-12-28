@@ -558,6 +558,9 @@ jsonGrammar('xsjob', 'SAP HANA XS Job (.xsjob)', ['description', 'action', 'sche
     'results', 'property', 'aggregates', 'always', 'of', 'association', 'principal', 'dependent', 'multiplicity', 'over', 'referential',
     'constraint', 'storage', 'no', 'annotations', 'enable', 'settings', 'support', 'null', 'limits', 'max_records',
     'max_expanded_records', 'hints', 'concurrencytoken', 'metadata', 'content', 'cache-control', 'and', 'on',
+    // clauses that the guides do not describe (docs/specs/grammars/xsodata.md §5.2)
+    'retain', 'order', 'expand', 'global', 'temporary', 'table', 'scopes', 'debug', 'admindata', 'add', 'skip', 'created', 'modified', 'by', 'at',
+    'max_body_size', 'noDimensionAnnoOnTextProperty',
     // no keyword, but a common mistake for `concurrencytoken` that keeps its color (docs/specs/grammars/xsodata.md §3.2)
     'etag',
   ];
@@ -581,7 +584,10 @@ jsonGrammar('xsjob', 'SAP HANA XS Job (.xsjob)', ['description', 'action', 'sche
           sqString(ns),
         ],
       },
-      number: number(ns),
+      number: {
+        // `limits max_body_size = 5mb`
+        patterns: [{ name: `constant.numeric.${ns}`, match: RI(/(?<![\w.])\d+(?:\.\d+)?[kmgtp]b\b/) }, number(ns)],
+      },
       service: {
         match: R(/\b(service)\s+(namespace)\b/),
         captures: { 1: { name: `storage.type.service.${ns}` }, 2: { name: `keyword.other.${ns}` } },
@@ -589,7 +595,7 @@ jsonGrammar('xsjob', 'SAP HANA XS Job (.xsjob)', ['description', 'action', 'sche
       keywords: {
         patterns: [
           { name: `constant.language.${ns}`, match: R(/\b(?:true|false|null)\b/) },
-          { name: `support.function.aggregate.${ns}`, match: RI(/\b(?:SUM|AVG|MIN|MAX)\b(?=\s+of\b)/) },
+          { name: `support.function.aggregate.${ns}`, match: RI(/\b(?:SUM|AVG|MIN|MAX|COUNT)\b(?=\s+of\b)/) },
           { name: `keyword.control.${ns}`, match: `(?i)\\b(?:${alt(words)})\\b` },
           { name: `support.constant.odata4sap.${ns}`, match: RI(/\bOData4SAP\b/) },
         ],

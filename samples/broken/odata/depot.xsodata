@@ -8,6 +8,12 @@ service namespace "acme.depot" {
   // one property list: with or without
   "acme.depot::PARCELS" as "Open" with ("PARCEL_ID", "STATUS") without ("WEIGHT");
 
+  // no platform takes an ETag here: XS Classic not with a generated key, XS Advanced not with aggregates
+  "acme.depot::PARCELS" as "Loads" without ("PARCEL_ID")
+    key generate local "LOAD"
+    concurrencytoken
+    aggregates always (SUM of "WEIGHT");
+
   // the ends list two columns and one
   association "SameDepot"
     principal "Parcels"("PARCEL_ID", "DEPOT_ID") multiplicity "1"

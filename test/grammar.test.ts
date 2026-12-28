@@ -454,6 +454,14 @@ test('Phase 1 XS OData: aggregates, multiplicity literals, storage, precommit/po
   const words = tokenize('source.xsodata', [...none, 'etag', 'hints', 'limits', 'concurrencytoken'].join(' ; '));
   for (const word of none) assert.ok(!has(words, word, 'keyword.control.xsodata'), word);
   for (const word of ['etag', 'hints', 'limits', 'concurrencytoken']) check(words, word, 'keyword.control.xsodata');
+  // the clauses that the guides do not describe
+  const more = 'retain order expand via global temporary table scopes read debug admindata add skip created modified by at metadata using max_body_size noDimensionAnnoOnTextProperty';
+  const clauses = tokenize('source.xsodata', more);
+  for (const word of more.split(' ')) check(clauses, word, 'keyword.control.xsodata');
+  const sizes = tokenize('source.xsodata', 'aggregates always (COUNT of "A"); limits max_body_size = 5mb, max_records = 10; "5kb"; 5min');
+  check(sizes, 'COUNT', 'support.function.aggregate.xsodata');
+  for (const size of ['5mb', '10']) check(sizes, size, 'constant.numeric.xsodata');
+  assert.ok(!sizes.some((t) => /5min|5kb/.test(t.text) && t.scopes.includes('constant.numeric.xsodata')));
 });
 
 test('Phase 1 Classic Key-Value & CDS: SchemaName, struct primaryKey, synonym package, CDS types/clauses, and negative cases', () => {

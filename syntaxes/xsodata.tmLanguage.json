@@ -66,8 +66,16 @@
       ]
     },
     "number": {
-      "name": "constant.numeric.xsodata",
-      "match": "(?<![\\w.])-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+      "patterns": [
+        {
+          "name": "constant.numeric.xsodata",
+          "match": "(?i)(?<![\\w.])\\d+(?:\\.\\d+)?[kmgtp]b\\b"
+        },
+        {
+          "name": "constant.numeric.xsodata",
+          "match": "(?<![\\w.])-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+        }
+      ]
     },
     "service": {
       "match": "\\b(service)\\s+(namespace)\\b",
@@ -88,11 +96,11 @@
         },
         {
           "name": "support.function.aggregate.xsodata",
-          "match": "(?i)\\b(?:SUM|AVG|MIN|MAX)\\b(?=\\s+of\\b)"
+          "match": "(?i)\\b(?:SUM|AVG|MIN|MAX|COUNT)\\b(?=\\s+of\\b)"
         },
         {
           "name": "keyword.control.xsodata",
-          "match": "(?i)\\b(?:service|namespace|as|keys|key|generate|local|navigates|from|create|update|delete|read|events|before|after|precommit|postcommit|using|with|without|forbidden|parameters|via|entity|results|property|aggregates|always|of|association|principal|dependent|multiplicity|over|referential|constraint|storage|no|annotations|enable|settings|support|null|limits|max_records|max_expanded_records|hints|concurrencytoken|metadata|content|cache-control|and|on|etag)\\b"
+          "match": "(?i)\\b(?:service|namespace|as|keys|key|generate|local|navigates|from|create|update|delete|read|events|before|after|precommit|postcommit|using|with|without|forbidden|parameters|via|entity|results|property|aggregates|always|of|association|principal|dependent|multiplicity|over|referential|constraint|storage|no|annotations|enable|settings|support|null|limits|max_records|max_expanded_records|hints|concurrencytoken|metadata|content|cache-control|and|on|retain|order|expand|global|temporary|table|scopes|debug|admindata|add|skip|created|modified|by|at|max_body_size|noDimensionAnnoOnTextProperty|etag)\\b"
         },
         {
           "name": "support.constant.odata4sap.xsodata",

@@ -59,17 +59,36 @@ export const KEYWORD_TEXTS: readonly string[] = [
   `service { ${E} keys generate local "G" create forbidden update using "x::y" delete events (before "x::a", after "x::b", precommit "x::c", postcommit "x::d"); }`,
   `service { ${E} keys generate local "G" navigates ("N" as "B" from principal); association "N" with referential constraint principal "A"("G") multiplicity "1" dependent "A"("G") multiplicity "1" storage on principal; association "M" principal "A"("G") multiplicity "1" dependent "A"("G") multiplicity "1" no storage; association "L" principal "A"("G") multiplicity "*" dependent "A"("G") multiplicity "*" over "x::T" principal ("A") dependent ("B"); }`,
   'service { } annotations { enable OData4SAP; } settings { support null; content cache-control "no-store"; metadata cache-control "no-store"; }',
+  `service { metadata using "x::y"; ${E} keys generate local "G" retain order; }`,
 ];
 
-/** Services with one keyword in another letter case, and where it starts. */
-export const WRONG_CASE_FORMS: readonly { readonly form: string; readonly at: number; readonly word: string; readonly keyword: string }[] = KEYWORD_TEXTS.flatMap((text, t) =>
-  [...text.matchAll(/"[^"]*"|[A-Za-z][\w-]*/g)]
-    .filter(({ 0: word }, i, words) => word[0] !== '"' && words.findIndex((w) => w[0] === word) === i && !KEYWORD_TEXTS.slice(0, t).some((other) => other.split(/[^\w-]+/).includes(word)))
+const SCOPES = 'create ("a.C"), read ("a.R"), update ("a.U"), delete ("a.D")';
+/** The clauses of `xsodata.md` §5.2 as XS Advanced takes them. The parser of `@sap/xsodata` 8.5.0 reads each text. */
+export const XSA_CLAUSE_TEXTS: readonly string[] = [
+  `service { ${E} key generate local "G" aggregates always (SUM of "A", COUNT of "DUMMY"); }`,
+  `service { ${E} concurrencytoken ("DUMMY") retain order navigates ("N" as "B" from principal) expand via global temporary table create forbidden; association "N" principal "A"("DUMMY") multiplicity "1" dependent "A"("DUMMY") multiplicity "1"; }`,
+  `service { metadata using "x::y"; scopes (${SCOPES}, debug ("a.X")); ${E} update forbidden scopes (read ("a.S"), delete ("a.T")); }`,
+  `service { ${E} delete forbidden admindata add created by, skip modified at; }`,
+  'service { } settings { admindata add created by, add created at, add modified by, add modified at; limits max_records = 5, max_body_size = 5mb; noDimensionAnnoOnTextProperty true; }',
+];
+
+interface WrongCaseForm {
+  readonly form: string;
+  readonly at: number;
+  readonly word: string;
+  readonly keyword: string;
+}
+/** `texts` with one keyword in another letter case, and where it starts; `true` is no keyword. */
+const inWrongCase = (texts: readonly string[]): readonly WrongCaseForm[] => texts.flatMap((text, t) =>
+  [...text.matchAll(/"[^"]*"|\b[A-Za-z][\w-]*/g)]
+    .filter(({ 0: word }, i, words) => word[0] !== '"' && word !== 'true' && words.findIndex((w) => w[0] === word) === i && !texts.slice(0, t).some((other) => other.split(/[^\w-]+/).includes(word)))
     .map(({ 0: keyword, index: at }) => {
       const word = keyword === keyword.toUpperCase() ? keyword.toLowerCase() : keyword.toUpperCase();
       return { form: text.slice(0, at) + word + text.slice(at + keyword.length), at, word, keyword };
     })
 );
+export const WRONG_CASE_FORMS = inWrongCase(KEYWORD_TEXTS);
+export const XSA_WRONG_CASE_FORMS = inWrongCase(XSA_CLAUSE_TEXTS);
 
 /** Services with a `^` before the word that SAP HANA 2.0 SPS 08 rejects (`xsodata.md` §3.2). */
 const rejectedAt = (marked: readonly string[]): readonly { readonly form: string; readonly at: number }[] =>
@@ -85,6 +104,32 @@ export const XSA_SETTING_FORMS = rejectedAt([
   'service { } settings { ^limits max_records = 5; }',
   'service { } settings { support null; ^limits max_records = 10, max_expanded_records = 30; }',
 ]);
+
+/** The clauses that only XS Advanced has (`xsodata.md` §5.2). */
+export const XSA_CLAUSE_FORMS = rejectedAt([
+  `service { ${E} key generate local "G" aggregates always (^COUNT of "DUMMY"); }`,
+  `service { ${E} key generate local "G" aggregates always (SUM of "DUMMY", ^COUNT of "DUMMY"); }`,
+  `service { ${E} ^expand via global temporary table; }`,
+  `service { ^scopes (${SCOPES}); ${E}; }`,
+  `service { ${E} create forbidden ^scopes (read ("a.R")); }`,
+  `service { ${E} ^admindata add created by; }`,
+  'service { } settings { ^admindata add created by, skip modified at; }',
+  'service { } settings { ^limits max_body_size = 5mb; }',
+  'service { } settings { ^noDimensionAnnoOnTextProperty true; }',
+]);
+
+/** Where `retain order` can stand: the two platforms differ (`xsodata.md` §5.2). */
+const NAVIGATION = 'navigates ("N" as "B" from principal)';
+const LINK = 'association "N" principal "A"("DUMMY") multiplicity "1" dependent "A"("DUMMY") multiplicity "1";';
+export const RETAIN_ORDER_FORMS = {
+  xsc: [`service { ${E} key generate local "G" retain order create forbidden; }`, `service { ${E} key generate local "G" ${NAVIGATION} retain order; ${LINK} }`],
+  rejected: rejectedAt([
+    `service { ${E} key generate local "G" retain order ^${NAVIGATION}; ${LINK} }`,
+    `service { ${E} key generate local "G" retain order ^aggregates always (SUM of "DUMMY"); }`,
+    `service { ${E} key generate local "G" retain order ^concurrencytoken; }`,
+    `service { ${E} key generate local "G" create forbidden ^retain order; }`,
+  ]),
+};
 
 /** Other words that are no keywords on any platform. */
 export const NO_KEYWORD_FORMS = rejectedAt([
