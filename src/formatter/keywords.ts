@@ -351,7 +351,7 @@ export const HIERARCHY_OPTION_WORDS: ReadonlySet<string> = new Set<string>([
   'MATCHED', 'NULLS', 'ROOT', 'SUBTOTAL', 'TOTAL', 'UNTIL',
 ]);
 
-/** Word that is not reserved, but that SAP HANA 2.0 SPS 08 (2.00.089.06) reads as a keyword before a variable: `x = source :v` is a syntax error (257), while `x = tools :v` reads the member `v` of a library `tools`. Context: Before a `:` that is glued to the name after it, with a blank before the `:`. With a blank after the `:` the word names a library (`source: v`). Catalog role `no-library-name`. */
+/** Word that is not reserved, but that SAP HANA 2.0 SPS 08 (2.00.089.06) reads as a keyword before a variable when no `USING ... AS <word>;` declares it: `x = source :v` is a syntax error (257), while `x = tools :v` reads the member `v` of a library `tools`. Context: Before a `:` that is glued to the name after it, with a blank before the `:`, and without an alias of that name. With a blank after the `:` the word names a library (`source: v`). Catalog role `no-library-name`. */
 export const NO_LIBRARY_NAMES: ReadonlySet<string> = new Set<string>([
   'ABSOLUTE', 'ABSTRACT', 'ADAPTER', 'ADD', 'ADMIN', 'ADOPT', 'AFTER', 'AGENT', 'ALGORITHM', 'ALLOW',
   'ALPHANUM', 'ALWAYS', 'ANALYSIS', 'ANALYTIC', 'ANALYZE', 'AND', 'ANNOTATE', 'ANNOTATIONS', 'ANONYMIZATION',

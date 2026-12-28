@@ -96,8 +96,23 @@ function isWholeCondition(code: readonly Token[], from: number, to: number, sear
   return before !== 'AND' || !endsBetween(code, a);
 }
 
+/** The names, in upper case, that `USING <library> AS <alias>;` declares. */
+function libraryAliases(code: readonly Token[]): ReadonlySet<string> {
+  const aliases = new Set<string>();
+  for (let k = 0; k < code.length; k++) {
+    if (up(code[k]) !== 'USING') continue;
+    let as = k + 1;
+    while (as < code.length && code[as].text !== ';' && up(code[as]) !== 'AS') as++;
+    const alias = code[as + 1];
+    // `MERGE INTO t USING s AS a ON ...` declares no library
+    if (up(code[as]) === 'AS' && isName(alias) && code[as + 2]?.text === ';') aliases.add(alias.type === 'qident' ? alias.text.slice(1, -1) : up(alias));
+    k = as;
+  }
+  return aliases;
+}
+
 /** Reads the member whose `:` is at `colon`. `searched`: see {@link isWholeCondition}. */
-function memberAt(code: readonly Token[], colon: number, searched: boolean): LibraryMember | null {
+function memberAt(code: readonly Token[], colon: number, searched: boolean, aliases: ReadonlySet<string>): LibraryMember | null {
   const t = code[colon];
   const library = colon - 1;
   const lib = code[library];
@@ -111,9 +126,9 @@ function memberAt(code: readonly Token[], colon: number, searched: boolean): Lib
   const call = next?.text === '(';
   const found = (statement: boolean): LibraryMember => ({ start, library, colon, member, statement });
   if ((!prev || prev.text === ';' || BEFORE_STATEMENT.test(w)) && isLibraryTarget(code, start)) return found(true);
-  // `a :b`, `a :"b"`: a `:` as that of a variable, after a keyword or a function without its arguments
+  // `a :b`, `a :"b"`: a `:` as that of a variable, after a keyword or a function that is no alias of `USING`
   const like = member === colon || code[member].start === t.end;
-  if (like && lib.end !== t.start && (NO_LIBRARY_NAMES.has(up(lib)) || FUNCTIONS.has(up(lib)))) return null;
+  if (like && lib.end !== t.start && (NO_LIBRARY_NAMES.has(up(lib)) || FUNCTIONS.has(up(lib))) && !aliases.has(up(lib))) return null;
   if (next?.text === '.' || next?.text === '[') return null;
   if (BEFORE_CALL.test(w)) return call ? found(false) : null;
   // the first argument is a table
@@ -135,6 +150,7 @@ export function libraryMembers(code: readonly Token[]): ReadonlyMap<number, Libr
   const known = read.get(code);
   if (known) return known;
   const found = new Map<number, LibraryMember>();
+  const aliases = libraryAliases(code);
   /** The braces of JSON objects that are open. */
   let braces = 0;
   /** Each open `CASE` and `BEGIN`: `true` for a `CASE` with an operand. */
@@ -150,7 +166,7 @@ export function libraryMembers(code: readonly Token[]): ReadonlyMap<number, Libr
     else if (text === '{') braces++;
     else if (text === '}') braces = Math.max(0, braces - 1);
     else if (braces === 0 && k > 0 && (type === 'var' || (type === 'punct' && text === ':'))) {
-      const member = memberAt(code, k, !open[open.length - 1]);
+      const member = memberAt(code, k, !open[open.length - 1], aliases);
       if (member) found.set(member.library, member);
     }
   }
