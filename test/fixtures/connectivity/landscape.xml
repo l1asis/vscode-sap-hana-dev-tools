@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<navigator version="1.2">
+<tree>
+<folder name="Outer">
+<folder name="Inner">
+<sapsystem name="G08:HANA-G.EXAMPLE.COM:08:SINGLEDB:USER_G"/>
+</folder>
+<sapsystem name="F06:HANA-F.EXAMPLE.COM:06:SINGLEDB:USER_F"/>
+</folder>
+<sapsystem name="A01:HANA-A.EXAMPLE.COM:01:SINGLEDB:USER_A"/>
+<sapsystem name="B07:HANA-B.EXAMPLE.COM:07:SYSTEMDB:USER_B"/>
+<sapsystem name="B07:HANA-B.EXAMPLE.COM:07:TENANT1:USER_C"/>
+<sapsystem name="D04:HANA-D.EXAMPLE.COM:04:SINGLEDB:USER_D"/>
+<sapsystem name="E05:HANA-E.EXAMPLE.COM:05:SINGLEDB:USER_E"/>
+<sapsystem name="H09:HANA-H.EXAMPLE.COM:09:SINGLEDB:USER_H"/>
+<sapsystem name="I10:HANA-I.EXAMPLE.COM:10:SINGLEDB:"/>
+<sapsystem name="J11:HANA-J.EXAMPLE.COM:11:SINGLEDB:USER_J"/>
+<sapsystem name="K12:HANA-K.EXAMPLE.COM:12:SINGLEDB:USER_K"/>
+<sapsystem name="L13:HANA-L.EXAMPLE.COM:13:SINGLEDB:USER_L"/>
+<sapsystem name="M14:HANA-M.EXAMPLE.COM:14:SINGLEDB:USER_M"/>
+</tree>
+<sapsystems>
+<sapsystem databasetype="SINGLEDB" hostname="hana-g.example.com" instancenumber="8" open="true" secure="false" ssl="false" systemname="G08" username="USER_G">
+<jdbc locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-f.example.com" instancenumber="6" open="true" secure="false" ssl="false" systemname="F06" username="USER_F">
+<jdbc locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-a.example.com" instancenumber="1" open="true" secure="false" ssl="false" systemname="A01" username="USER_A">
+<jdbc locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-d.example.com" instancenumber="4" open="true" secure="false" ssl="true" systemname="D04" username="USER_D">
+<jdbc encrypt="true" locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-e.example.com" instancenumber="5" open="true" secure="true" ssl="false" systemname="E05" username="USER_E">
+<jdbc locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" description="Test &amp; Demo Ü" hostname="hana-h.example.com" instancenumber="9" open="true" secure="false" ssl="false" systemname="H09" username="USER_H">
+<jdbc locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-i.example.com" instancenumber="10" open="true" secure="false" ssl="false" systemname="I10" username="">
+<jdbc externally="true" locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-j.example.com" instancenumber="11" open="true" secure="false" ssl="false" systemname="J11" username="USER_J">
+<jdbc locale="en_GB" validate_crtf="true"/>
+<sapcontrol state="OFF"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-k.example.com" instancenumber="12" open="true" secure="false" ssl="true" systemname="K12" username="USER_K">
+<jdbc encrypt="true" hostname_crtf="cert.example.com" locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-l.example.com" instancenumber="13" open="true" secure="false" ssl="true" systemname="L13" username="USER_L">
+<jdbc encrypt="true" locale="en_GB"/>
+</sapsystem>
+<sapsystem databasetype="SINGLEDB" hostname="hana-m.example.com" instancenumber="14" open="true" secure="false" ssl="false" systemname="M14" username="USER_M">
+<jdbc custom_args="currentSchema=SALES" locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasetype="SYSTEMDB" hostname="hana-b.example.com" instancenumber="7" open="true" secure="false" ssl="false" systemname="B07" username="USER_B">
+<jdbc locale="en_GB" validate_crtf="true"/>
+</sapsystem>
+<sapsystem databasename="TENANT1" databasetype="USERDB" hostname="hana-b.example.com" instancenumber="7" open="true" secure="false" ssl="false" systemname="B07" username="USER_C">
+<jdbc locale="en_GB" validate_crtf="true"/>
+<sapcontrol state="OFF"/>
+</sapsystem>
+</sapsystems>
+</navigator>
