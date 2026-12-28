@@ -4,7 +4,7 @@ import { isEncrypted, xsClassicOf, type Connection } from './connection-settings
 import type { Credentials } from './credential-store';
 import type { HttpClient } from './http';
 import { createHttpClient, type HttpClientOptions } from './node-http';
-import { readCertificateAuthority } from './open-connection';
+import { certificateAuthorityOf } from './open-connection';
 import { Repository } from './repository';
 import type { RestApiInfo } from './rest-info';
 import { RestSession } from './rest-session';
@@ -21,11 +21,10 @@ async function clientOptions(connection: Connection, { password = '', xscPasswor
   const { url, user, ownUser, certificateHost } = access;
   const login = { url, user, password: ownUser ? xscPassword : password };
   if (!isEncrypted(url)) return login;
-  const { caFile, validateCertificate } = connection.tls;
   return {
     ...login,
-    validateCertificate,
-    ca: caFile ? await readCertificateAuthority(connection, caFile) : undefined,
+    validateCertificate: connection.tls.validateCertificate,
+    ca: await certificateAuthorityOf(connection),
     certificateHost,
   };
 }

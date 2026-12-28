@@ -1,5 +1,5 @@
 /** Which connection an editor uses (`docs/specs/connectivity/connections.md` §5). */
-import { addressOf, tlsWarning, xsClassicOf, type Connection, type ConnectionEntry } from './connection-settings';
+import { addressOf, hdiOf, tlsWarning, xsClassicOf, type Connection, type ConnectionEntry } from './connection-settings';
 
 export interface ActiveConnection {
   readonly connection: Connection;
@@ -27,10 +27,14 @@ export interface StatusText {
 export function detailsOf(connection: Connection): string[] {
   const warning = tlsWarning(connection);
   const xsClassic = xsClassicOf(connection);
+  const hdi = hdiOf(connection);
+  const { binding } = connection;
   return [
     `SAP HANA connection ${connection.name} (${connection.role})`,
     `${connection.user} at ${addressOf(connection)}`,
     ...(xsClassic ? [`XS Classic: ${xsClassic.user} at ${xsClassic.url}`] : []),
+    ...(hdi ? [`HDI container: ${hdi.user} at ${hdi.container}`] : []),
+    ...(binding ? [`Service binding: ${binding.service ? `${binding.service} in ` : ''}${binding.file}`] : []),
     warning ? `Warning: ${warning}` : 'Encrypted, with a checked certificate',
   ];
 }

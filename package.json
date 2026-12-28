@@ -2365,6 +2365,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "hanasql.addConnectionFromBinding",
+        "title": "Add Connection from Service Binding…",
+        "category": "SAP HANA",
+        "icon": "$(key)"
+      },
+      {
         "command": "hanasql.importConnections",
         "title": "Import Connections…",
         "category": "SAP HANA",
@@ -2713,9 +2719,14 @@
           "group": "navigation@1"
         },
         {
-          "command": "hanasql.importConnections",
+          "command": "hanasql.addConnectionFromBinding",
           "when": "view == hanasql.connections",
           "group": "navigation@2"
+        },
+        {
+          "command": "hanasql.importConnections",
+          "when": "view == hanasql.connections",
+          "group": "navigation@3"
         },
         {
           "command": "hanasql.updateComparison",
@@ -2887,7 +2898,7 @@
       {
         "view": "hanasql.connections",
         "when": "!(config.hanasql.connections =~ /name/)",
-        "contents": "With a connection to a SAP HANA database, you can download, check and activate files of the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)\n[Import from SAP HANA Studio](command:hanasql.importConnections)"
+        "contents": "With a connection to a SAP HANA database, you can download, check and activate files of the XS Classic repository. Everything else works without one. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections)\n[Add Connection](command:hanasql.addConnection)\n[Add from Service Binding](command:hanasql.addConnectionFromBinding)\n[Import from SAP HANA Studio](command:hanasql.importConnections)"
       }
     ],
     "configurationDefaults": {
@@ -3799,19 +3810,26 @@
               "additionalProperties": false,
               "required": [
                 "name",
-                "host",
-                "user",
                 "role"
               ],
               "oneOf": [
                 {
                   "required": [
+                    "host",
+                    "user",
                     "port"
                   ]
                 },
                 {
                   "required": [
+                    "host",
+                    "user",
                     "instanceNumber"
+                  ]
+                },
+                {
+                  "required": [
+                    "binding"
                   ]
                 }
               ],
@@ -3878,6 +3896,10 @@
                       "type": "string",
                       "description": "Absolute path of a PEM file with the certificate authority of the system."
                     },
+                    "ca": {
+                      "type": "string",
+                      "description": "The certificate authority itself in PEM format, instead of a file. It comes from a service key."
+                    },
                     "certificateHost": {
                       "type": "string",
                       "description": "Host name in the certificate, when you connect through a tunnel."
@@ -3937,6 +3959,44 @@
                       "type": "boolean",
                       "default": false,
                       "description": "Activate a file in the repository when you save it. This changes the repository for all users."
+                    }
+                  }
+                },
+                "hdi": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "container"
+                  ],
+                  "description": "The HDI container in the database.",
+                  "properties": {
+                    "container": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Name of the container, which is also the name of its schema."
+                    },
+                    "user": {
+                      "type": "string",
+                      "description": "Another user that deploys to the container, with a password of its own. A service key calls it \"hdi_user\"."
+                    }
+                  }
+                },
+                "binding": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "file"
+                  ],
+                  "description": "A service binding in a file, which has the address, the users and their passwords. They are not copied into the settings.",
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Path of default-env.json, .env or a file with a service key. Only the workspace settings can have a path relative to the folder."
+                    },
+                    "service": {
+                      "type": "string",
+                      "description": "Name of the service in the file. Needed when the file has several services for SAP HANA."
                     }
                   }
                 }

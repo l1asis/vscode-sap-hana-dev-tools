@@ -2,13 +2,20 @@
  * The connections to SAP HANA databases in VS Code: the commands that add, change, remove, test and select them, and the
  * status bar item for the connection of the active editor (`docs/specs/connectivity/connections.md` §2, §4, §5).
  */
+import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { BindingFiles } from './binding-files';
 import { activeConnection, escapeIcons, statusOf, type ActiveConnection } from './connection-choice';
-import { ConnectionError } from './connection-error';
+import { ConnectionError, toContainerError } from './connection-error';
 import {
   addressOf,
+  allConnections,
+  asHdiUser,
   credentialKey,
+  hdiLoginOf,
+  hdiOf,
   loginOf,
+  parseConnection,
   readConnections,
   serverOf,
   tlsWarning,
@@ -20,15 +27,18 @@ import {
   type ConnectionEntry,
   type ConnectionLists,
   type Place,
+  type ResolveBinding,
 } from './connection-settings';
 import { CredentialStore, isEmpty, type Credentials } from './credential-store';
 import { readDatabaseInfo } from './database-info';
+import { readContainerStatus } from './hdi-container';
 import { openConnection } from './open-connection';
 import { openRepository, type OpenRepository } from './open-repository';
 import type { SqlConnection } from './sql';
 import { askImport, showImported } from './vscode-connection-import';
 import { ConnectionNode } from './vscode-connection-view';
 import { askNewConnection, showConnectionForm, type Draft, type FormActions } from './vscode-connection-form';
+import { askServiceBinding, BINDING_TITLE, warnAboutGit } from './vscode-service-binding';
 
 const SECTION = 'hanasql';
 const LIST = 'connections';
@@ -63,9 +73,31 @@ const REFUSED: Partial<Record<ConnectionError['kind'], keyof Credentials>> = {
   'xsc-login': 'xscPassword',
 };
 
-/** The secret that a login was refused for. XS Classic says nothing about the password of the database. */
-const refusedBy = ({ kind }: ConnectionError, connection: Connection): keyof Credentials | undefined =>
-  kind === 'xsc-login' && !xsClassicOf(connection)?.ownUser ? undefined : REFUSED[kind];
+/** The user of the connection, or the one of its HDI container. */
+type SqlUser = 'connection' | 'hdi';
+
+/**
+ * The secret that a login was refused for. XS Classic says nothing about the password of the database, and the one of a
+ * service binding is in its file.
+ */
+function refusedBy({ kind }: ConnectionError, connection: Connection, by: SqlUser = 'connection'): keyof Credentials | undefined {
+  if (kind === 'xsc-login' && !xsClassicOf(connection)?.ownUser) return undefined;
+  const refused = REFUSED[kind];
+  if (refused !== 'password') return refused;
+  if (connection.binding) return undefined;
+  return by === 'hdi' && hdiOf(connection)?.ownUser ? 'hdiPassword' : 'password';
+}
+
+/** The secrets of a connection with a service binding: the passwords of its users come from the file and are not kept. */
+const withFile = (source: CredentialSource, file: Credentials): CredentialSource => ({
+  get: async () => ({ ...(await source.get()), ...file }),
+  accept: async ({ proxyPassword }) => (proxyPassword ? source.accept({ proxyPassword }) : undefined),
+  refuse: (which) => source.refuse(which),
+});
+
+/** The paths of the service bindings in one list of the settings, also those of entries with a problem. */
+const bindingFilesIn = (list: unknown): string[] =>
+  (Array.isArray(list) ? (list as { binding?: { file?: unknown } | null }[]) : []).flatMap((raw) => (typeof raw?.binding?.file === 'string' && raw.binding.file.trim() ? raw.binding.file.trim() : []));
 
 const nameIn = (raw: unknown): unknown => (typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name.trim() : undefined);
 
@@ -78,6 +110,13 @@ export class Connections implements vscode.Disposable {
   private readonly openings = new Map<string, Promise<OpenRepository | undefined>>();
   /** The choices for unsaved documents, which end with them. */
   private readonly untitled = new Map<string, string>();
+  private readonly files = new BindingFiles(() =>
+    (vscode.workspace.workspaceFolders ?? []).filter(({ uri }) => uri.scheme === 'file').map(({ name, uri }) => ({ name, path: uri.fsPath })),
+  );
+  /** The watchers of the files with service bindings, by their paths. */
+  private readonly watchers = new Map<string, vscode.Disposable>();
+  /** The files that Git was asked about in this window. */
+  private readonly checkedByGit = new Set<string>();
   private readonly changed = new vscode.EventEmitter<void>();
   private readonly disposables: vscode.Disposable[];
   /** The entries may be others now. */
@@ -102,6 +141,7 @@ export class Connections implements vscode.Disposable {
       this.status,
       this.changed,
       command('addConnection', async () => void (await this.add())),
+      command('addConnectionFromBinding', async () => void (await this.addFromBinding())),
       command('importConnections', () => this.import()),
       forEntry('editConnection', 'Edit Connection', (entry) => this.edit(entry)),
       forEntry('removeConnection', 'Remove Connection', (entry) => this.remove(entry)),
@@ -113,19 +153,20 @@ export class Connections implements vscode.Disposable {
       // also after a change of the language of a document
       vscode.workspace.onDidOpenTextDocument(refresh),
       vscode.workspace.onDidCloseTextDocument((document) => this.untitled.delete(document.uri.toString())),
-      vscode.workspace.onDidGrantWorkspaceTrust(() => {
-        refresh();
-        this.changed.fire();
-      }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => this.refresh()),
+      // the paths of the files start there
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.refresh()),
+      new vscode.Disposable(() => this.watchers.forEach((watcher) => watcher.dispose())),
       vscode.workspace.onDidChangeConfiguration((event) => {
         // changes in the settings by hand as well
         const list = event.affectsConfiguration(`${SECTION}.${LIST}`);
-        if (list) for (const key of this.repositories.keys()) if (!usedKeys(this.lists()).has(key)) this.repositories.delete(key);
-        if (list || event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) refresh();
-        if (list) this.changed.fire();
+        if (list) for (const key of this.repositories.keys()) if (!this.usedKeys().has(key)) this.repositories.delete(key);
+        if (list) this.refresh();
+        else if (event.affectsConfiguration(`${SECTION}.${DEFAULT}`)) refresh();
       }),
     ];
     this.showStatus();
+    this.watchFiles();
     void this.removeOldPasswords().catch((error: unknown) => this.log(`The passwords of removed connections could not be deleted: ${String(error)}`));
   }
 
@@ -141,7 +182,46 @@ export class Connections implements vscode.Disposable {
   }
 
   entries(): ConnectionEntry[] {
-    return readConnections(this.lists(), vscode.workspace.isTrusted);
+    return readConnections(this.lists(), vscode.workspace.isTrusted, this.resolve);
+  }
+
+  private readonly resolve: ResolveBinding = (ref, place) => this.files.service(ref, place);
+
+  private usedKeys(): Set<string> {
+    return usedKeys(this.lists(), this.resolve);
+  }
+
+  /** The entries, or what their files have, are others now. */
+  private refresh(): void {
+    this.watchFiles();
+    this.showStatus();
+    this.changed.fire();
+  }
+
+  /** Watches the files of the service bindings. A login reads its file anyway, so the watchers serve the view alone. */
+  private watchFiles(): void {
+    const lists = this.lists();
+    const places = vscode.workspace.isTrusted ? (['workspace', 'user'] as const) : (['user'] as const);
+    const files = new Set(places.flatMap((place) => bindingFilesIn(lists[place]).flatMap((file) => this.files.pathOf(file, place) ?? [])));
+    for (const [file, watcher] of this.watchers) {
+      if (files.has(file)) continue;
+      watcher.dispose();
+      this.watchers.delete(file);
+    }
+    for (const file of files) {
+      if (this.watchers.has(file)) continue;
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)));
+      const changed = (): void => this.refresh();
+      this.watchers.set(file, vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed)));
+    }
+  }
+
+  /** Warns once in a window when Git does not ignore the file of a service binding. */
+  private checkGit({ binding }: Connection, place: Place): void {
+    const file = binding && this.files.pathOf(binding.file, place);
+    if (!file || this.checkedByGit.has(file)) return;
+    this.checkedByGit.add(file);
+    void warnAboutGit(file).catch((error: unknown) => this.log(`Git could not be asked about ${file}: ${String(error)}`));
   }
 
   private choiceOf(uri: vscode.Uri): string | undefined {
@@ -202,7 +282,7 @@ export class Connections implements vscode.Disposable {
   /** Deletes the secrets of a connection that was changed or removed, unless another one has the same key. */
   private async drop(connection: Connection): Promise<void> {
     const key = credentialKey(connection);
-    if (usedKeys(this.lists()).has(key)) return;
+    if (this.usedKeys().has(key)) return;
     this.repositories.delete(key);
     await this.store.delete(key);
   }
@@ -210,7 +290,7 @@ export class Connections implements vscode.Disposable {
   /** Deletes the secrets of connections that were removed in the settings by hand. */
   private async removeOldPasswords(): Promise<void> {
     if (!vscode.workspace.isTrusted || !this.context.globalState.get<boolean>(HAS_PASSWORDS)) return;
-    await this.store.prune([this.scopeOf('user'), this.scopeOf('workspace')], usedKeys(this.lists()));
+    await this.store.prune([this.scopeOf('user'), this.scopeOf('workspace')], this.usedKeys());
   }
 
   private stored(connection: Connection, place: Place): CredentialSource {
@@ -220,6 +300,19 @@ export class Connections implements vscode.Disposable {
       accept: (credentials) => this.keep(connection, place, credentials),
       refuse: (which) => this.store.forget(key, which),
     };
+  }
+
+  /** The connection and its secrets for a login. Those of a service binding are read from the file now. */
+  private ready(connection: Connection, place: Place, source: CredentialSource): { readonly connection: Connection; readonly source: CredentialSource } {
+    const { binding, name } = connection;
+    if (!binding) return { connection, source };
+    this.needTrust(connection);
+    const service = this.files.service(binding, place, true);
+    if ('problem' in service) throw new ConnectionError('settings', `${name}: ${service.problem}.`);
+    const parsed = parseConnection(toSetting(connection), () => service, place);
+    if ('problem' in parsed) throw new ConnectionError('settings', `${name}: ${parsed.problem}.`);
+    this.checkGit(connection, place);
+    return { connection: parsed, source: withFile(source, service.credentials) };
   }
 
   // ---- opening ----------------------------------------------------------------------------------------------------
@@ -235,18 +328,20 @@ export class Connections implements vscode.Disposable {
   }
 
   /**
-   * Opens a session with one login, and asks for a missing password first. `undefined` when the user cancels; every other
-   * failure is a `ConnectionError`. The caller closes the session.
+   * Opens a session of one of the two users with one login, and asks for a missing password first. `undefined` when the
+   * user cancels; every other failure is a `ConnectionError`. The caller closes the session.
    */
-  private async login(connection: Connection, source: CredentialSource): Promise<SqlConnection | undefined> {
-    const { user, proxy } = connection;
+  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection'): Promise<SqlConnection | undefined> {
+    const target = by === 'hdi' ? asHdiUser(connection) : connection;
+    const kind = by === 'hdi' && hdiOf(connection)?.ownUser ? 'hdiPassword' : 'password';
+    const { user, proxy } = target;
     this.needTrust(connection);
     const known = await source.get();
-    const password = known.password ?? (await this.askPassword(connection, `Password of ${user} at ${addressOf(connection)}`));
+    const password = known[kind] ?? (await this.askPassword(connection, `Password of ${user} at ${addressOf(connection)}`));
     if (!password) return undefined;
     const proxyPassword = proxy?.user ? known.proxyPassword ?? (await this.askPassword(connection, `Password of ${proxy.user} for the proxy ${proxy.host}:${proxy.port}`)) : undefined;
     if (proxy?.user && !proxyPassword) return undefined;
-    return this.attempt(connection, source, { password, proxyPassword }, (credentials, signal) => openConnection(connection, credentials, { signal }));
+    return this.attempt(connection, source, { [kind]: password, proxyPassword }, (_, signal) => openConnection(target, { password, proxyPassword }, { signal }), by);
   }
 
   /** As {@link login}, for the XS Classic repository of a connection. */
@@ -318,6 +413,7 @@ export class Connections implements vscode.Disposable {
     source: CredentialSource,
     credentials: Credentials,
     open: (credentials: Credentials, signal: AbortSignal) => Promise<T>,
+    by: SqlUser = 'connection',
   ): Promise<T | undefined> {
     const { name } = connection;
     try {
@@ -340,7 +436,7 @@ export class Connections implements vscode.Disposable {
       if (error instanceof ConnectionError) {
         const cause = error.cause instanceof Error ? error.cause.message : error.message;
         this.log(`Connection ${name}: ${error.kind}: ${cause}`);
-        const refused = refusedBy(error, connection);
+        const refused = refusedBy(error, connection, by);
         if (refused) await source.refuse(refused);
       }
       throw error;
@@ -348,22 +444,28 @@ export class Connections implements vscode.Disposable {
   }
 
   /** Opens and closes a session and shows the result. Every new attempt is a click of the user. */
-  private async tryOut(connection: Connection, source: CredentialSource, edit?: () => Promise<void>): Promise<void> {
-    /** What the database answered. It is not asked again when only XS Classic fails. */
+  private async tryOut(given: Connection, place: Place, secrets: CredentialSource, edit?: () => Promise<void>): Promise<void> {
+    /** What the database answered. It is not asked again when only the HDI container or XS Classic fails. */
     let database: string | undefined;
+    let container: string | undefined;
     for (;;) {
       try {
+        const { connection, source } = this.ready(given, place, secrets);
         if (database === undefined) {
           const session = await this.login(connection, source);
           if (!session) return;
           database = await this.describeDatabase(session);
         }
+        if (connection.hdi && container === undefined) {
+          const session = await this.login(connection, source, 'hdi');
+          container = session ? await this.describeContainer(session, connection) : ' The HDI container was not tested.';
+        }
         const opened = connection.xsClassic && (await this.loginToRepository(connection, source));
-        this.showResult(connection, database, opened);
+        this.showResult(connection, database, container ?? '', opened);
         return;
       } catch (error) {
         if (!(error instanceof ConnectionError)) throw error;
-        const again = refusedBy(error, connection) ? 'Enter Password' : undefined;
+        const again = refusedBy(error, given) ? 'Enter Password' : undefined;
         const change = edit ? 'Edit Connection' : undefined;
         const text = `SAP HANA: ${error.message}${database === undefined ? '' : ' The login to the database works.'}`;
         const picked = await vscode.window.showErrorMessage(text, ...[again, change].filter((button) => button !== undefined));
@@ -385,10 +487,23 @@ export class Connections implements vscode.Disposable {
     }
   }
 
-  private showResult(connection: Connection, database: string, opened: OpenRepository | undefined): void {
+  /** Calls the API of the HDI container, because a login alone says nothing about its privileges. Closes the session. */
+  private async describeContainer(session: SqlConnection, connection: Connection): Promise<string> {
+    const { container, user } = hdiOf(connection)!;
+    try {
+      await readContainerStatus(session, container);
+      return ` HDI container ${container} works with ${user}.`;
+    } catch (error) {
+      throw toContainerError(error, connection);
+    } finally {
+      await session.close();
+    }
+  }
+
+  private showResult(connection: Connection, database: string, container: string, opened: OpenRepository | undefined): void {
     const warning = tlsWarning(connection);
     const xsClassic = opened ? ` XS Classic works: SAP HANA REST API ${opened.info.version}.` : connection.xsClassic ? ' XS Classic was not tested.' : '';
-    const text = `SAP HANA: ${connection.name} works: ${database}.${xsClassic}`;
+    const text = `SAP HANA: ${connection.name} works: ${database}.${container}${xsClassic}`;
     // not awaited: the form goes on
     if (warning) void vscode.window.showWarningMessage(`${text} Warning: ${warning}.`);
     else void vscode.window.showInformationMessage(text);
@@ -462,6 +577,7 @@ export class Connections implements vscode.Disposable {
             password: result.password ?? (refused.has('password') ? undefined : known.password),
             proxyPassword: result.proxyPassword ?? (refused.has('proxyPassword') ? undefined : known.proxyPassword),
             xscPassword: result.xscPassword ?? (refused.has('xscPassword') ? undefined : known.xscPassword),
+            hdiPassword: result.hdiPassword ?? (refused.has('hdiPassword') ? undefined : known.hdiPassword),
           }),
           accept: async (credentials) => void (result = { ...result, ...credentials }),
           refuse: async (which) => {
@@ -471,11 +587,16 @@ export class Connections implements vscode.Disposable {
             result = { ...result, [which]: undefined };
           },
         };
-        await this.report(() => this.tryOut(draft.connection, source));
+        await this.report(() => this.tryOut(draft.connection, draft.place, source));
         return result;
       },
       hasPassword: !!original?.stored.password,
       hasXscPassword: !!original?.stored.xscPassword,
+      hasHdiPassword: !!original?.stored.hdiPassword,
+      problemOf: (connection, place) => {
+        const parsed = parseConnection(toSetting(connection), this.resolve, place);
+        return 'problem' in parsed ? parsed.problem : undefined;
+      },
     };
   }
 
@@ -489,6 +610,7 @@ export class Connections implements vscode.Disposable {
       password: loginOf(connection) === loginOf(original.connection) ? original.stored.password : undefined,
       proxyPassword: sameProxy ? original.stored.proxyPassword : undefined,
       xscPassword: sameXsClassic ? original.stored.xscPassword : undefined,
+      hdiPassword: hdiLoginOf(connection) === hdiLoginOf(original.connection) ? original.stored.hdiPassword : undefined,
     };
   }
 
@@ -497,21 +619,38 @@ export class Connections implements vscode.Disposable {
     const title = 'Add SAP HANA Connection';
     const actions = this.formActions();
     const first = await askNewConnection(title, actions);
-    const draft = first && (await showConnectionForm(title, first, true, actions));
+    return first && this.addDraft(title, first, actions);
+  }
+
+  /** Shows the form for a new connection, and saves it. */
+  private async addDraft(title: string, first: Draft, actions: FormActions): Promise<string | undefined> {
+    const draft = await showConnectionForm(title, first, true, actions);
     if (!draft) return undefined;
-    await this.write(draft.place, undefined, draft.connection);
-    await this.keep(draft.connection, draft.place, draft);
+    const { place } = draft;
+    const { binding } = draft.connection;
+    const connection = binding ? { ...draft.connection, binding: { ...binding, file: this.files.toSetting(binding.file, place) } } : draft.connection;
+    await this.write(place, undefined, connection);
+    await this.keep(connection, place, draft);
+    this.checkGit(connection, place);
     this.showStatus();
-    return draft.connection.name;
+    return connection.name;
+  }
+
+  /** Adds a connection from a service binding or a service key (`service-bindings.md` §6). */
+  private async addFromBinding(): Promise<string | undefined> {
+    const first = await askServiceBinding(this.files, this.savedNames());
+    return first && this.addDraft(BINDING_TITLE, first, this.formActions());
+  }
+
+  /** The names in both places, also those of entries with a problem. */
+  private savedNames(): Set<string> {
+    const { user, workspace } = this.lists();
+    return new Set([user, workspace].flatMap((list) => (Array.isArray(list) ? list.map(nameIn) : [])).filter((name) => typeof name === 'string'));
   }
 
   /** Adds the systems of an export of SAP HANA studio (§7). It has no passwords, and nothing is opened. */
   private async import(): Promise<void> {
-    const { user, workspace } = this.lists();
-    // also the connections that another one with their name hides
-    const saved = [user, workspace].flatMap((list) => readConnections({ user: list, workspace: undefined }, true));
-    const names = [user, workspace].flatMap((list) => (Array.isArray(list) ? list.map(nameIn) : [])).filter((name) => typeof name === 'string');
-    const result = await askImport({ names: new Set(names), connections: saved.flatMap(({ connection }) => connection ?? []) });
+    const result = await askImport({ names: this.savedNames(), connections: allConnections(this.lists(), this.resolve) });
     if (!result) return;
     const list = this.lists()[result.place];
     await vscode.workspace
@@ -534,6 +673,7 @@ export class Connections implements vscode.Disposable {
       password: draft.password ?? stored.password,
       proxyPassword: draft.proxyPassword ?? stored.proxyPassword,
       xscPassword: draft.xscPassword ?? stored.xscPassword,
+      hdiPassword: draft.hdiPassword ?? stored.hdiPassword,
     });
     await this.drop(connection);
     if (draft.connection.name !== connection.name) await this.rename(connection.name, draft.connection.name);
@@ -561,7 +701,7 @@ export class Connections implements vscode.Disposable {
   }
 
   private async test(entry: PickedConnection): Promise<void> {
-    await this.tryOut(entry.connection, this.stored(entry.connection, entry.place), () => this.edit(entry));
+    await this.tryOut(entry.connection, entry.place, this.stored(entry.connection, entry.place), () => this.edit(entry));
   }
 
   /** The file that a connection is selected for. Without one, a message says so. */

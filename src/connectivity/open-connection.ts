@@ -11,8 +11,10 @@ import type { SqlConnection } from './sql';
 /** Opens a session of the driver. Tests pass a stand-in. */
 export type Connect = (options: HdbOptions, limits: LoginLimits) => Promise<SqlConnection>;
 
-/** The certificate authority of a connection. */
-export async function readCertificateAuthority(connection: Connection, file: string): Promise<string> {
+/** The certificate authority of a connection in PEM format; `undefined` when it has none of its own. */
+export async function certificateAuthorityOf(connection: Connection): Promise<string | undefined> {
+  const { ca, caFile: file } = connection.tls;
+  if (!file) return ca;
   const wrong = (reason: string, cause?: unknown): ConnectionError =>
     new ConnectionError('settings', `${connection.name}: the file with the certificate authority, ${file}, ${reason}.`, { cause });
   const full = file.replace(/^~(?=[\\/])/, os.homedir());
@@ -34,7 +36,7 @@ export async function readCertificateAuthority(connection: Connection, file: str
 export async function openConnection(connection: Connection, { password = '', proxyPassword }: Credentials, limits: LoginLimits = {}, connect: Connect = connectHdb): Promise<SqlConnection> {
   const { host, database, user, schema, tls, proxy } = connection;
   try {
-    const ca = tls.enabled && tls.caFile ? await readCertificateAuthority(connection, tls.caFile) : undefined;
+    const ca = tls.enabled ? await certificateAuthorityOf(connection) : undefined;
     return await connect(
       {
         host,
