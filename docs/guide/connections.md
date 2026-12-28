@@ -1,6 +1,6 @@
 # Connections to SAP HANA
 
-Save the SAP HANA databases that you work with, test them, and select one for each file. The commands for the [XS Classic repository](xs-classic-repository.md) use the selected connection, and so will the live features of the coming releases.
+Save the SAP HANA databases that you work with, test them, and select one for each file. The commands for the [XS Classic repository](xs-classic-repository.md) and for [HDI containers](hdi-deployment.md) use the selected connection, and so will the live features of the coming releases.
 
 Everything else works without a connection, as before: highlighting, formatting, checks, completion, diagrams and migration only read your files.
 
@@ -47,7 +47,7 @@ A file in the workspace gives a connection in the settings of the workspace, wit
 A binding has two users, and the connection keeps both:
 
 - **The application user** reads and changes the data of the container. The connection runs SQL with it.
-- **The HDI user** deploys to the container, and can't read its data.
+- **The HDI user** [deploys to the container](hdi-deployment.md), and can't read its data.
 
 **Test Connection** logs in with both, and asks the container for its status.
 
@@ -160,7 +160,7 @@ VS Code turns the extension off in Restricted Mode. No connection is opened in a
 
 ## What the database sees
 
-The extension opens a session of the database only when you test a connection, and closes it at once. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
+The extension opens a session of the database only when you test a connection or use a command for an HDI container, and closes it right after that. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
 
 ## Limits
 

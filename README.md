@@ -140,6 +140,12 @@ Right-click a file or folder and open **SAP HANA Repository** to check, activate
 
 More in the guide: [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository)
 
+## Deploying to an HDI Container
+
+Add a connection from the service binding of your container. Then right-click a file or folder and open **SAP HANA HDI Container** to deploy it, compare it with the deployed version, or undeploy it. The errors of the container appear on their lines, also in files that depend on yours.
+
+More in the guide: [Deploy to an HDI container](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment)
+
 ## Supported File Types
 
 The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud.
@@ -202,7 +208,7 @@ Renamed or HDI-unsupported XS Classic suffixes (`.searchruleset`, `.hdbtablefunc
 
 ## Roadmap & Feedback
 
-Coming next: deploy to HDI from the editor, browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
+Coming next: browse the database and run SQL. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 

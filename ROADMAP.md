@@ -15,7 +15,6 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 
 Everything that works offline today keeps working without a connection.
 
-* **HDI deployment:** deploy a file or folder to an HDI container from the editor, with the build messages on the files.
 * **Catalog explorer:** browse the schemas and objects of the connected database.
 * **Database objects in the editor:** completion, hover and checks also know the objects that exist only in the database.
 * **Run SQL:** run a statement or file and read the results in a grid, preview the data of a table, and see the plan of a query.
@@ -44,15 +43,15 @@ These ideas are looked into first and may not be built:
 
 | Artifact Family | Highlighting | Formatter | Offline Checks & IntelliSense | Migration | Activate / Deploy |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **SQL & SQLScript** (`.sql`, `.hdbprocedure`, `.hdbfunction`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 QuickFixes | 🟡 XS Classic |
-| **HDI Headerless SQL** (`.hdbtabletype`, `.hdbprojectionview`, etc.) | 🟢 Complete | 🟢 Complete | 🟢 Complete | ⚪ N/A | 🔵 Phase 4 |
-| **Classic & HDI Tables/Views** (`.hdbtable`, `.hdbview`, `.hdbsequence`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 XS Classic |
-| **CDS Models** (`.hdbdd`, `.hdbcds`) | 🟢 Complete | 🟢 Complete | 🟡 Syntax & IntelliSense | 🟢 Complete | 🟡 XS Classic |
-| **XS JavaScript** (`.xsjs`, `.xsjslib`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 Hints & QuickFixes | 🟡 XS Classic |
-| **XS OData** (`.xsodata`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 QuickFixes | 🟡 XS Classic |
-| **Roles, Grants & JSON Configs** (`.hdbrole`, `.hdbgrants`, `.xsaccess`, `.hdiconfig`, etc.) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 XS Classic |
-| **Text Analysis** (`.hdbtextrule`, `.hdbtextlexicon`) | 🟢 Complete | ⚪ None | 🟡 Syntax | ⚪ N/A | 🟡 XS Classic |
-| **Calculation Views & XML** (`.calculationview`, `.hdbcalculationview`) | 🟢 Complete | ⚪ None | 🟢 Complete | 🟡 QuickFixes | 🟡 XS Classic |
+| **SQL & SQLScript** (`.sql`, `.hdbprocedure`, `.hdbfunction`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 QuickFixes | 🟢 Complete |
+| **HDI Headerless SQL** (`.hdbtabletype`, `.hdbprojectionview`, etc.) | 🟢 Complete | 🟢 Complete | 🟢 Complete | ⚪ N/A | 🟢 Complete |
+| **Classic & HDI Tables/Views** (`.hdbtable`, `.hdbview`, `.hdbsequence`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete |
+| **CDS Models** (`.hdbdd`, `.hdbcds`) | 🟢 Complete | 🟢 Complete | 🟡 Syntax & IntelliSense | 🟢 Complete | 🟢 Complete |
+| **XS JavaScript** (`.xsjs`, `.xsjslib`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 Hints & QuickFixes | 🟢 Complete |
+| **XS OData** (`.xsodata`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 QuickFixes | 🟢 Complete |
+| **Roles, Grants & JSON Configs** (`.hdbrole`, `.hdbgrants`, `.xsaccess`, `.hdiconfig`, etc.) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete |
+| **Text Analysis** (`.hdbtextrule`, `.hdbtextlexicon`) | 🟢 Complete | ⚪ None | 🟡 Syntax | ⚪ N/A | 🟢 Complete |
+| **Calculation Views & XML** (`.calculationview`, `.hdbcalculationview`) | 🟢 Complete | ⚪ None | 🟢 Complete | 🟡 QuickFixes | 🟢 Complete |
 
 ## Shipped
 
@@ -79,3 +78,4 @@ These ideas are looked into first and may not be built:
 
 * [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases and HDI containers, also from service bindings and service keys, with a role, encryption and the password in the secret storage of VS Code.
 * [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): download and compare packages, and check, activate, save and delete files from the editor, with the errors on their lines.
+* [HDI deployment](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment): deploy, compare and undeploy files of an HDI container from the editor, with the errors on their lines.
