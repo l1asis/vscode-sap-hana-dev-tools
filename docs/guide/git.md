@@ -89,6 +89,8 @@ To turn the message off, choose **Don't Ask Again**, or set [`hanasql.git.askAft
 
 The files of your branch and the state of a shared system are two different things. So the extension always compares with the database, and never assumes that it has the state of your last branch. When everyone works on the same tables, a system or container of your own saves you from replacing each other's versions.
 
+[Working in a team](team-workflow.md) describes the whole workflow with branches, requests and pipelines.
+
 ## Limits
 
 - Files in submodules are not included. Open the submodule as a repository of its own.

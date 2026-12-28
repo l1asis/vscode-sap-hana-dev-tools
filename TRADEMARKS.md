@@ -36,6 +36,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 | SpiderMonkey | Mozilla Foundation |
 | V8 | Google LLC |
 | GitHub | GitHub, Inc. |
+| GitLab | GitLab Inc. |
 | Eclipse, Open VSX | Eclipse Foundation |
 | Cloud Foundry | Cloud Foundry Foundation |
 | Git | Software Freedom Conservancy, Inc. |

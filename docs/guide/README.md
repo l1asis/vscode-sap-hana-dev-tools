@@ -63,6 +63,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
 | [Deploy to an HDI container](hdi-deployment.md) | Deploy files and folders with the errors on their lines, compare and undeploy them, run the HDI Deployer |
 | [Git and SAP HANA](git.md) | Activate or deploy the files that you changed in Git, check them before each commit, and after a branch switch |
+| [Working in a team](team-workflow.md) | Branches, pull and merge requests, containers and shared systems, with sample pipelines for GitHub and GitLab |
 
 ## Look up a setting
 
