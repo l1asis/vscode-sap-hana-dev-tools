@@ -378,7 +378,7 @@ A block never names the language `sql`: the grammar of VS Code for it reads `[na
 
 ### 2.15 Keywords of CDS, OData Services and Classic Roles `[XSC]` `[XSA]` `[HDI]`
 
-Hover on a keyword of a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file shows the syntax of the clause and what it does. The facts are those of `grammars/cds.md` §3, `grammars/xsodata.md` §3.5 and `artifacts/hdbrole-formatting.md` §1.
+Hover on a keyword of a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file shows the syntax of the clause and what it does. The facts are those of `grammars/cds.md` §3, `grammars/xsodata.md` §3.5, §5.2, §5.3 and `artifacts/hdbrole-formatting.md` §1.
 
 **The place decides.** Almost every keyword of these languages can also be a name (`key key : Integer;`, `order : Integer;`). One reader per language follows the grammar and marks a word only where the grammar expects the keyword. It steps over names, which keep the card of the object or column (§7.4), or have none. A phrase (`technical configuration`) has one card on each of its words.
 
@@ -390,7 +390,7 @@ Hover on a keyword of a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` fi
 
 The readers do not check the code. What they do not know ends at the next `;` or closing bracket, so a mistake hides the cards of its own statement at most.
 
-**The card** has the syntax lines, then the text. The text tells what the code does not show: defaults, what the clause creates in the database, what excludes it. A keyword that only one of the two CDS files has names that file, and a keyword of an OData service that only `[XSA]` has (`grammars/xsodata.md` §3.2) names XS Advanced.
+**The card** has the syntax lines, then the text. The text tells what the code does not show: defaults, what the clause creates in the database, what excludes it. A keyword that only one of the two CDS files has names that file, and a keyword of an OData service that only `[XSA]` has (`grammars/xsodata.md` §3.2, §5.2) names XS Advanced. So does `concurrencytoken` after a generated key, which `[XSC]` rejects (§5.3 there).
 
 **Primitive types of CDS** show the SQL type of the column with the arguments of the code, then the description and the limits of the SQL type (§2.10). The SQL type comes from the type checks (`type-rules.md` §6.4). Where the references do not state it (`Integer32`, `hana.BINARY`), the card says so. An artifact or import of the file with the name of a primitive type hides it: such a word is a name.
 
@@ -413,7 +413,7 @@ The readers do not check the code. What they do not know ends at the next `;` or
 | `upper(name) as upper` on the first `upper`, on the second | the function of SQL; none |
 | `catalog sql object "S"."T": SELECT;` on `object` | the privilege on the object, and why a design-time object needs `sql object` |
 
-**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `read` in OData services; `@Comment` and the annotations of `[CLOUD]`.
+**Without a card**, as no reference says what they do: `virtual`, `via entity`, `composition`, `to many`, `to one` and `service` in CDS; `retain order`, `metadata using` and `expand via global temporary table` in OData services, which the reader steps over; `@Comment` and the annotations of `[CLOUD]`.
 
 **Tests** (`test/artifact-keyword-hover.test.ts`): every card belongs to a place in a test file, and every keyword at its place has a card; names have none; every start of a sample can be read; every word of a syntax line has a color; the list of functions is the one of `grammars/cds.md` §3.6.
 
@@ -430,14 +430,14 @@ Completion in a `.hdbcds`, `.hdbdd`, `.xsodata` or Classic `.hdbrole` file offer
 | `id : Integer \|` | `not null`, `null`, `default`, and in `.hdbcds` the `generated` clauses |
 | `} technical \|` | `configuration` |
 | `service { "T" as "Items" \|` | the clauses that can follow the name, in the order of `grammars/xsodata.md` §5 |
-| `service { \| }` | `entity`, `association`; `annotations` and `settings` only after the service (`grammars/xsodata.md` §5.1) |
+| `service { \| }` | `entity`, `association`, `scopes`; `annotations` and `settings` only after the service (`grammars/xsodata.md` §5.1) |
 | `sql object "a::T" : \|` | the privileges on objects |
 | `package a.b : \|` | the `REPO.*` privileges |
 | `system privilege : \|` | nothing: names of the system |
 
 - **Once:** a clause that stands once is not offered again, and a clause that comes before one that is written is not offered after it.
 - **Kind of file:** a keyword, type, annotation or value that only one of the two CDS files has is offered only there.
-- **Target platforms:** `hints` and `limits` of an OData service, with the limits after it, are not offered when `hdi` is not a target platform (§11), as `[XSC]` rejects them (`grammars/xsodata.md` §3.2).
+- **Target platforms:** the keywords of an OData service that name XS Advanced on their card (§2.15), such as `limits`, `scopes`, and `concurrencytoken` after a generated key, are not offered when `hdi` is not a target platform (§11), as `[XSC]` rejects them.
 - **Types of CDS:** after the `:` of an element, a parameter or a type, the primitive types (without those that a name of the file hides), next to `type of`, `array of` and `Association` where they can stand. The types of the file and of its `using` declarations come from `workspace-index.md` §6.12.
 - **Annotations of CDS:** after `@` where an annotation can stand, the annotations of `grammars/cds.md` §3.4 that have a card; after the `:`, the values of the annotation, if they are fixed.
 - **Expressions of CDS:** the words that can stand at the place, `$projection` in a `mixin`, `$user` and `$env` in an access policy, `$parameters` in a view with parameters. SQL functions are not offered.
@@ -965,7 +965,7 @@ Go to Definition, hover and completion read the same names in the artifact files
 | `calculationview`, `hdbcalculationview` | the object of each data source, the `associatedObjectUri` of each shared dimension of a star join, the `resourceUri` that a parameter is derived from, and that of the parameters which a view passes on (`artifacts/calculationview-schema.md` §8.3); the names in the SQL of the file: snapshot queries and the script of a script-based view `[XSC]` (`artifacts/calculationview-schema.md` §8.6) |
 | `attributeview`, `analyticview` `[XSC]` | the tables of the data foundation wherever the file names them: `table`, both sides of a join and the mapping of each column; the attribute views of an analytic view, joined and in the filter of a restricted measure (`artifacts/xsc-modeled-views.md` §2.3) |
 | `xsjs`, `xsjslib` `[XSC]` `[XSA]` | the names of the string literals that read as SQL, and the object strings of the XSDS calls (`xsjs-language-service.md` §9.5, §9.6) |
-| `xsodata` `[XSC]` `[XSA]` | the object of each entity set and the link table after `over`, in the forms of `grammars/xsodata.md` §5: `"<schema>"."<name>"`, `"<name>"`, `"<package>::<name>"`, and `"<package>/<file>.<suffix>"`, which names a file (file name, below); the procedure after `using` and after an event type of `events`, not an XSJS exit (`"<package>:<file>.xsjslib::<function>"`). A `"<package>/<name>"` without a suffix is no form of the grammar and is not read |
+| `xsodata` `[XSC]` `[XSA]` | the object of each entity set and the link table after `over`, in the forms of `grammars/xsodata.md` §5: `"<schema>"."<name>"`, `"<name>"`, `"<package>::<name>"`, and `"<package>/<file>.<suffix>"`, which names a file (file name, below); the procedure after `using`, that of `metadata using` included, and after an event type of `events`, not an XSJS exit (`"<package>:<file>.xsjslib::<function>"`). A `"<package>/<name>"` without a suffix is no form of the grammar and is not read |
 | `hdbtabledata` `[XSA]` `[HDI]` `[CLOUD]` | `target_table` of each entry of `imports`, as `tabledata-rules.md` §2.2 reads it: a value with a `"` as a SQL name; not an empty value or one that starts with `#` |
 | `hdbti` `[XSC]` | in each `{ ... }` entry: `table` with the `schema` of the entry, `hdbtable`, `cdstable` |
 | `hdbanalyticprivilege` `[XSA]` `[HDI]` `[CLOUD]` | the text of each `modelUri` (`artifacts/analytic-privileges.md` §5.1): the name of a calculation view, `<package>::<view>`. Only calculation views are secured models. Not with `useWildCards="true"`: the text is a pattern that matches names, no name. The names in the SQL of `whereSql` |
@@ -1715,7 +1715,7 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 
 | Predicate | True when | Used by |
 | :--- | :--- | :--- |
-| **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`); `HANA-LINT-705`, when `xsc` is in the set (`odata-rules.md` §3.5) |
+| **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`); `HANA-LINT-705`, when `xsc` is in the set, and `HANA-LINT-706` (`odata-rules.md` §3.5, §3.6) |
 | **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`), `HANA-LINT-107` (`calculationview-schema.md`) and `HANA-MIG-030` (`migration-xsc-to-hdi.md` §4) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; the words reserved on SAP HANA Cloud only (catalog role `reserved-cloud`) as reserved in `HANA-SYN-045` and in the `NOT` / `OVER` operand checks of `HANA-SYN-025` item 7 (`syntax-rules.md`); Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
 | **targets cloud** | `cloud` is in the set | the `Deprecated` tag and the deprecation note of `CE_*` operators (§2.3); `HANA-MIG-030` reported (`warning` in a mixed set); Cloud values of configuration parameters checked and offered |
 | **targets on-premise** | `xsc` or `hdi` is in the set | Platform values of configuration parameters checked and offered; the `SYSTEM` layer offered |

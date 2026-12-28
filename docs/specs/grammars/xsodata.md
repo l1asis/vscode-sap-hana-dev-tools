@@ -32,6 +32,7 @@
 | Multiplicity Literal | `"(?:1\|0\.\.1\|1\.\.\*\|\*)"` | `constant.other.multiplicity.xsodata` | `[XSC]` `[XSA]` | Follows `multiplicity` keyword |
 | Exit / Repository Target | `"[^"\n]*(?:::|\.xsjslib)[^"\n]*"` | `entity.name.type.object.xsodata` | `[XSC]` `[XSA]` | Repository object (`pkg::obj`) or XSJS exit (`pkg:file.xsjslib::func`) |
 | Integer Literal | `(?<![\w.])-?\d+\b` | `constant.numeric.xsodata` | `[XSC]` `[XSA]` | Used in `limits max_records = <int>, max_expanded_records = <int>` |
+| Size Literal | `(?i)(?<![\w.])\d+(?:\.\d+)?[kmgtp]b\b` | `constant.numeric.xsodata` | `[XSA]` | Used in `limits max_body_size = 5mb`. One value: no blank can stand in it |
 | Statement Terminator | `;` | `punctuation.terminator.statement.xsodata` | `[XSC]` `[XSA]` | Ends each entry of the `service`, `annotations` and `settings` blocks. None after the `}` of these blocks (§5) |
 | Comma Separator | `,` | `punctuation.separator.comma.xsodata` | `[XSC]` `[XSA]` | Separates columns, navigation entries, aggregates, events, hints, and limits |
 | Schema Accessor | `.` | `punctuation.accessor.xsodata` | `[XSC]` | Separates `"SCHEMA"."OBJECT"` for catalog objects |
@@ -56,6 +57,7 @@
 - The highlighting, hover and completion read the keywords in any letter case, so that a wrong one still gets its color and its card.
 - **`hints` and `limits` are `[XSA]` only:** SAP HANA 2.0 SPS 08 (2.00.089.06) `[XSC]` rejects both with a syntax error at the word, although the guide for `[XSC]` has them in its examples ("OData Nullable Properties", "OData Configurable Cache Settings"). `HANA-LINT-705` (`diagnostics/odata-rules.md` §3.5) reports them for `[XSC]`.
 - **`etag` is no keyword:** both platforms reject it. The guides use "ETag" for the concept, and `concurrencytoken` is its keyword. `HANA-SYN-021` reports `etag`. The highlighting, the formatter, the hover and the reader of the columns still read it as `concurrencytoken`, so that a file with the mistake keeps its colors and its column checks. Completion does not offer it.
+- **Clauses that the guides do not describe:** §5.2 has them with their platforms.
 - **No keywords either:** `omitting`, `omit`, `link`, `join`, `use`, `default`, `disable` and an event `for`. SAP HANA 2.0 SPS 08 `[XSC]` rejects each of them with a syntax error at the word in the places where a clause or an entry of §5 could have it, and the parser of `[XSA]` has none of them. Nothing in the extension reads them.
 
 - **Service & Entity Declaration `[XSC]` `[XSA]`:**
@@ -63,11 +65,13 @@
 - **Projection & Key Clauses `[XSC]` `[XSA]`:**
   `with`, `without`, `key`, `keys`, `generate`, `local`
 - **Concurrency & ETag `[XSC]` `[XSA]`:**
-  `concurrencytoken`
+  `concurrencytoken`, `retain`, `order`
 - **Navigation & Association Clauses `[XSC]` `[XSA]`:**
   `navigates`, `from`, `association`, `principal`, `dependent`, `multiplicity`, `over`, `referential`, `constraint`, `storage`, `no`, `on`
 - **Aggregation Clauses `[XSC]` `[XSA]`:**
   `aggregates`, `always`, `of`
+- **Expansion `[XSA]`:**
+  `expand`, `global`, `temporary`, `table` (with `via`)
 - **Input Parameters Clauses `[XSC]` `[XSA]`:**
   `parameters`, `via`, `and`, `results`, `property`
 - **Modification & Custom Exits `[XSC]` `[XSA]`:**
@@ -75,12 +79,14 @@
 - **Annotations & Settings Clauses `[XSC]` `[XSA]`:**
   `annotations`, `enable`, `settings`, `support`, `content`, `metadata`, `cache-control`
 - **Settings Clauses `[XSA]`:**
-  `hints`, `limits`, `max_records`, `max_expanded_records`
+  `hints`, `limits`, `max_records`, `max_expanded_records`, `max_body_size`, `noDimensionAnnoOnTextProperty`
 - **Scopes `[XSA]`:**
-  `read` (a method in `scopes (...)`, a clause that §5 does not have; `[XSC]` rejects the word)
+  `scopes`, `read`, `debug` (with `create`, `update`, `delete`)
+- **Administrative Data `[XSA]`:**
+  `admindata`, `add`, `skip`, `created`, `modified`, `by`, `at`
 
 ### 3.3 `support.function.aggregate.xsodata`
-- `SUM`, `AVG`, `MIN`, `MAX` `[XSC]` `[XSA]` (when followed by `\s+of\b` inside `aggregates always (...)`)
+- `SUM`, `AVG`, `MIN`, `MAX` `[XSC]` `[XSA]`, `COUNT` `[XSA]` (when followed by `\s+of\b` inside `aggregates always (...)`)
 
 ### 3.4 `constant.language.xsodata` & `support.constant.odata4sap.xsodata`
 - **`constant.language.xsodata` `[XSC]` `[XSA]`:** `true`, `false`, `null` (`support null;`, `[XSA]` `hints null;`)
@@ -99,7 +105,7 @@ The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
 | `with`, `without` | The key columns of a table must stay in the entity set. |
 | `key (...)` | For objects without a primary key. The service does not check that the values are unique. |
 | `key generate local` | Numbers the rows of a result, starting with 1, for the session. Not for filters, sorting and navigation. |
-| `concurrencytoken` | ETag of the listed properties, else of all without the key. Not with `AVG`. |
+| `concurrencytoken` | ETag of the listed properties, else of all without the key. What excludes it depends on the platform (§5.3). |
 | `navigates ... from` | Needed when both ends are the same entity set. |
 | `aggregates always` | Without a list: the functions of the view metadata. Needs a generated key. |
 | `parameters via entity` | Default names: the entity set with `Parameters` after it, and `Results` for the property. `via key and entity` adds the parameters to the key, which an association `via parameters` needs. It stands only after a `key (...)` list: without one, and after `key generate local`, SAP HANA 2.0 SPS 08 `[XSC]` gives a syntax error at `key`. |
@@ -110,7 +116,7 @@ The hover cards (`diagnostics/sql-intellisense.md` §2.15) have these facts.
 | `settings` | After the `service` block and its `annotations`, not inside of the service. |
 | `support null` | Allows `null` in `$filter`, which is an error otherwise. |
 | `hints` | `[XSA]` only. Default `NO_CALC_VIEW_UNFOLDING`; any own hint, and `null`, replaces it. |
-| `limits` | `[XSA]` only. Defaults: `max_records` 1000, `max_expanded_records` 10000. A larger result is an error (400). |
+| `limits` | `[XSA]` only. Defaults: `max_records` 1000, `max_expanded_records` 10000. A larger result is an error (400). `max_body_size` (§5.2): a larger body of a request is an error (413). |
 
 ---
 
@@ -138,11 +144,12 @@ quote                  := '"' ;
 
 body                   := '{' content '}' ;
 content                := entry [content] ;
-entry                  := ( entity | association ) ';' ;
+entry                  := ( entity | association | metadataexit | servicescopes ) ';' ;
 
 (* Entity Set Definition *)
-entity                 := object [entityset] [with] [keys] [concurrencytoken]
-                          [navigates] [aggregates] [parameters] [modification] ;
+entity                 := object [entityset] [with] [keys] [concurrencytoken] [retainorder]
+                          [navigates] [globalexpand] [aggregates] [parameters] [modification]
+                          [( entityscopes | admindata )] ;
 object                 := ['entity'] ( repoobject | catalogobject ) ;
 repoobject             := quote repopackage ( '/' reponame '.' repoextension | '::' reponame ) quote ;
 repopackage            := string ;
@@ -169,6 +176,17 @@ keygenlocal            := 'local' columnname ;
 (* Optimistic Concurrency Control / ETag *)
 concurrencytoken       := 'concurrencytoken' [propertylist] ;
 
+(* Clauses that the guides do not describe, §5.2 *)
+retainorder            := 'retain' 'order' ;
+globalexpand           := 'expand' 'via' 'global' 'temporary' 'table' ; (* [XSA] *)
+metadataexit           := 'metadata' 'using' action ;
+servicescopes          := 'scopes' '(' scopelist ')' ; (* [XSA] create, read, update, delete, and optionally debug *)
+entityscopes           := 'scopes' '(' scopelist ')' ; (* [XSA] some of create, read, update, delete *)
+scopelist              := scope [',' scopelist] ;
+scope                  := ( 'create' | 'read' | 'update' | 'delete' | 'debug' ) '(' quotedstring ')' ;
+admindata              := 'admindata' admindatalist ; (* [XSA] *)
+admindatalist          := ( 'add' | 'skip' ) ( 'created' | 'modified' ) ( 'by' | 'at' ) [',' admindatalist] ;
+
 (* Navigation Properties *)
 navigates              := 'navigates' '(' navlist ')' ;
 navlist                := naventry [',' navlist] ;
@@ -182,7 +200,7 @@ aggregates             := 'aggregates' 'always' [aggregatestuple] ;
 aggregatestuple        := '(' aggregateslist ')' ;
 aggregateslist         := aggregate [',' aggregateslist] ;
 aggregate              := aggregatefunction 'of' columnname ;
-aggregatefunction      := ( 'SUM' | 'AVG' | 'MIN' | 'MAX' ) ;
+aggregatefunction      := ( 'SUM' | 'AVG' | 'MIN' | 'MAX' | 'COUNT' ) ; (* COUNT: [XSA] *)
 
 (* Calculation / Analytic View Input Parameters *)
 parameters             := 'parameters' 'via' [parameterskeyand] 'entity'
@@ -238,15 +256,18 @@ annotation             := 'OData4SAP' ;
 settings               := 'settings' settingsbody ;
 settingsbody           := '{' settingscontent '}' ;
 settingscontent        := settingentry [settingscontent] ;
-settingentry           := ( supportnull | cachecontrol | hints | limits ) ';' ;
+settingentry           := ( supportnull | cachecontrol | hints | limits | admindata | nodimension ) ';' ;
 supportnull            := 'support' 'null' ;
 cachecontrol           := ( 'content' | 'metadata' ) 'cache-control' quotedstring ;
 hints                  := 'hints' ( hintlist | 'null' ) ; (* [XSA] *)
 hintlist               := quotedstring [',' hintlist] ;
 limits                 := 'limits' limitlist ; (* [XSA] *)
 limitlist              := limitassignment [',' limitlist] ;
-limitassignment        := ( 'max_records' | 'max_expanded_records' ) '=' integer_literal ;
+limitassignment        := ( 'max_records' | 'max_expanded_records' ) '=' integer_literal
+                        | 'max_body_size' '=' size_literal ;
 integer_literal        := digit { digit } ;
+size_literal           := integer_literal [ '.' integer_literal ] [ 'kb' | 'mb' | 'gb' | 'tb' | 'pb' ] ;
+nodimension            := 'noDimensionAnnoOnTextProperty' ( 'true' | 'false' ) ; (* [XSA] *)
 ```
 
 ### 5.1 Place of `annotations` and `settings`
@@ -271,6 +292,47 @@ A file is one `service` block, then at most one `annotations` block, then at mos
 - `HANA-SYN-047` (`diagnostics/syntax-rules.md`) reports each error of this section, with QuickFixes that move the block and remove the `;`.
 - A block inside of the service is not part of this grammar. Hover, completion inside of the block and the formatter still read it. The formatter keeps a `;` after such a block as it is written (§6 rule 1).
 
+### 5.2 Clauses That the Guides Do Not Describe
+
+> Source: @sap/xsodata@8.5.0 (npm): lib/grammars/xsodata.peg § entity, entry, scopes, aggregatefunction, settingsconfig, limits_nv; documentation/authorization.md, documentation/xsodataSettings.md; lib/model/entityType.js, lib/model/metadataReader.js, lib/sql/dataCollectorPost.js, lib/sql/dataCollectorPut.js; CHANGELOG.md § 7.3.0, 7.4.5
+
+`[XSC]` is SAP HANA 2.0 SPS 08 (2.00.089.06), tested by activation. It answers a clause that it does not have with a syntax error at the first word (`limits` for `max_body_size`).
+
+| Clause | Place | `[XSC]` | `[XSA]` | What it does |
+| :--- | :--- | :--- | :--- | :--- |
+| `retain order` | entity set, see below | valid | valid | Not known. The package reads it and does nothing with it. |
+| `metadata using "<exit>";` | entry of the service, more than one is accepted | valid, also for an exit that does not exist | valid | Not known. The package reads it and does nothing with it. |
+| `expand via global temporary table` | entity set, after `navigates` | error | valid, with exactly one blank between the words | Not known. The package reads it and does nothing with it. |
+| `COUNT of "<column>"` | `aggregates always (...)` | error | valid from 7.3.0 | Counts the values of the column. |
+| `scopes (...)` | entry of the service; last clause of an entity set | error | valid | The scopes that a user needs, below. |
+| `admindata ...` | `settings`; last clause of an entity set | error | valid | The service fills `CREATED_BY`, `CREATED_AT`, `MODIFIED_BY` and `MODIFIED_AT`, below. |
+| `max_body_size = <size>` | `limits` | error | valid | The largest body of a request, in bytes or with the unit `kb`, `mb`, `gb`, `tb` or `pb` directly after the number. Default `10mb`. |
+| `noDimensionAnnoOnTextProperty true;` | `settings` | error | valid | A property of a calculation view that is the text of another one gets no `sap:aggregation-role="dimension"` in `$metadata`. Any other value than `true` has no effect. |
+
+- **Place of `retain order`:** `[XSA]` has it before `navigates`, as §5 does. `[XSC]` has it after `navigates`, `aggregates` and `parameters`, and before `create`, `update` and `delete`. With one of the first three clauses, no order is valid on both platforms. The extension reads both and does not report the order.
+- **`scopes`:** the entry of the service names `create`, `read`, `update` and `delete`, and can name `debug` (the view of `sap-ds-debug`, which is refused without it). An entity set names some of the first four, in addition to those of the service, which has to have the entry then. Each operation has one scope. `$metadata` and the service document need none.
+- **`admindata`:** `add` fills a column and `skip` does not. An entity set overrides the `settings`. An insert sets all four columns; an update sets `MODIFIED_*` and keeps `CREATED_*`.
+- **`scopes` or `admindata`:** an entity set can have one of them. The parser of `[XSA]` rejects both together in either order.
+- `enable` in `settings` is in the grammar of the package, but its parser fails on it. It is not part of this grammar.
+- `HANA-LINT-705` (`diagnostics/odata-rules.md` §3.5) reports the clauses that `[XSC]` rejects. The three without a known effect have no hover card and are not offered in completion.
+
+### 5.3 Conditions of `concurrencytoken`
+
+> Source: @sap/xsodata@8.5.0 (npm): lib/model/validator/xsoDataConcurrencyTokenValidator.js, lib/model/entityType.js § buildConcurrentPropertyList
+
+`[XSC]` is SAP HANA 2.0 SPS 08 (2.00.089.06), tested by activation. `[XSA]` refuses the requests to a service with an error.
+
+| Entity set | `[XSC]` | `[XSA]` |
+| :--- | :--- | :--- |
+| Generated key, with or without a list | error | valid |
+| Generated key, and its column in the list | error | error |
+| A key column in the list: of `key (...)`, or of the primary key of a table | valid | error |
+| `aggregates` | valid, also with `AVG` | error |
+
+- `[XSC]` activates `aggregates` without a generated key, which the guides ask for.
+- The guides exclude a column with `AVG` from the token. Neither platform checks this condition by itself.
+- `HANA-LINT-706` (`diagnostics/odata-rules.md` §3.6) reports the errors.
+
 ---
 
 ## 6. Canonical Formatting Rules (Phase 2)
@@ -287,7 +349,7 @@ A file is one `service` block, then at most one `annotations` block, then at mos
    - Each `entity` entry inside `service { ... }` starts at indent level `+1` and ends with `;`.
    - Catalog object qualifiers keep no spaces around `.` (`"MYSCHEMA"."MY_TABLE"`).
    - Short single-clause entries that fit within `maxLineLength` and contain no modification clauses or embedded comments stay on one line (`"sample.odata::order" as "Orders";`).
-   - Multi-clause or long `entity` entries wrap major sub-clauses (`with (...)`, `without (...)`, `key (...)` / `keys generate local "..."`, `concurrencytoken`, `navigates (...)`, `aggregates always (...)`, `parameters via ...`, `create ...`, `update ...`, `delete ...`) onto continuation lines at indent level `+2`.
+   - Multi-clause or long `entity` entries wrap major sub-clauses (`with (...)`, `without (...)`, `key (...)` / `keys generate local "..."`, `concurrencytoken`, `retain order`, `navigates (...)`, `expand via global temporary table`, `aggregates always (...)`, `parameters via ...`, `create ...`, `update ...`, `delete ...`, `scopes (...)`, `admindata ...`) onto continuation lines at indent level `+2`.
 3. **`association` Blocks:**
    - Each `association [via parameters] "<Name>" [with referential constraint]` entry starts at indent level `+1` and ends with `;`.
    - Wrap `principal ... multiplicity "..."`, `dependent ... multiplicity "..."`, `over ...`, `principal (...)`, `dependent (...)`, `no storage` / `storage on ...`, and optional modification clauses onto continuation lines at indent level `+2` when multi-line or exceeding `maxLineLength`.
@@ -297,7 +359,8 @@ A file is one `service` block, then at most one `annotations` block, then at mos
    - Each `create` / `update` / `delete` modification clause (`using "..."`, `events (...)`, `forbidden`) starts on its own continuation line at indent level `+2` when multiple modification clauses or long exit paths are present; `events (...)` wraps comma-separated event handlers when exceeding `maxLineLength`.
 5. **`annotations` & `settings` Entries:**
    - Place each entry (`enable OData4SAP;`, `support null;`, `content cache-control "...";`, `metadata cache-control "...";`, `hints ...;`, `limits max_records = ..., max_expanded_records = ...;`) at indent level `+1`, terminated with `;`.
-   - Keep hyphenated `cache-control` intact without spaces around `-`, and use single spaces around `=` in `limits`.
+   - Keep hyphenated `cache-control` intact without spaces around `-`, and use single spaces around `=` in `limits`. A size (`5mb`) stays one word.
+   - Wrap the lists of `hints`, `limits` and `admindata` after their commas, and the list of a `scopes (...)` entry like `navigates (...)`, when they exceed `maxLineLength`.
 6. **Comment Preservation, Pragmas & Recovery:**
    - Preserve `//` and `/* ... */` comments in relative position and emit `hanasql-format off ... on` regions verbatim.
    - Recover gracefully from missing `;` or unclosed parentheses/braces without dropping tokens.
@@ -308,4 +371,4 @@ A file is one `service` block, then at most one `annotations` block, then at mos
 
 `diagnostics/syntax-rules.md` (`HANA-SYN-047`): the order of the blocks and a `;` without an entry (§5.1). `HANA-SYN-021`: the letter case of the keywords, and `etag` (§3.2).
 
-`diagnostics/odata-rules.md` (`HANA-LINT-701` – `705`): the columns of an entity set, an association and a link table against the workspace index, the lengths of the column lists that an association joins, key columns without a property, a second property list, and settings that only `[XSA]` has.
+`diagnostics/odata-rules.md` (`HANA-LINT-701` – `706`): the columns of an entity set, an association and a link table against the workspace index, the lengths of the column lists that an association joins, key columns without a property, a second property list, clauses and settings that only `[XSA]` has, and `concurrencytoken` where the target platforms reject it.
