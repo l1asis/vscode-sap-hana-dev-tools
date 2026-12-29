@@ -225,12 +225,15 @@ function buildSchemaObjectsTs(
 }
 
 const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
-const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'cdsTypes', 'otherDatabaseTypes']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'cdsTypes', 'otherDatabaseTypes']);
 const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
 const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
 const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
 const TABLE_FIELDS = new Set(['id', 'platforms', 'source', 'targets', 'rows', 'note']);
 const CONVERSION_FIELDS = new Set(['from', 'to', 'mode', 'platforms', 'source', 'note']);
+const CONFIRMED_FIELDS = new Set(['release', 'platforms', 'targets', 'rows', 'note']);
+/** A cell of a confirmed table: where a system converts the pair (type-rules.md §7.5). */
+const CONFIRMED_CELL = /^(?:=|-|(?=.)A?Q?C?)$/;
 const CDS_TYPE_FIELDS = new Set(['name', 'sqlType', 'arguments', 'optionalArguments', 'platforms', 'source', 'note']);
 const TYPE_PLATFORM_ORDER = ['XSC', 'XSA', 'HDI', 'CLOUD'];
 /** Cells of a conversion table (type-rules.md §7.2): a type name in a cell is the column's own target type. */
@@ -338,6 +341,23 @@ function validateTypeConversions(catalog) {
     }
     const names = typeNamesOn(catalog, c.platforms, true);
     for (const n of [...c.from, ...c.to]) if (!names.has(n)) errors.push(`${id}: unknown type ${n} on ${c.platforms.join(', ')}`);
+  }
+  for (const t of catalog.confirmedTables) {
+    const id = `confirmed table ${t.release}`;
+    for (const k of Object.keys(t)) if (!CONFIRMED_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (badPlatforms(t.platforms) || !t.release) {
+      errors.push(`${id}: platforms and release are required`);
+      continue;
+    }
+    const names = typeNamesOn(catalog, t.platforms);
+    for (const n of t.targets) if (!names.has(n) && n !== FIXED_DECIMAL) errors.push(`${id}: unknown type ${n}`);
+    if (Object.keys(t.rows).join() !== t.targets.join()) errors.push(`${id}: the rows must have the types of the targets, in the same order`);
+    for (const [row, cells] of Object.entries(t.rows)) {
+      if (cells.length !== t.targets.length) errors.push(`${id}: row ${row} has ${cells.length} cells for ${t.targets.length} targets`);
+      cells.forEach((c, i) => {
+        if (!CONFIRMED_CELL.test(c) || (c === '=') !== (t.targets[i] === row)) errors.push(`${id}: row ${row}: bad cell ${c}`);
+      });
+    }
   }
   const cdsNames = new Set();
   for (const c of catalog.cdsTypes) {
