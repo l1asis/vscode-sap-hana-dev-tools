@@ -756,7 +756,56 @@ jsonGrammar('xsoauthappconfig', 'SAP HANA XS OAuth Application Configuration', [
 jsonGrammar('xsoauthclientconfig', 'SAP HANA XS OAuth Client Configuration', ['clientFlavor', 'clientID', 'clientAuthType', 'authorizationEndpointURL', 'tokenEndpointURL', 'revocationEndpointURL', 'redirectURL', 'description']);
 jsonGrammar('xsoauthclientflavor', 'SAP HANA XS OAuth Client Flavor', ['description', 'flavorStep', 'paramLocation', 'paramName', 'paramValue', 'valueType', 'paramMandatory', 'modifies', 'parameters']);
 jsonGrammar('xsappsite', 'SAP HANA XS Application Site (.xsappsite)', ['id', 'title', 'description', 'theme', 'catalogs', 'groups', 'tiles', 'personalization']);
+jsonGrammar('hdbviewcache', 'SAP HANA XS Classic View Cache (.hdbviewcache)', ['view_schema', 'view', 'projection_list', 'filter', 'retention_period', 'is_template']);
+jsonGrammar('halmscenario', 'SAP HANA Application Lifecycle Management Scenario (.halmscenario)', ['ID', 'APPLICATION_COMPONENT', 'SCOPE', 'TEXTBUNDLE', 'PACKAGE', 'FILE', 'DISPLAYNAME', 'DESCRIPTION', 'TEXT', 'TEXT_ID']);
 jsonGrammar('hdbfabricvirtualtableconfig', 'SAP HANA HDI Fabric Virtual Table Configuration (.hdbfabricvirtualtableconfig)', TARGET_KEYS);
+
+// ---------------------------------------------------------------------------
+// .procedure  (XML; the element <definition> holds SQLScript, as text or in a CDATA section)
+// ---------------------------------------------------------------------------
+const DEFINITION = '(?:[\\w.-]+:)?definition';
+write('xscprocedure', {
+  name: 'SAP HANA XS Classic XML Procedure (.procedure)',
+  scopeName: 'text.xml.hana.procedure',
+  patterns: [{ include: '#definition' }, { include: 'text.xml.hana' }],
+  repository: {
+    definition: {
+      begin: `(<)(${DEFINITION})((?:\\s[^<>]*)?)(?<!/)(>)`,
+      beginCaptures: {
+        0: { name: 'meta.tag.xml' },
+        1: { name: 'punctuation.definition.tag.xml' },
+        2: { name: 'entity.name.tag.xml' },
+        4: { name: 'punctuation.definition.tag.xml' },
+      },
+      end: `(</)(${DEFINITION})\\s*(>)`,
+      endCaptures: {
+        0: { name: 'meta.tag.xml' },
+        1: { name: 'punctuation.definition.tag.xml' },
+        2: { name: 'entity.name.tag.xml' },
+        3: { name: 'punctuation.definition.tag.xml' },
+      },
+      contentName: 'meta.embedded.block.hanasql',
+      patterns: [
+        { name: 'comment.block.xml', begin: '<!--', end: '-->' },
+        {
+          begin: R(/<!\[CDATA\[/),
+          beginCaptures: { 0: { name: 'punctuation.definition.string.begin.xml' } },
+          end: R(/\]\]>/),
+          endCaptures: { 0: { name: 'punctuation.definition.string.end.xml' } },
+          patterns: [{ include: '#line-comment' }, { include: 'source.hanasql' }],
+        },
+        { name: 'constant.character.entity.xml', match: R(/&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);/) },
+        { include: '#line-comment' },
+        { include: 'source.hanasql' },
+      ],
+    },
+    // a comment on the last line ends before the end of the CDATA section or of the element
+    'line-comment': {
+      name: 'comment.line.double-dash.sql',
+      match: `--(?=.*(?:\\]\\]>|</${DEFINITION}))(?:(?!\\]\\]>|</${DEFINITION}).)*`,
+    },
+  },
+});
 
 // ---------------------------------------------------------------------------
 // .hdbmigrationtable  (SQL DDL plus "== version = N" / "== migration = N" markers)

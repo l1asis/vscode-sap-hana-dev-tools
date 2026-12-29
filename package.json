@@ -1530,10 +1530,24 @@
         "extensions": [
           ".halmscenario"
         ],
-        "configuration": "./language-configuration-xml.json",
+        "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/halmscenario.svg",
           "dark": "./images/icons/dark/halmscenario.svg"
+        }
+      },
+      {
+        "id": "hdbviewcache",
+        "aliases": [
+          "SAP HANA XS Classic View Cache"
+        ],
+        "extensions": [
+          ".hdbviewcache"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbresultcache.svg",
+          "dark": "./images/icons/dark/hdbresultcache.svg"
         }
       },
       {
@@ -2059,8 +2073,11 @@
       },
       {
         "language": "xscprocedure",
-        "scopeName": "text.xml.hana",
-        "path": "./syntaxes/hanaxml.tmLanguage.json"
+        "scopeName": "text.xml.hana.procedure",
+        "path": "./syntaxes/xscprocedure.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.hanasql": "hanasql"
+        }
       },
       {
         "language": "proceduretemplate",
@@ -2111,8 +2128,13 @@
       },
       {
         "language": "halmscenario",
-        "scopeName": "text.xml.hana",
-        "path": "./syntaxes/hanaxml.tmLanguage.json"
+        "scopeName": "source.halmscenario",
+        "path": "./syntaxes/halmscenario.tmLanguage.json"
+      },
+      {
+        "language": "hdbviewcache",
+        "scopeName": "source.hdbviewcache",
+        "path": "./syntaxes/hdbviewcache.tmLanguage.json"
       },
       {
         "language": "pvsscenario",
@@ -3342,6 +3364,12 @@
       "[xsappsite]": {
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
       },
+      "[hdbviewcache]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[halmscenario]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
       "[xsoauthappconfig]": {
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
       },
@@ -4462,6 +4490,7 @@
     "onLanguage:epmmodel",
     "onLanguage:epmquerysource",
     "onLanguage:halmscenario",
+    "onLanguage:hdbviewcache",
     "onLanguage:pvsscenario",
     "workspaceContains:.git/hanasql",
     "workspaceContains:**/.hdiconfig",

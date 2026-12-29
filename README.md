@@ -191,7 +191,7 @@ The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HAN
 | :--- | :--- |
 | `.xsjs`, `.xsjslib` | Server-side JavaScript plus HANA `$` API globals (`$.import`, `$.db`, `$.hdb`, `$.request`, `$.response`, `$.net`, `$.session`) |
 | `.xsodata`, `.xsxmla` | OData v2 (`service`, `navigates`, `aggregates always`, `concurrencytoken`, `cache-control`, exits) and XMLA service definitions |
-| `.xsaccess`, `.xsapp`, `.xsappsite`, `.xsjob`, `.xssqlcc`, `.xsprivileges`, `.xssecurestore`, `.hdbsynonym` | Fault-tolerant XS JSON configuration (including `xscron` schedule expressions in `.xsjob` and Fiori launchpad `.xsappsite`) |
+| `.xsaccess`, `.xsapp`, `.xsappsite`, `.xsjob`, `.xssqlcc`, `.xsprivileges`, `.xssecurestore`, `.hdbsynonym`, `.hdbviewcache`, `.halmscenario` | Fault-tolerant XS JSON configuration (including `xscron` schedule expressions in `.xsjob` and Fiori launchpad `.xsappsite`) |
 | `.xshttpdest`, `.xsoauthappconfig`, `.xsoauthclientconfig`, `.xsoauthclientflavor` | Outbound HTTP destination and OAuth configurations |
 
 ### 4. Security, Text Analysis & XML Models
@@ -204,7 +204,7 @@ The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HAN
 | `.hdbvirtualpackagehadoop`, `.hdbvirtualpackagesparksql`, `.hdbmrjob` (also `.hdbhadoopmrjob`, `.hdbrmjob`) | File icon only: Hadoop JARs and SparkSQL resources get no highlighting, formatting or syntax checks |
 | `.hdbtextrule`, `.hdbtextinclude`, `.hdbtextlexicon` | Text analysis extraction rules (CGUL directives `#include`, `#lexicon`, `#define`, `#group`, `<STEM:x>`, `%(name)`) |
 | `.calculationview`, `.hdbcalculationview`, `.attributeview`, `.analyticview`, `.analyticprivilege`, `.hdbanalyticprivilege`, `.hdbdecisiontable` (also `.hdbruldec`, `.decrule`), `.xswidget`, `.hdbtextconfig`, `.hdbtextdict`, `.hdbtextminingconfig` (also `.textminingconfig`), `.hdbsearchruleset` (also `.searchruleset`), `.hdbreptask`, `.hdbflowgraph` | Automatically associated with VS Code's XML grammar |
-| `.procedure`, `.hdbflowgraphtemplate`, `.aflpmml`, `.dqconfig`, `.dataflow`, `.epmmodel`, `.epmquerysource`, `.halmscenario`, `.pvsscenario` | Older XS Classic XML models (XML highlighting) |
+| `.procedure`, `.hdbflowgraphtemplate`, `.aflpmml`, `.dqconfig`, `.dataflow`, `.epmmodel`, `.epmquerysource`, `.pvsscenario` | Older XS Classic XML models (XML highlighting, with SQLScript in the body of a `.procedure`) |
 | `.proceduretemplate`, `.hdbtextbundle` | XS Classic procedure templates (SQLScript with `<Parameter>` placeholders) and UI text bundles |
 
 ### 5. Project Files

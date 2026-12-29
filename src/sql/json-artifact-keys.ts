@@ -572,6 +572,25 @@ const JSON_SHAPES: Readonly<Record<string, JsonObjectShape>> = {
       },
     ],
   },
+  hdbviewcache: {
+    keys: [
+      { name: 'view_schema', detail: 'string', description: 'Schema of the view. A view of the repository is found without it.' },
+      { name: 'view', detail: 'string', description: 'The view that gets the static result cache, `"<package>::<view>"` for one of the repository. Without it the activation creates nothing.' },
+      { name: 'projection_list', detail: 'string[]', description: 'Columns to keep in the cache. All columns without it.', defaultSnippet: '["$1"]' },
+      { name: 'filter', detail: 'string', description: 'SQL condition on the columns of the view. Only the rows that meet it are kept in the cache.' },
+      { name: 'retention_period', detail: 'number', description: 'Minutes until the cache is refreshed. Default `60`.', defaultSnippet: '60' },
+      {
+        name: 'is_template',
+        detail: 'boolean',
+        description: 'The activation creates the cache only with `false`. Without the key it succeeds and creates nothing.',
+        defaultSnippet: 'false',
+        enumValues: [
+          { value: 'false', description: 'The view gets the cache.' },
+          { value: 'true', description: 'The file is activated and the view gets no cache.' },
+        ],
+      },
+    ],
+  },
   xsjob: {
     keys: [
       { name: 'description', detail: 'string', description: 'Text shown in the XS Administration Tool.' },

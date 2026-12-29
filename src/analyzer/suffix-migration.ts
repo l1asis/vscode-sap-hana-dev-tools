@@ -139,6 +139,12 @@ export const SUFFIX_MIGRATIONS: Readonly<Record<string, SuffixMigration>> = {
     rename: false,
     reason: '(HALM scenario) is not supported in HDI.',
   },
+  '.hdbviewcache': {
+    languageId: 'hdbviewcache',
+    target: '.hdbresultcache',
+    rename: false,
+    reason: "(static result cache of a view) has no build plug-in in HDI. Use a '.hdbresultcache'.",
+  },
   '.hdbremotesource': {
     languageId: 'hdbremotesource',
     rename: false,

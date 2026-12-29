@@ -19,9 +19,9 @@ Besides standard SQL, these parts of SAP HANA SQL have their own colors:
 - vector types: `REAL_VECTOR` and `HALF_VECTOR`
 - system statements, such as `CREATE JWT PROVIDER`
 
-### SQL inside strings
+### SQL inside strings and XML
 
-Classic files keep SQL in strings. The text of `query = "..."` in a `.hdbview` and of `reset_by = "..."` in a `.hdbsequence` is colored as SQL.
+Classic files keep SQL in strings. The text of `query = "..."` in a `.hdbview` and of `reset_by = "..."` in a `.hdbsequence` is colored as SQL. So is the body of an XML `.procedure`.
 
 ![The same classic view as plain text and with the extension, which colors the SQL in its query string](../media/highlighting-strings.png)
 

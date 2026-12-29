@@ -1,0 +1,73 @@
+{
+  "name": "SAP HANA XS Classic View Cache (.hdbviewcache)",
+  "scopeName": "source.hdbviewcache",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "name": "support.type.property-name.json.hdbviewcache",
+      "match": "\"(?:view_schema|view|projection_list|filter|retention_period|is_template)\"(?=\\s*:)"
+    },
+    {
+      "name": "support.type.property-name.json",
+      "match": "\"(?:[^\"\\\\]|\\\\.)*\"(?=\\s*:)"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "name": "constant.language.json.hdbviewcache",
+      "match": "\\b(?:true|false|null)\\b"
+    },
+    {
+      "name": "punctuation.separator.key-value.hdbviewcache",
+      "match": ":"
+    },
+    {
+      "name": "punctuation.separator.comma.hdbviewcache",
+      "match": ","
+    },
+    {
+      "name": "punctuation.section.braces.hdbviewcache",
+      "match": "[{}]"
+    },
+    {
+      "name": "punctuation.section.brackets.hdbviewcache",
+      "match": "[\\[\\]]"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.hdbviewcache",
+          "match": "\\/\\/.*$"
+        },
+        {
+          "name": "comment.block.hdbviewcache",
+          "begin": "\\/\\*",
+          "end": "\\*\\/"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.hdbviewcache",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.hdbviewcache",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.hdbviewcache",
+      "match": "(?<![\\w.])-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+    }
+  }
+}

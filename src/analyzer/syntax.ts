@@ -5378,7 +5378,8 @@ function analyzeJsonArtifactSyntax(text: string, languageId: string): AnalyzerDi
   const { errors } = parseJsonAstWithErrors(text, {
     allowMissingCommas: languageId === 'xssqlcc',
     allowEmpty: languageId === 'xsapp',
-    allowComments: true,
+    // the repository rejects a view cache with a comment (`xsc-legacy-artifacts.md`, View Caches)
+    allowComments: languageId !== 'hdbviewcache',
   });
 
   return errors.map((err): AnalyzerDiagnostic => {
@@ -5396,7 +5397,8 @@ function analyzeJsonArtifactSyntax(text: string, languageId: string): AnalyzerDi
     return {
       ruleId: 'HANA-SYN-010',
       category: 'syntax',
-      severity: 'error',
+      // the repository ignores the text after a view cache
+      severity: languageId === 'hdbviewcache' && err.code === 'trailing-token' ? 'warning' : 'error',
       message: err.message,
       start: err.start,
       end: err.end,
