@@ -30,6 +30,7 @@ interface Catalog {
   aliases: unknown[];
   conversionTables: Array<{ id: string; platforms: string[]; targets: string[]; rows: Record<string, string[]> }>;
   conversions: Array<Record<string, unknown>>;
+  confirmedTables: Array<{ release: string; platforms: string[]; targets: string[]; rows: Record<string, string[]>; [k: string]: unknown }>;
   [k: string]: unknown;
 }
 const script = <T>(rel: string): T => require(path.join(REPO_ROOT, 'scripts', rel)) as T;
@@ -119,6 +120,16 @@ test('type catalog: the build rejects invalid entries', () => {
   assert.throws(() => validateTypeConversions(variant((c) => (c.conversionTables[3].targets[9] = 'VARCHAR'))), /unknown target VARCHAR/);
   assert.throws(() => validateTypeConversions(variant((c) => (c.conversions[0].mode = 'implicit'))), /unknown mode/);
   assert.throws(() => validateTypeConversions(variant((c) => delete c.conversions[0].source)), /source are required/);
+  // A confirmed table names its release, and has one cell for each pair of its types.
+  const confirmed = (change: (t: Catalog['confirmedTables'][number]) => void) => () => validateTypeConversions(variant((c) => change(c.confirmedTables[0])));
+  assert.throws(confirmed((t) => (t.source = 'x')), /unknown field/);
+  assert.throws(confirmed((t) => (t.release = '')), /release are required/);
+  assert.throws(confirmed((t) => t.rows.TINYINT.pop()), /cells for/);
+  assert.throws(confirmed((t) => (t.rows.TINYINT[0] = 'A')), /bad cell/);
+  assert.throws(confirmed((t) => (t.rows.TINYINT[1] = '=')), /bad cell/);
+  assert.throws(confirmed((t) => (t.rows.TINYINT[1] = 'CA')), /bad cell/);
+  assert.throws(confirmed((t) => (t.targets[0] = 'NUMBER')), /unknown type NUMBER/);
+  assert.throws(confirmed((t) => t.targets.reverse()), /in the same order/);
 });
 
 test('type catalog: conversions are resolved per platform, entries over table cells', () => {

@@ -51,6 +51,7 @@ import {
   XSA_CLAUSE_FORMS, XSA_SETTING_FORMS,
 } from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
+import { HDI_PROBES } from './hdi-probes';
 import { SQL_PROBES, type Answer } from './sql-probes';
 
 const envFile = path.join(REPO_ROOT, '.env.live');
@@ -888,5 +889,98 @@ for (const { name, spec, statements } of SQL_PROBES) {
       await dropProbeObjects(connection, prefix);
     }
     assert.deepEqual(answers, statements.map(([sql, expected]) => [sql, expected]), `This system answers otherwise than ${spec} says`);
+  });
+}
+
+/** A value of each type of the confirmed conversion table, or the texts for its target. */
+const CONVERSION_VALUES: Readonly<Record<string, string>> = { VARBINARY: "X'31'", BLOB: "X'31'", DATE: 'CURRENT_DATE', TIME: 'CURRENT_TIME', SECONDDATE: 'CURRENT_TIMESTAMP', TIMESTAMP: 'CURRENT_TIMESTAMP', BOOLEAN: 'TRUE' };
+const TEXT_TYPES = new Set(['VARCHAR', 'NVARCHAR', 'ALPHANUM', 'CLOB', 'NCLOB']);
+const CONVERSION_TEXTS = { number: '31', day: '2024-01-31', time: '10:30:00', truth: 'true' } as const;
+const textFor = (target: string): keyof typeof CONVERSION_TEXTS => (target === 'TIME' ? 'time' : target === 'BOOLEAN' ? 'truth' : /DATE$|^TIMESTAMP$/.test(target) ? 'day' : 'number');
+
+test('live: probe: the confirmed conversion table', { skip: missing('sql', 'developer', 'probes') }, async () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/type-conversions.json'), 'utf8')) as { confirmedTables: { targets: string[]; rows: Record<string, string[]> }[] };
+  const [{ targets, rows }] = catalog.confirmedTables;
+  const connection = await session(settings.developer!);
+  const prefix = `PROBE_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const declared = (type: string): string => (/^(?:N?VARCHAR|ALPHANUM|VARBINARY)$/.test(type) ? `${type}(50)` : type.replace('(p,s)', '(9, 2)'));
+  const works = async (sql: string): Promise<boolean> =>
+    connection.query(sql).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof SqlError) return false;
+        throw error;
+      }
+    );
+  const found: Record<string, string[]> = {};
+  try {
+    const columns = targets.map((type, i) => `C${i} ${declared(type)}`).join(', ');
+    await connection.query(`CREATE COLUMN TABLE ${prefix}FROM (K VARCHAR(9), ${columns})`);
+    await connection.query(`CREATE COLUMN TABLE ${prefix}TO (${columns})`);
+    for (const [kind, text] of Object.entries(CONVERSION_TEXTS)) {
+      const values = targets.map((type) => (TEXT_TYPES.has(type) ? `'${text}'` : CONVERSION_VALUES[type] ?? '1'));
+      await connection.query(`INSERT INTO ${prefix}FROM VALUES ('${kind}', ${values.join(', ')})`);
+    }
+    for (const [i, from] of targets.entries()) {
+      found[from] = [];
+      for (const [j, to] of targets.entries()) {
+        if (i === j) {
+          found[from].push('=');
+          continue;
+        }
+        const row = `FROM ${prefix}FROM WHERE K = '${textFor(to)}'`;
+        const cell = [
+          (await works(`DO BEGIN DECLARE a ${declared(from)}; DECLARE v ${declared(to)}; SELECT C${i} INTO a ${row}; v = :a; END`)) ? 'A' : '',
+          (await works(`INSERT INTO ${prefix}TO (C${j}) SELECT C${i} ${row}`)) ? 'Q' : '',
+          (await works(`SELECT CAST(C${i} AS ${declared(to)}) AS X ${row}`)) ? 'C' : '',
+        ].join('');
+        found[from].push(cell || '-');
+      }
+    }
+  } finally {
+    await dropProbeObjects(connection, prefix);
+  }
+  assert.deepEqual(found, rows, 'This system answers otherwise than type-rules.md §7.5 says');
+});
+
+for (const probe of HDI_PROBES) {
+  test(`live: probe: ${probe.name}`, { skip: missing('sql', 'container', 'hdiUser', 'hdiApp', 'probes') }, async () => {
+    const container = new HdiContainer(await session(settings.hdiUser!), settings.container!);
+    const application = await session(settings.hdiApp!);
+    const name = `vscode_${randomBytes(6).toString('hex')}`;
+    const file = (path: string, text: string) => ({ path: `${name}/src/${path}`, content: Buffer.from(text.replace(/\$(?=::|;)/g, name)) });
+    const plugin = (id: string) => ({ plugin_name: `com.sap.hana.di.${id}` });
+    const configuration = [
+      file('.hdiconfig', JSON.stringify({ plugin_version: '2.0.0.0', file_suffixes: { hdbtable: plugin('table'), hdbcds: plugin('cds'), hdbcalculationview: plugin('calculationview') } })),
+      file('.hdinamespace', JSON.stringify({ name, subfolder: 'ignore' })),
+    ];
+    const files = probe.files.map(([path, text]) => file(path, text));
+    const rejected = (probe.rejected ?? []).map(([path, text, code]) => ({ file: file(path, text), code }));
+    const answers: [string, Answer][] = [];
+    try {
+      const deployed = await deployFiles(container, { files, configuration, changedOnly: false });
+      assert.equal(deployed.outcome, 'done', reasonOf(deployed.messages));
+      for (const { file, code } of rejected) {
+        const failed = await deployFiles(container, { files: [file], configuration, changedOnly: false });
+        assert.deepEqual([failed.outcome, findingsOf(failed.messages)[0]?.code], ['failed', code], file.path);
+      }
+      await application.query(`SET SCHEMA ${delimited(settings.container!)}`);
+      for (const [sql, expected] of probe.statements) {
+        const answer = await application.query(sql.replace(/\$(?=::)/g, name)).then(
+          (rows): Answer => (expected === 'ok' ? 'ok' : rows.map((row) => ({ ...row }))),
+          (error: unknown): Answer => {
+            if (error instanceof SqlError) return error.code;
+            throw error;
+          }
+        );
+        answers.push([sql, answer]);
+      }
+    } finally {
+      const left = [...(await deployedFiles(container)).keys()].filter((path) => path.startsWith(`${name}/`));
+      if (left.length) await undeployFiles(container, { files: left, dependents: [], objects: [] });
+      await container.delete([...configuration, ...files, ...rejected.map(({ file }) => file)].map(({ path }) => path));
+      await container.delete([`${name}/src/`, `${name}/`]);
+    }
+    assert.deepEqual(answers, probe.statements.map(([sql, expected]) => [sql, expected]), `This system answers otherwise than ${probe.spec} says`);
   });
 }

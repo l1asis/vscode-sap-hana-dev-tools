@@ -236,6 +236,34 @@
     { "from": ["JSON"], "to": ["NVARCHAR", "BIGINT", "DECIMAL", "BOOLEAN"], "mode": "check", "platforms": ["CLOUD"],
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Data Type Conversion\" § Explicit type conversion" }
   ],
+  "confirmedTables": [
+    { "release": "2.0 SPS 08", "platforms": ["XSC", "XSA", "HDI"],
+      "note": "From CLOB and NCLOB to DECIMAL(p,s) an assignment fails with the general error 2, not with a type error.",
+      "targets": ["TINYINT", "SMALLINT", "INTEGER", "BIGINT", "DECIMAL(p,s)", "DECIMAL", "SMALLDECIMAL", "REAL", "DOUBLE", "VARCHAR", "NVARCHAR", "ALPHANUM", "VARBINARY", "DATE", "TIME", "SECONDDATE", "TIMESTAMP", "BOOLEAN", "CLOB", "NCLOB", "BLOB"],
+      "rows": {
+        "TINYINT":      ["=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "-",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "SMALLINT":     ["AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "INTEGER":      ["AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "BIGINT":       ["AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "DECIMAL(p,s)": ["AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "DECIMAL":      ["AQC", "AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "SMALLDECIMAL": ["AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "-"],
+        "REAL":         ["AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "C",   "C",   "-",   "-",   "-",   "-",   "C",   "C",   "C",   "-"],
+        "DOUBLE":       ["AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "C",   "C",   "-",   "-",   "-",   "-",   "C",   "C",   "C",   "-"],
+        "VARCHAR":      ["AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "AQC", "AQC", "AQC"],
+        "NVARCHAR":     ["AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "=",   "AQC", "AQC", "AQC", "AQC", "AQC", "AQC", "C",   "AQC", "AQC", "AQC"],
+        "ALPHANUM":     ["C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "AQC", "AQC", "=",   "C",   "-",   "-",   "-",   "-",   "C",   "C",   "C",   "-"],
+        "VARBINARY":    ["C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "C",   "AQC", "AQC", "C",   "=",   "-",   "-",   "-",   "-",   "-",   "AQC", "C",   "AQC"],
+        "DATE":         ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQC", "AQC", "C",   "C",   "=",   "-",   "AQC", "AQC", "-",   "C",   "C",   "-"],
+        "TIME":         ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQC", "AQC", "C",   "C",   "-",   "=",   "-",   "-",   "-",   "C",   "C",   "-"],
+        "SECONDDATE":   ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQC", "AQC", "C",   "C",   "AQC", "AQC", "=",   "AQC", "-",   "C",   "C",   "-"],
+        "TIMESTAMP":    ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQC", "AQC", "C",   "C",   "AQC", "AQC", "AQC", "=",   "-",   "C",   "C",   "-"],
+        "BOOLEAN":      ["C",   "C",   "C",   "C",   "-",   "-",   "-",   "-",   "-",   "AQC", "AQC", "C",   "C",   "-",   "-",   "-",   "-",   "=",   "C",   "C",   "-"],
+        "CLOB":         ["AC",  "AC",  "AC",  "AC",  "C",   "AC",  "AC",  "AC",  "AC",  "AQC", "AQC", "AC",  "AC",  "A",   "A",   "A",   "A",   "C",   "=",   "AC",  "AC"],
+        "NCLOB":        ["AC",  "AC",  "AC",  "AC",  "C",   "AC",  "AC",  "AC",  "AC",  "AQC", "AQC", "AC",  "AC",  "A",   "A",   "A",   "A",   "C",   "AC",  "=",   "AC"],
+        "BLOB":         ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQ",  "-",   "-",   "-",   "-",   "-",   "-",   "-",   "="]
+      } }
+  ],
   "cdsTypes": [
     { "name": "String", "sqlType": "NVARCHAR", "arguments": [{ "min": 1, "max": 5000 }], "optionalArguments": true, "platforms": ["XSC", "XSA", "HDI"],
       "source": "SAP HANA Core Data Services (CDS) Reference, \"CDS Primitive Data Types\", \"CDS Primitive Data Types in XS Advanced\", \"SAP HANA to CDS Data-Type Mapping\"",
