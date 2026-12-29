@@ -19,7 +19,7 @@ import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from
 import { SymbolKinds, type Known } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptCall, SqlScriptCallArg, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
-import { conversionMode, formatSqlType, type SqlType } from './sqlscript-types';
+import { conversionFailure, formatSqlType, namesVariable, type SqlType } from './sqlscript-types';
 import type { TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';
 
@@ -210,7 +210,7 @@ export class CallChecker extends SymbolKinds {
     if (p.kind !== 'scalar') return;
 
     // Row 7: the scalar types.
-    const into = mode !== 'IN' ? this.fails(p.type, v.type) : undefined;
+    const into = mode !== 'IN' ? this.fails(p.type, v.type, () => true) : undefined;
     if (into) {
       const target = v.symbol ? `'${this.nameOf(v.symbol)}'` : 'the variable';
       this.report(
@@ -220,7 +220,7 @@ export class CallChecker extends SymbolKinds {
       );
       return;
     }
-    const from = mode !== 'OUT' ? this.fails(v.type, p.type) : undefined;
+    const from = mode !== 'OUT' ? this.fails(v.type, p.type, () => namesVariable(this.table, arg.value)) : undefined;
     if (from && v.type.kind === 'scalar') {
       this.report(
         v.start,
@@ -236,17 +236,10 @@ export class CallChecker extends SymbolKinds {
     return `a scalar value (${formatSqlType(p.type)})`;
   }
 
-  /**
-   * Why a value of type `from` cannot become type `to`, when the conversion catalog gives `none` or `explicit` on every
-   * target platform (§7.3); `undefined` when it converts on one, or the pair is not known.
-   */
-  private fails(from: SqlType, to: SqlType): string | undefined {
+  /** Why a value of type `from` cannot become type `to` (§7.3); a parameter of the callee is a variable, too. */
+  private fails(from: SqlType, to: SqlType, ofVariable: () => boolean): string | undefined {
     if (from.kind !== 'scalar' || to.kind !== 'scalar' || !from.name || !to.name) return undefined;
-    const modes = this.platforms.map((p) => conversionMode(from, to, p));
-    if (!modes.every((m) => m === 'none' || m === 'explicit')) return undefined;
-    return modes.includes('none')
-      ? `SAP HANA does not convert ${from.name} to ${to.name}.`
-      : `SAP HANA converts ${from.name} to ${to.name} only with CAST or a conversion function.`;
+    return conversionFailure(from, to, this.platforms, ofVariable);
   }
 }
 

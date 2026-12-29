@@ -14,17 +14,19 @@ import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { scriptObject } from './schema-extract';
 import { fullNameOf, normalizeNamePart, quoteNamePart, SCRIPT_LANGUAGE } from './schema-index';
 import { readScript, type ScriptDefinition } from './schema-script';
-import { closeOf, findTop, isName, readName, splitTop, typeEnd, up } from './schema-tokens';
+import { closeOf, findTop, isName, readName, splitTop, typeEnd, up, type NameRead } from './schema-tokens';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { applyTableChange, isIndexType, primaryKeyOf } from './table-changes';
-import { classicTable, columnListAt, TABLE_LANGUAGES, tableModifiers, withoutMarkers } from './table-definitions';
+import { classicTable, columnListAt, isDefinition, TABLE_LANGUAGES, tableModifiers, withoutMarkers } from './table-definitions';
 import { keyList } from './table-elements';
+import { onlyPlatform, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic, DiagnosticSeverityLevel } from './types';
 
-/** The limits of "System Limitations" (§24.1). */
-const INDEX_COLUMNS = 16;
-const ROW_KEY_COLUMNS = 16;
-const COLUMN_KEY_COLUMNS = 1000;
+/** The most columns of an index, a unique constraint and a primary key of a row table, and of a column table (§24.1). */
+const ROW_TABLE_COLUMNS = 16;
+const COLUMN_TABLE_COLUMNS = 1000;
+/** The limit that the guides give for an index and a unique constraint of any table (§24.1). */
+const GUIDE_INDEX_COLUMNS = 16;
 
 /** What the text says about the kind of a table. */
 interface TableKind {
@@ -35,18 +37,26 @@ interface TableKind {
 }
 
 const LOCAL_TEMPORARY = 'A local temporary table';
-const ANY_TABLE: TableKind = { row: false };
 
 function finding(message: string, start: number, end: number, severity: DiagnosticSeverityLevel = 'error'): AnalyzerDiagnostic {
   return { ruleId: 'HANA-LINT-423', category: 'lint', severity, message, start, end, fixes: [] };
 }
+
+/** The name of the table that a statement creates or changes, with its `TABLE` at `k`. */
+const tableNameAt = (code: readonly Token[], k: number): NameRead | null => readName(code, up(code[k + 1]) === 'IF' ? k + 4 : k + 1);
+
+const keyOf = (name: NameRead): string => JSON.stringify([name.schema ?? '', name.full]);
+
+/** The most columns of an index or a unique constraint. The guides' limit holds where no system was asked (§24.1). */
+const indexLimit = (row: boolean, platforms: TargetPlatforms | undefined): number =>
+  row ? ROW_TABLE_COLUMNS : onlyPlatform(platforms, 'cloud') ? GUIDE_INDEX_COLUMNS : COLUMN_TABLE_COLUMNS;
 
 /** The kind of the table that has `TABLE` at `k`. A name with `#` is a local temporary table. */
 function kindAt(code: readonly Token[], k: number): TableKind {
   const words = tableModifiers(code, k);
   const temporary = words.has('TEMPORARY');
   const row = words.has('ROW') || (temporary && !words.has('COLUMN'));
-  const name = readName(code, up(code[k + 1]) === 'IF' ? k + 4 : k + 1);
+  const name = tableNameAt(code, k);
   const local = (temporary && words.has('LOCAL')) || name?.full.startsWith('#') === true;
   const noUnique = local ? LOCAL_TEMPORARY : temporary && words.has('GLOBAL') && !row ? 'A global temporary column table' : undefined;
   return { row, ...(noUnique ? { noUnique } : {}) };
@@ -54,8 +64,13 @@ function kindAt(code: readonly Token[], k: number): TableKind {
 
 class TableLimits {
   readonly out: AnalyzerDiagnostic[] = [];
+  /** The tables that are row tables after the statements read so far. */
+  private readonly rowTables = new Set<string>();
 
-  constructor(private readonly code: readonly Token[]) {}
+  constructor(
+    private readonly code: readonly Token[],
+    private readonly platforms: TargetPlatforms | undefined
+  ) {}
 
   check(): void {
     const { code } = this;
@@ -64,15 +79,32 @@ class TableLimits {
       if (noun === 'INDEX') this.index(k);
       if (noun !== 'TABLE') return;
       const altered = up(code[k - 1]) === 'ALTER';
+      const name = tableNameAt(code, k);
+      if (name && altered) this.converted(name);
+      else if (name && isDefinition(code, k)) this.setRow(name, kindAt(code, k).row);
+      const kind = (): TableKind => (altered && name ? { ...kindAt(code, k), row: this.isRow(name) } : kindAt(code, k));
       const open = columnListAt(code, k);
       if (open >= 0) {
         const close = closeOf(code, open);
-        if (close < code.length) this.elements(open, close, kindAt(code, k));
-      } else if (altered) {
-        const name = readName(code, k + 1);
-        if (name && up(code[name.next]) === 'ADD') this.constraint(name.next + 1, code.length, kindAt(code, k));
-      }
+        if (close < code.length) this.elements(open, close, kind());
+      } else if (altered && name && up(code[name.next]) === 'ADD') this.constraint(name.next + 1, code.length, kind());
     });
+  }
+
+  private isRow(name: NameRead): boolean {
+    return this.rowTables.has(keyOf(name));
+  }
+
+  private setRow(name: NameRead, row: boolean): void {
+    if (row) this.rowTables.add(keyOf(name));
+    else this.rowTables.delete(keyOf(name));
+  }
+
+  /** `ALTER TABLE <name> [ALTER TYPE] { ROW | COLUMN }` changes the kind of the table. */
+  private converted(name: NameRead): void {
+    const { code } = this;
+    const k = up(code[name.next]) === 'ALTER' && up(code[name.next + 1]) === 'TYPE' ? name.next + 2 : name.next;
+    if (up(code[k]) === 'ROW' || up(code[k]) === 'COLUMN') this.setRow(name, up(code[k]) === 'ROW');
   }
 
   /** The element list `(` `open` ... `)` `close` of a table. */
@@ -116,9 +148,8 @@ class TableLimits {
     if (code[open]?.text !== '(' || !keyList(code, open)) return -1;
     if (!primary) {
       this.unique(at, kind);
-      this.columns(open, INDEX_COLUMNS, 'This UNIQUE constraint');
-    } else if (kind.row) this.columns(open, ROW_KEY_COLUMNS, 'This primary key of a row table');
-    else this.columns(open, COLUMN_KEY_COLUMNS, 'This primary key');
+      this.columns(open, indexLimit(kind.row, this.platforms), 'This UNIQUE constraint', kind.row);
+    } else this.columns(open, kind.row ? ROW_TABLE_COLUMNS : COLUMN_TABLE_COLUMNS, 'This primary key', kind.row);
     return primary ? at : -1;
   }
 
@@ -134,19 +165,22 @@ class TableLimits {
     if (i >= 0 && code[i].text !== ';' && up(code[i]) !== 'CREATE') return;
     const name = readName(code, k + 1);
     const table = name && up(code[name.next]) === 'ON' ? readName(code, name.next + 1) : null;
-    if (table && code[table.next]?.text === '(' && keyList(code, table.next)) this.columns(table.next, INDEX_COLUMNS, 'This index');
+    if (!table || code[table.next]?.text !== '(' || !keyList(code, table.next)) return;
+    const row = this.isRow(table);
+    this.columns(table.next, indexLimit(row, this.platforms), 'This index', row);
   }
 
   /** Reports the columns of the list at `open` past the first `limit`. */
-  private columns(open: number, limit: number, what: string): void {
+  private columns(open: number, limit: number, what: string, row: boolean): void {
     const { code } = this;
     const close = closeOf(code, open);
     const items = splitTop(code, open + 1, close);
-    if (close < code.length && items.length > limit) this.out.push(finding(tooMany(what, items.length, limit), code[items[limit][0]].start, code[close - 1].end));
+    if (close < code.length && items.length > limit) this.out.push(finding(tooMany(what, row, items.length, limit), code[items[limit][0]].start, code[close - 1].end));
   }
 }
 
-const tooMany = (what: string, columns: number, limit: number): string => `${what} has ${columns} columns. SAP HANA allows at most ${limit}.`;
+const tooMany = (what: string, row: boolean, columns: number, limit: number): string =>
+  `${what}${row ? ' of a row table' : ''} has ${columns} columns. SAP HANA allows at most ${limit}.`;
 
 /** The primary keys that later statements of a script give the table of `d` although it has one (§24.2 row 2). */
 function keysAddedTwice(text: string, d: ScriptDefinition, unseen: readonly number[]): AnalyzerDiagnostic[] {
@@ -173,8 +207,8 @@ function keysAddedTwice(text: string, d: ScriptDefinition, unseen: readonly numb
 const ADDED_KEY = /\bADD\b[^;]*?\bPRIMARY\b/i;
 
 /** Reports `HANA-LINT-423` in the SQL or SQLScript text `text`. `script`: its statements run in their order. */
-export function checkTableLimits(text: string, out: AnalyzerDiagnostic[], script = false): void {
-  const limits = new TableLimits(sqlScriptSymbolsOf(text).tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment'));
+export function checkTableLimits(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], script = false): void {
+  const limits = new TableLimits(sqlScriptSymbolsOf(text).tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment'), platforms);
   limits.check();
   if (script && ADDED_KEY.test(text)) {
     const { definitions, unseen } = readScript(text);
@@ -183,22 +217,22 @@ export function checkTableLimits(text: string, out: AnalyzerDiagnostic[], script
   out.push(...limits.out.sort((a, b) => a.start - b.start));
 }
 
-/** Reports `HANA-LINT-423` for the keys and indexes of a Classic `.hdbtable` or `.hdbstructure` `[XSC]`. */
+/** Reports `HANA-LINT-423` for the keys and indexes of a Classic `.hdbtable` or `.hdbstructure`, with the limits of `[XSC]`. */
 function checkClassicTable(text: string, out: AnalyzerDiagnostic[]): void {
   const { rowStore, primaryKey, indexes } = classicTable(text);
-  const check = (columns: readonly { readonly start: number; readonly end: number }[], limit: number, what: string): void => {
-    if (columns.length > limit) out.push(finding(tooMany(what, columns.length, limit), columns[limit].start, columns[columns.length - 1].end));
+  const limit = rowStore ? ROW_TABLE_COLUMNS : COLUMN_TABLE_COLUMNS;
+  const check = (columns: readonly { readonly start: number; readonly end: number }[], what: string): void => {
+    if (columns.length > limit) out.push(finding(tooMany(what, rowStore, columns.length, limit), columns[limit].start, columns[columns.length - 1].end));
   };
-  if (rowStore) check(primaryKey, ROW_KEY_COLUMNS, 'This primary key of a row table');
-  else check(primaryKey, COLUMN_KEY_COLUMNS, 'This primary key');
-  for (const index of indexes) check(index, INDEX_COLUMNS, 'This index');
+  check(primaryKey, 'This primary key');
+  for (const index of indexes) check(index, 'This index');
 }
 
 /** The findings of `HANA-LINT-423` in an HDI or Classic file that defines a table or an index; none for any other language. */
-export function analyzeTableLimits(languageId: string, text: string): AnalyzerDiagnostic[] {
+export function analyzeTableLimits(languageId: string, text: string, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic[] {
   const out: AnalyzerDiagnostic[] = [];
   if (!TABLE_LANGUAGES.has(languageId) && languageId !== 'hdbindex') return out;
   if ((languageId === 'hdbtable' || languageId === 'hdbstructure') && isKeyValueArtifact(languageId, text)) checkClassicTable(text, out);
-  else checkTableLimits(languageId === 'hdbmigrationtable' ? withoutMarkers(text) : text, out);
+  else checkTableLimits(languageId === 'hdbmigrationtable' ? withoutMarkers(text) : text, platforms, out);
   return out.sort((a, b) => a.start - b.start);
 }

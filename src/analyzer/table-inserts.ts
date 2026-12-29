@@ -132,7 +132,7 @@ export class TableInsertChecker {
   private value(table: WrittenTable, column: SqlColumnType, shown: string, span: SqlScriptSpan, set: boolean): void {
     this.literals ??= new LiteralChecker(this.table, this.platforms, this.callees, this.out);
     if (!PLACEHOLDER_IN_STRING.test(this.table.text.slice(span.start, span.end))) this.literals.check(column.type, span);
-    const finding = valueFinding(this.types(), this.platforms, { value: span, column, shown }, table.shown, set);
+    const finding = valueFinding(this.table, this.types(), this.platforms, { value: span, column, shown }, table.shown, set);
     if (finding) this.out.push(finding);
   }
 

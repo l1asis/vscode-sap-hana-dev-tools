@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { resolveSqlScriptSymbols } from '../src/analyzer/sqlscript-symbols';
-import type { AnalyzerOptions } from '../src/analyzer/types';
+import type { AnalyzerOptions, PlatformId } from '../src/analyzer/types';
 
 /** `<rule> <span>: <message>` of the rules `rules`, in text order. */
 function findings(text: string, rules: readonly string[] = ['HANA-LINT-412'], options: Partial<AnalyzerOptions> = {}, languageId = 'hanasql'): string[] {
@@ -123,7 +123,7 @@ test('HANA-LINT-412: a value whose type does not convert to its column', () => {
     `412 :lv_time: Cannot insert a TIME value into column CREATED_ON of 'lt_orders', which is declared as DATE: ${date}`,
     `412 :lv_time: Cannot insert a TIME value into column created_on of 'lt_orders', which is declared as DATE: ${date}`,
     `412 CURRENT_TIME: Cannot insert a TIME value into column CREATED_ON of 'lt_orders', which is declared as DATE: ${date}`,
-    "412 :lv_time: Cannot insert a TIME value into column AT of 'lt_stamps', which is declared as TIMESTAMP: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.",
+    "412 :lv_time: Cannot insert a TIME value into column AT of 'lt_stamps', which is declared as TIMESTAMP: SAP HANA does not convert TIME to TIMESTAMP.",
   ]);
   assert.deepEqual(findings(text, ['HANA-LINT-408']), [
     "408 TIME'10:00:00': Cannot assign TIME'10:00:00' to a DATE target: SAP HANA does not convert TIME to DATE.",
@@ -189,4 +189,49 @@ test('HANA-LINT-412: the valid inserts of the conformance fixture are silent', (
   const text = file.slice(start, file.indexOf('END;', start) + 4);
   const errors = analyzeDocument({ languageId: 'hanasql', text, options: {} }).filter((d) => d.ruleId.startsWith('HANA-LINT-4') && d.severity === 'error');
   assert.deepEqual(errors.map((d) => `${d.ruleId} ${text.slice(d.start, d.end)}`), []);
+});
+
+test('HANA-LINT-410, 412, 416: a CLOB or NCLOB of a variable becomes any LOB type, one of a column or function does not', () => {
+  const rules = /^HANA-LINT-4(?:08|10|12|16)$/;
+  const found = (text: string, targetPlatforms: PlatformId[] = ['hdi']): string[] =>
+    analyzeDocument({ languageId: 'hanasql', text, options: { targetPlatforms } }).filter((d) => rules.test(d.ruleId)).map((d) => `${d.ruleId.slice(-3)} ${d.message}`);
+  const script = (...lines: string[]): string =>
+    [
+      'CREATE COLUMN TABLE docs (id INTEGER, b BLOB, c CLOB, n NCLOB);',
+      'CREATE PROCEDURE put (IN v BLOB) LANGUAGE SQLSCRIPT AS BEGIN',
+      '  DECLARE x INTEGER = 1;',
+      'END;',
+      'CREATE PROCEDURE keep (IN c CLOB, IN n NCLOB, IN b BLOB) LANGUAGE SQLSCRIPT AS BEGIN',
+      '  DECLARE lt TABLE (b BLOB);',
+      '  DECLARE ln TABLE (n NCLOB);',
+      ...lines,
+      'END;',
+    ].join('\n');
+  for (const line of [
+    'CALL put(:c);',
+    'CALL put(:n);',
+    "CALL put(:c || 'x');",
+    'INSERT INTO :lt VALUES (:c);',
+    'INSERT INTO :ln VALUES (:c);',
+    ':lt.INSERT((:n));',
+    'INSERT INTO docs (b) VALUES (:c);',
+    'INSERT INTO docs (n) VALUES (:c);',
+    'UPDATE docs SET b = :n;',
+  ]) assert.deepEqual(found(script(line)), [], line);
+
+  assert.deepEqual(found(script(':ln.INSERT((:b));')), ["412 Cannot insert a BLOB value into column N of 'ln', which is declared as NCLOB: SAP HANA does not convert BLOB to NCLOB."]);
+  assert.deepEqual(found(script("INSERT INTO docs (b) VALUES (TO_CLOB('a'));")), ['412 Cannot insert a CLOB value into column b of DOCS, which is declared as BLOB: SAP HANA converts CLOB to BLOB only from a variable.']);
+  assert.deepEqual(found(script("CALL put(TO_NCLOB('a'));")), ["410 Cannot pass a NCLOB value to parameter 'v' of put, which is declared as BLOB: SAP HANA converts NCLOB to BLOB only from a variable."]);
+  // the guides of SAP HANA Cloud allow no conversion between LOB types
+  assert.equal(found(script('CALL put(:n);'), ['cloud']).length, 1);
+  assert.deepEqual(found(script('CALL put(:n);'), ['hdi', 'cloud']), []);
+});
+
+test('HANA-LINT-412: the advice for a TIME that a TIMESTAMP needs', () => {
+  const text = 'DO BEGIN\n  DECLARE t TIME = CURRENT_TIME;\n  DECLARE lt TABLE (s TIMESTAMP);\n  INSERT INTO :lt VALUES (:t);\nEND;';
+  const reason = (targetPlatforms: PlatformId[]): string[] =>
+    analyzeDocument({ languageId: 'hanasql', text, options: { targetPlatforms } }).filter((d) => d.ruleId === 'HANA-LINT-412').map((d) => d.message.replace(/^.*: /, ''));
+  assert.deepEqual(reason(['hdi']), ['SAP HANA does not convert TIME to TIMESTAMP.']);
+  assert.deepEqual(reason(['hdi', 'cloud']), ['SAP HANA does not convert TIME to TIMESTAMP.']);
+  assert.deepEqual(reason(['cloud']), ['SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.']);
 });

@@ -157,10 +157,10 @@ test('HANA-LINT-411: signatures that are not countable, and calls that are no fu
 
 test('HANA-LINT-411: an argument whose type converts to none of the accepted types', () => {
   assert.deepEqual(calls(['lv_stamp = ADD_NANO100(:lv_time, 10);']), [
-    'lv_time: ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.',
+    'lv_time: ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: SAP HANA does not convert TIME to TIMESTAMP.',
   ]);
   assert.deepEqual(calls(["lv_i = DAYS_BETWEEN(TIME'10:00:00', :lv_stamp);"]), [
-    "TIME'10:00:00': DAYS_BETWEEN takes TIMESTAMP as <date_1>, and this value is TIME: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.",
+    "TIME'10:00:00': DAYS_BETWEEN takes TIMESTAMP as <date_1>, and this value is TIME: SAP HANA does not convert TIME to TIMESTAMP.",
   ]);
   // ALPHANUM does not convert to VARBINARY in SAP HANA Platform; SAP HANA Cloud has no ALPHANUM.
   assert.deepEqual(calls(['lv_s = BINTOSTR(:lv_alnum);'], { targetPlatforms: ['hdi'] }), [

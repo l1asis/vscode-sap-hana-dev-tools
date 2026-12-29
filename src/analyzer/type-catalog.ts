@@ -56,8 +56,11 @@ export interface TypeAliasEntry {
   readonly argument?: TypeLimit;
 }
 
-/** `ok`: converts. `check`: converts when the value fits the target. `truncate`: converts and drops the parts the target has not. */
-export type TypeConversionMode = 'ok' | 'check' | 'truncate' | 'explicit' | 'none';
+/**
+ * `ok`: converts. `check`: converts when the value fits the target. `truncate`: converts and drops the parts the target
+ * has not. `variable`: converts from the variables of a routine, but not from a column or the result of a function.
+ */
+export type TypeConversionMode = 'ok' | 'check' | 'truncate' | 'explicit' | 'variable' | 'none';
 
 /** A conversion between two types (`DECIMAL(p,s)`: fixed-point, `ARRAY`: any array), on the platforms listed. */
 export interface TypeConversionEntry {
@@ -65,6 +68,16 @@ export interface TypeConversionEntry {
   readonly to: string;
   readonly mode: TypeConversionMode;
   readonly platforms: readonly TypePlatform[];
+}
+
+/** Where a type stands that is no column of a table (type-rules.md §18.2). */
+export type LengthPlace = 'variable' | 'tableColumn' | 'arrayElement' | 'libraryVariable' | 'cast';
+
+/** The largest length of each type at each position, as a system of the platforms accepts it. */
+export interface ConfirmedLengthEntry {
+  readonly release: string;
+  readonly platforms: readonly TypePlatform[];
+  readonly types: Readonly<Record<string, Readonly<Partial<Record<LengthPlace, number>>>>>;
 }
 
 /** A CDS element type and the SQL type its column is created with. */
@@ -256,7 +269,7 @@ export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [
   {"from":"NVARCHAR","to":"VARCHAR","mode":"ok","platforms":["XSC","XSA","HDI"]},
   {"from":"TIME","to":"DATE","mode":"none","platforms":["XSC","XSA","HDI","CLOUD"]},
   {"from":"TIME","to":"SECONDDATE","mode":"none","platforms":["XSC","XSA","HDI","CLOUD"]},
-  {"from":"TIME","to":"TIMESTAMP","mode":"explicit","platforms":["XSC","XSA","HDI","CLOUD"]},
+  {"from":"TIME","to":"TIMESTAMP","mode":"none","platforms":["XSC","XSA","HDI"]},
   {"from":"TIME","to":"VARCHAR","mode":"ok","platforms":["XSC","XSA","HDI"]},
   {"from":"TIME","to":"NVARCHAR","mode":"ok","platforms":["XSC","XSA","HDI","CLOUD"]},
   {"from":"DATE","to":"TIME","mode":"none","platforms":["XSC","XSA","HDI","CLOUD"]},
@@ -294,10 +307,10 @@ export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [
   {"from":"NVARCHAR","to":"ALPHANUM","mode":"ok","platforms":["XSC","XSA","HDI"]},
   {"from":"BLOB","to":"CLOB","mode":"none","platforms":["XSC","XSA","HDI"]},
   {"from":"BLOB","to":"NCLOB","mode":"none","platforms":["XSC","XSA","HDI","CLOUD"]},
-  {"from":"CLOB","to":"BLOB","mode":"none","platforms":["XSC","XSA","HDI"]},
-  {"from":"CLOB","to":"NCLOB","mode":"none","platforms":["XSC","XSA","HDI"]},
-  {"from":"NCLOB","to":"BLOB","mode":"none","platforms":["XSC","XSA","HDI","CLOUD"]},
-  {"from":"NCLOB","to":"CLOB","mode":"none","platforms":["XSC","XSA","HDI"]},
+  {"from":"CLOB","to":"BLOB","mode":"variable","platforms":["XSC","XSA","HDI"]},
+  {"from":"CLOB","to":"NCLOB","mode":"variable","platforms":["XSC","XSA","HDI"]},
+  {"from":"NCLOB","to":"BLOB","mode":"variable","platforms":["XSC","XSA","HDI"]},
+  {"from":"NCLOB","to":"CLOB","mode":"variable","platforms":["XSC","XSA","HDI"]},
   {"from":"BLOB","to":"VARBINARY","mode":"check","platforms":["XSC","XSA","HDI","CLOUD"]},
   {"from":"CLOB","to":"VARCHAR","mode":"check","platforms":["XSC","XSA","HDI"]},
   {"from":"NCLOB","to":"NVARCHAR","mode":"check","platforms":["XSC","XSA","HDI","CLOUD"]},
@@ -368,6 +381,7 @@ export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [
   {"from":"ST_POLYGON","to":"CLOB","mode":"explicit","platforms":["XSC","XSA","HDI"]},
   {"from":"ST_POLYGON","to":"NCLOB","mode":"explicit","platforms":["XSC","XSA","HDI"]},
   {"from":"ST_POLYGON","to":"VARBINARY","mode":"explicit","platforms":["XSC","XSA","HDI"]},
+  {"from":"TIME","to":"TIMESTAMP","mode":"explicit","platforms":["CLOUD"]},
   {"from":"NVARCHAR","to":"REAL_VECTOR","mode":"check","platforms":["CLOUD"]},
   {"from":"NVARCHAR","to":"HALF_VECTOR","mode":"check","platforms":["CLOUD"]},
   {"from":"VARBINARY","to":"REAL_VECTOR","mode":"check","platforms":["CLOUD"]},
@@ -388,10 +402,15 @@ export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [
   {"from":"HALF_VECTOR","to":"NCLOB","mode":"ok","platforms":["CLOUD"]},
   {"from":"HALF_VECTOR","to":"BLOB","mode":"ok","platforms":["CLOUD"]},
   {"from":"HALF_VECTOR","to":"ARRAY","mode":"ok","platforms":["CLOUD"]},
+  {"from":"NCLOB","to":"BLOB","mode":"none","platforms":["CLOUD"]},
   {"from":"JSON","to":"NVARCHAR","mode":"check","platforms":["CLOUD"]},
   {"from":"JSON","to":"BIGINT","mode":"check","platforms":["CLOUD"]},
   {"from":"JSON","to":"DECIMAL","mode":"check","platforms":["CLOUD"]},
   {"from":"JSON","to":"BOOLEAN","mode":"check","platforms":["CLOUD"]},
+];
+
+export const CONFIRMED_LENGTHS: readonly ConfirmedLengthEntry[] = [
+  {"release":"2.0 SPS 08","platforms":["XSC","XSA","HDI"],"types":{"VARCHAR":{"variable":2147483647,"tableColumn":1073741823,"arrayElement":1073741823,"libraryVariable":5000,"cast":2147483647},"NVARCHAR":{"variable":2147483647,"tableColumn":1073741823,"arrayElement":1073741823,"libraryVariable":5000,"cast":2147483647},"VARBINARY":{"variable":2147483647,"tableColumn":5000,"arrayElement":2147483647,"cast":2147483647},"ALPHANUM":{"variable":127,"tableColumn":127,"cast":127}}},
 ];
 
 export const CDS_TYPES: readonly CdsTypeEntry[] = [

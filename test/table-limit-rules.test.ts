@@ -81,19 +81,58 @@ test('HANA-LINT-423: a unique constraint on a temporary table', () => {
   for (const [text, expected] of cases) assert.deepEqual(reported(text), expected, text);
 });
 
-test('HANA-LINT-423: the columns of an index and a unique constraint', () => {
-  assert.deepEqual(reported(`CREATE INDEX i ON t (${list(16)});`), []);
-  assert.deepEqual(reported(`CREATE INDEX i ON t (${list(17)});`), ['This index has 17 columns. SAP HANA allows at most 16. @ c17']);
-  assert.deepEqual(reported(`CREATE UNIQUE CPBTREE INDEX s.i ON s.t (${list(17)} DESC, c18);`), ['This index has 18 columns. SAP HANA allows at most 16. @ c17 DESC, c18']);
-  assert.deepEqual(reported(`CREATE UNIQUE INVERTED INDIVIDUAL INDEX i ON t (${list(17)});`).length, 1);
-  const unique = 'This UNIQUE constraint has 17 columns. SAP HANA allows at most 16. @ c17';
-  assert.deepEqual(reported(`CREATE TABLE t (${columns(17)}, UNIQUE (${list(17)}));`), [unique]);
-  assert.deepEqual(reported(`CREATE TABLE t (${columns(17)}, UNIQUE (${list(16)}));`), []);
-  assert.deepEqual(reported(`ALTER TABLE t ADD CONSTRAINT u UNIQUE (${list(17)});`), [unique]);
-  assert.deepEqual(reported(`ALTER TABLE t ADD CONSTRAINT u UNIQUE (${list(16)});`), []);
+const rowMessage = (what: string, n = 17): string => `This ${what} of a row table has ${n} columns. SAP HANA allows at most 16.`;
+const wideMessage = (what: string): string => `This ${what} has 1001 columns. SAP HANA allows at most 1000. @ c1001`;
+
+test('HANA-LINT-423: the columns of an index', () => {
+  const index = (n: number, name = 't'): string => `CREATE INDEX i ON ${name} (${list(n)});`;
+  // the text does not show the kind of the table, or shows a column table
+  for (const before of ['', `CREATE COLUMN TABLE t (${columns(3)});\n`, `CREATE TABLE t (${columns(3)});\n`, `CREATE ROW TABLE s.t (${columns(3)});\n`]) {
+    assert.deepEqual(reported(before + index(17)), [], before);
+    assert.deepEqual(reported(before + index(1000)), [], before);
+    assert.deepEqual(reported(before + index(1001)), [wideMessage('index')], before);
+  }
+  for (const before of [`CREATE ROW TABLE t (${columns(3)});\n`, `CREATE GLOBAL TEMPORARY TABLE T (${columns(3)});\n`, 'CREATE ROW TABLE t LIKE u;\n', `CREATE COLUMN TABLE t (${columns(3)});\nALTER TABLE t ALTER TYPE ROW;\n`]) {
+    assert.deepEqual(reported(before + index(16)), [], before);
+    assert.deepEqual(reported(before + index(17)), [`${rowMessage('index')} @ c17`], before);
+  }
+  const row = `CREATE ROW TABLE t (${columns(3)});\n`;
+  assert.deepEqual(reported(`${row}CREATE UNIQUE CPBTREE INDEX s.i ON t (${list(17)} DESC, c18);`), [`${rowMessage('index', 18)} @ c17 DESC, c18`]);
+  assert.deepEqual(reported(`CREATE ROW TABLE s.t (${columns(3)});\n${index(17, 's.t')}`), [`${rowMessage('index')} @ c17`]);
+  // the statements before the index decide
+  for (const between of ['ALTER TABLE t ALTER TYPE COLUMN;\n', 'ALTER TABLE t COLUMN;\n', `DROP TABLE t;\nCREATE COLUMN TABLE t (${columns(3)});\n`]) assert.deepEqual(reported(row + between + index(17)), [], between);
+  assert.deepEqual(reported(`${index(17)}\n${row}`), []);
   // other lists of columns
-  assert.deepEqual(reported(`INSERT INTO t (${list(17)}) SELECT ${list(17)} FROM u;`), []);
-  assert.deepEqual(reported(`CREATE INDEX i ON t (${list(17)}`), []);
+  assert.deepEqual(reported(`INSERT INTO t (${list(1001)}) SELECT ${list(1001)} FROM u;`), []);
+  assert.deepEqual(reported(`CREATE INDEX i ON t (${list(1001)}`), []);
+});
+
+test('HANA-LINT-423: the columns of a unique constraint', () => {
+  const table = (head: string, n: number): string => `CREATE ${head} t (${columns(n)}, UNIQUE (${list(n)}));`;
+  const added = (n: number): string => `ALTER TABLE t ADD CONSTRAINT u UNIQUE (${list(n)});`;
+  for (const head of ['COLUMN TABLE', 'TABLE']) {
+    assert.deepEqual(reported(table(head, 1000)), [], head);
+    assert.deepEqual(reported(table(head, 1001)), [wideMessage('UNIQUE constraint')], head);
+  }
+  assert.deepEqual(reported(table('ROW TABLE', 16)), []);
+  assert.deepEqual(reported(table('ROW TABLE', 17)), [`${rowMessage('UNIQUE constraint')} @ c17`]);
+  assert.deepEqual(reported(added(1000)), []);
+  assert.deepEqual(reported(added(1001)), [wideMessage('UNIQUE constraint')]);
+  const row = `CREATE ROW TABLE t (${columns(3)});\n`;
+  assert.deepEqual(reported(row + added(16)), []);
+  assert.deepEqual(reported(row + added(17)), [`${rowMessage('UNIQUE constraint')} @ c17`]);
+  assert.deepEqual(reported(`${row}ALTER TABLE t ADD PRIMARY KEY (${list(17)});`), [`${rowMessage('primary key')} @ c17`]);
+});
+
+test('HANA-LINT-423: SAP HANA Cloud keeps the limits of the guides', () => {
+  const on = (text: string, ...targetPlatforms: ('hdi' | 'cloud')[]): string[] => findings(text, 'hanasql', { targetPlatforms }).map((d) => d.message);
+  for (const [text, what] of [[`CREATE INDEX i ON t (${list(17)});`, 'index'], [`ALTER TABLE t ADD UNIQUE (${list(17)});`, 'UNIQUE constraint']]) {
+    assert.deepEqual(on(text, 'cloud'), [`This ${what} has 17 columns. SAP HANA allows at most 16.`]);
+    assert.deepEqual(on(text, 'hdi', 'cloud'), []);
+    assert.deepEqual(on(text, 'hdi'), []);
+  }
+  assert.deepEqual(on(`CREATE INDEX i ON t (${list(16)});`, 'cloud'), []);
+  assert.deepEqual(on(`ALTER TABLE t ADD PRIMARY KEY (${list(17)});`, 'cloud'), []);
 });
 
 test('HANA-LINT-423: the columns of a primary key depend on the kind of the table', () => {
@@ -113,18 +152,21 @@ test('HANA-LINT-423: HDI files', () => {
   assert.equal(reported('COLUMN TABLE "T" ("ID" INTEGER PRIMARY KEY, "CODE" INTEGER PRIMARY KEY)', 'hdbtable').length, 1);
   assert.equal(reported('GLOBAL TEMPORARY COLUMN TABLE "T" ("ID" INTEGER UNIQUE)', 'hdbtable').length, 1);
   assert.equal(reported('== version = 1\nCOLUMN TABLE "T" ("ID" INTEGER PRIMARY KEY, "CODE" INTEGER, PRIMARY KEY ("CODE"))\n', 'hdbmigrationtable').length, 1);
-  assert.equal(reported(`UNIQUE INDEX "I" ON "T" (${quoted(17)})`, 'hdbindex').length, 1);
-  assert.equal(reported(`INDEX "I" ON "T" (${quoted(16)})`, 'hdbindex').length, 0);
+  assert.equal(reported(`UNIQUE INDEX "I" ON "T" (${quoted(1001)})`, 'hdbindex').length, 1);
+  assert.equal(reported(`INDEX "I" ON "T" (${quoted(1000)})`, 'hdbindex').length, 0);
+  assert.equal(reported(`ROW TABLE "T" (${columns(17)}, UNIQUE (${list(17)}))`, 'hdbtable').length, 1);
+  assert.equal(findings(`INDEX "I" ON "T" (${quoted(17)})`, 'hdbindex', { targetPlatforms: ['cloud'] }).length, 1);
   assert.equal(reported('COLUMN TABLE "T" ("ID" INTEGER, "CODE" INTEGER, PRIMARY KEY ("ID", "CODE"))', 'hdbtable').length, 0);
 });
 
 test('HANA-LINT-423: Classic key-value tables', () => {
   const table = (type: string, key: number, index: number): string =>
-    `table.schemaName = "S";\ntable.tableType = ${type};\ntable.columns = [${names(20).map((c) => `{name = "${c}"; sqlType = INTEGER;}`).join(', ')}];\n` +
+    `table.schemaName = "S";\ntable.tableType = ${type};\ntable.columns = [${names(3).map((c) => `{name = "${c}"; sqlType = INTEGER;}`).join(', ')}];\n` +
     `table.indexes = [{name = "I"; unique = true; indexColumns = [${quoted(index)}];}];\ntable.primaryKey.pkcolumns = [${quoted(key)}];\n`;
   assert.deepEqual(reported(table('ROWSTORE', 16, 16), 'hdbtable'), []);
-  assert.deepEqual(reported(table('ROWSTORE', 17, 17), 'hdbtable'), ['This index has 17 columns. SAP HANA allows at most 16. @ c17', 'This primary key of a row table has 17 columns. SAP HANA allows at most 16. @ c17']);
-  assert.deepEqual(reported(table('COLUMNSTORE', 17, 16), 'hdbtable'), []);
+  assert.deepEqual(reported(table('ROWSTORE', 17, 17), 'hdbtable'), [`${rowMessage('index')} @ c17`, `${rowMessage('primary key')} @ c17`]);
+  assert.deepEqual(reported(table('COLUMNSTORE', 1000, 1000), 'hdbtable'), []);
+  assert.deepEqual(reported(table('COLUMNSTORE', 1001, 1001), 'hdbtable'), [wideMessage('index'), wideMessage('primary key')]);
 });
 
 test('HANA-LINT-423: switch, suppression and rule settings', () => {

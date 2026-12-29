@@ -344,3 +344,10 @@ CREATE TABLE parcel_vectors (id INT
 , embedding REAL_VECTOR(3)
 ##endif
 );
+
+-- @case more than 16 columns in the index and the unique constraint of a column table
+CREATE COLUMN TABLE wide_facts (
+  f1 INTEGER, f2 INTEGER, f3 INTEGER, f4 INTEGER, f5 INTEGER, f6 INTEGER, f7 INTEGER, f8 INTEGER, f9 INTEGER, f10 INTEGER, f11 INTEGER, f12 INTEGER, f13 INTEGER, f14 INTEGER, f15 INTEGER, f16 INTEGER, f17 INTEGER,
+  UNIQUE (f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17)
+);
+CREATE INDEX wide_facts_by_all ON wide_facts (f17, f16, f15, f14, f13, f12, f11, f10, f9, f8, f7, f6, f5, f4, f3, f2, f1);

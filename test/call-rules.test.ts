@@ -199,9 +199,9 @@ test('HANA-LINT-410: scalar types that do not convert', () => {
   // The second call is silent: INOUT DATE and TIMESTAMP convert both ways (TIMESTAMP to DATE truncates), and
   // NVARCHAR converts to TIMESTAMP when the value is valid.
   assert.deepEqual(calls(out), [
-    "lv_stamp: OUT parameter 'ev_time' of p_time is declared as TIME, and 'lv_stamp' is declared as TIMESTAMP: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.",
+    "lv_stamp: OUT parameter 'ev_time' of p_time is declared as TIME, and 'lv_stamp' is declared as TIMESTAMP: SAP HANA does not convert TIME to TIMESTAMP.",
     "lv_time: INOUT parameter 'cv_day' of p_time is declared as DATE, and 'lv_time' is declared as TIME: SAP HANA does not convert DATE to TIME.",
-    "lv_time: Cannot pass a TIME value to parameter 'iv_start' of p_time, which is declared as TIMESTAMP: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.",
+    "lv_time: Cannot pass a TIME value to parameter 'iv_start' of p_time, which is declared as TIMESTAMP: SAP HANA does not convert TIME to TIMESTAMP.",
   ]);
   // Strings, NULL, numbers of no named type and pairs the catalog does not hold are silent.
   assert.deepEqual(calls(caller("CALL p_load('1', '2024-01-31', :lt_keys, lt_rows, lv_total, lv_count);")), []);

@@ -31,6 +31,7 @@ interface Catalog {
   conversionTables: Array<{ id: string; platforms: string[]; targets: string[]; rows: Record<string, string[]> }>;
   conversions: Array<Record<string, unknown>>;
   confirmedTables: Array<{ release: string; platforms: string[]; targets: string[]; rows: Record<string, string[]>; [k: string]: unknown }>;
+  confirmedLengths: Array<{ release: string; platforms: string[]; types: Record<string, Record<string, number>>; [k: string]: unknown }>;
   [k: string]: unknown;
 }
 const script = <T>(rel: string): T => require(path.join(REPO_ROOT, 'scripts', rel)) as T;
@@ -130,6 +131,14 @@ test('type catalog: the build rejects invalid entries', () => {
   assert.throws(confirmed((t) => (t.rows.TINYINT[1] = 'CA')), /bad cell/);
   assert.throws(confirmed((t) => (t.targets[0] = 'NUMBER')), /unknown type NUMBER/);
   assert.throws(confirmed((t) => t.targets.reverse()), /in the same order/);
+  // Confirmed lengths: a type with a length, once per platform, at the positions of the spec.
+  const lengths = (change: (l: Catalog['confirmedLengths'][number]) => void) => () => validateTypeConversions(variant((c) => change(c.confirmedLengths[0])));
+  assert.throws(lengths((l) => (l.source = 'x')), /unknown field/);
+  assert.throws(lengths((l) => (l.release = '')), /release are required/);
+  assert.throws(lengths((l) => (l.types.INTEGER = { cast: 1 })), /INTEGER is no type with a length/);
+  assert.throws(lengths((l) => (l.types.VARCHAR.column = 1)), /unknown position column/);
+  assert.throws(lengths((l) => (l.types.VARCHAR.cast = 0)), /bad length/);
+  assert.throws(() => validateTypeConversions(variant((c) => c.confirmedLengths.push(c.confirmedLengths[0]))), /VARCHAR listed twice on XSC/);
 });
 
 test('type catalog: conversions are resolved per platform, entries over table cells', () => {
@@ -137,13 +146,27 @@ test('type catalog: conversions are resolved per platform, entries over table ce
     TYPE_CONVERSIONS.filter((c) => c.from === from && c.to === to).map((c) => `${c.mode}:${c.platforms.join(',')}`);
   assert.deepEqual(pair('SMALLINT', 'TINYINT'), ['check:XSC,XSA,HDI,CLOUD']);
   assert.deepEqual(pair('NVARCHAR', 'VARCHAR'), ['ok:XSC,XSA,HDI'], 'VARCHAR is NVARCHAR in SAP HANA Cloud');
-  assert.deepEqual(pair('TIME', 'TIMESTAMP'), ['explicit:XSC,XSA,HDI,CLOUD'], 'the explicit-only entry replaces the table cell');
+  assert.deepEqual(pair('TIME', 'TIMESTAMP'), ['none:XSC,XSA,HDI', 'explicit:CLOUD'], 'an entry replaces the table cell');
   assert.deepEqual(pair('VARBINARY', 'NVARCHAR'), ['check:XSC,XSA,HDI,CLOUD'], 'Binary Data Types replaces the table cell');
   assert.deepEqual(pair('SECONDDATE', 'TIME'), ['truncate:XSC,XSA,HDI,CLOUD']);
   assert.deepEqual(pair('DECIMAL(p,s)', 'DECIMAL(p,s)'), ['check:XSC,XSA,HDI,CLOUD']);
   assert.deepEqual(pair('ARRAY', 'REAL_VECTOR'), ['check:CLOUD']);
   assert.deepEqual(pair('TINYINT', 'TINYINT'), [], 'a type with itself is no conversion');
-  assert.deepEqual(pair('CLOB', 'NCLOB'), ['none:XSC,XSA,HDI']);
+  assert.deepEqual(pair('CLOB', 'NCLOB'), ['variable:XSC,XSA,HDI']);
+  assert.deepEqual(pair('NCLOB', 'BLOB'), ['variable:XSC,XSA,HDI', 'none:CLOUD']);
+  assert.deepEqual(pair('BLOB', 'CLOB'), ['none:XSC,XSA,HDI']);
+});
+
+test('type catalog: no pair that an assignment converts is one that the rules reject', () => {
+  const [{ targets, rows }] = readCatalog().confirmedTables;
+  const type = (name: string): string => name.replace('(p,s)', '(9, 2)');
+  for (const [from, cells] of Object.entries(rows)) {
+    cells.forEach((cell, i) => {
+      const found = mode(type(from), type(targets[i]), 'hdi');
+      if (cell.includes('A')) assert.ok(found !== 'none' && found !== 'explicit', `${from} to ${targets[i]}: ${found}`);
+      if (found === 'explicit') assert.ok(cell.includes('C'), `${from} to ${targets[i]}: no CAST`);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -499,8 +522,9 @@ test('conversions: lookup by platform, synonyms and same types', () => {
   assert.equal(mode('VARCHAR(3)', 'NVARCHAR(10)', 'cloud'), 'same', 'VARCHAR is NVARCHAR in SAP HANA Cloud');
   assert.equal(mode('DATE', 'TIME', 'cloud'), 'none');
   assert.equal(mode('TIMESTAMP', 'DATE', 'hdi'), 'truncate');
-  assert.equal(mode('TIME', 'TIMESTAMP', 'hdi'), 'explicit');
-  assert.equal(mode('CLOB', 'NCLOB', 'xsc'), 'none');
+  assert.equal(mode('TIME', 'TIMESTAMP', 'hdi'), 'none');
+  assert.equal(mode('TIME', 'TIMESTAMP', 'cloud'), 'explicit');
+  assert.equal(mode('CLOB', 'NCLOB', 'xsc'), 'variable');
   assert.equal(mode('CLOB', 'NCLOB', 'cloud'), 'same');
   assert.equal(mode('NCLOB', 'NVARCHAR(10)', 'cloud'), 'check');
   assert.equal(mode('DECIMAL(5, 2)', 'DECIMAL(3, 1)', 'xsc'), 'check');

@@ -14,7 +14,7 @@
 import { calleesOf, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { symbolGuard, type SqlScriptSpan, type SqlScriptSymbolTable, type SqlScriptTableInsert } from './sqlscript-symbols';
-import { conversionMode, createSqlScriptTyper, formatSqlType, type SqlColumnType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
+import { conversionFailure, createSqlScriptTyper, formatSqlType, namesVariable, type SqlColumnType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';
 
@@ -60,17 +60,14 @@ export function valueCountFinding(values: readonly SqlScriptSpan[], list: SqlScr
  * Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. `set`: a `SET`
  * clause gives the value (§13.5).
  */
-export function valueFinding(typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string, set = false): AnalyzerDiagnostic | undefined {
+export function valueFinding(table: SqlScriptSymbolTable, typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string, set = false): AnalyzerDiagnostic | undefined {
   const target = column.type;
   if (target.kind !== 'scalar' || !target.name) return undefined;
   const value = typer.typeOfRange(span.start, span.end);
   // A literal is HANA-LINT-408's (§10.1).
   if (value.kind !== 'scalar' || !value.name || value.literal) return undefined;
-  const modes = platforms.map((p) => conversionMode(value, target, p));
-  if (!modes.every((m) => m === 'none' || m === 'explicit')) return undefined;
-  const why = modes.includes('none')
-    ? `SAP HANA does not convert ${value.name} to ${target.name}.`
-    : `SAP HANA converts ${value.name} to ${target.name} only with CAST or a conversion function.`;
+  const why = conversionFailure(value, target, platforms, () => namesVariable(table, span));
+  if (!why) return undefined;
   const what = set ? `Cannot set column ${shown} of ${into} to a ${value.name} value: it` : `Cannot insert a ${value.name} value into column ${shown} of ${into}, which`;
   return insertFinding(span.start, span.end, `${what} is declared as ${formatSqlType(target)}${set ? '. ' : ': '}${why}`);
 }
@@ -137,7 +134,7 @@ class InsertChecker {
         continue;
       }
       for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) {
-        const value = valueFinding(this.typer, this.platforms, t, name);
+        const value = valueFinding(this.table, this.typer, this.platforms, t, name);
         if (value) this.out.push(value);
       }
     }

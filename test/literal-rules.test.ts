@@ -135,7 +135,7 @@ test('HANA-LINT-408: a literal of a type that does not convert to the target', (
     "408: Cannot assign TIME'12:00:00' to a SECONDDATE target: SAP HANA does not convert TIME to SECONDDATE.",
   ]);
   assert.deepEqual(declared('TIMESTAMP', "TIME'12:00:00'"), [
-    "408: Cannot assign TIME'12:00:00' to a TIMESTAMP target: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.",
+    "408: Cannot assign TIME'12:00:00' to a TIMESTAMP target: SAP HANA does not convert TIME to TIMESTAMP.",
   ]);
   assert.deepEqual(declared('ALPHANUM(8)', "X'00FF'", { rules: HINT_ON, targetPlatforms: ['hdi'] }), [
     "408: Cannot assign X'00FF' to a ALPHANUM target: SAP HANA does not convert VARBINARY to ALPHANUM.",

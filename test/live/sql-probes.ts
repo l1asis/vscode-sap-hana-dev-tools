@@ -728,9 +728,59 @@ export const SQL_PROBES: readonly Probe[] = [
         [block(`DECLARE v ${type}(0);`), 338] as const,
         [`CREATE COLUMN TABLE @WIDE (C ${type}(5001))`, 267] as const,
       ]),
-      ["SELECT CAST('a' AS NVARCHAR(0)) AS X FROM DUMMY", 'ok'],
+      ...['NVARCHAR(0)', 'NVARCHAR(-1)', 'VARBINARY(0)', 'ALPHANUM(0)', 'NVARCHAR(2147483647)', 'VARBINARY(2147483647)'].map((type) => [`SELECT CAST('a' AS ${type}) AS X FROM DUMMY`, 'ok'] as const),
+      ["SELECT CAST('a' AS NVARCHAR(2147483648)) AS X FROM DUMMY", 314],
+      ["SELECT CAST('a' AS ALPHANUM(128)) AS X FROM DUMMY", 384],
       ['SELECT CAST(1 AS DECIMAL(39, 2)) AS X FROM DUMMY', 318],
       ['SELECT CAST(1 AS DECIMAL(5, 6)) AS X FROM DUMMY', 319],
+    ],
+  },
+  {
+    name: 'the largest length at each position of a routine',
+    spec: 'type-rules.md §18.1',
+    statements: ([['NVARCHAR', 1073741823, 1073741823], ['VARCHAR', 1073741823, 1073741823], ['VARBINARY', 5000, 2147483647]] as const).flatMap(([type, column, element]): (readonly [string, Answer])[] => [
+      ...[`TABLE (C ${type}(#))`, `ROW (C ${type}(#))`].flatMap((declared): [string, Answer][] => [
+        [block(`DECLARE v ${declared.replace('#', String(column))};`), 'ok'],
+        [block(`DECLARE v ${declared.replace('#', String(column + 1))};`), 267],
+      ]),
+      [block(`DECLARE v ${type}(${element}) ARRAY;`), 'ok'],
+      ...(element < 2147483647 ? [[block(`DECLARE v ${type}(${element + 1}) ARRAY;`), 267] as const] : []),
+      [`CREATE PROCEDURE @P${type} (IN a ${type}(2147483647), OUT b ${type}(2147483647)) LANGUAGE SQLSCRIPT AS BEGIN b = :a; END`, 'ok'],
+      [`CREATE FUNCTION @S${type} () RETURNS r ${type}(2147483647) LANGUAGE SQLSCRIPT AS BEGIN r = NULL; END`, 'ok'],
+      [`CREATE FUNCTION @T${type} () RETURNS TABLE (C ${type}(${column + 1})) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT NULL AS C FROM DUMMY; END`, 267],
+      [`CREATE LIBRARY @L${type} LANGUAGE SQLSCRIPT AS BEGIN PUBLIC VARIABLE v ${type}(5000); END`, type === 'VARBINARY' ? 7 : 'ok'],
+      [`CREATE LIBRARY @M${type} LANGUAGE SQLSCRIPT AS BEGIN PUBLIC VARIABLE v ${type}(5001); END`, type === 'VARBINARY' ? 7 : 267],
+    ]),
+  },
+  {
+    name: 'long columns of a table variable that a statement changes',
+    spec: 'type-rules.md §18.1',
+    statements: ([['NVARCHAR', 65535, 'ok'], ['VARCHAR', 65534, 2]] as const).flatMap(([type, max, last]) => {
+      const changed = (length: number, statement: string): string => block(`DECLARE lt TABLE (C ${type}(${length}));`, statement);
+      return [
+        ...["INSERT INTO :lt VALUES ('a');", "UPDATE :lt SET C = 'a';", 'DELETE FROM :lt;'].flatMap((statement) => [[changed(max, statement), 'ok'] as const, [changed(65535, statement), last] as const, [changed(65536, statement), 7] as const]),
+        ...[":lt.INSERT(('a'));", ':lt.DELETE();', "lt.C[1] = 'a';", "lt = SELECT 'a' AS C FROM DUMMY;"].map((statement) => [changed(65536, statement), 'ok'] as const),
+      ];
+    }),
+  },
+  {
+    name: 'a CLOB for another LOB type, by the value that gives it',
+    spec: 'type-rules.md §7.5',
+    statements: [
+      ['CREATE COLUMN TABLE @FILES (ID INTEGER, B BLOB, C CLOB, N NCLOB)', 'ok'],
+      ['INSERT INTO @FILES (ID) VALUES (1)', 'ok'],
+      ['CREATE PROCEDURE @PUT (IN v BLOB) LANGUAGE SQLSCRIPT AS BEGIN DECLARE x INTEGER = 1; END', 'ok'],
+      ["CREATE PROCEDURE @GET (OUT v CLOB) LANGUAGE SQLSCRIPT AS BEGIN v = 'a'; END", 'ok'],
+      ['CREATE FUNCTION @SIZE (v BLOB) RETURNS r INTEGER LANGUAGE SQLSCRIPT AS BEGIN r = 1; END', 'ok'],
+      ...([[':c', 'ok'], [":c || 'x'", 'ok'], ["IFNULL(:c, 'x')", 'ok'], ["TO_CLOB('a')", 266], ['CAST(:c AS CLOB)', 266]] as const).flatMap(([value, answer]) =>
+        ['INSERT INTO @FILES (B) VALUES (#);', 'INSERT INTO @FILES (N) VALUES (#);', 'UPDATE @FILES SET B = #;', 'CALL @PUT(#);', 'x = @SIZE(#);'].map(
+          (statement) => [block("DECLARE c CLOB = 'a'; DECLARE x INTEGER;", statement.replace('#', value)), answer] as const
+        )
+      ),
+      ...['INSERT INTO :lt VALUES (:c);', ':lt.INSERT((:c));'].map((statement) => [block("DECLARE c CLOB = 'a'; DECLARE lt TABLE (B BLOB);", statement), 'ok'] as const),
+      [block('DECLARE n NCLOB;', 'CALL @GET(n);'), 'ok'],
+      [block('DECLARE b BLOB;', 'CALL @GET(b);'), 266],
+      ...['INSERT INTO @FILES (B) SELECT C FROM @FILES', 'UPDATE @FILES SET N = C', 'SELECT @SIZE(C) AS X FROM @FILES'].map((statement) => [statement, 266] as const),
     ],
   },
   {
@@ -763,7 +813,10 @@ export const SQL_PROBES: readonly Probe[] = [
         [`CREATE ${store} TABLE @${store}S (${columns})`, 'ok'],
         [`CREATE INDEX @${store}I ON @${store}S (${names.join(', ')})`, 363],
         [`CREATE INDEX @${store}J ON @${store}S (${names.slice(1).join(', ')})`, 'ok'],
-        ...['UNIQUE', 'PRIMARY KEY'].map((constraint) => [`CREATE ${store} TABLE @${store}L (${columns}, ${constraint} (${names.join(', ')}))`, 363] as const),
+        ...['UNIQUE', 'PRIMARY KEY'].flatMap((constraint, i) => [
+          [`CREATE ${store} TABLE @${store}L${i} (${columns}, ${constraint} (${names.join(', ')}))`, 363] as const,
+          [`CREATE ${store} TABLE @${store}M${i} (${columns}, ${constraint} (${names.slice(1).join(', ')}))`, 'ok'] as const,
+        ]),
       ];
     }),
   },

@@ -1199,3 +1199,19 @@ DO BEGIN
   CALL tools: refresh(:v_n);
   v_n = CASE WHEN 1 = 1 THEN tools:load ELSE tools:open END;
 END;
+
+-- @case long strings and binary values in CAST and in the types of a routine
+SELECT CAST(note AS NVARCHAR(6000)), CAST(note AS VARCHAR(0)) FROM parcel_notes;
+CREATE PROCEDURE keep_long_values (IN iv_note NVARCHAR(9000000), OUT ev_stamp VARBINARY(6000)) LANGUAGE SQLSCRIPT AS
+BEGIN
+  DECLARE lt_notes TABLE (note NVARCHAR(9000000));
+  :lt_notes.INSERT((:iv_note));
+  ev_stamp = CAST('6162' AS VARBINARY(6000));
+END;
+
+-- @case a CLOB variable for a BLOB and an NCLOB
+CREATE PROCEDURE keep_document (IN iv_text CLOB) LANGUAGE SQLSCRIPT AS
+BEGIN
+  DECLARE lt_files TABLE (content BLOB, words NCLOB);
+  INSERT INTO :lt_files VALUES (:iv_text, :iv_text);
+END;

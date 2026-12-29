@@ -93,35 +93,76 @@ test('HANA-LINT-417: tables and table types of a script', () => {
   assert.deepEqual(sizes("EXEC 'CREATE TABLE t (a NVARCHAR(6000))';\n-- CREATE TABLE t (a NVARCHAR(6000));"), []);
 });
 
-test('HANA-LINT-417: the types of a routine take the SQLScript length', () => {
-  for (const type of ['VARCHAR', 'NVARCHAR']) {
-    assert.deepEqual(sizes(declare(`${type}(8388607)`)), [], type);
-    assert.deepEqual(findings(declare(`${type}(8388608)`)).map((d) => d.message), [`The length 8388608 is outside the range of ${type} (1 to 8388607).`]);
-    assert.deepEqual(sizes(declare(`${type}(0)`)), ['0']);
+/** The largest length of each type at each position on 2.0 SPS 08 (§18.1). */
+const VARIABLE = 2147483647;
+const NESTED = 1073741823;
+
+test('HANA-LINT-417: the types of a routine', () => {
+  const at: Record<string, (type: string) => string> = {
+    declaration: declare,
+    parameter: (type) => `CREATE PROCEDURE p (IN a ${type}) LANGUAGE SQLSCRIPT AS BEGIN\n  DECLARE n INTEGER = 1;\nEND;`,
+    header: (type) => `CREATE PROCEDURE p LANGUAGE SQLSCRIPT AS\n  h ${type};\nBEGIN\n  DECLARE n INTEGER = 1;\nEND;`,
+    cursor: (type) => `DO BEGIN\n  DECLARE CURSOR cur (k ${type}) FOR SELECT 1 AS n FROM dummy;\nEND;`,
+    returns: (type) => `CREATE FUNCTION f (a INTEGER) RETURNS r ${type} LANGUAGE SQLSCRIPT AS BEGIN\n  r = NULL;\nEND;`,
+    array: (type) => declare(`${type} ARRAY`),
+    table: (type) => declare(`TABLE (n INTEGER, c ${type})`),
+    row: (type) => declare(`ROW (c ${type})`),
+    tableParameter: (type) => `CREATE PROCEDURE p (IN a TABLE (x ${type})) LANGUAGE SQLSCRIPT AS BEGIN\n  DECLARE n INTEGER = 1;\nEND;`,
+    returnsTable: (type) => `CREATE FUNCTION f (a INTEGER) RETURNS TABLE (r ${type}) LANGUAGE SQLSCRIPT AS BEGIN\n  RETURN SELECT NULL AS r FROM dummy;\nEND;`,
+  };
+  for (const [place, text] of Object.entries(at)) {
+    const nested = /table|row/i.test(place);
+    for (const type of ['VARCHAR', 'NVARCHAR', 'VARBINARY']) {
+      const max = type === 'VARBINARY' ? (nested ? 5000 : VARIABLE) : nested || place === 'array' ? NESTED : VARIABLE;
+      const label = `${place} ${type}`;
+      assert.deepEqual(sizes(text(`${type}(${max})`)), [], label);
+      assert.deepEqual(findings(text(`${type}(${max + 1})`)).map((d) => d.message), [`The length ${max + 1} is outside the range of ${type} (1 to ${max}).`], label);
+      assert.deepEqual(sizes(text(`${type}(0)`)), ['0'], label);
+    }
   }
-  assert.deepEqual(sizes(declare('VARBINARY(5001)')), ['5001']);
+  assert.deepEqual(sizes(declare('ALPHANUM(127)')), []);
+  assert.deepEqual(sizes(declare('ALPHANUM(128)')), ['128']);
   assert.deepEqual(sizes(declare('DECIMAL(5, 6)')), ['6']);
-  assert.deepEqual(sizes(declare('NVARCHAR(8388608) ARRAY')), ['8388608']);
-  assert.deepEqual(sizes(declare('TABLE (a NVARCHAR(6000), b NVARCHAR(8388608), c DECIMAL(39, 1))')), ['8388608', '39']);
-
-  const procedure = (type: string): string =>
-    `CREATE PROCEDURE p (IN a ${type}, OUT b ${type}, IN c TABLE (x ${type})) LANGUAGE SQLSCRIPT AS\n  h ${type};\nBEGIN\n  DECLARE CURSOR cur (k ${type}) FOR SELECT 1 AS n FROM dummy;\n  b = :a;\nEND;`;
-  assert.deepEqual(sizes(procedure('NVARCHAR(6000)')), []);
-  assert.deepEqual(sizes(procedure('NVARCHAR(8388608)')), Array(5).fill('8388608'));
-
-  const fn = (returns: string): string => `CREATE FUNCTION f (a INTEGER) RETURNS ${returns} LANGUAGE SQLSCRIPT AS BEGIN\n  RETURN SELECT 1 AS r FROM dummy;\nEND;`;
-  assert.deepEqual(sizes(fn('TABLE (r NVARCHAR(6000))')), []);
-  assert.deepEqual(sizes(fn('TABLE (r NVARCHAR(8388608), s DECIMAL(39))')), ['8388608', '39']);
-  assert.deepEqual(sizes(fn('r DECIMAL(39)')), ['39']);
+  assert.deepEqual(sizes(at.returns('DECIMAL(39)')), ['39']);
+  assert.deepEqual(sizes(declare('TABLE (a NVARCHAR(6000), b VARBINARY(6000), c DECIMAL(39, 1))')), ['6000', '39']);
 
   // a table that a routine creates has SQL columns
   assert.deepEqual(sizes('DO BEGIN\n  DECLARE v NVARCHAR(6000);\n  CREATE LOCAL TEMPORARY TABLE #t (a NVARCHAR(6000));\nEND;'), ['6000']);
 });
 
+test('HANA-LINT-417: the variables of a library', () => {
+  const library = (type: string): string =>
+    `CREATE LIBRARY l LANGUAGE SQLSCRIPT AS BEGIN\n  PUBLIC VARIABLE v ${type};\n  PUBLIC PROCEDURE p (IN a NVARCHAR(9000)) AS BEGIN\n    DECLARE w NVARCHAR(9000);\n  END;\nEND;`;
+  const on = (type: string, ...targetPlatforms: ('hdi' | 'cloud')[]): string[] => sizes(library(type), { targetPlatforms });
+  assert.deepEqual(on('NVARCHAR(5000)', 'hdi'), []);
+  assert.deepEqual(on('NVARCHAR(5001)', 'hdi'), ['5001']);
+  // no system of SAP HANA Cloud was asked
+  assert.deepEqual(on('NVARCHAR(5001)', 'cloud'), []);
+  assert.deepEqual(on('NVARCHAR(5001)', 'hdi', 'cloud'), []);
+  assert.deepEqual(on('NVARCHAR(8388608)', 'hdi', 'cloud'), ['8388608']);
+});
+
+test('HANA-LINT-417: SAP HANA Cloud keeps the lengths of the guides', () => {
+  const cloud = (text: string): string[] => sizes(text, { targetPlatforms: ['cloud'] });
+  assert.deepEqual(cloud(declare('NVARCHAR(8388607)')), []);
+  assert.deepEqual(findings(declare('NVARCHAR(8388608)'), { targetPlatforms: ['cloud'] }).map((d) => d.message), ['The length 8388608 is outside the range of NVARCHAR (1 to 8388607).']);
+  assert.deepEqual(cloud(declare('TABLE (a NVARCHAR(8388608))')), ['8388608']);
+  assert.deepEqual(cloud(declare('VARBINARY(5001)')), ['5001']);
+  assert.deepEqual(cloud('SELECT CAST(a AS NVARCHAR(5000)) FROM t;'), []);
+  assert.deepEqual(cloud('SELECT CAST(a AS NVARCHAR(5001)), CAST(a AS NVARCHAR(0)) FROM t;'), ['5001', '0']);
+  assert.deepEqual(cloud('DO BEGIN\n  SELECT CAST(a AS NVARCHAR(6000)) FROM t;\nEND;'), []);
+});
+
 test('HANA-LINT-417: CAST', () => {
-  assert.deepEqual(sizes('SELECT CAST(a AS NVARCHAR(5001)), CAST(CAST(b AS DECIMAL(39)) AS VARCHAR(10)) FROM t;'), ['5001', '39']);
-  assert.deepEqual(sizes('SELECT CAST(a AS NVARCHAR(5000)), CAST(b AS NVARCHAR) FROM t;'), []);
-  assert.deepEqual(sizes('CREATE VIEW v AS SELECT CAST(a AS NVARCHAR(6000)) AS a FROM t;'), ['6000']);
+  for (const type of ['VARCHAR', 'NVARCHAR', 'VARBINARY']) {
+    for (const [head, tail] of [['SELECT ', ' FROM t;'], ['CREATE VIEW v AS SELECT ', ' AS a FROM t;'], ['DO BEGIN\n  SELECT ', ' FROM t;\nEND;']]) {
+      const cast = (n: number): string => `${head}CAST(a AS ${type}(${n}))${tail}`;
+      for (const n of [VARIABLE, 6000, 1, 0, -1]) assert.deepEqual(sizes(cast(n)), [], cast(n));
+      assert.deepEqual(findings(cast(VARIABLE + 1)).map((d) => d.message), [`The length 2147483648 is outside the range of ${type} (0 to 2147483647).`]);
+    }
+  }
+  assert.deepEqual(sizes('SELECT CAST(a AS ALPHANUM(127)), CAST(a AS ALPHANUM(0)), CAST(a AS ALPHANUM(128)) FROM t;'), ['128']);
+  assert.deepEqual(sizes('SELECT CAST(CAST(b AS DECIMAL(39)) AS VARCHAR(10)), CAST(b AS NVARCHAR) FROM t;'), ['39']);
   assert.deepEqual(sizes('DO BEGIN\n  SELECT CAST(a AS NVARCHAR(6000)), CAST(a AS DECIMAL(5, 6)) FROM t;\nEND;'), ['6']);
   // names that are no types
   assert.deepEqual(sizes('SELECT decimal, "NVARCHAR" FROM t WHERE a IN (6000);'), []);
@@ -132,7 +173,7 @@ test('HANA-LINT-417: HDI files', () => {
   assert.deepEqual(sizes('TYPE "app::TT" AS TABLE (a NVARCHAR(6000))', {}, 'hdbtabletype'), ['6000']);
   assert.deepEqual(sizes('DROP TABLE "T";\nCREATE TABLE "T" (a NVARCHAR(6000));', {}, 'hdbdropcreatetable'), ['6000']);
   assert.deepEqual(sizes('PROCEDURE "app::P" (IN a DECIMAL(39)) AS BEGIN\n  SELECT :a AS a FROM dummy;\nEND', {}, 'hdbprocedure'), ['39']);
-  assert.deepEqual(sizes('VIEW "app::V" AS SELECT CAST(a AS NVARCHAR(6000)) AS a FROM "app::T"', {}, 'hdbview'), ['6000']);
+  assert.deepEqual(sizes('VIEW "app::V" AS SELECT CAST(a AS NVARCHAR(6000)) AS a, CAST(b AS DECIMAL(39)) AS b FROM "app::T"', {}, 'hdbview'), ['39']);
   const migration = '== version = 2\r\nCOLUMN TABLE "T" (a NVARCHAR(6000), b DECIMAL(39))\r\n\r\n== migration = 2\r\nALTER TABLE "T" ADD (b DECIMAL(40));\r\n';
   assert.deepEqual(sizes(migration, {}, 'hdbmigrationtable'), ['6000', '39', '40']);
 });

@@ -225,7 +225,7 @@ function buildSchemaObjectsTs(
 }
 
 const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
-const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'cdsTypes', 'otherDatabaseTypes']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'confirmedLengths', 'cdsTypes', 'otherDatabaseTypes']);
 const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
 const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
 const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
@@ -234,11 +234,14 @@ const CONVERSION_FIELDS = new Set(['from', 'to', 'mode', 'platforms', 'source', 
 const CONFIRMED_FIELDS = new Set(['release', 'platforms', 'targets', 'rows', 'note']);
 /** A cell of a confirmed table: where a system converts the pair (type-rules.md §7.5). */
 const CONFIRMED_CELL = /^(?:=|-|(?=.)A?Q?C?)$/;
+const CONFIRMED_LENGTH_FIELDS = new Set(['release', 'platforms', 'types', 'note']);
+/** The positions of a type that have a largest length of their own (type-rules.md §18.2). */
+const LENGTH_PLACES = new Set(['variable', 'tableColumn', 'arrayElement', 'libraryVariable', 'cast']);
 const CDS_TYPE_FIELDS = new Set(['name', 'sqlType', 'arguments', 'optionalArguments', 'platforms', 'source', 'note']);
 const TYPE_PLATFORM_ORDER = ['XSC', 'XSA', 'HDI', 'CLOUD'];
 /** Cells of a conversion table (type-rules.md §7.2): a type name in a cell is the column's own target type. */
 const CELL_MODES = { OK: 'ok', CHK: 'check' };
-const RULE_MODES = new Set(['check', 'explicit', 'none']);
+const RULE_MODES = new Set(['check', 'explicit', 'variable', 'none']);
 /** Keys of the conversion tables that are no type name: fixed-point DECIMAL and any array. */
 const FIXED_DECIMAL = 'DECIMAL(p,s)';
 const TYPE_KEYS_EXTRA = new Set([FIXED_DECIMAL, 'ARRAY']);
@@ -357,6 +360,27 @@ function validateTypeConversions(catalog) {
       cells.forEach((c, i) => {
         if (!CONFIRMED_CELL.test(c) || (c === '=') !== (t.targets[i] === row)) errors.push(`${id}: row ${row}: bad cell ${c}`);
       });
+    }
+  }
+  const measured = new Set();
+  for (const l of catalog.confirmedLengths) {
+    const id = `confirmed lengths ${l.release}`;
+    for (const k of Object.keys(l)) if (!CONFIRMED_LENGTH_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (badPlatforms(l.platforms) || !l.release) {
+      errors.push(`${id}: platforms and release are required`);
+      continue;
+    }
+    const names = typeNamesOn(catalog, l.platforms);
+    for (const [name, places] of Object.entries(l.types)) {
+      if (!names.has(name) || !catalog.types.find((t) => t.name === name).length) errors.push(`${id}: ${name} is no type with a length`);
+      for (const [place, max] of Object.entries(places)) {
+        if (!LENGTH_PLACES.has(place)) errors.push(`${id}: ${name}: unknown position ${place}`);
+        if (!Number.isInteger(max) || max < 1) errors.push(`${id}: ${name}: bad length ${max}`);
+      }
+      for (const p of l.platforms) {
+        if (measured.has(`${name} ${p}`)) errors.push(`${id}: ${name} listed twice on ${p}`);
+        measured.add(`${name} ${p}`);
+      }
     }
   }
   const cdsNames = new Set();
@@ -484,8 +508,11 @@ export interface TypeAliasEntry {
   readonly argument?: TypeLimit;
 }
 
-/** \`ok\`: converts. \`check\`: converts when the value fits the target. \`truncate\`: converts and drops the parts the target has not. */
-export type TypeConversionMode = 'ok' | 'check' | 'truncate' | 'explicit' | 'none';
+/**
+ * \`ok\`: converts. \`check\`: converts when the value fits the target. \`truncate\`: converts and drops the parts the target
+ * has not. \`variable\`: converts from the variables of a routine, but not from a column or the result of a function.
+ */
+export type TypeConversionMode = 'ok' | 'check' | 'truncate' | 'explicit' | 'variable' | 'none';
 
 /** A conversion between two types (\`DECIMAL(p,s)\`: fixed-point, \`ARRAY\`: any array), on the platforms listed. */
 export interface TypeConversionEntry {
@@ -493,6 +520,16 @@ export interface TypeConversionEntry {
   readonly to: string;
   readonly mode: TypeConversionMode;
   readonly platforms: readonly TypePlatform[];
+}
+
+/** Where a type stands that is no column of a table (type-rules.md §18.2). */
+export type LengthPlace = 'variable' | 'tableColumn' | 'arrayElement' | 'libraryVariable' | 'cast';
+
+/** The largest length of each type at each position, as a system of the platforms accepts it. */
+export interface ConfirmedLengthEntry {
+  readonly release: string;
+  readonly platforms: readonly TypePlatform[];
+  readonly types: Readonly<Record<string, Readonly<Partial<Record<LengthPlace, number>>>>>;
 }
 
 /** A CDS element type and the SQL type its column is created with. */
@@ -525,6 +562,7 @@ function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-convers
     'export const TYPE_PRECEDENCE: readonly { readonly platforms: readonly TypePlatform[]; readonly order: readonly string[] }[] = [\n' +
     `${rows(catalog.precedence)}\n];\n\n` +
     `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n\n` +
+    `export const CONFIRMED_LENGTHS: readonly ConfirmedLengthEntry[] = [\n${rows(catalog.confirmedLengths)}\n];\n\n` +
     `export const CDS_TYPES: readonly CdsTypeEntry[] = [\n${rows(catalog.cdsTypes)}\n];\n\n` +
     '/** Types of other databases with exactly one counterpart in SAP HANA, by name (`syntax-rules.md` `HANA-SYN-046`). */\n' +
     'export const OTHER_DATABASE_TYPES: ReadonlyMap<string, string> = new Map([\n' +

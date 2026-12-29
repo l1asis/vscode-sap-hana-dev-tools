@@ -215,10 +215,16 @@
       "note": "The guide prints the second row as HALF_VRCTOR." }
   ],
   "conversions": [
-    { "from": ["TIME"], "to": ["TIMESTAMP"], "mode": "explicit", "platforms": ["XSC", "XSA", "HDI", "CLOUD"],
-      "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Data Type Conversion\" § Implicit type conversion; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Data Type Conversion\" § Implicit type conversion" },
+    { "from": ["TIME"], "to": ["TIMESTAMP"], "mode": "explicit", "platforms": ["CLOUD"],
+      "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Data Type Conversion\" § Implicit type conversion" },
+    { "from": ["TIME"], "to": ["TIMESTAMP"], "mode": "none", "platforms": ["XSC", "XSA", "HDI"],
+      "source": "SAP HANA 2.0 SPS 08 (type-rules.md §7.5)",
+      "note": "The Platform guide calls it an explicit conversion, but CAST and TO_TIMESTAMP fail too." },
     { "from": ["BLOB", "CLOB", "NCLOB"], "to": ["BLOB", "CLOB", "NCLOB"], "mode": "none", "platforms": ["XSC", "XSA", "HDI", "CLOUD"],
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Data Type Conversion\"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Data Type Conversion\" § Explicit type conversion" },
+    { "from": ["CLOB", "NCLOB"], "to": ["BLOB", "CLOB", "NCLOB"], "mode": "variable", "platforms": ["XSC", "XSA", "HDI"],
+      "source": "SAP HANA 2.0 SPS 08 (type-rules.md §7.5)",
+      "note": "The Platform guide allows no conversion between LOB types." },
     { "from": ["BLOB"], "to": ["VARBINARY"], "mode": "check", "platforms": ["XSC", "XSA", "HDI", "CLOUD"],
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Large Object (LOB) Data Types\"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Large Object (LOB) Data Types\"" },
     { "from": ["CLOB"], "to": ["VARCHAR"], "mode": "check", "platforms": ["XSC", "XSA", "HDI"],
@@ -262,6 +268,16 @@
         "CLOB":         ["AC",  "AC",  "AC",  "AC",  "C",   "AC",  "AC",  "AC",  "AC",  "AQC", "AQC", "AC",  "AC",  "A",   "A",   "A",   "A",   "C",   "=",   "AC",  "AC"],
         "NCLOB":        ["AC",  "AC",  "AC",  "AC",  "C",   "AC",  "AC",  "AC",  "AC",  "AQC", "AQC", "AC",  "AC",  "A",   "A",   "A",   "A",   "C",   "AC",  "=",   "AC"],
         "BLOB":         ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQ",  "-",   "-",   "-",   "-",   "-",   "-",   "-",   "="]
+      } }
+  ],
+  "confirmedLengths": [
+    { "release": "2.0 SPS 08", "platforms": ["XSC", "XSA", "HDI"],
+      "note": "The columns of tables keep the lengths of `types`. A library variable cannot be a VARBINARY (error 7), nor an array an ALPHANUM.",
+      "types": {
+        "VARCHAR":   { "variable": 2147483647, "tableColumn": 1073741823, "arrayElement": 1073741823, "libraryVariable": 5000, "cast": 2147483647 },
+        "NVARCHAR":  { "variable": 2147483647, "tableColumn": 1073741823, "arrayElement": 1073741823, "libraryVariable": 5000, "cast": 2147483647 },
+        "VARBINARY": { "variable": 2147483647, "tableColumn": 5000, "arrayElement": 2147483647, "cast": 2147483647 },
+        "ALPHANUM":  { "variable": 127, "tableColumn": 127, "cast": 127 }
       } }
   ],
   "cdsTypes": [

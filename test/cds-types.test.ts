@@ -376,7 +376,7 @@ test('HANA-LINT-411: a column of an entity, in full and in part, in a cell, a ro
   ];
   const found = findings(body, 'HANA-LINT-411');
   assert.deepEqual(at(found), [':lt_item."made"[1]', ':lt_lot."made"[1]', ':lt_bin."made"[1]', ':lr_item."made"', '"made"', 'i."made"', 'MADE']);
-  for (const f of found) assert.match(f, /this value is TIME: SAP HANA converts TIME to TIMESTAMP only with CAST/);
+  for (const f of found) assert.match(f, /this value is TIME: SAP HANA does not convert TIME to TIMESTAMP/);
   assert.deepEqual(findings(body, 'HANA-LINT-411', NO_FILES), []);
 });
 

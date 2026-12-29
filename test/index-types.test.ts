@@ -70,7 +70,7 @@ function findings(text: string, rule: string, options: Partial<AnalyzerOptions> 
     .map((d) => `${text.slice(d.start, d.end)}: ${d.message}`);
 }
 
-const TIME_TO_STAMP = 'SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.';
+const TIME_TO_STAMP = 'SAP HANA does not convert TIME to TIMESTAMP.';
 const nano = (value: string): string => `${value}: ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: ${TIME_TO_STAMP}`;
 
 // ---------------------------------------------------------------------------
