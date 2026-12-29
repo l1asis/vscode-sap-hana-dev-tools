@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Term weights and stop words for the text mining index of the product reviews -->
+<textmining-configuration xmlns="http://www.sap.com/textmining/config/1.0">
+  <properties>
+    <property name="tfWeighting">SQRT</property>
+    <property name="similarityFunction">DICE</property>
+    <property name="minDocFrequency">3</property>
+    <property name="top">8</property>
+  </properties>
+  <stopwords>
+    <generic>
+      <stopword>shelf</stopword>
+    </generic>
+    <en>
+      <stopword>very</stopword>
+    </en>
+  </stopwords>
+</textmining-configuration>

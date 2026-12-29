@@ -1,0 +1,17 @@
+{
+  "ID": "shop.transport",
+  "APPLICATION_COMPONENT": "SHOP-STOCK",
+  "SCOPE": "SHOP",
+  "TEXTBUNDLE": {
+    "PACKAGE": "shop.i18n",
+    "FILE": "scenario.hdbtextbundle"
+  },
+  "DISPLAYNAME": {
+    "TEXT": "Move the shop",
+    "TEXT_ID": "SCENARIO_NAME"
+  },
+  "DESCRIPTION": {
+    "TEXT": "Moves the packages of the shop to the next system",
+    "TEXT_ID": "SCENARIO_DESCRIPTION"
+  }
+}

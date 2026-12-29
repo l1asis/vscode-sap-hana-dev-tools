@@ -272,6 +272,7 @@ const KEY_SPECS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(['xsaccess', 'xsprivileges', 'xssqlcc', 'xsjob', 'xsoauthappconfig', 'xsoauthclientconfig', 'xsoauthclientflavor'].map((l) => [l, 'xsc-application-artifacts.md'])),
   ...Object.fromEntries(['hdbgrants', 'hdbrevokes', 'hdbrole', 'hdbroleconfig'].map((l) => [l, 'hdi-grants-roles.md'])),
   hdiconfig: 'hdiconfig.md',
+  hdbviewcache: 'xsc-legacy-artifacts.md',
 };
 
 test('JSON artifacts: every key and value is in the spec of the artifact, and has a text', () => {
@@ -322,7 +323,7 @@ test('JSON artifacts: a name with the text of a key is a name', () => {
   assert.equal(hover('hdbgrants', '{ "^object_owner": { "object_owner": {} } }'), null);
   assert.equal(hover('xsprivileges', '{ "privileges": [{ "name": "^description" }] }'), null);
   // files without keys
-  for (const languageId of ['xsapp', 'xssecurestore', 'xsappsite', 'hdbfabricvirtualtableconfig']) assert.equal(hover(languageId, '{ "^name": "x" }'), null, languageId);
+  for (const languageId of ['xsapp', 'xssecurestore', 'xsappsite', 'halmscenario', 'hdbfabricvirtualtableconfig']) assert.equal(hover(languageId, '{ "^name": "x" }'), null, languageId);
 });
 
 test('JSON artifacts: the key after a value without a comma', () => {

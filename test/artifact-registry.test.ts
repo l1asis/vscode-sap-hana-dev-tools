@@ -400,12 +400,14 @@ test('grammar: .proceduretemplate placeholders inside SQL, but not in comments, 
 test('grammar: new suffixes map to the expected grammars and injections', () => {
   const grammarOf = new Map(pkg.contributes.grammars.filter((g) => g.language).map((g) => [g.language!, g.scopeName]));
   assert.equal(grammarOf.get('hdbscalarfunction'), 'source.hanasql');
-  assert.equal(grammarOf.get('xscprocedure'), 'text.xml.hana');
+  assert.equal(grammarOf.get('xscprocedure'), 'text.xml.hana.procedure');
+  assert.equal(grammarOf.get('halmscenario'), 'source.halmscenario');
+  assert.equal(grammarOf.get('hdbviewcache'), 'source.hdbviewcache');
   // the former shared `xscxmlmodel` language is split: one XML language per suffix
   const languageOf = new Map(pkg.contributes.languages.flatMap((l) => (l.extensions ?? []).map((e) => [e, l.id] as const)));
   const xscModels: Array<[string, string]> = [
     ['.hdbflowgraphtemplate', 'hdbflowgraphtemplate'], ['.aflpmml', 'aflpmml'], ['.dqconfig', 'dqconfig'], ['.dataflow', 'xscdataflow'],
-    ['.epmmodel', 'epmmodel'], ['.epmquerysource', 'epmquerysource'], ['.halmscenario', 'halmscenario'], ['.pvsscenario', 'pvsscenario'],
+    ['.epmmodel', 'epmmodel'], ['.epmquerysource', 'epmquerysource'], ['.pvsscenario', 'pvsscenario'],
   ];
   for (const [suffix, id] of xscModels) {
     assert.equal(languageOf.get(suffix), id, suffix);

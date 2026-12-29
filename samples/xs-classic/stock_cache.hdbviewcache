@@ -1,0 +1,8 @@
+{
+  "view_schema": "MYSCHEMA",
+  "view": "shop.model::STOCK_BY_SHELF",
+  "projection_list": ["SHELF", "PIECES"],
+  "filter": "\"PIECES\" > 0",
+  "retention_period": 30,
+  "is_template": false
+}

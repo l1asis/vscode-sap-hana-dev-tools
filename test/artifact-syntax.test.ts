@@ -33,7 +33,7 @@ test('every previously unchecked language is analyzed', () => {
   ];
   for (const lang of unchecked) assert.ok(ANALYZER_LANGUAGES.includes(lang), `${lang} is not in ANALYZER_LANGUAGES`);
   for (const lang of unchecked.slice(0, 5)) assert.ok(JSON_ARTIFACT_LANGUAGES.includes(lang), `${lang} is not a JSON artifact language`);
-  for (const lang of ['xscprocedure', 'hdbflowgraphtemplate', 'aflpmml', 'dqconfig', 'xscdataflow', 'epmmodel', 'epmquerysource', 'halmscenario', 'pvsscenario']) assert.ok(XML_SYNTAX_LANGUAGES.includes(lang), `suffix language ${lang} is not checked`);
+  for (const lang of ['xscprocedure', 'hdbflowgraphtemplate', 'aflpmml', 'dqconfig', 'xscdataflow', 'epmmodel', 'epmquerysource', 'pvsscenario']) assert.ok(XML_SYNTAX_LANGUAGES.includes(lang), `suffix language ${lang} is not checked`);
   assert.deepEqual([...CGUL_SYNTAX_LANGUAGES].sort(), ['hdbtextinclude', 'hdbtextlexicon', 'hdbtextrule']);
 });
 
@@ -50,6 +50,27 @@ test('JSON: the 5 newly routed languages report HANA-SYN-010 / -011 and accept v
   assert.deepEqual(syntax('hdbafllangprocedure', '{ "procedure": "p", "parameters": [ { "direction": "IN" } }'), [
     { rule: 'HANA-SYN-010', text: '}' },
   ]);
+});
+
+test('JSON: a .hdbviewcache holds strict JSON, and text after the object is only a warning', () => {
+  const cache = '{ "view": "shop::V", "is_template": false }';
+  const found = (text: string): string[] => analyzeDocument({ languageId: 'hdbviewcache', text }).map((d) => `${d.ruleId} ${d.severity} ${text.slice(d.start, d.end)}`);
+  assert.deepEqual(found(cache), []);
+  assert.deepEqual(found(cache + '\nmore'), ['HANA-SYN-010 warning more']);
+  assert.deepEqual(syntax('hdbviewcache', '{ // note\n  "view": "shop::V" }')[0]?.rule, 'HANA-SYN-010');
+  assert.deepEqual(syntax('hdbviewcache', '{ /* note */ "view": "shop::V" }')[0]?.rule, 'HANA-SYN-010');
+  assert.deepEqual(syntax('hdbviewcache', '{ "view": "shop::V", }'), [{ rule: 'HANA-SYN-011', text: ',' }]);
+  assert.deepEqual(syntax('hdbviewcache', '')[0]?.rule, 'HANA-SYN-010');
+  // the other JSON files may have comments, and a scenario is no XML
+  assert.deepEqual(syntax('halmscenario', '{ // note\n  "ID": "a" }'), []);
+  assert.deepEqual(syntax('halmscenario', '{ "ID": "<a" "SCOPE": "" }').map((h) => h.rule), ['HANA-SYN-010']);
+});
+
+test('XML: a .procedure with a CDATA body is clean, and an unclosed element is found', () => {
+  const procedure = (body: string): string => `${XML_DECL}<UDE:Procedure id="A"><definition>${body}</definition></UDE:Procedure>`;
+  assert.deepEqual(syntax('xscprocedure', procedure('<![CDATA[BEGIN IF 1 < 2 THEN n = 1; END IF; END;]]>')), []);
+  assert.equal(syntax('xscprocedure', procedure('<![CDATA[BEGIN END;'))[0]?.rule, 'HANA-SYN-001');
+  assert.equal(syntax('xscprocedure', '<UDE:Procedure><definition>BEGIN END;</UDE:Procedure>')[0]?.rule, 'HANA-SYN-003');
 });
 
 // ---------------------------------------------------------------------------
