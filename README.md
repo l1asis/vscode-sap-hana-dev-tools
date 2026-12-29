@@ -16,7 +16,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 | **Highlighting** | 115 file extensions, from classic repository artifacts to HDI and HANA Cloud SQL. |
 | **Formatting** | SQLScript, CDS, `.xsodata`, classic key-value files, JSON configs, and roles. It never breaks a design-time artifact. |
 | **Error checking** | Finds syntax errors as you type, many with a QuickFix. Also flags security and performance problems in SQLScript and XSJS. |
-| **IntelliSense** | Completion, hover docs, and signature help for 594 built-in functions, those of the `SQLSCRIPT_*` libraries and GraphScript included, and for the XSJS `$` API. Rename, references, and go to definition for SQLScript variables, and for tables, views, routines, CDS entities and their columns across the workspace. |
+| **IntelliSense** | Completion, hover docs, and signature help for 593 built-in functions, those of the `SQLSCRIPT_*` libraries and GraphScript included, and for the XSJS `$` API. Rename, references, and go to definition for SQLScript variables, and for tables, views, routines, CDS entities and their columns across the workspace. |
 | **Database diagram** | Draws the tables, views, table types and CDS entities of the workspace with their columns, keys, foreign keys, associations and view sources, offline; on request also the procedures, functions and libraries with what they read, write and call. Arrange it and save it in a file of the workspace. Exports to SVG, PNG and Mermaid. |
 | **Calculation view graph** | Draws the nodes of a `.calculationview` or `.hdbcalculationview` file next to its XML, offline and read-only: data sources at the bottom, the semantics node at the top, with the problems and the contents of each node, and the path of a column down to its data sources. |
 | **Migration** | Converts classic `.hdbtable`, `.hdbview`, `.hdbsequence`, `.hdbstructure`, `.hdbrole`, and `.hdbdd` files to HDI syntax. Tables, views, and sequences also convert back. |
@@ -94,7 +94,7 @@ More in the guide: [Analyze a whole workspace](https://l1asis.github.io/vscode-s
 The extension reads the database objects of your files in the background, without a database connection. Completion, hover, navigation and the diagrams use them.
 
 * **Completion:** keywords, data types, functions, system views, the tables and columns of your workspace, and whole join conditions.
-* **Hover and parameter hints:** all 594 built-in functions, keywords, data types and variables, and your own tables, columns and routines with their comments.
+* **Hover and parameter hints:** all 593 built-in functions, keywords, data types and variables, and your own tables, columns and routines with their comments.
 * **Navigation:** Go to Definition, Find All References, symbol search and call hierarchy across all files.
 * **Rename:** variables in a routine, and tables, views, routines and columns in every file that names them. Uncertain places wait for you in the Refactor Preview.
 * **Light bulb:** expand `*` into columns, name the arguments of a `CALL`, generate statements for a table or routine, and split or join strings.

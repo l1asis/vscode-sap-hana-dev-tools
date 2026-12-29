@@ -22239,32 +22239,6 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "description": "Compares virtual table definitions with their remote objects and reports differences."
   },
   {
-    "name": "CHR",
-    "library": "SYS",
-    "category": "string",
-    "kind": "function",
-    "platforms": [
-      "XSC",
-      "XSA",
-      "HDI",
-      "CLOUD"
-    ],
-    "signatures": [
-      "CHR(<code>)"
-    ],
-    "params": [
-      {
-        "name": "code",
-        "accepts": [
-          "character"
-        ],
-        "description": "Character code."
-      }
-    ],
-    "returnType": "string (type not documented)",
-    "description": "Returns the character with the given code. No function chapter documents it; the SQL Reference uses `CHR(1)` as a path separator in the M_TOPOLOGY_TREE examples."
-  },
-  {
     "name": "COALESCE",
     "library": "SYS",
     "category": "misc",

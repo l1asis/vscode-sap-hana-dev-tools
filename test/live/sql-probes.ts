@@ -768,6 +768,15 @@ export const SQL_PROBES: readonly Probe[] = [
     }),
   },
   {
+    name: 'the character of a code',
+    spec: 'sql-intellisense.md §6.1',
+    statements: [
+      ["SELECT CHAR(72) AS A, CHAR('72') AS B FROM DUMMY", [{ A: 'H', B: 'H' }]],
+      // no function of SAP HANA, with the error of any other unknown name
+      ...['CHR(72)', '"CHR"(72)', 'SYS.CHR(72)', 'CHR(1)', 'NOSUCHFUNCTION(72)'].map((call) => [`SELECT ${call} FROM DUMMY`, 328] as const),
+    ],
+  },
+  {
     name: 'NULL for identity columns and the columns of a dropped key',
     spec: 'type-rules.md §28.1',
     statements: [
