@@ -86,8 +86,8 @@ reason     ::= "--" { any_char } ;
 | XML | `.calculationview`, `.hdbcalculationview`, the XML artifacts of `hana-xml.md` §1 | `<!-- -->` outside tags, CDATA sections and processing instructions | `<!-- ... -->` |
 | CGUL | `.hdbtextrule`, `.hdbtextinclude`, `.hdbtextlexicon` | `!` to the end of the line, except `\!` (`cgul-text-analysis.md` §2) | `! ...` |
 | Properties | `.hdbtextbundle` | lines whose first non-blank character is `#` or `!` | `# ...` |
-| XS Classic JSON | the `[XSC]` row of `json-formatting.md` §1 (`.xsaccess`, `.xsapp`, `.xsprivileges`, `.xssecurestore`, `.xssqlcc`, `.xsjob`, `.hdbsynonym`, `.xsappsite`, `.xsoauthappconfig`, `.xsoauthclientconfig`, `.xsoauthclientflavor`) | `//`, `/* */`; strings `"..."` | `// ...` |
-| HDI JSON | every other JSON artifact language, and `.hdbrole` whose first character after comments is `{` | `//`, `/* */` (read, for files that already have them) | none: these files are deployed as JSON, so the extension never adds a comment to them |
+| XS Classic JSON | the `[XSC]` row of `json-formatting.md` §1 without `.hdbviewcache` and `.halmscenario` (`.xsaccess`, `.xsapp`, `.xsprivileges`, `.xssecurestore`, `.xssqlcc`, `.xsjob`, `.hdbsynonym`, `.xsappsite`, `.xsoauthappconfig`, `.xsoauthclientconfig`, `.xsoauthclientflavor`) | `//`, `/* */`; strings `"..."` | `// ...` |
+| HDI JSON | every other JSON artifact language, also `.hdbviewcache` (whose activation refuses a comment) and `.halmscenario`, and `.hdbrole` whose first character after comments is `{` | `//`, `/* */` (read, for files that already have them) | none: these files are read as JSON, so the extension never adds a comment to them |
 | Other | `.hdbremotesource`, `.hdbmrjob` | none | none |
 
 An XML comment may not contain `--`, so XML directives have no `reason`.

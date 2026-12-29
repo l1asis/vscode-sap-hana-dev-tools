@@ -1,4 +1,4 @@
-# Legacy & UI Integration XS Classic Artifacts (`.xsappsite`, `.xswidget`, `.hdbdecisiontable`, `.xsxmla`, `.hdbtid`, `.hdbtim`)
+# Legacy & UI Integration XS Classic Artifacts (`.xsappsite`, `.xswidget`, `.hdbdecisiontable`, `.xsxmla`, `.hdbtid`, `.hdbtim`, `.hdbviewcache`, `.halmscenario`)
 
 > Source: SAP HANA Developer Guide, "Create a Tile Catalog" … "Create and Import Custom Themes"
 > Source: SAP HANA Developer Guide, "Changing the Layout of a Decision Table" … "Using Parameters in a Decision Table"
@@ -18,12 +18,15 @@
 | `.xsxmla` | `xsxmla` | `source.xsxmla` | Service Definition / KV | `[XSC]` XS Classic XML for Analysis (XMLA) service definition. Unsupported in XSA (XS Advanced Migration Guide, _Programming Models_). Exact `.xsxmla` syntax listing is not printed in the SAP guides. |
 | `.hdbtid` | `hdbtid` | `source.hdbtid` | Classic KV | `[XSC]` Deprecated Table Import Data definition (XS Advanced Migration Guide, _hdbtable_), superseded by `.hdbti` (`[XSC]`) and `.hdbtabledata` (`[HDI]`). Raw `.hdbtid` syntax is not printed in the SAP guides. |
 | `.hdbtim` | `hdbtim` | `source.hdbtim` | Classic KV | `[XSC]` Deprecated Table Import Schema definition (XS Advanced Migration Guide, _hdbtable_), superseded by `.hdbti` (`[XSC]`) and `.hdbtabledata` (`[HDI]`). Raw `.hdbtim` syntax is not printed in the SAP guides. |
+| `.hdbviewcache` | `hdbviewcache` | `source.hdbviewcache` | JSON | `[XSC]` Static result cache of a view (§ View Caches). |
+| `.halmscenario` | `halmscenario` | `source.halmscenario` | JSON | `[XSC]` Scenario of application lifecycle management (§ Lifecycle Management Scenarios). |
 
 ---
 
 ## Grammar Conventions
 
 - **`.xsappsite` (`source.xsappsite`):** Tolerant JSON (`comments`, double-quoted keys/strings, numbers, booleans/null, structural punctuation) highlighting common Fiori launchpad site properties (`id`, `title`, `description`, `theme`, `catalogs`, `groups`, `tiles`, `personalization`).
+- **`.hdbviewcache` (`source.hdbviewcache`), `.halmscenario` (`source.halmscenario`):** JSON with the keys of their sections below.
 - **`.xswidget`, `.hdbdecisiontable` (`text.xml.hana`):** Delegates to SAP HANA XML (`syntaxes/hanaxml.tmLanguage.json`, spec `docs/specs/grammars/hana-xml.md`).
 - **`.xsxmla` (`source.xsxmla`):** Highlights XS Classic service block structure (`service { ... }`, `namespace`), repository object references (`"pkg::VIEW"`), XMLA terms (`analytic`, `calculation`, `cube`, `dimension`, `measure`, `metadata`), classic `key = value;` assignments, `//` / `/* */` comments, and strings.
 - **`.hdbtid`, `.hdbtim` (`source.hdbtid`, `source.hdbtim`):** Classic XS key-value syntax (`key = value;`, `//` / `/* */` comments, double-quoted strings, numbers, booleans, braces/brackets, semicolons).
@@ -87,3 +90,65 @@ Condition value syntax:
 
 `And` / `Or` combine conditions of every data type except strings. A dynamic value is an expression of attributes, parameters and calculated attributes of the cell's data type, with `+ - * /` and balanced parentheses.
 
+
+---
+
+## View Caches (`.hdbviewcache`) `[XSC]`
+
+> Source: SAP HANA XS Advanced Migration Guide, "hdbtable"
+> Source: SAP HANA Cloud Migration Guide, "Design-time Content Compatibility" § SAP HANA Repository
+
+The guides only name the suffix. The format was asked on 2.0 SPS 08 (`connectivity/live-access.md` §6.2). The file is one JSON object, and its activation creates a static result cache for a view: `SYS.VIEWS.HAS_CACHE` becomes `STATIC`, and `SYS.RESULT_CACHE` gets a row with the cache `_SYS_CACHE#<view>`.
+
+| Key | Type | Meaning |
+| :--- | :--- | :--- |
+| `view` | String | The view, `<package>::<name>` for one of the repository. Without it nothing is created |
+| `view_schema` | String | Schema of the view. A view of the repository is found without it, and also with a wrong one |
+| `projection_list` | Array of strings | Columns to keep in the cache. Empty, left out or no array: all columns |
+| `filter` | String | SQL condition for the rows to keep. Empty or left out: all rows |
+| `retention_period` | Number | Minutes until the cache is refreshed. Default 60 |
+| `is_template` | Boolean | Only `false` creates the cache |
+
+- **Without `view`, without `is_template`, or with `"is_template": true`, the activation succeeds and creates nothing.** `{}` is activated, too.
+- Unknown keys are ignored, and so is `view_name`, which the editor of the SAP HANA Web-based Development Workbench highlights like a key of the format.
+- **Strict JSON:** a comment, a trailing or missing comma, a single-quoted string, an array as the root and an empty file are errors (`HANA-SYN-010`, `HANA-SYN-011`). The extension writes no comment into the file. Text after the object is ignored by the activation, so `HANA-SYN-010` is a warning there.
+
+| Code of the activation | Cause |
+| :--- | :--- |
+| 8103801 | No JSON object, or a `retention_period` that is no number |
+| 8103805 | A `view` without a package that is no view of the catalog |
+| 8103806 | A `view` with a package that does not exist |
+| 71000257, 71000260 | `filter` is no SQL condition, or a column does not exist |
+
+**HDI:** the XS Advanced Migration Guide marks the suffix as supported in HDI. The container of 2.0 SPS 08 has no build plug-in for it, and SAP HANA Cloud does not support it. The design-time file for a cache of a view in HDI is `.hdbresultcache` (`HANA-MIG-013`).
+
+```json
+{
+  "view_schema": "MYSCHEMA",
+  "view": "shop.model::STOCK_BY_SHELF",
+  "projection_list": ["SHELF", "PIECES"],
+  "filter": "\"PIECES\" > 0",
+  "retention_period": 30,
+  "is_template": false
+}
+```
+
+Not valid: the same object with `"retention_period": "30"` (8103801).
+
+---
+
+## Lifecycle Management Scenarios (`.halmscenario`) `[XSC]`
+
+> Source: SAP HANA XS Advanced Migration Guide, "hdbtable"
+
+The guides only name the suffix. The files that 2.0 SPS 08 brings along are JSON objects, not XML. The repository activates any content, so no error of the activation says which keys are required.
+
+| Key | Type | Content in these files |
+| :--- | :--- | :--- |
+| `ID` | String | Identifier of the scenario |
+| `APPLICATION_COMPONENT` | String | Component for support messages |
+| `SCOPE` | String | Where the scenario applies |
+| `TEXTBUNDLE` | Object | `PACKAGE` and `FILE` of the `.hdbtextbundle` with the texts |
+| `DISPLAYNAME`, `DESCRIPTION` | Object | `TEXT`, and `TEXT_ID` with its key in the text bundle |
+
+The keys are highlighted. They get no completion and no hover, because no reference describes them. The file gets the JSON checks (`HANA-SYN-010`, `HANA-SYN-011`).

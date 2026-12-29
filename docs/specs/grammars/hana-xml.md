@@ -11,7 +11,7 @@
 > Source: SAP HANA XS Advanced Migration Guide, "Migrated XS Database Objects"
 > Source: SAP HANA XS Advanced Migration Guide, "hdbtable"
 
-The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds no HANA-specific tokens: it includes VS Code's built-in `text.xml` grammar, so highlighting is plain XML. Artifact structure (root elements, node types, attributes) is specified per artifact family in `docs/specs/artifacts/`, not here.
+The `text.xml.hana` grammar covers every XML-based design-time artifact, except `.procedure`, which has its own on top of it (§4). It adds no HANA-specific tokens: it includes VS Code's built-in `text.xml` grammar, so highlighting is plain XML. Artifact structure (root elements, node types, attributes) is specified per artifact family in `docs/specs/artifacts/`, not here.
 
 ---
 
@@ -40,23 +40,22 @@ The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds
 | `.hdbsearchruleset`, `.searchruleset` `[XSC]` | `hdbsearchruleset` | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.searchruleset` | `SearchRuleSet:ruleSet` | none |
 | `.hdbtextconfig` | `hdbtextconfig` | `[XSC]` `[XSA]` `[HDI]` | `com.sap.hana.di.textconfig` | `configuration` ³ | `grammars/cgul-text-analysis.md` §5.3 |
 | `.hdbtextdict` | `hdbtextdict` | `[XSC]` `[XSA]` `[HDI]` | `com.sap.hana.di.textdictionary` | `dictionary` ³ | `grammars/cgul-text-analysis.md` §5.2 |
-| `.hdbtextminingconfig`, `.textminingconfig` `[XSC]` | `hdbtextminingconfig` | `[XSA]` `[HDI]` | `com.sap.hana.di.textminingconfig` | not printed ² | none |
+| `.hdbtextminingconfig`, `.textminingconfig` `[XSC]` | `hdbtextminingconfig` | `[XSA]` `[HDI]` | `com.sap.hana.di.textminingconfig` | `textmining-configuration` ³ | `grammars/cgul-text-analysis.md` §5.4 |
 | `.hdbdecisiontable`, `.hdbruldec`, `.decrule` | `hdbdecisiontable` | `[XSC]` | Repository | `dtmodel:decisionTableModel` ⁶ | `artifacts/xsc-legacy-artifacts.md` § Decision Tables |
 | `.xswidget` | `xswidget` | `[XSC]` | Repository | not printed ² | `artifacts/xsc-legacy-artifacts.md` |
-| `.procedure` | `xscprocedure` | `[XSC]` | Repository | not printed ²,⁴ | `artifacts/artifact-registry.md` |
+| `.procedure` | `xscprocedure` | `[XSC]` | Repository | `UDE:Procedure` ⁴ | `artifacts/xsc-xml-procedure.md` |
 | `.hdbflowgraphtemplate` | `hdbflowgraphtemplate` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (node palette flowgraph: a custom palette of the Application Function Modeler, no runtime object) |
 | `.aflpmml` | `aflpmml` | `[XSC]` | Repository | not printed ² (DMG `PMML`) | `artifacts/artifact-registry.md` (AFL model of the Application Function Modeler) |
 | `.dqconfig` | `dqconfig` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (data quality configuration) |
 | `.dataflow` | `xscdataflow` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (data provisioning flow) |
 | `.epmmodel` | `epmmodel` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (EPM model) |
 | `.epmquerysource` | `epmquerysource` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (EPM query source) |
-| `.halmscenario` | `halmscenario` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (application lifecycle management scenario) |
 | `.pvsscenario` | `pvsscenario` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (operational process intelligence scenario) |
 
 ¹ Not printed in the SAP guides. The root shown is the SAP HANA Studio export format (`artifacts/xsc-modeled-views.md` §2 lists its provenance).
 ² Not printed in the SAP guides (the Text Analysis Developer Guide refers to the UI Integration Services guide, which was not checked). Only the XML well-formedness of §5 applies.
-³ From `grammars/cgul-text-analysis.md` §5.2 / §5.3. The element schema itself is not printed in the SAP guides.
-⁴ Outside the SAP guides, SAP's SHINE tutorial confirms that "the .procedure file format was used which was XML based" (replaced by `.hdbprocedure` in SPS 07). No public file shows the root element. Searched without a hit: GitHub code search, the file trees of the archived SAP repositories, and the SAP sample repositories listed as E3 in `artifacts/artifact-registry.md` §1.
+³ From `grammars/cgul-text-analysis.md` §5.2 – §5.4. The element schema itself is not printed in the SAP guides.
+⁴ Outside the SAP guides, SAP's SHINE tutorial confirms that "the .procedure file format was used which was XML based" (replaced by `.hdbprocedure` in SPS 07). No public file shows the root element (`EXTERNAL_SOURCES.md` S2). The root is that of the files on 2.0 SPS 08.
 
 ⁵ Printed only for `.hdbanalyticprivilege` (HDI Reference). The XS Advanced Migration Guide gives the two suffixes different syntax. The files of archived SAP repositories show the same root for `.analyticprivilege`; `artifacts/analytic-privileges.md` §5.2.
 ⁶ Not printed in the SAP guides; the Studio Modeling Guide describes only the editor. The three `.hdbruldec` files of archived SAP repositories have this root, in the namespace `http://www.sap.com/ndb/DecisionTableModel1.ecore` (`artifacts/xsc-legacy-artifacts.md` § Decision Tables). No SAP file with one of the other two suffixes was found. No check reads the root.
@@ -119,13 +118,20 @@ The grammar is a pure delegate:
 | `constant.language.xml` | none (enumerated attribute values such as `dataCategory="CUBE"` stay `string.quoted.*`) |
 | `support.function.xml` | none (calculated-column functions inside `<formula>` stay unscoped text) |
 
-The grammar test (`test/grammar.test.ts`) asserts that each language of §1 maps to `text.xml.hana`.
+The grammar test (`test/grammar.test.ts`) asserts that each language of §1 maps to `text.xml.hana`, and `xscprocedure` to `text.xml.hana.procedure`.
 
 ---
 
 ## 4. Embedded Language Injections
 
-None. Embedded code is not highlighted:
+The body of a `.procedure` is SQLScript (`syntaxes/xscprocedure.tmLanguage.json`, generated by `scripts/build-grammars.js`):
+
+- From `<definition>` to `</definition>` the text is `source.hanasql` in `meta.embedded.block.hanasql`, so SQL snippets, brackets and comments work there.
+- In a CDATA section it is SQL up to `]]>`. Outside of one, entities are `constant.character.entity.xml`.
+- A `--` comment ends before `]]>` and before `</definition>` on its line.
+- Everything else in the file is `text.xml.hana`.
+
+Other embedded code is not highlighted:
 
 | Embedded content | Element / attribute | Language | Status |
 | :--- | :--- | :--- | :--- |

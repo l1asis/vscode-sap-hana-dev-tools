@@ -273,6 +273,7 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 | `.procedure` | `replaced → .hdbprocedure` (XML format) | — |
 | `.hdbtid`, `.hdbtim` | `replaced → .hdbtabledata` | — |
 | `.dqconfig` | `replaced → .hdbflowgraph` | — |
+| `.hdbviewcache` | `replaced → .hdbresultcache` (`artifacts/xsc-legacy-artifacts.md`, _View Caches_) | — |
 | `.hdbhadoopmrjob` | `replaced → .hdbvirtualpackagehadoop` (deprecated plug-in) | — |
 | `.hdbremotesource` | `unsupported`: in HDI an administrator creates the remote source (`CREATE REMOTE SOURCE`), and `.hdbgrants` `global_object_privileges` with `"type": "REMOTE SOURCE"` grants the container access | — |
 | `.hdbtextbundle`, `.hdbruldec`, `.decrule`, `.hdbdecisiontable`, `.aflpmml`, `.hdbflowgraphtemplate`, `.dataflow`, `.halmscenario` | `unsupported` | — |
