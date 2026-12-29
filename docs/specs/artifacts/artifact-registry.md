@@ -40,7 +40,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | E1 | `@sap/hdi-deploy@5.7.0` (npm): `README.md`, `lib/content.js`, `lib/zdm/` |
 | E2 | https://help.sap.com/doc/28efe66a0e694712bd81994bcc49522c/2.0.2.0/en-US/Hadoop_Integration.pdf (SAP HANA Platform 2.0 SPS 02): § 1.5.1 _Create a Remote Source_ (Page 11) |
 | E3 | Searched without a hit: SAP Help Portal, SAP Community, GitHub code search, the file trees of the archived SAP repositories (`EXTERNAL_SOURCES.md` §2), `SAP-archive/hana-shine`, `SAP-samples/xsc-xsa-migration`, `codbex/codbex-kronos`, `@sap/hdi-deploy@5.7.0` |
-| A-HDICONFIG, A-FABRIC, A-VPKG, A-LEGACY, A-VIEWS, A-TARGET | `docs/specs/artifacts/hdiconfig.md`, `hdbfabricvirtualtable.md`, `hdbvirtualpackage.md`, `xsc-legacy-artifacts.md`, `xsc-modeled-views.md`, `hdi-target-configs.md` |
+| A-HDICONFIG, A-FABRIC, A-VPKG, A-LEGACY, A-PROC, A-VIEWS, A-TARGET | `docs/specs/artifacts/hdiconfig.md`, `hdbfabricvirtualtable.md`, `hdbvirtualpackage.md`, `xsc-legacy-artifacts.md`, `xsc-xml-procedure.md`, `xsc-modeled-views.md`, `hdi-target-configs.md` |
 
 | Column | Values |
 | :--- | :--- |
@@ -163,14 +163,15 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbruldec` | `hdbdecisiontable` | `[XSC]` | unsupported | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | M1, MG |
 | `.decrule` | `hdbdecisiontable` | `[XSC]` | unsupported | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | S3 |
 | `.xswidget` | `xswidget` | `[XSC]` | current | Repository | `text.xml.hana` | — | syntax | — | — | S1, A-LEGACY |
-| `.procedure` | `xscprocedure` | `[XSC]` | replaced → .hdbprocedure | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | S1, S2, M1 |
+| `.procedure` | `xscprocedure` | `[XSC]` | replaced → .hdbprocedure | Repository | `text.xml.hana.procedure` | — | syntax | `HANA-MIG-013` | — | S1, S2, M1, A-PROC |
 | `.hdbflowgraphtemplate` | `hdbflowgraphtemplate` | `[XSC]` | unsupported | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | M1 |
 | `.aflpmml` | `aflpmml` | `[XSC]` | unsupported | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | S1, M1 |
 | `.dqconfig` | `dqconfig` | `[XSC]` | replaced → .hdbflowgraph | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | M1 |
 | `.dataflow` | `xscdataflow` | `[XSC]` | unsupported | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | M1 |
 | `.epmmodel` | `epmmodel` | `[XSC]` | current | Repository | `text.xml.hana` | — | syntax | — | — | M1 |
 | `.epmquerysource` | `epmquerysource` | `[XSC]` | current | Repository | `text.xml.hana` | — | syntax | — | — | M1 |
-| `.halmscenario` | `halmscenario` | `[XSC]` | unsupported | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | M1 |
+| `.halmscenario` | `halmscenario` | `[XSC]` | unsupported | Repository | `source.halmscenario` | json | syntax | `HANA-MIG-013` | — | M1, A-LEGACY |
+| `.hdbviewcache` | `hdbviewcache` | `[XSC]` | replaced → .hdbresultcache | Repository | `source.hdbviewcache` | json | syntax | `HANA-MIG-013` | artifact | M1, CM, A-LEGACY |
 | `.pvsscenario` | `pvsscenario` | `[XSC]` | current | Repository | `text.xml.hana` | — | syntax | — | — | M1 |
 | `.hdbtextbundle` | `hdbtextbundle` | `[XSC]` | unsupported | Repository | `source.hdbtextbundle` | — | migration only | `HANA-MIG-013` | — | S1, M1 |
 | `.hdbmigrationtable` | `hdbmigrationtable` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.table.migration` | `source.hdbmigrationtable` | migration table | syntax | — | sql | C1 |
@@ -186,7 +187,9 @@ A suffix can therefore not be added or dropped silently: change this file in the
 - `.hdiignore` is added as a file name to VS Code's built-in `ignore` language instead of a new language, so Git tooling keeps working on it.
 - `undeploy.json` keeps VS Code's `json` language and gets `resources/schemas/undeploy.schema.json` (§4.3).
 - `*.hanadiagram.json` is a file of the extension, not of an SAP tool: a saved database diagram (`diagnostics/database-diagram-file.md`). It keeps VS Code's `json` language, gets `resources/schemas/hanadiagram.schema.json`, and opens in the diagram editor. No build plug-in and no repository artifact type has its suffix.
-- `.dataflow`, `.epmmodel`, `.epmquerysource`, `.halmscenario`, `.pvsscenario`, `.aflpmml`, `.dqconfig` and `.hdbflowgraphtemplate` each have their own language (the language ID is the suffix without the dot; `.dataflow` is `xscdataflow` because a bare `dataflow` ID could collide with other extensions). They used to share one language, `xscxmlmodel`; one language per suffix gives each its own icon, name and, should its format turn out not to be XML, its own grammar. Their formats are not printed in the SAP guides. They are model files of SAP HANA Studio editors and get XML highlighting and the XML well-formedness checks of `hana-xml.md` §5. A file without `<` produces no XML error.
+- `.dataflow`, `.epmmodel`, `.epmquerysource`, `.halmscenario`, `.pvsscenario`, `.aflpmml`, `.dqconfig` and `.hdbflowgraphtemplate` each have their own language (the language ID is the suffix without the dot; `.dataflow` is `xscdataflow` because a bare `dataflow` ID could collide with other extensions). They used to share one language, `xscxmlmodel`; one language per suffix gives each its own icon, name and, should its format turn out not to be XML, its own grammar. Their formats are not printed in the SAP guides. `.halmscenario` is JSON (`xsc-legacy-artifacts.md`). The others are taken for model files of SAP HANA Studio editors and get XML highlighting and the XML well-formedness checks of `hana-xml.md` §5. A file without `<` produces no XML error.
+- **What 2.0 SPS 08 says about the suffixes without a known format:** the repository stores `.decrule`, `.hdbdecisiontable`, `.hdbflowgraphtemplate`, `.dqconfig`, `.dataflow`, `.pvsscenario`, `.halmscenario` and `.aflpmml` with any content, as it does with a suffix that does not exist, so its errors tell nothing about the formats. `.epmmodel` and `.epmquerysource` need an EPM license: without one the activation fails (38503) before it reads the content. The release brings no file of `.decrule`, `.hdbflowgraphtemplate`, `.dqconfig`, `.dataflow`, `.epmmodel`, `.epmquerysource` or `.pvsscenario` along (`EXTERNAL_SOURCES.md` S26).
+- M1 marks `.hdbviewcache` as supported in HDI. The container of 2.0 SPS 08 has no plug-in for it, and CM lists it as not supported in SAP HANA Cloud, so the registry says `[XSC]`.
 
 ---
 
@@ -204,7 +207,6 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbvirtualpackage` | — | — | Name of the virtual-package family in section titles and overview tables, not a file suffix: no plug-in or `.hdiconfig` key maps it, and the HDI Deployer knows only `.hdbvirtualpackagehadoop` and `.hdbvirtualpackagesparksql`. The XS Advanced zero-downtime table lists it anyway. | H1, X1, E1, A-VPKG |
 | `.hdbroles` | — | — | Plural of `.hdbrole` in running text. | M1 |
 | `.hdbruledec` | `[XSC]` | — | Typo of `.hdbruldec` in MG (_Migrate Decision Tables_, example file name). M1 and the SHINE object list of the XS Advanced Migration Guide spell `.hdbruldec`. GitHub code search (2026-11-26) finds 18 `.hdbruldec` files and no `.hdbruledec` file, and the archived SAP repositories have 3 and none (`EXTERNAL_SOURCES.md` S6). | MG, M1 |
-| `.hdbviewcache` | `[XSC]` `[HDI]` | — | View cache. The SAP guides have only the migration-table row: no syntax, no plug-in. No format found outside the SAP guides either. | M1, E3 |
 | `.hdbdcs` | `[XSA]` `[HDI]` | — | Must be undeployed before migrating to SAP HANA Cloud. No syntax in the SAP guides. | CM |
 | `.project`, `.jsdtscope` | `[XSC]` | — | Eclipse / SAP HANA Studio project descriptors (`.project`, `.settings/.jsdtscope`; M2 spells it `*.jdtscope`). No function in VS Code. | S1, M2 |
 | `.regiignore` | `[XSC]` | — | Ignore list of the SAP HANA Studio Repository Team Provider. No function in VS Code. | M2 |

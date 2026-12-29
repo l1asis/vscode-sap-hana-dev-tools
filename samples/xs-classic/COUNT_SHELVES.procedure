@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- XML format of XS Classic procedures. The id is the name of the file. -->
+<UDE:Procedure xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:DataTypes="http://www.sap.com/ndb/SQLCoreModelDataTypes.ecore" xmlns:UDE="http://www.sap.com/ndb/SQLCoreModelUDE.ecore" schemaVersion="1" id="COUNT_SHELVES" runWithInvokerPrivileges="true" accessMode="ReadOnly">
+  <descriptions defaultDescription="Counts the shelves with enough room"/>
+  <schema id="MYSCHEMA"/>
+  <definition><![CDATA[BEGIN
+  -- free places per shelf
+  lt_free = SELECT "SHELF", "PLACES" - "PIECES" AS "ROOM"
+              FROM "MYSCHEMA"."SHELVES"
+             WHERE "PIECES" < "PLACES";
+
+  SELECT COUNT(*) INTO free_shelves FROM :lt_free WHERE "ROOM" >= :min_room;
+END;]]></definition>
+  <defaultSchema schemaName="MYSCHEMA"/>
+  <parameters id="min_room">
+    <type xsi:type="DataTypes:IntegerSQLDataType" id="INTEGER"/>
+  </parameters>
+  <parameters id="free_shelves" paramType="OUT">
+    <type xsi:type="DataTypes:IntegerSQLDataType" id="INTEGER"/>
+  </parameters>
+</UDE:Procedure>

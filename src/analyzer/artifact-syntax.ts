@@ -29,7 +29,6 @@ export const XML_SYNTAX_LANGUAGES: readonly string[] = [
   'xscdataflow',
   'epmmodel',
   'epmquerysource',
-  'halmscenario',
   'pvsscenario',
 ];
 

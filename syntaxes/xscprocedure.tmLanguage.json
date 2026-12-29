@@ -1,0 +1,90 @@
+{
+  "name": "SAP HANA XS Classic XML Procedure (.procedure)",
+  "scopeName": "text.xml.hana.procedure",
+  "patterns": [
+    {
+      "include": "#definition"
+    },
+    {
+      "include": "text.xml.hana"
+    }
+  ],
+  "repository": {
+    "definition": {
+      "begin": "(<)((?:[\\w.-]+:)?definition)((?:\\s[^<>]*)?)(?<!/)(>)",
+      "beginCaptures": {
+        "0": {
+          "name": "meta.tag.xml"
+        },
+        "1": {
+          "name": "punctuation.definition.tag.xml"
+        },
+        "2": {
+          "name": "entity.name.tag.xml"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.xml"
+        }
+      },
+      "end": "(</)((?:[\\w.-]+:)?definition)\\s*(>)",
+      "endCaptures": {
+        "0": {
+          "name": "meta.tag.xml"
+        },
+        "1": {
+          "name": "punctuation.definition.tag.xml"
+        },
+        "2": {
+          "name": "entity.name.tag.xml"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.xml"
+        }
+      },
+      "contentName": "meta.embedded.block.hanasql",
+      "patterns": [
+        {
+          "name": "comment.block.xml",
+          "begin": "<!--",
+          "end": "-->"
+        },
+        {
+          "begin": "<!\\[CDATA\\[",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.xml"
+            }
+          },
+          "end": "\\]\\]>",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.xml"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#line-comment"
+            },
+            {
+              "include": "source.hanasql"
+            }
+          ]
+        },
+        {
+          "name": "constant.character.entity.xml",
+          "match": "&(?:[A-Za-z]+|#\\d+|#x[0-9A-Fa-f]+);"
+        },
+        {
+          "include": "#line-comment"
+        },
+        {
+          "include": "source.hanasql"
+        }
+      ]
+    },
+    "line-comment": {
+      "name": "comment.line.double-dash.sql",
+      "match": "--(?=.*(?:\\]\\]>|</(?:[\\w.-]+:)?definition))(?:(?!\\]\\]>|</(?:[\\w.-]+:)?definition).)*"
+    }
+  }
+}

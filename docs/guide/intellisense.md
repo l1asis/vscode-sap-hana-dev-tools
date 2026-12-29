@@ -194,7 +194,7 @@ Completion offers the keys and values, and hover explains them, in:
 
 - classic `.hdbtable`-style files and table imports
 - roles, grants and synonyms
-- `.xsaccess`, `.xsjob`, `.xsprivileges` and `.xssqlcc`
+- `.xsaccess`, `.xsjob`, `.xsprivileges`, `.xssqlcc` and `.hdbviewcache`
 - the OAuth files and the `*config` files
 
 The `undeploy.json` of the HDI Deployer is checked against a schema, and `.hdiignore` opens as an ignore file.

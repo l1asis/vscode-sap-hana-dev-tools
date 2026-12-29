@@ -195,6 +195,8 @@ test('commentFamily: one family per language (spec §3.3)', () => {
   assert.equal(commentFamily('hdbrole', 'role a::b { }'), 'clike');
   assert.equal(commentFamily('xsaccess', '{}'), 'xsc-json');
   assert.equal(commentFamily('hdbgrants', '{}'), 'hdi-json');
+  // the repository refuses a comment in a view cache, so none is ever written
+  assert.equal(commentFamily('hdbviewcache', '{}'), 'hdi-json');
   assert.equal(commentFamily('xsjslib', ''), 'js');
   assert.equal(commentFamily('calculationview', ''), 'xml');
   assert.equal(commentFamily('hdbtextlexicon', ''), 'cgul');

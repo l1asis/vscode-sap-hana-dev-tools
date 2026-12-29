@@ -1546,3 +1546,40 @@ test('hanasql: ALTER SYSTEM START | STOP DATABASE is one phrase, and TO of GRANT
   check(tokenize('source.hanasql', 'CREATE SCHEMA to_archive;'), 'to_archive', 'entity.name.type.hanasql');
   check(tokenize('source.hanasql', 'CREATE TABLE to (a INT);'), 'to', 'entity.name.type.hanasql');
 });
+
+test('procedure: the body of an XML .procedure is SQLScript, the rest is XML', () => {
+  const sql = 'meta.embedded.block.hanasql';
+  const t = tokenize('text.xml.hana.procedure', sample('COUNT_SHELVES.procedure'));
+  check(t, 'BEGIN', 'keyword.control');
+  check(t, 'COUNT', 'support.function');
+  check(t, 'definition', 'entity.name.tag.xml');
+  check(t, 'definition', 'meta.tag.xml');
+  check(t, '<', 'keyword.operator');
+  assert.ok(t.filter((x) => x.text === 'SELECT').every((x) => x.scopes.includes(sql)), 'SELECT is in the body');
+  // the elements around the body stay XML
+  for (const outside of ['UDE:Procedure', 'defaultSchema', 'parameters']) {
+    assert.ok(t.some((x) => x.text.includes(outside)), outside);
+    assert.ok(!t.some((x) => x.text.includes(outside) && x.scopes.includes(sql)), `${outside} is no SQL`);
+  }
+
+  const line = (body: string): TmToken[] => tokenize('text.xml.hana.procedure', `<a>\n<definition>${body}</definition>\n<schema id="S"/>\n</a>`);
+  // text with entities
+  check(line('BEGIN IF :n &lt; 5 THEN n = 1; END IF; END;'), '&lt;', 'constant.character.entity.xml');
+  // a comment on the last line, a string and a block comment leave the end of the body alone
+  for (const body of ['BEGIN END; -- done', '<![CDATA[BEGIN END; -- done]]>', '<![CDATA[-- one\nBEGIN END;]]>']) {
+    const tokens = line(body);
+    assert.ok(!tokens.some((x) => x.text.includes('schema') && x.scopes.includes(sql)), body);
+  }
+  const comment = line('<![CDATA[BEGIN END; -- done]]>').filter((x) => x.scopes.some((s) => s.startsWith('comment.')));
+  assert.equal(comment.map((x) => x.text).join(''), '-- done');
+  // an empty element opens no body
+  assert.ok(!tokenize('text.xml.hana.procedure', '<definition/>\n<schema id="SELECT"/>').some((x) => x.scopes.includes(sql)));
+});
+
+test('json: keys of .hdbviewcache and .halmscenario', () => {
+  const cache = tokenize('source.hdbviewcache', sample('stock_cache.hdbviewcache'));
+  for (const key of ['"view"', '"projection_list"', '"is_template"']) check(cache, key, 'support.type.property-name.json.hdbviewcache');
+  check(cache, 'false', 'constant.language.json.hdbviewcache');
+  const scenario = tokenize('source.halmscenario', sample('shop_transport.halmscenario'));
+  for (const key of ['"ID"', '"TEXTBUNDLE"', '"TEXT_ID"']) check(scenario, key, 'support.type.property-name.json.halmscenario');
+});

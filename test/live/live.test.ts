@@ -52,6 +52,7 @@ import {
 } from '../helpers/odata-block-forms';
 import { readLiveSettings, type LiveSettings, type Login } from './settings';
 import { HDI_PROBES } from './hdi-probes';
+import { REPOSITORY_PROBES } from './repository-probes';
 import { SQL_PROBES, type Answer } from './sql-probes';
 
 const envFile = path.join(REPO_ROOT, '.env.live');
@@ -982,5 +983,26 @@ for (const probe of HDI_PROBES) {
       await container.delete([`${name}/src/`, `${name}/`]);
     }
     assert.deepEqual(answers, probe.statements.map(([sql, expected]) => [sql, expected]), `This system answers otherwise than ${probe.spec} says`);
+  });
+}
+
+for (const probe of REPOSITORY_PROBES) {
+  test(`live: probe: ${probe.name}`, { skip: missing('xscUrl', 'xscUser', 'xscPackage', 'sql', 'developer', 'probes') }, async () => {
+    const connection = await session(settings.developer!);
+    await withPackage(async ({ name, local, activate }) => {
+      const file = (path: string, text: string) => local(path, text.replace(/\$(?=::)/g, name).replaceAll('@SCHEMA', settings.xscUser!.user.toUpperCase()));
+      for (const [path, text] of probe.files) assert.deepEqual([path, await activate([file(path, text)])], [path, OK]);
+      for (const [path, text, code] of probe.rejected) {
+        const { ok, findings } = await activate([file(path, text)]);
+        const codes = findings.map((finding) => finding.code);
+        assert.ok(!ok && codes.includes(code), `${path}: ${codes.join(', ') || 'activated'} instead of ${code}, unlike ${probe.spec}`);
+      }
+      const answers: unknown[] = [];
+      for (const [sql] of probe.statements) {
+        const rows = await connection.query(sql.replace(/\$(?=::|\/)/g, name));
+        answers.push(JSON.parse(JSON.stringify(rows).replaceAll(name, '$')));
+      }
+      assert.deepEqual(answers, probe.statements.map(([, expected]) => expected), `This system answers otherwise than ${probe.spec} says`);
+    });
   });
 }

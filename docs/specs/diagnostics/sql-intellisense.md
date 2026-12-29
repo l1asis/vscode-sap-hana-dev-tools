@@ -92,6 +92,7 @@ Key completion and hover offer exactly the keys, types, defaults and enum values
 | `hdbroleconfig` | the object of a reference | `hdi-grants-roles.md` §4 |
 | `xsprivileges`, `xssqlcc`, `xsjob` | root, entries of `privileges` and `schedules` | `xsc-application-artifacts.md` §4 – §6 |
 | `xsoauthappconfig`, `xsoauthclientconfig`, `xsoauthclientflavor` | root, entries of `parameters`; values of the fixed lists | `xsc-application-artifacts.md` §9, §10 |
+| `hdbviewcache` | root | `xsc-legacy-artifacts.md`, _View Caches_ |
 | `hdbsynonym`, `hdbsynonymconfig`, `hdbpublicsynonym`, `hdbsysbicsynonym`, `hdblogicalschema`, `hdblogicalschemaconfig`, `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig`, `hdbprojectionviewconfig` | the object of a name, its `target`; the template keys of `cfg/` | `hdi-target-configs.md` §2 – §6; `schema` next to `target` `[XSC]`: `xsc-application-artifacts.md` §11 |
 | `hdbtabledata` | root, `imports` and their objects, a mapping of `column_mappings` | `hdi-target-configs.md` §7 (columns against the workspace: §7.7 of that spec) |
 | `hdinamespace`, `hdbeshconfig`, `hdbafllangprocedure` | root, `EntityType` and its `Properties`, entries of `parameters` | `hdi-target-configs.md` §8, §9, §11 |
@@ -101,7 +102,7 @@ Key completion and hover offer exactly the keys, types, defaults and enum values
 
 **No comma.** A string after a complete value starts a new key, also without a comma: `.xssqlcc` files have this form (`xsc-application-artifacts.md` §5).
 
-**Without keys:** `.xsapp` (its content is ignored), `.xssecurestore` (only `{}`), `.xsappsite` (no reference describes its keys) and `.hdbfabricvirtualtableconfig` (its schema is inferred, `hdbfabricvirtualtable.md` §2).
+**Without keys:** `.xsapp` (its content is ignored), `.xssecurestore` (only `{}`), `.xsappsite` and `.halmscenario` (no reference describes their keys) and `.hdbfabricvirtualtableconfig` (its schema is inferred, `hdbfabricvirtualtable.md` §2).
 
 **Hover** on a key shows the key with its type, and its description. On a value of a fixed list, it shows the value and what it means.
 

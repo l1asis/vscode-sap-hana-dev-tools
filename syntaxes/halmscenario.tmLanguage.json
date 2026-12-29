@@ -1,0 +1,73 @@
+{
+  "name": "SAP HANA Application Lifecycle Management Scenario (.halmscenario)",
+  "scopeName": "source.halmscenario",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "name": "support.type.property-name.json.halmscenario",
+      "match": "\"(?:ID|APPLICATION_COMPONENT|SCOPE|TEXTBUNDLE|PACKAGE|FILE|DISPLAYNAME|DESCRIPTION|TEXT|TEXT_ID)\"(?=\\s*:)"
+    },
+    {
+      "name": "support.type.property-name.json",
+      "match": "\"(?:[^\"\\\\]|\\\\.)*\"(?=\\s*:)"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "name": "constant.language.json.halmscenario",
+      "match": "\\b(?:true|false|null)\\b"
+    },
+    {
+      "name": "punctuation.separator.key-value.halmscenario",
+      "match": ":"
+    },
+    {
+      "name": "punctuation.separator.comma.halmscenario",
+      "match": ","
+    },
+    {
+      "name": "punctuation.section.braces.halmscenario",
+      "match": "[{}]"
+    },
+    {
+      "name": "punctuation.section.brackets.halmscenario",
+      "match": "[\\[\\]]"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.halmscenario",
+          "match": "\\/\\/.*$"
+        },
+        {
+          "name": "comment.block.halmscenario",
+          "begin": "\\/\\*",
+          "end": "\\*\\/"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.halmscenario",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.halmscenario",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.halmscenario",
+      "match": "(?<![\\w.])-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+    }
+  }
+}

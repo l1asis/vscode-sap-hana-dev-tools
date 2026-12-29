@@ -251,7 +251,7 @@ Every section must be present, even without properties, exactly as named:
 
 ```ebnf
 tm_config   ::= "<textmining-configuration" 'xmlns="http://www.sap.com/textmining/config/1.0"' ">"
-                "<properties>" { "<property" "name=" tm_property ">" [ text ] "</property>" } "</properties>"
+                [ "<properties>" { "<property" "name=" tm_property ">" [ text ] "</property>" } "</properties>" ]
                 [ "<stopwords>" [ "<generic>" { stopword } "</generic>" ] { "<" iso_639_1 ">" { stopword } "</" iso_639_1 ">" } "</stopwords>" ]
                 "</textmining-configuration>" ;
 stopword    ::= "<stopword>" text "</stopword>" ;
@@ -274,6 +274,13 @@ stopword    ::= "<stopword>" text "</stopword>" ;
 | `threshold` | 0.0 .. 1.0 (default 0.0) |
 | `checkDuplicates` | boolean |
 | `maxTokensPhrase`, `maxThreads` | integer, deprecated |
+| `cacheSize`, `hashMapSize`, `lockTimeout`, `forceInitialize` | accepted on 2.0 SPS 08, not described in the guide |
+
+The activation of a `.textminingconfig` checks the file against a schema. On 2.0 SPS 08 `[XSC]`:
+
+- `properties` and `stopwords` may be left out, and stand in this order. The name of a property and the language of a stop word list have to be known.
+- The values of the properties are not checked.
+- 8100492: no XML. 8100494: another root element, another namespace, or an unknown name.
 
 ### 5.5 `$TA_<index>` Result Table `[XSC]` `[XSA]` `[HDI]`
 

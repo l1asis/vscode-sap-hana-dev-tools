@@ -474,6 +474,8 @@ test('samples: formatting sample artifacts produces valid, idempotent output wit
     ['xshttpdest', 'samples/xs-classic/weather.xshttpdest'],
     ['xsjob', 'samples/xs-classic/weather.xsjob'],
     ['xssqlcc', 'samples/xs-classic/AdminConn.xssqlcc'],
+    ['hdbviewcache', 'samples/xs-classic/stock_cache.hdbviewcache'],
+    ['halmscenario', 'samples/xs-classic/shop_transport.halmscenario'],
     ['hdbtid', 'samples/xs-classic/legacy_data.hdbtid'],
     ['hdbtim', 'samples/xs-classic/legacy_schema.hdbtim'],
   ];

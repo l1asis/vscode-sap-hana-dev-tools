@@ -180,7 +180,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- **The tests only read, except for those of the repository, the catalog, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. The test of the catalog creates objects with a random prefix in the schema of the developer, and drops them at the end. That of the editor does the same, and also creates a table with the name of a public synonym, when the schema has none. The probes create objects in the schema of the developer and in the container, and remove them at the end (§6.1). The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for those of the repository, the catalog, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. The test of the catalog creates objects with a random prefix in the schema of the developer, and drops them at the end. That of the editor does the same, and also creates a table with the name of a public synonym, when the schema has none. The probes create objects in the schema of the developer in the container and in the package of the repository, and remove them at the end (§6.1, §6.2). The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -218,7 +218,7 @@ A user of the REST API or of the container counts only together with its passwor
 | REST Info API with an unknown user | `login` (§3). The user name does not exist, so no user can be locked |
 | REST Info API without the role | The same answer as for the developer (§3) |
 | HDI container without privileges | A `SqlError` |
-| Probes | The answers of §6.1 |
+| Probes | The answers of §6.1 and §6.2 |
 
 ### 6.1 Probes
 
@@ -231,6 +231,15 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 - **In the schema of the developer**, which needs no further privilege. The names of the objects start with a random prefix. At the end, also after a failure, the test drops the objects with that prefix and no others. This holds for the probes of `sql-probes.ts`.
 - **A failed probe is a finding:** the system answers otherwise than the release above. Record the answer with its release in the section that the test names.
 - A `DO` block returns no rows through the driver. A probe that needs a value from one writes it to a table of its own.
+
+### 6.2 Probes of the repository
+
+`test/live/repository-probes.ts` asks what the repository of XS Classic activates `[XSC]`, for file formats that the guides do not print: the XML of `.procedure`, the JSON of `.hdbviewcache`, the schema of `.textminingconfig`, and which suffixes are stored with any content. They need `HANA_TEST_PROBES=true`, a user of the REST API and `HANA_TEST_XSC_PACKAGE`.
+
+- Each probe has a package with a random name, which the test deletes at the end with everything in it.
+- Its files are activated one after the other. Then the test tries those that have to fail, each alone: one of the errors has the expected code. An error may bring others along, such as the SQL error behind it.
+- The queries run as the developer after that. They show what the activation created.
+- **To ask for the format of a suffix**, activate a file with nonsense under it first. If that works, the repository has no check for the suffix, and its errors cannot tell the format.
 
 ## 7. Stand-ins
 

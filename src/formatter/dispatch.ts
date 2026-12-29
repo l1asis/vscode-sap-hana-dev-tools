@@ -60,6 +60,8 @@ export const JSON_ARTIFACT_LANGUAGES: readonly string[] = [
   'xsoauthappconfig',
   'xsoauthclientconfig',
   'xsoauthclientflavor',
+  'hdbviewcache',
+  'halmscenario',
   // HDI / XSA / HANA Cloud JSON config
   'hdbgrants',
   'hdbrevokes',
