@@ -14,7 +14,7 @@ CREATE PROCEDURE p_pallet_note (IN iv_pallet INTEGER, OUT ev_note NVARCHAR(6000)
   SQL SECURITY INVOKER
   READS SQL DATA AS
 BEGIN
-  DECLARE lv_text NVARCHAR(8388608);
+  DECLARE lv_text NVARCHAR(0);
   SELECT MAX(remark) INTO lv_text FROM pallet_notes WHERE pallet_id = :iv_pallet;
   ev_note = :lv_text;
 END;

@@ -309,7 +309,9 @@ These rules cover scripts, HDI files and classic `.hdbtable` files. CDS files ar
 
 ### Data type sizes
 
-`HANA-LINT-417` reports a size that SAP HANA rejects: a `VARCHAR`, `NVARCHAR` or `VARBINARY` column longer than 5000 or of length 0, a `DECIMAL` precision above 38, or a scale above the precision. It also checks routine parameters, `RETURNS`, `DECLARE`, `CAST` and classic `.hdbstructure` files. A string variable in SQLScript may have up to 8,388,607 characters.
+`HANA-LINT-417` reports a size that SAP HANA rejects: a `VARCHAR`, `NVARCHAR` or `VARBINARY` column longer than 5000 or of length 0, a `DECIMAL` precision above 38, or a scale above the precision. It also checks routine parameters, `RETURNS`, `DECLARE`, `CAST` and classic `.hdbstructure` files.
+
+Variables and `CAST` may be longer than a column: up to 2,147,483,647 on SAP HANA 2.0. A `VARBINARY` column of an inline `TABLE (...)` and a string variable of a library are limited to 5000. When SAP HANA Cloud is your only target platform, the limits of its guides apply: 8,388,607 characters for a string in SQLScript, and 5000 for a `CAST` outside.
 
 ### Names given twice
 
@@ -329,7 +331,9 @@ It reads `CREATE TABLE`, `ALTER TABLE`, `.hdbtable`, `.hdbdropcreatetable`, `.hd
 
 - a second primary key. A key that a later `ALTER TABLE` of a script adds is a warning
 - a `UNIQUE` constraint on a local temporary table, or on a global temporary column table
-- more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table
+- more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, or more than 1,000 for another table. When SAP HANA Cloud is your only target platform, an index and a `UNIQUE` constraint may have 16 columns in every table
+
+A table counts as a row table only when the same file shows it.
 
 `HANA-LINT-424` reports a name longer than 127 characters. An alias longer than 128 characters, a longer variable, and a name with up to 127 characters but more than 127 bytes are warnings. Bytes are not counted when SAP HANA Cloud is your only target platform.
 

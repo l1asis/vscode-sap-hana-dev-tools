@@ -8,7 +8,7 @@ BEGIN
 
   -- String(4) is NVARCHAR(4), and the value has seven characters.
   lv_code = 'EXPRESS';
-  -- LocalTime is TIME, which becomes a TIMESTAMP only with CAST.
+  -- LocalTime is TIME, which does not become a TIMESTAMP.
   SELECT MAX(ADD_NANO100("leaves", 600000000)) INTO ev_latest FROM "app.sales::logistics.Courier"
     WHERE "id" = :iv_id AND "code" = :lv_code;
 END;

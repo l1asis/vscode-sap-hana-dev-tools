@@ -9,6 +9,12 @@ ALTER TABLE kiosk_shelves ADD CONSTRAINT pk_kiosk_shelves PRIMARY KEY (kiosk_id,
 
 CREATE LOCAL TEMPORARY TABLE #kiosk_visits (visit_id INTEGER UNIQUE, kiosk_id INTEGER);
 
+CREATE ROW TABLE kiosk_days (
+  kiosk_id INTEGER, year_nr INTEGER,
+  h01 INTEGER, h02 INTEGER, h03 INTEGER, h04 INTEGER, h05 INTEGER, h06 INTEGER, h07 INTEGER, h08 INTEGER,
+  h09 INTEGER, h10 INTEGER, h11 INTEGER, h12 INTEGER, h13 INTEGER, h14 INTEGER, h15 INTEGER
+);
+
 CREATE INDEX idx_kiosk_days ON kiosk_days (
   kiosk_id, year_nr, h01, h02, h03, h04, h05, h06, h07, h08, h09, h10, h11, h12, h13, h14, h15
 );

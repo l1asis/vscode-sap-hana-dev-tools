@@ -90,12 +90,13 @@ test('calls: HANA-LINT-410 and 416, of the file and of the index', () => {
 test('types: HANA-LINT-413 and 417', () => {
   everywhere(query(`DECLARE t "app::tt_ordrs";\n${RETURN}`), ['413 "app::tt_ordrs"'], '', WITH_INDEX);
   everywhere(query('RETURN SELECT 1 AS id FROM dummy;', 'RETURNS "app::tt_ordrs"'), ['413 "app::tt_ordrs"'], '', WITH_INDEX);
-  everywhere(query("RETURN SELECT 'x' AS a FROM dummy;", 'RETURNS TABLE (a NVARCHAR(9000000))'), ['417 9000000']);
-  // the block takes the lengths of SQLScript, the value of a parameter those of the query around it
+  everywhere(query("RETURN SELECT 'x' AS a FROM dummy;", 'RETURNS TABLE (a NVARCHAR(1073741824))'), ['417 1073741824']);
+  // SAP HANA Cloud: the block takes the lengths of SQLScript, the value of a parameter those of the query around it
   const cast = "CAST('x' AS NVARCHAR(6000))";
   const q = query(`RETURN SELECT ${cast} AS a FROM dummy;`, `(IN p NVARCHAR(9) => ${cast}) RETURNS TABLE (a NVARCHAR(6000))`);
-  assert.deepEqual(found(PLACES['outside routines'](q)), ['417 6000']);
-  assert.deepEqual(found(PLACES['in a routine'](q)), []);
+  assert.deepEqual(found(PLACES['outside routines'](q), { targetPlatforms: ['cloud'] }), ['417 6000']);
+  assert.deepEqual(found(PLACES['in a routine'](q), { targetPlatforms: ['cloud'] }), []);
+  assert.deepEqual(found(PLACES['outside routines'](q)), []);
 });
 
 test('HANA-LINT-414: a RETURN is compared with the RETURNS of its own block', () => {

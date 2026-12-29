@@ -10,7 +10,7 @@ BEGIN
   :lt_stops.("courier", "parcel.id").INSERT((7, :iv_parcel));
   -- Three columns: the two keys and "due".
   :lt_stops.INSERT((7, :iv_parcel));
-  -- LocalTime is TIME, which becomes a TIMESTAMP only with CAST.
+  -- LocalTime is TIME, which does not become a TIMESTAMP.
   SELECT MIN(ADD_NANO100("due", 600000000)) INTO ev_due FROM "app.sales::logistics.Stop"
     WHERE "parcel.id" = :iv_parcel;
   ev_count = RECORD_COUNT(:lt_stops);
