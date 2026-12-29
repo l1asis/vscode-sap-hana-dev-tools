@@ -111,7 +111,7 @@ The features that connect to SAP HANA are tested twice. `npm test` uses stand-in
 npm run test:live
 ```
 
-Without a connection every live test is skipped, and the output names the missing variables. The tests only read, with three exceptions. Those of the XS Classic repository create packages in its test package, with a table and a view in the schema of their user, and delete them at the end. One test deploys files to the HDI container, in a folder with a random name, and undeploys them. The probes, which run only with `HANA_TEST_PROBES=true`, check how SAP HANA treats statements that the guides don't settle: they create tables and routines in the developer's schema and drop them again. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
+Without a connection every live test is skipped, and the output names the missing variables. The tests only read, with three exceptions. Those of the XS Classic repository create packages in its test package, with a table and a view in the schema of their user, and delete them at the end. One test deploys files to the HDI container, in a folder with a random name, and undeploys them. The probes, which run only with `HANA_TEST_PROBES=true`, check how SAP HANA treats statements that the guides don't settle: they create tables and routines in the developer's schema and drop them again, and a few deploy files to the HDI container and undeploy them. The calls, the variables and what each test expects are in `docs/specs/connectivity/live-access.md`.
 
 ### Test system
 
@@ -264,7 +264,7 @@ HANA_TEST_HDI_APP_PASSWORD=
 HANA_TEST_NOPRIV_USER=NO_RIGHTS
 HANA_TEST_NOPRIV_PASSWORD=
 
-# The probes, which create tables and routines in the developer's schema
+# The probes, which create tables and routines in the developer's schema, and files in the container
 HANA_TEST_PROBES=
 ```
 

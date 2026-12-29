@@ -42,6 +42,19 @@ const TABLES: readonly (readonly [string, Answer])[] = [
   ['INSERT INTO @TWO VALUES (1)', 'ok'],
 ];
 
+/** The types of expressions over `from`: those of the columns that `CREATE TABLE ... AS` makes of them. */
+const types = (expected: Readonly<Record<string, string>>, from = 'DUMMY'): readonly (readonly [string, Answer])[] => {
+  const shown = "CASE WHEN DATA_TYPE_NAME = 'DECIMAL' AND SCALE IS NOT NULL THEN DATA_TYPE_NAME || '(' || LENGTH || ',' || SCALE || ')' WHEN DATA_TYPE_NAME IN ('VARCHAR', 'NVARCHAR', 'VARBINARY') THEN DATA_TYPE_NAME || '(' || LENGTH || ')' ELSE DATA_TYPE_NAME END";
+  return [
+    [`CREATE COLUMN TABLE @TYPES AS (SELECT ${Object.keys(expected).map((expression, i) => `${expression} AS C${i}`).join(', ')} FROM ${from})`, 'ok'],
+    [`SELECT COLUMN_NAME AS C, ${shown} AS T FROM SYS.TABLE_COLUMNS WHERE SCHEMA_NAME = CURRENT_SCHEMA AND TABLE_NAME = '@TYPES' ORDER BY POSITION`, Object.values(expected).map((T, i) => ({ C: `C${i}`, T }))],
+  ];
+};
+/** One column per type, named after it. */
+const VALUES: readonly (readonly [string, Answer])[] = [
+  ['CREATE COLUMN TABLE @VALUES (T TINYINT, I INTEGER, B BIGINT, D DECIMAL(5, 2), F DOUBLE, V VARCHAR(5), N NVARCHAR(7), A DATE, H TIME, S TIMESTAMP, O BOOLEAN)', 'ok'],
+];
+
 export const SQL_PROBES: readonly Probe[] = [
   {
     name: 'a word right after a number',
@@ -410,6 +423,367 @@ export const SQL_PROBES: readonly Probe[] = [
       [`SELECT K FROM @TWO AS "${'é'.repeat(127)}"`, 'ok'],
       [`SELECT K FROM @TWO AS "${'A'.repeat(128)}"`, 286],
       [block(`DECLARE ${'A'.repeat(200)} INTEGER = 1;`), 'ok'],
+    ],
+  },
+  {
+    name: 'the types of literals',
+    spec: 'type-rules.md §6.3',
+    statements: types({
+      '42': 'INTEGER', '-42': 'INTEGER', '2147483647': 'INTEGER', '2147483648': 'BIGINT', '12345678901234567890': 'DECIMAL(20,0)',
+      '4.2': 'DECIMAL(2,1)', '1.10': 'DECIMAL(3,2)', '.5': 'DECIMAL(1,1)', '1.': 'DECIMAL(1,0)', '4.2E1': 'DECIMAL(2,0)', '1E-3': 'DECIMAL(3,3)',
+      '0x2A': 'INTEGER', '0xFFFFFFFFFF': 'BIGINT', "'abc'": 'VARCHAR(3)', "''": 'VARCHAR(1)', "N'abc'": 'NVARCHAR(3)', "X'00FF'": 'VARBINARY(2)', TRUE: 'BOOLEAN',
+      "DATE'2024-01-31'": 'DATE', "TIME'10:30:00'": 'TIME', "TIMESTAMP'2024-01-31 10:30:00'": 'SECONDDATE', NULL: 'VARCHAR(1)',
+    }),
+  },
+  {
+    name: 'the types of arithmetic and concatenation',
+    spec: 'type-rules.md §8.3',
+    statements: [
+      ...VALUES,
+      ...types({
+        'T + T': 'INTEGER', 'I + 1': 'INTEGER', 'I * B': 'BIGINT', 'I + D': 'DECIMAL(13,2)', 'I * D': 'DECIMAL(15,2)', 'I / D': 'DECIMAL(18,6)', 'D / I': 'DECIMAL(16,13)',
+        'T / T': 'DECIMAL(9,6)', 'I / 2': 'DECIMAL(16,6)', 'B / I': 'DECIMAL(25,6)', 'I + 1.5': 'DECIMAL(12,1)', 'D * 1.5': 'DECIMAL(7,3)', 'I + F': 'DOUBLE', 'MOD(I, 2)': 'INTEGER',
+        "I + '1'": 'INTEGER', "D + '1'": 'DECIMAL(6,2)', 'D + V': 'DECIMAL', "'1' + '1'": 'DECIMAL', 'V || N': 'NVARCHAR(12)', 'V || I': 'VARCHAR(16)', 'V || A': 'VARCHAR(15)',
+      }, '@VALUES'),
+      ...['A + 1', 'A - A', 'S - A', "A + '1'", 'O + 1'].map((expression) => [`SELECT ${expression} AS X FROM @VALUES`, 266] as const),
+    ],
+  },
+  {
+    name: 'the type of a choice between values',
+    spec: 'type-rules.md §8.5',
+    statements: [
+      ...VALUES,
+      ...types({
+        ...Object.fromEntries(
+          [['T', 'I', 'INTEGER'], ['I', 'B', 'BIGINT'], ['I', 'D', 'DECIMAL(12,2)'], ['D', 'F', 'DOUBLE'], ['V', 'N', 'NVARCHAR(7)'], ['I', "'1'", 'INTEGER'], ['A', 'S', 'TIMESTAMP'], ['O', 'V', 'VARCHAR(7)']]
+            .flatMap(([a, b, type]) => [[`CASE WHEN I = 1 THEN ${a} ELSE ${b} END`, type], [`COALESCE(${a}, ${b})`, type]])
+        ),
+        'NULLIF(T, I)': 'INTEGER', 'NULLIF(D, I)': 'DECIMAL(5,2)', 'GREATEST(I, D)': 'DECIMAL(12,2)',
+      }, '@VALUES'),
+      ...['I, A', 'O, I', 'A, H'].map((values) => [`SELECT COALESCE(${values}) AS X FROM @VALUES`, 266] as const),
+    ],
+  },
+  {
+    name: 'spatial values without a conversion function',
+    spec: 'type-rules.md §7.5',
+    statements: [
+      ['CREATE COLUMN TABLE @SHAPES (P ST_POINT, G ST_GEOMETRY, V NVARCHAR(100))', 'ok'],
+      ["INSERT INTO @SHAPES (P) VALUES (NEW ST_Point('POINT(1 2)'))", 'ok'],
+      ['INSERT INTO @SHAPES (G) SELECT P FROM @SHAPES', 'ok'],
+      ["INSERT INTO @SHAPES (P) VALUES ('POINT(1 2)')", 266],
+      ['INSERT INTO @SHAPES (V) SELECT P FROM @SHAPES', 266],
+      ['SELECT CAST(P AS NVARCHAR(100)) AS X FROM @SHAPES', 'ok'],
+      ['SELECT CAST(P AS VARBINARY(100)) AS X FROM @SHAPES', 266],
+      ["SELECT CAST('POINT(1 2)' AS ST_POINT) AS X FROM DUMMY", 'ok'],
+      [block('DECLARE v ST_GEOMETRY;'), 'ok'],
+      [block('DECLARE v ST_POINT;'), 7],
+      [block('DECLARE v ST_GEOMETRY(4326);'), 7],
+    ],
+  },
+  {
+    name: 'values that a type takes',
+    spec: 'type-rules.md §10.2',
+    statements: [
+      ['CREATE COLUMN TABLE @VALUE (D DECIMAL(5, 2), I INTEGER, T TIME, S SECONDDATE, B BOOLEAN)', 'ok'],
+      // digits after the decimal point are cut off
+      ["INSERT INTO @VALUE (D) VALUES (1.239)", 'ok'],
+      ["INSERT INTO @VALUE (D) VALUES ('-1.235')", 'ok'],
+      [block('DECLARE d DECIMAL(5, 2) = 999.995;', 'INSERT INTO @VALUE (D) VALUES (:d);'), 'ok'],
+      ['SELECT D FROM @VALUE ORDER BY D', [{ D: '-1.23' }, { D: '1.23' }, { D: '999.99' }]],
+      ['INSERT INTO @VALUE (D) VALUES (1000)', 314],
+      ...["''", "' '", "'0x1F'", "'12.5'"].flatMap((text) => [[`INSERT INTO @VALUE (I) VALUES (${text})`, 339] as const, [block(`DECLARE i INTEGER = ${text};`), 339] as const]),
+      ["INSERT INTO @VALUE (I) VALUES (' 12 ')", 'ok'],
+      ["INSERT INTO @VALUE (T) VALUES ('24:00:00')", 'ok'],
+      ["INSERT INTO @VALUE (T) VALUES ('24:00:01')", 303],
+      ["INSERT INTO @VALUE (S) VALUES ('2024-01-31 24:00:00')", 'ok'],
+      ["SELECT TO_NVARCHAR(S) AS S FROM @VALUE WHERE S IS NOT NULL", [{ S: '2024-02-01 00:00:00' }]],
+      // BOOLEAN
+      ...['1', "'true'"].flatMap((value) => [
+        [`INSERT INTO @VALUE (B) VALUES (${value})`, 266] as const,
+        [block(`DECLARE b BOOLEAN = ${value};`), 1291] as const,
+        [`CREATE PROCEDURE @FLAG (IN b BOOLEAN DEFAULT ${value}) LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END`, 336] as const,
+      ]),
+      [block('DECLARE i INTEGER = TRUE;'), 1291],
+      [block('DECLARE v NVARCHAR(5) = TRUE;'), 'ok'],
+      ['SELECT CAST(5 AS BOOLEAN) AS B FROM DUMMY', 339],
+    ],
+  },
+  {
+    name: 'dates in another format of the session',
+    spec: 'type-rules.md §10.2',
+    statements: [
+      ['CREATE COLUMN TABLE @DAYS (D DATE)', 'ok'],
+      ...["'31.01.2024'", "'2024.01.31'", "'2024-01'", "'2024'", "' 2024-01-31'"].map((day) => [`INSERT INTO @DAYS VALUES (${day})`, 'ok'] as const),
+      ...["'02/03/2024'", "'03-02-2024'", "'Jan 31, 2024'", "'2024-01-31 '"].map((day) => [`INSERT INTO @DAYS VALUES (${day})`, 303] as const),
+      ["SET 'DATE_FORMAT' = 'YYYY-DD-MM'", 'ok'],
+      ["INSERT INTO @DAYS VALUES ('2024-13-12')", 'ok'],
+      [block("INSERT INTO @DAYS VALUES ('2024-13-12');"), 'ok'],
+      [block("DECLARE t NVARCHAR(10) = '2024-13-12';", 'DECLARE d DATE = :t;'), 'ok'],
+      // read in the default format when the routine is created
+      ["CREATE PROCEDURE @DAY LANGUAGE SQLSCRIPT AS BEGIN DECLARE d DATE = '2024-13-12'; END", 303],
+      ["SET 'DATE_FORMAT' = 'DD.MM.YYYY'", 'ok'],
+      ["SELECT DATE'2024-02-03' AS D FROM DUMMY", 303],
+      ["SELECT DATE'03.02.2024' AS D FROM DUMMY", 'ok'],
+      ["UNSET 'DATE_FORMAT'", 'ok'],
+      ["SELECT DATE'2024-02-03' AS D FROM DUMMY", 'ok'],
+    ],
+  },
+  {
+    name: 'typed literals in expressions of SQLScript',
+    spec: 'type-rules.md §10.2',
+    statements: [
+      ['CREATE COLUMN TABLE @DAYS (D DATE)', 'ok'],
+      ...["DECLARE d DATE = DATE'2024-01-31';", "DECLARE t TIME = TIME'10:00:00';", "DECLARE s TIMESTAMP = TIMESTAMP'2024-01-31 10:00:00';", "DECLARE d DATE; d = DATE'2024-01-31';", "DECLARE d DATE; SELECT DATE'2024-01-31' INTO d FROM DUMMY;"].map(
+        (body) => [block(body), 7] as const
+      ),
+      // creating the routine works
+      ["CREATE PROCEDURE @DAY LANGUAGE SQLSCRIPT AS BEGIN DECLARE d DATE = DATE'2024-01-31'; END", 'ok'],
+      ['CALL @DAY()', 7],
+      [block("INSERT INTO @DAYS VALUES (DATE'2024-01-31');", "DELETE FROM @DAYS WHERE D = DATE'2024-01-31';"), 'ok'],
+      ["CREATE PROCEDURE @DEFAULT (IN d DATE DEFAULT DATE'2024-01-31') LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END", 'ok'],
+      ['CALL @DEFAULT()', 'ok'],
+    ],
+  },
+  {
+    name: 'a name declared twice in different groups',
+    spec: 'type-rules.md §5 HANA-LINT-404',
+    statements: [
+      [block('DECLARE a INTEGER;', 'DECLARE a INTEGER;'), 1285],
+      [block('DECLARE a INTEGER;', 'DECLARE CURSOR a FOR SELECT 1 AS N FROM DUMMY;'), 1285],
+      [block('DECLARE a INTEGER;', 'DECLARE a CONDITION;'), 1285],
+      ['CREATE PROCEDURE @TWICE (IN a INTEGER, IN a INTEGER) LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END', 1284],
+      ['CREATE FUNCTION @TWICE (IN a INTEGER) RETURNS a INTEGER LANGUAGE SQLSCRIPT AS BEGIN a = 1; END', 1284],
+      ['CREATE PROCEDURE @TWICE LANGUAGE SQLSCRIPT AS a INTEGER; BEGIN DECLARE a INTEGER; END', 1285],
+      ['CREATE COLUMN TABLE @LOG (V INTEGER)', 'ok'],
+      ['CREATE PROCEDURE @HIDDEN (IN a INTEGER) LANGUAGE SQLSCRIPT AS BEGIN DECLARE a INTEGER = 7; INSERT INTO @LOG VALUES (:a); END', 'ok'],
+      ['CALL @HIDDEN(3)', 'ok'],
+      ...log(7),
+    ],
+  },
+  {
+    name: 'names from around an SQL FUNCTION block, and names that are no condition',
+    spec: 'type-rules.md §5 HANA-LINT-405, HANA-LINT-406',
+    statements: [
+      ...[
+        ['DECLARE v INTEGER = 1;', 'RETURN SELECT :v AS N FROM DUMMY;', 1287],
+        ['DECLARE v INTEGER = 1;', 'v = 2; RETURN SELECT 1 AS N FROM DUMMY;', 1287],
+        ['lt = SELECT 1 AS N FROM DUMMY;', 'RETURN SELECT N FROM :lt;', 1337],
+        ['DECLARE v INTEGER = 1;', 'RETURN SELECT 1 AS N FROM DUMMY;', 'ok'],
+      ].map(([before, body, answer]) => [block(`${before}`, `lt_out = SELECT N FROM SQL FUNCTION RETURNS TABLE (N INTEGER) BEGIN ${body} END;`, 'SELECT N FROM :lt_out;'), answer as Answer] as const),
+      ...['SIGNAL v;', 'BEGIN DECLARE EXIT HANDLER FOR v COMMIT; COMMIT; END;'].map((statement) => [block('DECLARE v INTEGER = 1;', statement), 1293] as const),
+      [block('SIGNAL nope;'), 1287],
+    ],
+  },
+  {
+    name: 'a query as a default, and predicates on tables and arrays',
+    spec: 'type-rules.md §9.4',
+    statements: [
+      [block('DECLARE n INTEGER = (SELECT 1 FROM DUMMY);'), 257],
+      [block('DECLARE n INTEGER = (SELECT 1 FROM DUMMY) + 1;'), 'ok'],
+      [block('DECLARE lt TABLE (N INTEGER) = SELECT 1 AS N FROM DUMMY;'), 'ok'],
+      ...[':lt IS NULL', ':lt IN (1)', ':a IN (1)', ':a BETWEEN 1 AND 2'].map((condition) => [block(ARRAYS, 'lt = SELECT 1 AS N FROM DUMMY;', `IF ${condition} THEN n = 1; END IF;`), 266] as const),
+      [block(ARRAYS, 'IF :a IS NULL THEN n = 1; END IF;'), 403],
+      [block('DECLARE v NCLOB;', 'DECLARE w INTEGER;', 'w = :v[1];'), 1291],
+      // a table variable by its name
+      [block('DECLARE l2 TABLE (N INTEGER);', 'lt = SELECT 1 AS N FROM DUMMY;', 'l2 = :lt;'), 7],
+      [block('lt = SELECT 1 AS N FROM DUMMY;', 'l2 = :lt;', 'SELECT N FROM :l2;'), 1337],
+    ],
+  },
+  {
+    name: 'positional arguments and defaults',
+    spec: 'type-rules.md §11.1',
+    statements: [
+      ['CREATE COLUMN TABLE @LOG (V INTEGER)', 'ok'],
+      ['CREATE PROCEDURE @SUMS (IN a INTEGER, IN b INTEGER DEFAULT 20, IN c INTEGER DEFAULT 300) LANGUAGE SQLSCRIPT AS BEGIN INSERT INTO @LOG VALUES (:a + :b + :c); END', 'ok'],
+      ['CALL @SUMS(1)', 'ok'],
+      ['CALL @SUMS(1, 30)', 'ok'],
+      ['CALL @SUMS(1, c => 400)', 'ok'],
+      ...log(321, 331, 421),
+      ['CALL @SUMS()', 1281],
+      ['CALL @SUMS(1, a => 2)', 1281],
+      ['CALL @SUMS(b => 2, 1)', 257],
+    ],
+  },
+  {
+    name: 'queries that are assigned to a table variable',
+    spec: 'type-rules.md §6.5, §15.1',
+    statements: [
+      ...TABLES,
+      ...['M, N', 'N', 'N, M, 1 AS X', 'N, M AS "m"'].map((items) => [block('DECLARE lt TABLE (N INTEGER, M INTEGER);', `lt = SELECT ${items} FROM @ONE;`), 1306] as const),
+      [block('DECLARE lt TABLE (N DATE);', 'lt = SELECT N FROM @ONE;'), 1306],
+      [block('DECLARE lt TABLE (N NVARCHAR(5));', 'lt = SELECT N FROM @ONE;'), 'ok'],
+      // without a declaration the first query counts
+      [block('lt = SELECT N FROM @ONE;', 'lt = SELECT M FROM @ONE;'), 1306],
+      [block('IF 1 = 1 THEN lt = SELECT N FROM @ONE; ELSE lt = SELECT M FROM @ONE; END IF;'), 1306],
+      [block('BEGIN lt = SELECT N FROM @ONE; END;', 'BEGIN lt = SELECT M FROM @ONE; END;'), 1306],
+      [block('lt = SELECT N, M AS N FROM @ONE;'), 1326],
+      ['SELECT D.M FROM (SELECT N, N AS N, M FROM @ONE) AS D', 'ok'],
+      ['SELECT D.N FROM (SELECT N, N AS N, M FROM @ONE) AS D', 268],
+      ['WITH w AS (SELECT 1 AS N FROM DUMMY), w AS (SELECT 2 AS M FROM DUMMY) SELECT 1 AS X FROM DUMMY', 290],
+    ],
+  },
+  {
+    name: 'the names of items without an alias',
+    spec: 'type-rules.md §15.3',
+    statements: [
+      ...TABLES,
+      [
+        "SELECT 1 + 1, (N), n * 2, sum(M), 'a', CAST(N AS BIGINT), (SELECT 5 AS X FROM DUMMY) FROM @ONE GROUP BY N",
+        [{ '1+1': 2, '(N)': 1, 'N*2': 2, 'SUM(M)': 2, "'a'": 'a', 'CAST(N AS BIGINT)': 1, '(SELECT5ASXFROMDUMMY)': 5 }],
+      ],
+      ['CREATE FUNCTION @NAMED () RETURNS TABLE ("SUM(N)" INTEGER, "1" INTEGER) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT SUM(N), 1 FROM @ONE; END', 'ok'],
+      // a table variable knows the column itself
+      [block('DECLARE lt TABLE (N INTEGER);', 'lt = SELECT (N) FROM @ONE;'), 'ok'],
+      [block('DECLARE v INTEGER = 1;', 'lt = SELECT :v FROM DUMMY;'), 7],
+    ],
+  },
+  {
+    name: 'an alias of the select list in each clause',
+    spec: 'type-rules.md §16.1, §20.1, §22.1',
+    statements: [
+      ...TABLES,
+      ...[
+        'SELECT N + 1 AS X, X + 1 AS Y FROM @ONE', 'SELECT N + 1 AS X FROM @ONE WHERE X = 2', 'SELECT N + 1 AS X FROM @ONE JOIN @TWO ON X = 2',
+        'SELECT N + 1 AS X, ROW_NUMBER() OVER (ORDER BY X) AS R FROM @ONE', 'SELECT N + 1 AS X FROM @ONE GROUP BY X', 'SELECT SUM(N) AS X FROM @ONE HAVING X = 1',
+      ].map((query) => [query, 260] as const),
+      ['SELECT N + 1 AS X FROM @ONE ORDER BY X + 1', 'ok'],
+      // the column of the name, not the alias
+      ['SELECT N + 1 AS M FROM @ONE GROUP BY M', 277],
+      ['SELECT N FROM @ONE GROUP BY 1', 277],
+      // ORDER BY reads the result first
+      ['INSERT INTO @ONE VALUES (2, 1)', 'ok'],
+      ['SELECT N, -N AS M FROM @ONE ORDER BY M', [{ N: 2, M: -2 }, { N: 1, M: -1 }]],
+      ['SELECT N, -N AS M FROM @ONE ORDER BY @ONE.M DESC', [{ N: 1, M: -1 }, { N: 2, M: -2 }]],
+    ],
+  },
+  {
+    name: 'the tables that ON, UPDATE ... FROM and MERGE read',
+    spec: 'type-rules.md §16.1, §21.1, §22.1',
+    statements: [
+      ['CREATE COLUMN TABLE @A (ID INTEGER, X INTEGER)', 'ok'],
+      ['CREATE COLUMN TABLE @B (ID INTEGER, Y INTEGER)', 'ok'],
+      ['CREATE COLUMN TABLE @C (ID INTEGER, Z INTEGER HIDDEN)', 'ok'],
+      ['CREATE COLUMN TABLE @H (Z INTEGER)', 'ok'],
+      ['SELECT 1 AS N FROM @A JOIN @B ON Z = 1 JOIN @C ON 1 = 1', 260],
+      ['SELECT 1 AS N FROM @C, @A JOIN @B ON @C.ID = 1', 260],
+      ['SELECT Z FROM @C, @H', 268],
+      ['UPDATE @A SET X = Y FROM @A, @B WHERE @A.ID = @B.ID', 'ok'],
+      ['UPDATE @A SET X = Y FROM @A, @B WHERE ID = 1', 268],
+      ['UPDATE @A SET X = Z FROM @A, @B', 260],
+      ['UPDATE @A SET Y = 1 FROM @A, @B', 260],
+      ['UPDATE @A SET X = 1 FROM @B', 259],
+      ['UPDATE @A SET X = SUM(Y) FROM @A, @B', 275],
+      ...([
+        ['WHEN MATCHED AND X < Y THEN UPDATE SET X = Y', 'ok'],
+        ['WHEN MATCHED THEN UPDATE SET X = ID', 268],
+        ['WHEN MATCHED THEN UPDATE SET X = SUM(Y)', 275],
+        ['WHEN NOT MATCHED THEN INSERT VALUES (s.ID, Y)', 'ok'],
+        ['WHEN NOT MATCHED THEN INSERT VALUES (ID, Y)', 268],
+        ['WHEN NOT MATCHED THEN INSERT VALUES (s.ID, t.X)', 383],
+        ['WHEN NOT MATCHED THEN INSERT VALUES (s.ID, NOPE)', 260],
+      ] as const).map(([branch, answer]) => [`MERGE INTO @A AS t USING @B AS s ON t.ID = s.ID ${branch}`, answer] as const),
+    ],
+  },
+  {
+    name: 'expressions that GROUP BY makes single',
+    spec: 'type-rules.md §20.1, §20.3',
+    statements: [
+      ...TABLES,
+      ...([
+        ['@ONE.n+1', 'N + 1', 'ok'],
+        ['(N + 1) * 2', 'N + 1', 'ok'],
+        ['TO_BIGINT(N)', 'CAST(N AS BIGINT)', 'ok'],
+        ['1 + N', 'N + 1', 277],
+        ['N', 'N + 1', 277],
+        ['N + 2', 'N + 1', 277],
+        ['M', 'N', 277],
+      ] as const).map(([item, group, answer]) => [`SELECT ${item} AS X, COUNT(*) AS C FROM @ONE GROUP BY ${group}`, answer] as const),
+      ['SELECT N, COUNT(*) AS C FROM @ONE', 260],
+      ['SELECT * FROM @ONE GROUP BY N, M', 'ok'],
+      ['SELECT * FROM @ONE GROUP BY N', 260],
+      ['SELECT @ONE.* FROM @ONE GROUP BY N', 277],
+      ['SELECT MAX(COUNT(*)) AS X FROM @ONE', 279],
+      ['SELECT MAX(COUNT(*)) AS X FROM @ONE GROUP BY N', 279],
+      ['SELECT SUM(COUNT(*)) OVER () AS X FROM @ONE GROUP BY N', 'ok'],
+    ],
+  },
+  {
+    name: 'set operators with different columns',
+    spec: 'type-rules.md §21.1',
+    statements: [
+      ...TABLES,
+      ...['UNION', 'UNION ALL', 'INTERSECT', 'EXCEPT', 'MINUS'].map((operator) => [`SELECT N, M FROM @ONE ${operator} SELECT K FROM @TWO`, 426] as const),
+      ['SELECT N FROM @ONE UNION SELECT CURRENT_DATE FROM DUMMY', 266],
+      ['CREATE VIEW @SHORT (A, B) AS SELECT N FROM @ONE', 293],
+      ['CREATE VIEW @TWICE AS SELECT N, M AS N FROM @ONE', 272],
+    ],
+  },
+  {
+    name: 'data types with a large size',
+    spec: 'type-rules.md §18.1',
+    statements: [
+      ...['NVARCHAR', 'VARCHAR', 'VARBINARY'].flatMap((type) => [
+        [`SELECT CAST(NULL AS ${type}(9000)) AS X FROM DUMMY`, 'ok'] as const,
+        [block(`DECLARE v ${type}(2147483647);`), 'ok'] as const,
+        [block(`DECLARE v ${type}(0);`), 338] as const,
+        [`CREATE COLUMN TABLE @WIDE (C ${type}(5001))`, 267] as const,
+      ]),
+      ["SELECT CAST('a' AS NVARCHAR(0)) AS X FROM DUMMY", 'ok'],
+      ['SELECT CAST(1 AS DECIMAL(39, 2)) AS X FROM DUMMY', 318],
+      ['SELECT CAST(1 AS DECIMAL(5, 6)) AS X FROM DUMMY', 319],
+    ],
+  },
+  {
+    name: 'foreign keys and the keys that they name',
+    spec: 'type-rules.md §23.1',
+    statements: [
+      ['CREATE COLUMN TABLE @KEYS (A INTEGER, B INTEGER, C INTEGER, D DATE UNIQUE, PRIMARY KEY (A, B))', 'ok'],
+      ['CREATE UNIQUE INDEX @BY_C ON @KEYS (C)', 'ok'],
+      ['CREATE COLUMN TABLE @PLAIN (A INTEGER)', 'ok'],
+      ...([
+        ['X INTEGER, Y INTEGER, FOREIGN KEY (X, Y) REFERENCES @KEYS (B, A)', 365],
+        ['X INTEGER, Y INTEGER, FOREIGN KEY (Y, X) REFERENCES @KEYS (A, B)', 'ok'],
+        ['X INTEGER REFERENCES @KEYS', 365],
+        ['X INTEGER, Y INTEGER, FOREIGN KEY (X, Y) REFERENCES @KEYS (A)', 367],
+        ['X INTEGER REFERENCES @PLAIN', 7],
+        ['X INTEGER REFERENCES @KEYS (C)', 'ok'],
+        ['X BIGINT REFERENCES @KEYS (C)', 'ok'],
+        ['X NVARCHAR(10) REFERENCES @KEYS (C)', 'ok'],
+        ['X INTEGER REFERENCES @KEYS (D)', 266],
+      ] as const).map(([columns, answer], i) => [`CREATE COLUMN TABLE @FK${i} (${columns})`, answer] as const),
+    ],
+  },
+  {
+    name: 'the number of columns in an index and a constraint',
+    spec: 'type-rules.md §24.1',
+    statements: ([['ROW', 16], ['COLUMN', 1000]] as const).flatMap(([store, limit]): (readonly [string, Answer])[] => {
+      const names = Array.from({ length: limit + 1 }, (_, i) => `C${i}`);
+      const columns = names.map((name) => `${name} INTEGER`).join(', ');
+      return [
+        [`CREATE ${store} TABLE @${store}S (${columns})`, 'ok'],
+        [`CREATE INDEX @${store}I ON @${store}S (${names.join(', ')})`, 363],
+        [`CREATE INDEX @${store}J ON @${store}S (${names.slice(1).join(', ')})`, 'ok'],
+        ...['UNIQUE', 'PRIMARY KEY'].map((constraint) => [`CREATE ${store} TABLE @${store}L (${columns}, ${constraint} (${names.join(', ')}))`, 363] as const),
+      ];
+    }),
+  },
+  {
+    name: 'NULL for identity columns and the columns of a dropped key',
+    spec: 'type-rules.md §28.1',
+    statements: [
+      ['CREATE COLUMN TABLE @IDS (I INTEGER NOT NULL GENERATED BY DEFAULT AS IDENTITY, N INTEGER)', 'ok'],
+      ['INSERT INTO @IDS (I, N) VALUES (NULL, 1)', 287],
+      ['CREATE COLUMN TABLE @MAYBE (I INTEGER GENERATED BY DEFAULT AS IDENTITY, N INTEGER)', 'ok'],
+      ['INSERT INTO @MAYBE (I, N) VALUES (NULL, 1)', 'ok'],
+      ['SELECT I FROM @MAYBE', [{ I: null }]],
+      ['CREATE COLUMN TABLE @FIXED (I INTEGER GENERATED ALWAYS AS IDENTITY, N INTEGER)', 'ok'],
+      ['INSERT INTO @FIXED (I, N) VALUES (NULL, 1)', 406],
+      ['INSERT INTO @FIXED VALUES (1, 1)', 269],
+      ['INSERT INTO @FIXED VALUES (1)', 'ok'],
+      ['CREATE COLUMN TABLE @KEYED (A INTEGER, B INTEGER NOT NULL, PRIMARY KEY (A, B))', 'ok'],
+      ['ALTER TABLE @KEYED DROP PRIMARY KEY', 'ok'],
+      ['INSERT INTO @KEYED VALUES (NULL, 1)', 'ok'],
+      ['INSERT INTO @KEYED VALUES (1, NULL)', 287],
     ],
   },
 ];
