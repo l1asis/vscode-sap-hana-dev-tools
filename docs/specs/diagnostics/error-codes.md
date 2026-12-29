@@ -46,8 +46,8 @@ Each of the 147 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 43 |
-| `partly` | A rule reports some forms; the row says which. | 48 |
+| `reported` | A rule reports the cases that the source shows. | 42 |
+| `partly` | A rule reports some forms; the row says which. | 49 |
 | `planned` | No rule yet; a planned check of §8 covers it. | 2 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 34 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 20 |
@@ -71,7 +71,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 264 | `ERR_SQL_INV_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A data type name that does not exist. Reported where only a built-in type can stand: columns and `CAST`. For parameters, variables and `RETURNS`, which may name a table type, typos of built-in types and names close to indexed table types are reported. | partly | `HANA-SYN-021`, `HANA-SYN-046`, `HANA-LINT-413` |
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
 | 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments, inserts, and the values of `UPDATE` and `MERGE INTO`. Not reported: the types of columns that a query or an assignment reads. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
-| 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows (`NVARCHAR(6000)`). | reported | `HANA-LINT-417` |
+| 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows at its position (`NVARCHAR(6000)` for a column of a table, `type-rules.md` §18.1). | reported | `HANA-LINT-417` |
 | 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. Not reported: `UPDATE ... FROM` and the branches of `MERGE INTO`. | partly | `HANA-LINT-421` |
 | 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns, or a query with more columns, the insert of `MERGE INTO` included. Not reported: tables whose columns have no certain order without a column list. | partly | `HANA-LINT-412` |
 | 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns, or a query with fewer columns. Not reported: the cases of 269. | partly | `HANA-LINT-412` |
@@ -109,13 +109,13 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 330 | `ERR_SQL_EXST_SYNONYM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A synonym name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 334 | `ERR_SQL_INV_PRIV` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A privilege name that does not exist. The privilege list syntax is checked, not the names. | partly | `HANA-SYN-025`, `HANA-SYN-042` |
 | 336 | `ERR_SQL_INV_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value that the column or variable type cannot hold. | reported | `HANA-LINT-408` |
-| 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column type of length zero. | reported | `HANA-LINT-417` |
+| 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A declared type of length zero. `CAST` takes one on 2.0 SPS 08. | reported | `HANA-LINT-417` |
 | 340 | `ERR_SQL_VAR_NOT_BOUND` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parameter without a value. Reported for the bind variables of dynamic SQL. | partly | `HANA-SYN-043` |
 | 342 | `ERR_SQL_COLLATE_CONFLICT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two collations that conflict. | not planned |  |
 | 343 | `ERR_SQL_INV_COLLATE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A collation name that does not exist. No catalog of collation names. | not planned |  |
 | 348 | `ERR_SQL_INV_DATETIME_FORMAT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A date and time format that is not valid. Needs a grammar of format strings. | not planned |  |
 | 362 | `ERR_SQL_INV_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that the database does not have. | by design |  |
-| 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit: 16, or 1,000 in a column table on 2.0 SPS 08 (`type-rules.md` §24.1). The rule knows only the first one. | reported | `HANA-LINT-423` |
+| 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit: 16, or 1,000 in a column table on 2.0 SPS 08 (`type-rules.md` §24.1). Not reported: more than 16 for a row table that another file defines. | partly | `HANA-LINT-423` |
 | 365 | `ERR_SQL_NO_MATCHING_UNIQUE_OR_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key whose referenced columns are no primary key or unique key of the referenced table. Not reported: the columns of a key in another order. | partly | `HANA-LINT-422` |
 | 366 | `ERR_SQL_NO_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key without referenced columns to a table without a primary key. 2.0 SPS 08 raises 7 for it. | reported | `HANA-LINT-422` |
 | 367 | `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key with another number of columns than it references. | reported | `HANA-LINT-422` |

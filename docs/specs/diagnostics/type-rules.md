@@ -63,7 +63,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON`, `GROUP BY` or a value of `UPDATE ... SET` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
 | `HANA-LINT-421` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column without a qualifier that several tables of the query have, in the select list, `ON`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY` of a query, or in the `ON` condition of `MERGE INTO`. |
 | `HANA-LINT-422` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A foreign key whose columns do not match the referenced ones in number, whose referenced columns are no primary key or unique key of the referenced table, or that names none for a table without a primary key. |
-| `HANA-LINT-423` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A second primary key of a table (a `Warning` when a later statement of a script adds it), a `UNIQUE` constraint on a temporary table that takes none, more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, more than 1,000 in any other primary key. |
+| `HANA-LINT-423` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A second primary key of a table (a `Warning` when a later statement of a script adds it), a `UNIQUE` constraint on a temporary table that takes none, more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, more than 1,000 in those of any other table (§24.2: 16 in SAP HANA Cloud for an index and a `UNIQUE` constraint). |
 | `HANA-LINT-424` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name with more than 127 characters, or an alias with more than 128. An alias, a variable, and a name with more than 127 bytes, but not more characters, are a `Warning`; the bytes count unless SAP HANA Cloud is the only target platform. |
 | `HANA-LINT-425` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop over a name that is no cursor or is not declared, a `FETCH` into another number of variables than the cursor's query has columns, and a `DECLARE CURSOR` for another statement than a query or for a name alone. |
 | `HANA-LINT-426` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | `FETCH` from a cursor that is open on no path to it. `OPEN` of one that is open on every path is a `Warning`. |
@@ -521,7 +521,7 @@ AS BEGIN
   DECLARE lt_like TABLE LIKE "app::orders";                 -- TABLE (ID INTEGER, CREATED_AT TIME)
   DECLARE lv_time LIKE "app::orders".created_at;            -- TIME
   DECLARE lv_n INTEGER = :it_orders;                        -- HANA-LINT-407: a table variable assigned to a scalar
-  ev_stamp = ADD_NANO100(:it_orders.created[1], 1);         -- HANA-LINT-411: TIME to TIMESTAMP only with CAST
+  ev_stamp = ADD_NANO100(:it_orders.created[1], 1);         -- HANA-LINT-411: TIME to TIMESTAMP
   ev_stamp = ADD_NANO100("app::f_time"(1), 1);              -- HANA-LINT-411: the function returns TIME
   SELECT ADD_NANO100(created_at, 1) INTO ev_stamp FROM "app::orders";  -- HANA-LINT-411: the column is TIME
 END
@@ -639,7 +639,7 @@ END;
 
 `BOOLEAN` is in no conversion table. "TO_BOOLEAN Function (Data Type Conversion)" converts `0`, `1`, `'0'`, `'1'`, `'true'`, `'false'` and `'unknown'` (any case) and rejects every other value; whether SAP HANA converts a number or string to `BOOLEAN` implicitly is not stated, so the catalog holds no `BOOLEAN` pair. §7.5 has the answer of a system.
 
-**On 2.0 SPS 08** the hour 24 is a valid `TIME` (`24:00:00`, with no minutes or seconds after it). In a `SECONDDATE` or `TIMESTAMP` it is the start of the next day, and 303 on the last day of the range. A declared `VARCHAR`, `NVARCHAR` or `VARBINARY` of a routine, and one in any `CAST`, takes a length up to 2147483647 (§18.1).
+**On 2.0 SPS 08** the hour 24 is a valid `TIME` (`24:00:00`, with no minutes or seconds after it). In a `SECONDDATE` or `TIMESTAMP` it is the start of the next day, and 303 on the last day of the range. A `VARCHAR`, `NVARCHAR` or `VARBINARY` that is no column of a table takes other lengths than the table above says (`confirmedLengths`, §18.1).
 
 ### 7.2 Conversion Tables
 
@@ -661,8 +661,10 @@ The "Data Type Conversion" topic prints one table per group of types (numeric, d
 
 | From | To | Mode | Platforms | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| `TIME` | `TIMESTAMP` | `explicit` (`CAST`, `TO_TIMESTAMP`) | all | "Data Type Conversion" § Implicit type conversion |
-| a LOB type | another LOB type | `none` | all | "Data Type Conversion" (note at the start) |
+| `TIME` | `TIMESTAMP` | `explicit` (`CAST`, `TO_TIMESTAMP`) | `[CLOUD]` | "Data Type Conversion" § Implicit type conversion |
+| `TIME` | `TIMESTAMP` | `none` | `[XSC]` `[XSA]` `[HDI]` | 2.0 SPS 08 (§7.5). The Platform guide says the same as the Cloud guide |
+| a LOB type | another LOB type | `none` | all, but not for the next row | "Data Type Conversion" (note at the start) |
+| `CLOB`, `NCLOB` | another LOB type | `variable` | `[XSC]` `[XSA]` `[HDI]` | 2.0 SPS 08 (§7.5) |
 | `BLOB`, `CLOB`, `NCLOB` | `VARBINARY`, `VARCHAR`, `NVARCHAR` (in that order) | `check` | `CLOB` → `VARCHAR` `[XSC]` `[XSA]` `[HDI]`, the others all | "Large Object (LOB) Data Types" |
 | `TEXT`, `BINTEXT` | `VARCHAR`, `NVARCHAR` | `explicit` | `[XSC]` `[XSA]` `[HDI]` | "Large Object (LOB) Data Types" |
 | `VARBINARY` | `VARCHAR`, `NVARCHAR` | `check` (up to 8192 bytes) | all | "Binary Data Types" |
@@ -678,7 +680,7 @@ The "Data Type Conversion" topic prints one table per group of types (numeric, d
 
 ### 7.3 Conversion Lookup
 
-`conversionMode(from, to, platform)` in `sqlscript-types.ts` answers one of `same`, `ok`, `check`, `truncate`, `explicit`, `none`, or `undefined`:
+`conversionMode(from, to, platform)` in `sqlscript-types.ts` answers one of `same`, `ok`, `check`, `truncate`, `explicit`, `variable`, `none`, or `undefined`:
 
 1. `NULL` converts to every known type: `ok`.
 2. Each type becomes its catalog key on the platform: the name through the platform's synonyms (`VARCHAR` is `NVARCHAR` on `[CLOUD]`), `DECIMAL(p,s)` for a fixed-point decimal, `ARRAY` for an array. A type with no name (family only, `table`, `row`, `cursor`, `unknown`) has no key: `undefined`.
@@ -686,6 +688,16 @@ The "Data Type Conversion" topic prints one table per group of types (numeric, d
 4. Otherwise the mode of the pair on the platform, or `undefined` when no table or entry has the pair.
 
 A rule reports a conversion only for `none` (or `explicit`, where only an implicit conversion can happen), on every platform of the target platform set (`sql-intellisense.md` §11). `undefined` is silent.
+
+`variable` fails like `none`, but not for a value that names a variable or parameter of the routine, alone or in an expression (`:c`, `:c || 'x'`, `IFNULL(:c, 'x')`), nor for what an `OUT` parameter returns. `TO_CLOB(:c)` and `CAST(:c AS CLOB)` fail too (§7.5), but are not reported: the value names a variable.
+
+The reason at the end of a message (`conversionFailure`) is the first of these that a target platform gives:
+
+| Mode | Reason |
+| :--- | :--- |
+| `none` | `SAP HANA does not convert TIME to DATE.` |
+| `variable` | `SAP HANA converts CLOB to BLOB only from a variable.` |
+| `explicit` | `SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` (only when `[CLOUD]` is the one target) |
 
 ### 7.4 Data Type Precedence
 
@@ -713,7 +725,7 @@ The two lists differ in the order of `SMALLDECIMAL` and `DECIMAL(p,s)`. The type
 
 An argument of `CALL` and a value for a column of a table variable follow the assignment, with 266 in place of 1291. This was tried for nine pairs, not for the whole table.
 
-The probe of a pair uses a value that is valid for the target when there is one, since another value fails with its own code (303, 314, 339, 359). **The rules do not read the table yet**, so a pair that `conversionMode` does not know stays silent, and one that the guides give otherwise keeps their answer.
+The probe of a pair uses a value that is valid for the target when there is one, since another value fails with its own code (303, 314, 339, 359). **The rules do not read the table**, so a pair that `conversionMode` does not know stays silent. The pairs that the guides give otherwise are entries of §7.2: `TIME` to `TIMESTAMP`, and the LOB types. `test/sqlscript-types.test.ts` checks that the rules reject no pair with an `A`.
 
 **Where the guides say nothing:**
 
@@ -725,7 +737,15 @@ The probe of a pair uses a value that is valid for the target when there is one,
 
 - **`VARBINARY` and strings:** both directions convert by themselves, in every place. The readings of §7.2 (`check` and `ok`) are right.
 - **`TIME` → `TIMESTAMP`, `SECONDDATE`:** neither `CAST` nor `TO_TIMESTAMP` does it (266). The guides call it an explicit conversion.
-- **LOB types:** an assignment in SQLScript converts `CLOB` and `NCLOB` to each other, to `BLOB` and to most other types. A query converts them only to `VARCHAR` and `NVARCHAR`. A `BLOB` becomes a `VARBINARY` and nothing else, and not with `CAST`. No LOB can be compared (266).
+- **LOB types:** an assignment in SQLScript converts `CLOB` and `NCLOB` to each other, to `BLOB` and to most other types. A query converts a column only to `VARCHAR` and `NVARCHAR`. A `BLOB` becomes a `VARBINARY` and nothing else, and not with `CAST`. No LOB can be compared (266).
+
+  Between LOB types, the value decides and not the statement. This holds for a value of `INSERT ... VALUES`, `UPDATE ... SET` and `MERGE INTO`, for an argument of a procedure or function, and in the select list of `INSERT ... SELECT`:
+
+  | `CLOB` or `NCLOB` value | To another LOB type |
+  | :--- | :--- |
+  | a variable or parameter, also in `\|\|`, `IFNULL`, `COALESCE` and `CASE`; what an `OUT` parameter returns | converts |
+  | a column, `TO_CLOB`, `CAST`, the result of a user-defined function | 266 |
+  | an element of an array | converts as an argument, 266 in a SQL statement |
 - **`TEXT`** becomes a string only with `CAST` or `TO_NVARCHAR`, as the guides say. `BINTEXT` does not even then (266).
 
 **Spatial types**, which the table leaves out:
@@ -1098,7 +1118,7 @@ Not a target: an array, table or row as a whole, a named type, `LIKE` (unless th
 
 | # | Target | Literal | Reported when | Message |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | any | a string, binary string, typed date, time or timestamp | the conversion catalog (§7.3) gives `none` or `explicit` for the literal's type and the target on every target platform | `Cannot assign TIME'10:30:00' to a DATE target: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+| 1 | any | a string, binary string, typed date, time or timestamp | the conversion catalog (§7.3) gives `none` or `explicit` for the literal's type and the target on every target platform | `Cannot assign TIME'10:30:00' to a DATE target: SAP HANA does not convert TIME to DATE.` The reasons are those of §7.3. |
 | 2 | numeric | a string | it is no number: not `[+-] <digits> [. <digits>] [E [+-] <digits>]` | `'many' is no number and cannot become INTEGER.` |
 | 3 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | a string | it is a number with decimal places | `'12.5' has decimal places and cannot become INTEGER: a string converts to an integer type only as a whole number.` |
 | 4 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE` | a number, or a string that is one | its value without the decimal places is outside the limits of the type (§7.1) | `300 is outside the range of TINYINT (0 to 255).` |
@@ -1216,7 +1236,7 @@ A parameter's kind and type are those of its declaration (§6.2, §9.2): a built
 | 4 | A named argument given twice | the second name | `'iv_id' is given twice in this call of p_load.` |
 | 5 | A value (§11.3) for an `OUT` or `INOUT` parameter | the value | `OUT parameter 'ev_total' of p_load needs a variable that receives its value, not 42.` |
 | 6 | A kind that does not fit: a table variable or table value for a scalar or array parameter, a scalar or array for a table parameter, an array for a scalar parameter or the reverse (unless the conversion catalog converts one to the other on a target platform, §9.4 row 6) | the argument without `:` | `'lt_orders' is a table variable, and parameter 'iv_customer' of p_load takes a scalar value (INTEGER).` / `'lv_count' is declared as INTEGER, and parameter 'et_orders' of p_load takes a table.` / `This argument is a scalar value (DATE), and parameter 'it_dates' of p_load takes an array.` |
-| 7 | A scalar type that does not convert: for an `IN` parameter from the argument's type to the parameter's, for an `OUT` parameter from the parameter's type to the variable's, for `INOUT` either way; the conversion catalog (§7.3) gives `none` or `explicit` on every target platform | the argument without `:` | `Cannot pass a TIME value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `OUT parameter 'ev_time' of p_load is declared as TIME, and 'lv_start' is declared as TIMESTAMP: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+| 7 | A scalar type that does not convert: for an `IN` parameter from the argument's type to the parameter's, for an `OUT` parameter from the parameter's type to the variable's, for `INOUT` either way; the conversion catalog (§7.3) gives `none` or `explicit` on every target platform | the argument without `:` | `Cannot pass a TIME value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `OUT parameter 'ev_time' of p_load is declared as TIME, and 'lv_start' is declared as TIMESTAMP: SAP HANA does not convert TIME to TIMESTAMP.` The reasons are those of §7.3. |
 
 The procedure name and an argument are shown as the call writes them (an argument cut after 40 characters), a parameter name as its declaration writes it. One argument gets at most one finding, the first of rows 5, 6 and 7. Row 5 for an `INOUT` parameter names `INOUT`.
 
@@ -1338,7 +1358,7 @@ A call `<NAME>(<args>)` in a routine body is checked when `<NAME>` is written wi
 | # | Finding | Span | Message |
 | :--- | :--- | :--- | :--- |
 | 1 | A number of arguments that no signature of the name takes | the function name | `ROUND takes 1 to 3 arguments, and this call passes 4.` / `ADD_DAYS takes 2 arguments, ...` / `GREATEST takes at least 1 argument, ...` / `RANK takes no arguments, ...` |
-| 2 | A scalar argument of a known type (§8) that converts to none of the types its parameter accepts: the conversion catalog (§7.3) gives `none` or `explicit` for every accepted type, on every target platform | the argument | `ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` / `... SAP HANA does not convert DATE to TIME.` |
+| 2 | A scalar argument of a known type (§8) that converts to none of the types its parameter accepts: the conversion catalog (§7.3) gives `none` or `explicit` for every accepted type, on every target platform | the argument | `ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: SAP HANA does not convert TIME to TIMESTAMP.` |
 
 Row 2 reads the parameter at the argument's position in every signature (§9.3: alternatives at one position, a repeat covers every later position), and only when every signature is countable. A family stands for each of its types; a value with only a family (a number literal) is checked against each type of its family and reported only when every pair fails. Tables, arrays and cursors are `HANA-LINT-407`'s.
 
@@ -1351,7 +1371,7 @@ DO BEGIN
   DECLARE lv_n DECIMAL(10, 2) = 12.345;
   DECLARE lv_stamp TIMESTAMP;
   lv_n = ROUND(:lv_n, 2, ROUND_HALF_UP, 1);        -- HANA-LINT-411: 4 arguments, ROUND takes 1 to 3
-  lv_stamp = ADD_NANO100(:lv_time, 10);            -- HANA-LINT-411: TIME converts to TIMESTAMP only with CAST
+  lv_stamp = ADD_NANO100(:lv_time, 10);            -- HANA-LINT-411: TIME does not convert to TIMESTAMP
   lv_n = LENGTH('abc', 2);                         -- HANA-LINT-411: LENGTH takes 1 argument
   lv_stamp = ADD_NANO100(:lv_day, 10);             -- no finding: DATE converts to TIMESTAMP
   lv_n = ABS(:lv_day);                             -- no finding: DATE to a numeric type is not in the catalog
@@ -1410,7 +1430,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 | 2 | A column the column list names twice | the second name | `Column id is named twice in this insert into 'lt_orders'.` |
 | 3 | More values than the table variable has columns, or than the column list names | from the first value too many to the last | `Table variable 'lt_orders' has 2 columns, and this insert gives 3 values.` / `The column list names 1 column, and this insert gives 2 values.` |
 | 4 | Fewer values | the value list | the same |
-| 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+| 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` The reasons are those of §7.3. |
 | 6 | Tables only (§13.4): a query that returns more or fewer columns than the table has, or than the column list names | the first `SELECT` of the query | `"app::orders" has 3 columns, and this query returns 2.` / `The column list names 2 columns, and this query returns 3.` |
 | 7 | `SET` only (§13.5): a column that one `SET` clause sets again | the second name | `Column weight is set twice in this SET clause.` |
 
@@ -1983,7 +2003,7 @@ END
 
 ### 18.1 Facts
 
-The limits are those of the catalog (§7.1). A size outside them is one of these errors ("SQL Error Codes"):
+The limits are those of the catalog: `length`, `precision` and `scale` of a type (§7.1), and `confirmedLengths` for the lengths that a system accepts elsewhere than in the column of a table. A size outside them is one of these errors ("SQL Error Codes"):
 
 <!-- wording: facts -->
 | Code | Type name | Raised for |
@@ -1996,29 +2016,40 @@ The limits are those of the catalog (§7.1). A size outside them is one of these
 **Read with care**, each in favour of no finding (§1 rule 2):
 
 - **SQLScript.** A `VARCHAR` or `NVARCHAR` of a routine may have up to 8388607 characters ("Scalar Data Types"). The built-in library `SQLSCRIPT_STRING` returns a table with a column of that length, so the limit also holds for the columns of an inline `TABLE (...)` or `ROW (...)` of a routine. Whether it holds for a `CAST` in a routine is not stated; the larger limit is used. The guides extend no other type: `VARBINARY` and `ALPHANUM` keep theirs.
-- **On 2.0 SPS 08** the limits of the guides hold for the columns of tables. Elsewhere it accepts more than the rule does:
+- **On 2.0 SPS 08** the limits of the guides hold for the columns of tables, table types and temporary tables. Elsewhere the largest length depends on the position:
 
-  | Position | `VARCHAR`, `NVARCHAR`, `VARBINARY` |
-  | :--- | :--- |
-  | a declared type of a routine, also in `TABLE (...)`, `ROW (...)`, an array and `RETURNS` | up to 2147483647; 0 is 338 |
-  | `CAST`, in a routine, a query and a view | the same, and 0 is accepted. A view reports such a column with 5000 |
+  | Position (`confirmedLengths`) | `VARCHAR`, `NVARCHAR` | `VARBINARY` | `ALPHANUM` |
+  | :--- | ---: | ---: | ---: |
+  | a scalar parameter, variable or result of a routine, a cursor parameter (`variable`) | 2147483647 | 2147483647 | 127 |
+  | a column of `TABLE (...)` or `ROW (...)`, also in `RETURNS` (`tableColumn`) | 1073741823 | 5000 | 127 |
+  | the element of an array (`arrayElement`) | 1073741823 | 2147483647 | no array (7) |
+  | a variable of a library (`libraryVariable`) | 5000 | no such variable (7) | not asked |
+  | `CAST`, in a routine, a query and a view (`cast`) | 2147483647 | 2147483647 | 127 |
 
-  So a `CAST` over 5000 outside a routine and a `VARBINARY` over 5000 are findings that this release does not raise. `DECIMAL` is 318 and 319 in both positions, and an `ALPHANUM` over 127 is 267 as a declaration and 384 in `CAST`.
+  A length of 0 is 338 in a declaration. `CAST` takes 0 and negative lengths. Above the limit the code is 267, 384 for an `ALPHANUM` in `CAST`, and 314 for a number above 2147483647. A view reports a column of a `CAST` over 5000 with 5000. `DECIMAL` is 318 and 319 in a declaration and in `CAST`.
+
+  `INSERT INTO`, `UPDATE` and `DELETE` on a table variable are error 7 when it has a `VARCHAR` or `NVARCHAR` column longer than 65535. A `VARCHAR(65535)` gives the general error 2. A query, an assignment to a cell and the operators `.INSERT` and `.DELETE` work. Not reported.
+- **SAP HANA Cloud** was not asked, so `[CLOUD]` keeps the limits of its guides. A length that 2.0 SPS 08 accepts is reported only when `[CLOUD]` is the one target platform.
 - **Classic tables.** The examples of "Table Configuration Syntax" have a `DECIMAL` column with a precision of 2 and a scale of 3. In a key-value file a scale above the precision is therefore not reported, only one above the largest precision.
 - **`JSON_TABLE`.** An example of the SAP HANA Cloud guides gives a column of `JSON_TABLE` an `NVARCHAR` length far above 5000. The column definitions of table functions in `FROM` are not checked.
 - **CDS.** The CDS guide gives other limits than the SQL guides for the same types: `String` up to 1333 or 5000 depending on the use, `Binary` up to 4000, `Decimal` up to a precision of 34. The error codes above are those of SQL statements. Element types of `.hdbdd` and `.hdbcds` files are not checked.
 
 ### 18.2 Positions
 
-| Position | Limit of `VARCHAR` and `NVARCHAR` |
-| :--- | :--- |
-| The columns of `[CREATE] ... TABLE <name> ( ... )`, not of a virtual table, also inside a routine | `length.max` |
-| The columns of `ALTER TABLE <name> { ADD \| ALTER } ( ... )` | `length.max` |
-| The columns of `[CREATE] TYPE <name> AS TABLE ( ... )` | `length.max` |
-| The columns of `table.columns` in a Classic `.hdbtable` or `.hdbstructure` `[XSC]`: `length`, `precision`, `scale` | `length.max` |
-| The declared type of a routine or an `SQL FUNCTION`: parameters, `RETURNS`, header declarations, `DECLARE`, cursor parameters, library variables; the columns of an inline `TABLE (...)` or `ROW (...)` and the element type of an array included | `length.sqlscriptMax` |
-| `CAST(... AS <type>)` in a routine | `length.sqlscriptMax` |
-| `CAST(... AS <type>)` anywhere else, views included | `length.max` |
+| Position | Largest length on `[XSC]` `[XSA]` `[HDI]` | on `[CLOUD]` |
+| :--- | :--- | :--- |
+| The columns of `[CREATE] ... TABLE <name> ( ... )`, not of a virtual table, also inside a routine | `length.max` | `length.max` |
+| The columns of `ALTER TABLE <name> { ADD \| ALTER } ( ... )` | `length.max` | `length.max` |
+| The columns of `[CREATE] TYPE <name> AS TABLE ( ... )` | `length.max` | `length.max` |
+| The columns of `table.columns` in a Classic `.hdbtable` or `.hdbstructure` `[XSC]`: `length`, `precision`, `scale` | `length.max` | — |
+| The declared type of a routine or an `SQL FUNCTION`: parameters, scalar `RETURNS`, header declarations, `DECLARE`, cursor parameters | `variable` | `length.sqlscriptMax` |
+| The columns of an inline `TABLE (...)` or `ROW (...)` of these | `tableColumn` | `length.sqlscriptMax` |
+| The element type of an array | `arrayElement` | `length.sqlscriptMax` |
+| The variables of a library | `libraryVariable` | `length.sqlscriptMax` |
+| `CAST(... AS <type>)` in a routine | `cast` | `length.sqlscriptMax` |
+| `CAST(... AS <type>)` anywhere else, views included | `cast` | `length.max` |
+
+Without a value of its own, a position has `length.sqlscriptMax`, and a type without that `length.max`. The smallest length is `length.min`. `cast` has none.
 
 A `.hdbmigrationtable` is read without its marker lines, every version and migration section included.
 
@@ -2030,7 +2061,7 @@ A `.hdbmigrationtable` is read without its marker lines, every version and migra
 
 | # | Type | Reported when | Code | Message |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `VARCHAR`, `NVARCHAR`, `ALPHANUM`, `VARBINARY`, `BINARY` | the length is 0 or above the limit | 338, 267 | `The length 6000 is outside the range of NVARCHAR (1 to 5000).` |
+| 1 | `VARCHAR`, `NVARCHAR`, `ALPHANUM`, `VARBINARY`, `BINARY` | the length is 0 (not in `CAST` on `[XSC]` `[XSA]` `[HDI]`) or above the limit of its position | 338, 267, 384, 314 | `The length 6000 is outside the range of NVARCHAR (1 to 5000).` |
 | 2 | `DECIMAL`, `DEC` | the precision is 0 or above 38 | 318 | `The precision 40 is outside the range of DECIMAL (1 to 38).` |
 | 3 | `DECIMAL`, `DEC` | the scale is negative or above the precision | 319 | `The scale 6 is outside the range of DECIMAL with precision 5 (0 to 5).` |
 
@@ -2048,12 +2079,13 @@ CREATE COLUMN TABLE parcel_notes (
   width DECIMAL(38, 38)             -- no finding
 );
 ALTER TABLE parcel_notes ADD (stamp VARBINARY(5001));      -- HANA-LINT-417
-SELECT CAST(note AS NVARCHAR(9000)) FROM parcel_notes;     -- HANA-LINT-417
+SELECT CAST(note AS NVARCHAR(9000)) FROM parcel_notes;     -- no finding: 5000 is the limit of a column
 
 CREATE PROCEDURE p_notes (IN iv_note NVARCHAR(6000)) AS BEGIN   -- no finding: SQLScript
-  DECLARE lv_all NVARCHAR(8388608);                             -- HANA-LINT-417: 1 to 8388607
+  DECLARE lv_none NVARCHAR(0);                                  -- HANA-LINT-417: 1 to 2147483647
   DECLARE lt_notes TABLE (note NVARCHAR(6000));                 -- no finding: SQLScript
-  lv_all = :iv_note;
+  DECLARE lt_stamps TABLE (stamp VARBINARY(6000));              -- HANA-LINT-417: 1 to 5000
+  lv_none = :iv_note;
 END;
 ```
 
@@ -2523,7 +2555,8 @@ CREATE COLUMN TABLE vans (
   | row table | 16 columns |
   | column table | 1,000 columns |
 
-  So rows 4 and 5 of §24.2 report 17 to 1,000 columns of a column table, which this release accepts.
+  A global temporary table is a row table without `COLUMN`. `ALTER TABLE <name> [ALTER TYPE] { ROW | COLUMN }` changes the limit with the store. An index on a local temporary table is error 7, as are an index, a `UNIQUE` constraint and a primary key of a temporary column table.
+- **SAP HANA Cloud** was not asked. When `[CLOUD]` is the one target platform, 16 stays the limit of an index and a `UNIQUE` constraint of any table.
 
 ### 24.2 Checks
 
@@ -2532,11 +2565,13 @@ CREATE COLUMN TABLE vans (
 | 1 | 294 | each `PRIMARY KEY` after the first of one element list, of a column or of the table | `[CREATE] ... TABLE <name> ( ... )`, `ALTER TABLE <name> { ADD \| ALTER } ( ... )` | `PRIMARY KEY` |
 | 2 | 294 | `ALTER TABLE <name> ADD [CONSTRAINT <name>] PRIMARY KEY ( ... )` for a table that has a primary key | a script that creates the table | `PRIMARY KEY` |
 | 3 | 368 | `UNIQUE` of a column or of the table, for a local temporary table or a global temporary column table | the lists of row 1, `ALTER TABLE #<name> ADD`: a name with `#` is a local temporary table | `UNIQUE` |
-| 4 | 363 | more than 16 columns in an index | `[CREATE] [UNIQUE] [<index type>] INDEX`, `table.indexes` of a Classic `.hdbtable` `[XSC]` | the columns past the limit |
-| 5 | — | more than 16 columns in a `UNIQUE` constraint | the lists of row 1, `ALTER TABLE <name> ADD` | the columns past the limit |
-| 6 | — | more than 16 columns in the primary key of a row table, more than 1,000 in any other | the same, `table.primaryKey.pkcolumns` of a Classic `.hdbtable` `[XSC]` | the columns past the limit |
+| 4 | 363 | more columns in an index than its table takes (below) | `[CREATE] [UNIQUE] [<index type>] INDEX`, `table.indexes` of a Classic `.hdbtable` `[XSC]` | the columns past the limit |
+| 5 | 363 | more columns in a `UNIQUE` constraint than its table takes | the lists of row 1, `ALTER TABLE <name> ADD` | the columns past the limit |
+| 6 | 363 | more columns in a primary key than its table takes | the same, `table.primaryKey.pkcolumns` of a Classic `.hdbtable` `[XSC]` | the columns past the limit |
 
 The files are the SQL files of §1 item 5, `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable`, `.hdbmigrationtable` and `.hdbindex`.
+
+**Rows 4 to 6:** a row table takes 16 columns, any other one 1,000, or 16 in rows 4 and 5 when `[CLOUD]` is the one target platform. A table is a row table when its definition says so, or when the statements of the same text before the index or `ALTER TABLE` leave it as one, under the name as written. The kind of a table that another file defines is not known, so it takes 1,000. A Classic `.hdbtable` has the limits of `[XSC]`.
 
 **Row 2** reads the script as `HANA-LINT-802` does (`workspace-index.md` §4.5): the table as the statements before leave it. It is silent after `CREATE TABLE IF NOT EXISTS`, after a change that does not fit the table, and after a statement that may change the table unseen, such as `CALL`.
 
@@ -2550,7 +2585,7 @@ The files are the SQL files of §1 item 5, `.hdbtable`, `.hdbstructure`, `.hdbta
 | 1 | `This table already has a primary key: column 'id'. A key of several columns is written once, as PRIMARY KEY (<column>, <column>).` For a table constraint: `the PRIMARY KEY constraint` |
 | 2 | `VANS already has a primary key, (ID), so this statement fails.` |
 | 3 | `A local temporary table cannot have a UNIQUE constraint.`, `A global temporary column table cannot have a UNIQUE constraint.` |
-| 4, 5 | `This index has 17 columns. SAP HANA allows at most 16.`, `This UNIQUE constraint has 17 columns. SAP HANA allows at most 16.` |
+| 4, 5 | `This index of a row table has 17 columns. SAP HANA allows at most 16.`, `This UNIQUE constraint has 1001 columns. SAP HANA allows at most 1000.` |
 | 6 | `This primary key of a row table has 17 columns. SAP HANA allows at most 16.`, `This primary key has 1001 columns. SAP HANA allows at most 1000.` |
 
 - **QuickFix:** none. Which columns form the key is the author's choice.
