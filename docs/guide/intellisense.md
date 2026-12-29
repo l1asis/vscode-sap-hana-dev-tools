@@ -59,7 +59,7 @@ Rest the pointer on a word to see its card.
 
 | Word | What the card shows |
 | :--- | :--- |
-| Built-in function | Syntax, parameters and description, for all 594 built-in functions, those of the `SQLSCRIPT_*` libraries and GraphScript included |
+| Built-in function | Syntax, parameters and description, for all 593 built-in functions, those of the `SQLSCRIPT_*` libraries and GraphScript included |
 | Function call | Also the types of its arguments and its result, such as `ADD_DAYS(ORDER_DATE DATE, 5) -> DATE`, as far as the files tell them |
 | Data type | Range, length or precision, and synonyms |
 | Keyword, system variable | What it does and its usual syntax, in the form that fits the place: `ON` of a join, an index or a `GRANT`. A link shows the other uses of the word |
