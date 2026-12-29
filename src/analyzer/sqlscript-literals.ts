@@ -14,7 +14,7 @@ import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees'
 import { insertTargets } from './sqlscript-inserts';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { hasSqlScriptBody, symbolGuard, type SqlScriptAssignment, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
-import { conversionMode, createSqlScriptTyper, formatSqlType, typeLimits, type SqlScalarType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
+import { conversionFailure, createSqlScriptTyper, formatSqlType, typeLimits, type SqlScalarType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 
@@ -218,15 +218,8 @@ export class LiteralChecker {
     const to = formatSqlType(target);
     // Row 1: the conversion catalog has the pair, and no target platform converts it implicitly.
     if (value.name) {
-      const modes = this.platforms.map((p) => conversionMode(value, target, p));
-      if (modes.every((m) => m === 'none' || m === 'explicit')) {
-        const from = value.name;
-        return misfit(
-          modes.includes('none')
-            ? `Cannot assign ${shown} to a ${target.name} target: SAP HANA does not convert ${from} to ${target.name}.`
-            : `Cannot assign ${shown} to a ${target.name} target: SAP HANA converts ${from} to ${target.name} only with CAST or a conversion function.`
-        );
-      }
+      const why = conversionFailure(value, target, this.platforms, () => false);
+      if (why) return misfit(`Cannot assign ${shown} to a ${target.name} target: ${why}`);
     }
     const isString = form === 'string' || form === 'unicode';
     const isTyped = form === 'date' || form === 'time' || form === 'timestamp';

@@ -179,7 +179,7 @@ function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
           ...analyzeTableTypeSizes(languageId, ctx.text, ctx.options?.targetPlatforms),
           ...analyzeDefinitionNames(languageId, ctx.text),
           ...analyzeForeignKeys(languageId, ctx.text, ctx.options),
-          ...analyzeTableLimits(languageId, ctx.text),
+          ...analyzeTableLimits(languageId, ctx.text, ctx.options?.targetPlatforms),
           ...(NAME_LANGUAGES.has(languageId) ? analyzeNameLengths(languageId, ctx.text, ctx.options?.targetPlatforms) : []),
         ];
   const semantic = [...analyzeSemantics(ctx), ...definitions];

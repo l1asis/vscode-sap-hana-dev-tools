@@ -12,7 +12,7 @@ import { SQL_FUNCTIONS, type SqlFunctionEntry } from '../sql/sql-catalog';
 import type { ResultColumns } from './query-columns';
 import type { ObjectReference } from './schema-index';
 import type { Callees } from './sqlscript-callees';
-import type { SqlScriptOccurrence, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+import type { SqlScriptOccurrence, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 import { WORD_OPERATORS } from './keyword-sets';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import { ALL_PLATFORMS, type PlatformId } from './target-platforms';
@@ -447,6 +447,26 @@ export function conversionMode(from: SqlType, to: SqlType, platform: PlatformId)
   if (!a || !b) return undefined;
   if (a === b && a !== FIXED_DECIMAL) return 'same';
   return CONVERSIONS.get(tag)!.get(`${a}>${b}`);
+}
+
+/**
+ * Why a value of type `from` cannot become type `to` on any of `platforms` (§7.3), as the end of a message; `undefined`
+ * when it converts on one of them or a pair is not known. `ofVariable`: the value is made of variables of a routine.
+ */
+export function conversionFailure(from: SqlType, to: SqlType, platforms: readonly PlatformId[], ofVariable: () => boolean): string | undefined {
+  const modes = platforms.map((p) => conversionMode(from, to, p));
+  if (!modes.every((m) => m === 'none' || m === 'explicit' || m === 'variable')) return undefined;
+  if (modes.includes('variable') && ofVariable()) return undefined;
+  const [source, target] = [from, to].map((t) => (t.kind === 'scalar' && t.name) || formatSqlType(t));
+  if (modes.includes('none')) return `SAP HANA does not convert ${source} to ${target}.`;
+  return modes.includes('variable')
+    ? `SAP HANA converts ${source} to ${target} only from a variable.`
+    : `SAP HANA converts ${source} to ${target} only with CAST or a conversion function.`;
+}
+
+/** `true` when the value `span` names a variable or parameter of a routine (§7.3). */
+export function namesVariable(table: SqlScriptSymbolTable, { start, end }: SqlScriptSpan): boolean {
+  return table.occurrences.some((o) => o.kind !== 'string' && o.tokenStart >= start && o.tokenStart < end);
 }
 
 /** The type of higher precedence (§7.4) when every platform of `platforms` agrees, else `undefined`. */

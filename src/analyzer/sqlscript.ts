@@ -1846,7 +1846,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTypeSizes(text, platforms, diagnostics);
     checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');
     checkForeignKeys(text, diagnostics, callees);
-    checkTableLimits(text, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
+    checkTableLimits(text, platforms, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
     checkNameLengths(text, platforms, diagnostics);
     checkCursors(text, diagnostics);
   }

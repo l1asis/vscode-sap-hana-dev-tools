@@ -4,7 +4,7 @@
  *
  * Reads the column definitions of tables and table types, the declared types of routines, `CAST(... AS <type>)` and the
  * columns of a Classic key-value `.hdbtable` / `.hdbstructure`. The limits come from `type-conversions.json` (generated
- * `type-catalog.ts`).
+ * `type-catalog.ts`): those that a system confirmed for a position, else those of the guides.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §18. Pure TypeScript on the token stream, no `vscode` import.
  */
@@ -16,13 +16,18 @@ import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptSpan } from './sqlscript-symbols';
 import { classicColumns, columnListAt, TABLE_LANGUAGES, withoutMarkers } from './table-definitions';
 import { availableOn, platformSet, type PlatformId, type TargetPlatforms } from './target-platforms';
-import { SQL_DATA_TYPES, TYPE_ALIASES, type DataTypeEntry } from './type-catalog';
+import { CONFIRMED_LENGTHS, SQL_DATA_TYPES, TYPE_ALIASES, type DataTypeEntry, type LengthPlace } from './type-catalog';
 import type { AnalyzerDiagnostic } from './types';
 
 const RULE = 'HANA-LINT-417';
 
-/** Where a type stands: its length limit is that of a column, or the larger one of SQLScript (§18.2). */
-type Place = 'sql' | 'sqlscript';
+/** Where a type stands (§18.2): as a column of a table, or at one of the other positions, in a routine or outside. */
+interface Place {
+  readonly at: 'column' | LengthPlace;
+  readonly inRoutine?: boolean;
+}
+
+const COLUMN: Place = { at: 'column' };
 
 /** A number of a type, with its sign and offsets. */
 interface SizeArgument extends SqlScriptSpan {
@@ -53,13 +58,26 @@ const outside = (size: SizeArgument, what: string, type: string, min: number, ma
     ? { start: size.start, end: size.end, message: `The ${what} ${size.value} is outside the range of ${type} (${min} to ${max}).` }
     : undefined;
 
-/** The first size of `<name>(<sizes>)` outside the limits of `entry` (§18.3). */
-function misfit(name: string, entry: DataTypeEntry, sizes: readonly SizeArgument[], place: Place): Finding | undefined {
+/** The largest length of the type at a position that is no column of a table, where a system of `platform` confirmed it. */
+function confirmedLength(type: string, { at }: Place, platform: PlatformId): number | undefined {
+  if (at === 'column') return undefined;
+  return CONFIRMED_LENGTHS.find((c) => availableOn(c.platforms, [platform]) && c.types[type])?.types[type][at];
+}
+
+/** The length `size` of `<name>(<size>)` when it is outside the limits on `platform` (§18.2). */
+function lengthMisfit(name: string, entry: DataTypeEntry, size: SizeArgument, place: Place, platform: PlatformId): Finding | undefined {
+  const { min, max, sqlscriptMax } = entry.length!;
+  const confirmed = confirmedLength(entry.name, place, platform);
+  // CAST takes any length below the largest one, 0 and negative ones included (§18.1)
+  if (confirmed !== undefined && place.at === 'cast') return size.value > confirmed ? outside(size, 'length', name, 0, confirmed) : undefined;
+  return outside(size, 'length', name, min, confirmed ?? (place.inRoutine ? sqlscriptMax : undefined) ?? max);
+}
+
+/** The first size of `<name>(<sizes>)` outside the limits of `entry` on `platform` (§18.3). */
+function misfit(name: string, entry: DataTypeEntry, sizes: readonly SizeArgument[], place: Place, platform: PlatformId): Finding | undefined {
   const [first, scale] = sizes;
   if (entry.length) {
-    if (sizes.length !== 1) return undefined;
-    const max = place === 'sqlscript' ? (entry.length.sqlscriptMax ?? entry.length.max) : entry.length.max;
-    return outside(first, 'length', name, entry.length.min, max);
+    return sizes.length === 1 ? lengthMisfit(name, entry, first, place, platform) : undefined;
   }
   if (!entry.precision) return undefined;
   const precision = outside(first, 'precision', name, entry.precision.min, entry.precision.max);
@@ -70,8 +88,10 @@ function misfit(name: string, entry: DataTypeEntry, sizes: readonly SizeArgument
 
 /** The finding of a type on every platform of the set that has it; `undefined` when one of them accepts it. */
 function misfitOnAll(name: string, sizes: readonly SizeArgument[], place: Place, platforms: TargetPlatforms | undefined): Finding | undefined {
-  const entries = platformSet(platforms).flatMap((p) => entryOn(name, p) ?? []);
-  const found = entries.map((e) => misfit(name, e, sizes, place));
+  const found = platformSet(platforms).flatMap((p) => {
+    const entry = entryOn(name, p);
+    return entry ? [misfit(name, entry, sizes, place, p)] : [];
+  });
   return found.every((f) => f !== undefined) ? found[0] : undefined;
 }
 
@@ -105,6 +125,15 @@ function sizesAt(code: readonly Token[], k: number): SizeArgument[] | undefined 
   }
 }
 
+/** The position of the type at `k`, a part of the declared type that starts at the offset `start` (§18.2). */
+function declaredPlace(code: readonly Token[], k: number, start: number, library: boolean): LengthPlace {
+  let first = k;
+  while (first > 0 && code[first - 1].start >= start) first--;
+  if (/^(?:TABLE|ROW)$/.test(up(code[first]))) return 'tableColumn';
+  if (up(code[closeOf(code, k + 1) + 1]) === 'ARRAY') return 'arrayElement';
+  return library ? 'libraryVariable' : 'variable';
+}
+
 /** The token indexes at which a checked type starts, with their place. */
 function typePositions(text: string): { code: readonly Token[]; places: ReadonlyMap<number, Place> } {
   const table = sqlScriptSymbolsOf(text);
@@ -112,24 +141,28 @@ function typePositions(text: string): { code: readonly Token[]; places: Readonly
   const places = new Map<number, Place>();
   // the values of the parameters of an `SQL FUNCTION` belong to the query around it
   const bodies = [...table.routines, ...table.sqlFunctions.map((f) => ({ start: f.bodyStart, end: f.end }))];
-  const spans = [...table.symbols.flatMap((s) => s.detail.type ?? []), ...[...table.routines, ...table.sqlFunctions].flatMap((r) => r.returns ?? [])];
-  const within = (list: readonly SqlScriptSpan[], t: Token): boolean => list.some((s) => t.start >= s.start && t.end <= s.end);
+  const spans = [
+    ...table.symbols.flatMap((s) => (s.detail.type ? [{ ...s.detail.type, library: s.kind === 'library-variable' }] : [])),
+    ...[...table.routines, ...table.sqlFunctions].flatMap((r) => (r.returns ? [{ ...r.returns, library: false }] : [])),
+  ];
+  const within = <T extends SqlScriptSpan>(list: readonly T[], t: Token): T | undefined => list.find((s) => t.start >= s.start && t.end <= s.end);
 
   code.forEach((t, k) => {
     if (t.type !== 'word') return;
     const word = up(t);
     if (word === 'CAST' && code[k + 1]?.text === '(' && code[k - 1]?.text !== '.') {
       const as = findTop(code, k + 2, closeOf(code, k + 1), 'AS');
-      if (as >= 0) places.set(as + 1, within(bodies, t) ? 'sqlscript' : 'sql');
+      if (as >= 0) places.set(as + 1, { at: 'cast', inRoutine: within(bodies, t) !== undefined });
       return;
     }
-    if (SIZED_TYPES.has(word) && code[k + 1]?.text === '(' && !places.has(k) && within(spans, t)) {
-      places.set(k, 'sqlscript');
+    const span = SIZED_TYPES.has(word) && code[k + 1]?.text === '(' && !places.has(k) ? within(spans, t) : undefined;
+    if (span) {
+      places.set(k, { at: declaredPlace(code, k, span.start, span.library), inRoutine: true });
       return;
     }
     const open = columnListAt(code, k);
     if (open < 0) return;
-    for (const column of columnDefinitions(code, open, closeOf(code, open))) places.set(column.type[0], 'sql');
+    for (const column of columnDefinitions(code, open, closeOf(code, open))) places.set(column.type[0], COLUMN);
   });
   return { code, places };
 }
@@ -160,7 +193,7 @@ function checkClassicTypeSizes(text: string, out: AnalyzerDiagnostic[]): void {
     const scale = entry.precision && kvSize(column.get('scale'));
     // A scale above the precision is not certain to fail here (§18.1): only one above the largest precision is.
     const found =
-      misfit(name, entry, [first], 'sql') ?? (scale && entry.precision ? outside(scale, 'scale', name, entry.scale?.min ?? 0, entry.precision.max) : undefined);
+      misfit(name, entry, [first], COLUMN, 'xsc') ?? (scale && entry.precision ? outside(scale, 'scale', name, entry.scale?.min ?? 0, entry.precision.max) : undefined);
     if (found) out.push(diagnostic(found));
   }
 }
