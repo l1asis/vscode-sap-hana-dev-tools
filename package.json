@@ -1546,8 +1546,8 @@
         ],
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
-          "light": "./images/icons/hdbresultcache.svg",
-          "dark": "./images/icons/dark/hdbresultcache.svg"
+          "light": "./images/icons/hdbviewcache.svg",
+          "dark": "./images/icons/dark/hdbviewcache.svg"
         }
       },
       {
