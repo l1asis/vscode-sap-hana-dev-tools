@@ -230,7 +230,7 @@ element    ::= { annotation } [ "key" ] [ "virtual" ] [ "masked" ] id ":" type_t
   - `<type>`: a definition of the file or of a `using`, as § Names in CDS (§2.8) looks it up. A name that is an element of the same entity or type is not a type: CDS searches elements and types together, and the innermost name wins.
   - `type of <path>`: first an element of the same structure, then of the structures around it up to the entity or type; then a definition as above.
   - Any other name has none: the type stays unknown.
-- **Enumerations** (`String(10) enum { ... }`): unknown. The guides write them only as the type of an annotation, and do not say which column an element of such a type has.
+- **Enumerations** (`String(10) enum { ... }`): unknown. The guides write them only as the type of an annotation, and do not say which column an element of such a type has. It has none: the CDS compilers of 2.0 SPS 08, XS Classic and HDI, reject an entity with such an element (1310151). The type alone is accepted, also in an annotation.
 - **Table types:** a structured type creates a table type in the catalog, named like an entity. `[XSC]` (`hdbdd`): every `type <name> { ... }`, except after `@GenerateTableType : false`. `[XSA]` `[HDI]` (`hdbcds`): only `table type <name> { ... }`. Never a type without elements, and never a derived type (`type MyS : MyStruct;`).
 - **Column order:** `columnsOrdered` is `false` for every entity. A change of the definition leaves the columns of an existing table where they are, and SAP HANA does not say where it puts a new one, so the order of the elements is not that of the table. A table type has the columns in the order of the elements.
 - **Missed columns:** `columnsComplete` is `false` for an element or an association that could not be read.
@@ -350,7 +350,7 @@ fk_element   ::= path [ "as" id ] ;
 ```
 
 - `name` is the element's name. `[]` is `[0..*]`; `min` is `0` when not written. Without brackets `cardinality` is absent (the compiler takes `[0..1]`).
-- **Managed:** the association generates one column in the source entity for each element of the target that it uses, named `<association>.<element>`, or `<association>.<alias>`. `sourceColumns` are these columns and `targetColumns` the elements. A path into a structured element is the column `<element>.<sub-element>`. Without a list the key of the target is used (§3.4).
+- **Managed:** the association generates one column in the source entity for each element of the target that it uses, named `<association>.<element>`, or `<association>.<alias>`. `sourceColumns` are these columns and `targetColumns` the elements. A path into a structured element is the column `<element>.<sub-element>` here. 2.0 SPS 08 names it after the last step alone (§3.7). Without a list the key of the target is used (§3.4).
 - **Unmanaged:** `<association>.<path>` in the condition is the column `<path>` of the target, any other path a column of the source. In a `mixin`, only a path after `$projection.` is a column of the view; the other paths name elements of the entity after `from` and give no pair. `via entity` gives no columns and no `condition`.
 - The elements of `type` definitions give no relation; a managed association among them gives columns to the entities that use the type (§3.7).
 
@@ -479,7 +479,8 @@ The XML is that of `artifacts/calculationview-schema.md` §2. The object is one 
 | `relations` | a `view-source` per `<DataSource>`: `<columnObject>` with `schemaName` and `columnObjectName`, or `<resourceUri>`, where `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`) is a view of `_SYS_BIC` `[XSC]`. XML entities are decoded: `app::R&amp;D` names `app::R&D` (`artifacts/calculationview-schema.md` §8.3). Then one per shared dimension (below) |
 | `nameStart`, `nameEnd` | the value of `id` |
 
-- **In part:** `columnsComplete` is `false` when the output node is not found, or the data source that a view without nodes reads, when it is a `Calculation:StarJoinView` in a file without shared dimensions, when the columns of a shared dimension are not all known (below), and for a column with `hidden="true"`. Such a column is left out: the guides hide it in reporting tools and do not say whether a query may read it. Without `<logicalModel>` the object has no `columns`.
+- **In part:** `columnsComplete` is `false` when the output node is not found, or the data source that a view without nodes reads, when it is a `Calculation:StarJoinView` in a file without shared dimensions, when the columns of a shared dimension are not all known (below), and for a column with `hidden="true"`. Such a column is left out: the guides hide it in reporting tools and do not say whether a query may read it (see *Hidden columns*). Without `<logicalModel>` the object has no `columns`.
+- **Hidden columns:** on 2.0 SPS 08 (HDI) a query may read one by its name, in the select list and in `WHERE`, and `SELECT *` leaves it out. `SYS.VIEW_COLUMNS` does not list it.
 - **Variables are no input parameters:** a `<variable>` without `parameter="true"` is not in `inputParameters`. The engine does not know it, and a query filters its column in `WHERE` instead (`artifacts/calculationview-schema.md` §7.1).
 - **Damaged XML:** a `<variable>` whose tag is not closed keeps what was read, and the variables after it are still found.
 - **Not relied on:** the plug-in creates a set of objects from the file, and a view property can add columns (the node column of a shared hierarchy). The guides describe the modeler, not the columns of the created view. So `columnsRevisable` is `true`, `columnsOrdered` is `false` and every `certainType` is `''`: completion and hover show the list, and no diagnostic reports a column by it.
@@ -494,7 +495,8 @@ The XML is that of `artifacts/calculationview-schema.md` §2. The object is one 
 | `nameStart`, `nameEnd` | none: the file does not have the name. Go to Definition goes to the view (§6.6) |
 | A name that the view or an earlier dimension has | listed once. Its type is unknown when the columns do not have the same one |
 | `<column>$local` that an `attributeRef` names | not listed: it is the modeler's copy of a join column, whose value the join column of the dimension gives |
-| `hidden="true"` on the `attributeReference` | left out, and the list is in part, as for a hidden column of the view |
+| `hidden="true"` on the `attributeReference` | left out, and the list is in part, as for a hidden column of the view. The build plug-in of 2.0 SPS 08 accepts the mark, and a query may read the column by its name |
+| A column that the dimension view hides itself | left out, and the list is in part. On 2.0 SPS 08 the star join does not have it, under its name or an `alias` (260) |
 | A dimension that names no view, that the index does not hold, or that several files define with different columns | no columns, and the list is in part |
 | A dimension whose own list is in part | the columns that are known, and the list is in part |
 | Views that are dimensions of each other | the columns that their files declare, and the list is in part |
@@ -765,13 +767,14 @@ A managed association stores elements of its target in the source table. The tar
 | `Association to T { e, f as g }` | `a.e` and `a.g` |
 
 - **Elements that stand for several columns:** a key or listed element of a structured type gives `a.<element>.<column>` per column of the type. One that is itself a managed association gives the columns of that foreign key, `a.<association>.<element>`. A path may step into either: `{ street.name as s }`, `{ toCountry.code as c }`. An alias takes the place of the whole path: `{ street as s }` gives `a.s.name`.
+- **A path without an alias:** `{ street.name }` is the column `a.name` on 2.0 SPS 08, and `{ toCountry.code }` is `a.code`, in XS Classic and in HDI. Two paths with the same last step are rejected (1310025). The guides ask for an alias there and do not say what the column is called, so the index leaves the list in part.
 - **A path without an alias** (`{ street.name }`): the column is not certain, so it is left out and the list is in part. The guides do not give its name. They ask for an alias when two paths end in the same step, which fits `a.name` and not the `a.street.name` of §2.8.
 - **Fields:** `type` and `sqlType` are those of the target's element. `key` is that of `a`, and `notNull` is set only with it: the modifiers of the target's element do not carry over. `nameStart` and `nameEnd` are those of `a`.
 - **Target:** a CDS entity, looked up like a type (§3.6): the file of the association, its workspace folder, then all; several entities of the name must give the same columns. Only an entity can be the target of an association, so any other object of the name does not count.
 - **In part:** `columnsComplete` is `false`, and `a` gives no column, when the target is not known or not certain, when it has no key and the association lists no elements, and when the key leads to a cycle of associations. Also when a listed element is not found; the other listed elements keep their columns. Without a list, an extension of the target (§3.5) leaves the list in part too, since it may add a key element.
 - **Order:** the guides do not give the place of the columns in a table or table type. An entity has no certain order anyway (§2.4); a table type with such a column has `columnsOrdered` `false`.
 - **Origin:** each step of a generated column is the name of an element, unless an alias gives it: the steps of `customer.id` are the association `customer` and `id` of its target, those of `customer.region.code` are `customer`, `region` of its target and `code` of the entity that `region` leads to. The steps of a structured type are its elements in the same way. The rename of an element follows them (`sql-intellisense.md` §8.10, columns that CDS generates). Several definitions of one name give a step several origins.
-- `type of <entity>.<association>.<element>` is the type of that column. `type of <entity>.<association>` stays unknown: the guides do not describe it.
+- `type of <entity>.<association>.<element>` is the type of that column. `type of <entity>.<association>` stays unknown: the guides do not describe it. On 2.0 SPS 08 an element `x` of this type has the columns of the foreign key, as an association `x` to the same target would: `x.id`. This holds in XS Classic and in HDI, also through a `type`.
 
 ### 3.8 Columns of views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -1254,7 +1257,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 
 - **Prefix:** a typed word matches the start of the name, of `$$<name>` or of the insert text, ignoring case.
 - **Replaced:** the typed word with its opening quote, and the rest of the name up to a closing quote. At the start of an argument, nothing is offered with the cursor inside a word or before a `.`.
-- **Older form:** a list that already has a `'PLACEHOLDER' = (...)` gets no arguments of the first form. The guides show no list that mixes the two.
+- **Older form:** a list that already has a `'PLACEHOLDER' = (...)` gets no arguments of the first form. The guides show no list that mixes the two, and 2.0 SPS 08 rejects one as a syntax error (257), in either order.
 - **Item:** label the insert text without the arrow; kind `Variable`; detail the type and the facts of the card; documentation the card.
 - With every parameter passed, for a view without parameters, a table and a table function, the position has the candidates of §6.2 as before.
 

@@ -83,6 +83,8 @@
 </Calculation:scenario>
 ```
 
+**References and `schemaVersion`.** The example has version 2.3, where a reference starts with `#` (`node="#DS_1"`). Files of version 3.0 write the name alone (`node="DS_1"`, `<attributeRef>COL1$local</attributeRef>`). The build plug-in of 2.0 SPS 08 accepts both forms for 2.x. In a file of version 3.0 it takes the `#` as a part of the name, and the deployment fails (8201003). `HANA-LINT-102` accepts both forms in every version.
+
 ---
 
 ## 3. Supported View Node Types & Cardinality Constraints
@@ -431,7 +433,7 @@ Every kind is a `<variable>` of `<localVariables>`, a child of the root:
 | Variable | neither attribute | no | a condition in `WHERE` on the column that the variable filters; the reporting tool writes it |
 | Session variable `[CLOUD]` | `type="session"` | yes | not in the query: the view reads it from the session. Expressions write it as `??<name>??` |
 
-A `PLACEHOLDER` with a name that the view does not declare is ignored without an error `[CLOUD]`. So a value that is passed to a variable, or to a misspelled parameter, has no effect.
+A `PLACEHOLDER` with a name that the view does not declare is ignored without an error. The guides say so for SAP HANA Cloud, and 2.0 SPS 08 does the same, for both forms of §7.3 and for a view without parameters. So a value that is passed to a variable, or to a misspelled parameter, has no effect. The name counts with its letter case: a value for `ip_year` does not reach `IP_YEAR`.
 
 ### 7.2 XML of an input parameter
 
@@ -453,7 +455,7 @@ The guides name the modeler options and do not print their XML. The sample repos
 | Derived from a table, procedure or function `[XSA]` `[HDI]` `[CLOUD]` | `variable/variableProperties/derivationRule/resourceUri` | text | the name of the object |
 
 - **Precedence:** a constant default wins over an expression when a file has both.
-- **No value in the query:** the default counts. Without a default, a mandatory parameter is an error, and any other is the empty string. The Modeling Guide for SAP Web IDE says that a parameter without a default always fails; the BIMC Views Reference and the SAP HANA Cloud guide make it depend on _Is Mandatory_.
+- **No value in the query:** the default counts. Without a default, a mandatory parameter is an error, and any other is the empty string. The Modeling Guide for SAP Web IDE says that a parameter without a default always fails; the BIMC Views Reference and the SAP HANA Cloud guide make it depend on _Is Mandatory_. 2.0 SPS 08 does the latter: a mandatory parameter without a value is error 2048, any other the empty string. The empty string can still break an expression that needs a number (`"ID" = $$IP_ID$$`), which is 2048, too.
 - **Derived parameter:** the view takes the value from the table, procedure or function. A query needs to pass none.
 
 ### 7.3 Passing a value in SQL
@@ -467,7 +469,8 @@ The guides name the modeler options and do not print their XML. The sample repos
 - The first form is the one of the SQLScript Reference. Its value is an expression, so a procedure can pass `:variable`. The second is the older form, whose value is a string.
 - `PLACEHOLDER` is written in any letter case. The name is case-sensitive.
 - A parameter with _Multiple Entries_ takes all values in one string: `'1, 2'` for numbers, `'''A'', ''B'''` for strings, a single string value included (`'''A'''`).
-- The value of one parameter is given once in a view reference.
+- The value of one parameter is given once in a view reference. 2.0 SPS 08 rejects a second one in the first form (293), and takes the first of two in the older form.
+- **One form per list:** 2.0 SPS 08 rejects a list that mixes the two (257).
 - The same argument list also takes `HINT.<name> => <expression>` and `<name> => <expression>` (the parameters of a hierarchy view).
 
 The workspace index reads §7.2, and completion, hover and Go to Definition use it in §7.3 (`diagnostics/workspace-index.md` §2.11, §6.13).
@@ -829,7 +832,7 @@ The guides describe a star join node and do not print its XML. In the cited file
 - **Join columns:** `<column>$local` is the name that the modelers give the join column of the fact data, which has no position (`order`) among the output columns. The output has the join column of the dimension: the views over the cited star joins read `PRODUCTID`, none reads `PRODUCTID$local`. In an outer join its values come from the fact data.
 - **Several join columns** of one dimension: the cited files have none. The two lists are read as pairs, in their order.
 - **The name of an object:** none of the 22 dimensions of the cited files is a data source of its star join too. `associatedObjectUri` alone says that the view reads them, so it is an object name (§8.3) and gives a relation (`diagnostics/workspace-index.md` §2.11).
-- **`hidden="true"`** on an `attributeReference` is in none of the cited files. It is read as a column that may not be in the output (`diagnostics/workspace-index.md` §2.11).
+- **`hidden="true"`** on an `attributeReference` is in none of the cited files. The build plug-in of 2.0 SPS 08 accepts it, and the column stays readable by its name. It is read as a column that may not be in the output (`diagnostics/workspace-index.md` §2.11).
 
 ### 12.2 Model
 

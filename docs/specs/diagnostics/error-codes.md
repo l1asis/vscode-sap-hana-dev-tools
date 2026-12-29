@@ -36,21 +36,21 @@ The 540 codes whose type names start with `ERR_SQL`, `WRN_SQL` or `ERROR_SQL` (t
 
 | Class | The error depends on | Codes |
 | :--- | :--- | ---: |
-| `source` | the statement or the file alone | 108 |
+| `source` | the statement or the file alone | 109 |
 | `index` | the definitions of other objects, as the workspace schema index holds them (`workspace-index.md`) | 38 |
 | `run time` | values, the state of a cursor or a session, or a limit reached while the statement runs (§6.1) | 80 |
 | `database` | catalog objects that no design-time file defines (users, roles, remote sources, adapters, workload classes, ...), administration, licenses, replication and plan stability (§6.2) | 199 |
-| `unclear` | the list's name and short text, which do not say which statement raises it (§7) | 115 |
+| `unclear` | the list's name and short text, which do not say which statement raises it (§7) | 114 |
 
-Each of the 146 codes of the classes `source` and `index` has one status:
+Each of the 147 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 45 |
-| `partly` | A rule reports some forms; the row says which. | 45 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 0 |
-| `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
-| `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
+| `reported` | A rule reports the cases that the source shows. | 43 |
+| `partly` | A rule reports some forms; the row says which. | 48 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 2 |
+| `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 34 |
+| `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 20 |
 
 ---
 
@@ -67,7 +67,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 257 | `ERR_SQL_PARSE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A statement that does not parse. | reported | `HANA-SYN-*` |
 | 259 | `ERR_SQL_INV_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table or view name that the database does not have. | by design |  |
 | 260 | `ERR_SQL_INV_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A column name that none of the tables read has. | reported | `HANA-LINT-415` |
-| 263 | `ERR_SQL_INV_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A qualifier (`x.c`) that names no table, alias or subquery of the query. Not reported: one that may be a path into an unknown table, and the name of a table that has an alias. | partly | `HANA-LINT-420` |
+| 263 | `ERR_SQL_INV_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A qualifier (`x.c`) that names no table, alias or subquery of the query. Not reported: one that may be a path into an unknown table, and the name of a table that has an alias. 2.0 SPS 08 raises 260 for all of these, and no tested statement raises 263 (`type-rules.md` §21.1). | partly | `HANA-LINT-420` |
 | 264 | `ERR_SQL_INV_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A data type name that does not exist. Reported where only a built-in type can stand: columns and `CAST`. For parameters, variables and `RETURNS`, which may name a table type, typos of built-in types and names close to indexed table types are reported. | partly | `HANA-SYN-021`, `HANA-SYN-046`, `HANA-LINT-413` |
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
 | 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments, inserts, and the values of `UPDATE` and `MERGE INTO`. Not reported: the types of columns that a query or an assignment reads. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
@@ -79,14 +79,15 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert, that of `MERGE INTO` included. Also a column that one `SET` sets twice. The columns behind a `*` in a view are not compared. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
 | 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables, and for those that `INSERT`, `UPDATE` and `MERGE INTO` write to tables and table variables. Not reported: other values, whose size only the data shows. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
 | 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE`, `GROUP BY` or a value of `UPDATE ... SET`. Not reported: the branches of `MERGE INTO`, and the `WHERE` of `UPDATE ... FROM`. | partly | `HANA-LINT-420` |
-| 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. Not reported: the arguments of window functions. | partly | `HANA-LINT-419` |
+| 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. Not reported: the arguments of window functions. 2.0 SPS 08 raises 260 or 277 instead (`type-rules.md` §20.1). | partly | `HANA-LINT-419` |
 | 277 | `ERR_SQL_NOT_GROUP_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not one of the `GROUP BY` expressions. Reported for columns; not for the arguments of window functions, nor for a column in an expression when another expression with it is grouped. | partly | `HANA-LINT-419` |
-| 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. | reported | `HANA-LINT-420` |
+| 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. 2.0 SPS 08 raises 279 for them. | reported | `HANA-LINT-420` |
 | 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. With `GROUP BY`, reported from the third level on. | partly | `HANA-LINT-420` |
 | 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | reported | `HANA-LINT-420` |
 | 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 characters, or 127 bytes. For some names SAP HANA raises 8 or 129 instead (`type-rules.md` §25.1). Not reported: the names of CDS files and the catalog names that XS Classic builds from packages. | partly | `HANA-LINT-424` |
 | 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column or a column of the primary key. Reported for the literal `NULL` in `VALUES` and `UPDATE ... SET`. Not reported: a required column that the column list leaves out, which a trigger may fill (`type-rules.md` §13.4), and `NULL` for a generated column. | partly | `HANA-LINT-427` |
 | 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two files of one HDI container or one Classic package that define it, and a script that creates it twice, are seen. | partly | `HANA-LINT-801` |
+| 290 | `ERR_SQL_EXST_QUERY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two queries of one `WITH` clause with the same name. | planned |  |
 | 292 | `ERR_SQL_FEW_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A call with the wrong number of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
 | 293 | `ERR_SQL_INV_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An argument of the wrong type. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
 | 294 | `ERR_SQL_MANY_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table with more than one primary key. Not reported: a key added to a table that another file defines. | partly | `HANA-LINT-423` |
@@ -114,9 +115,9 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 343 | `ERR_SQL_INV_COLLATE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A collation name that does not exist. No catalog of collation names. | not planned |  |
 | 348 | `ERR_SQL_INV_DATETIME_FORMAT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A date and time format that is not valid. Needs a grammar of format strings. | not planned |  |
 | 362 | `ERR_SQL_INV_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that the database does not have. | by design |  |
-| 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit (16). | reported | `HANA-LINT-423` |
+| 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit: 16, or 1,000 in a column table on 2.0 SPS 08 (`type-rules.md` §24.1). The rule knows only the first one. | reported | `HANA-LINT-423` |
 | 365 | `ERR_SQL_NO_MATCHING_UNIQUE_OR_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key whose referenced columns are no primary key or unique key of the referenced table. Not reported: the columns of a key in another order. | partly | `HANA-LINT-422` |
-| 366 | `ERR_SQL_NO_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key without referenced columns to a table without a primary key. | reported | `HANA-LINT-422` |
+| 366 | `ERR_SQL_NO_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key without referenced columns to a table without a primary key. 2.0 SPS 08 raises 7 for it. | reported | `HANA-LINT-422` |
 | 367 | `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key with another number of columns than it references. | reported | `HANA-LINT-422` |
 | 368 | `ERR_SQL_TEMP_TABLE_WITH_UNIQUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A unique constraint on a temporary table. A global temporary row table takes one. | reported | `HANA-LINT-423` |
 | 369 | `ERR_SQL_MAX_VIEW_DEPTH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | Views nested deeper than the limit. | not planned |  |
@@ -128,11 +129,11 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 396 | `ERR_SQL_EXST_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 397 | `ERR_SQL_INV_OBJ_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that the database does not have. | by design |  |
 | 398 | `ERR_SQL_MANY_ORDER_BY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two `ORDER BY` clauses in one query. | reported | `HANA-SYN-027` |
-| 406 | `ERR_SQL_CANT_UPDATE_GEN_COL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A write to a generated column. Needs generated and identity columns in the index. | not planned |  |
+| 406 | `ERR_SQL_CANT_UPDATE_GEN_COL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value or a `NULL` for a column that is `GENERATED ALWAYS` (`type-rules.md` §28.1). | planned |  |
 | 407 | `ERR_SQL_INV_DATE_FORMAT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A date format that is not valid. Needs a grammar of format strings. | not planned |  |
 | 411 | `ERR_SQL_INV_TABLE_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table type name that the database does not have. `HANA-LINT-413` suggests close indexed names. | by design |  |
 | 422 | `ERR_SQL_MIXED_PRIVILEGE_NAMESPACES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | One `GRANT` with SQL privileges and privileges of a namespace. | not planned |  |
-| 426 | `ERR_SQL_NUM_COLUMN_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Column counts that do not match: a view column list and its query. | reported | `HANA-LINT-420` |
+| 426 | `ERR_SQL_NUM_COLUMN_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Column counts that do not match in a set operation. Reported for `UNION`, not for `INTERSECT`, `EXCEPT` and `MINUS`. For the column list of a view 2.0 SPS 08 raises 293. | partly | `HANA-LINT-420` |
 | 432 | `WRN_SQL_DEPRECATED_SYNTAX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Syntax that SAP HANA marks deprecated. Reported for the `CE_*` operators. | partly | `HANA-PERF-001` |
 | 435 | `ERR_SQL_INV_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not valid. Reported for missing operands and doubled operators. Not reported: a condition used as a value, and a value used as a condition (`WHERE id`). | partly | `HANA-SYN-024`, `HANA-SYN-042` |
 | 440 | `ERR_SQL_TABLE_TYPE_CONVERSION_ERROR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table that does not convert to the declared table type. Reported for returned and `OUT` tables. | partly | `HANA-LINT-414` |
@@ -158,7 +159,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1282 | `ERR_SQLSCRIPT_OUT_PARAM_VAR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value instead of a variable for an output parameter. | reported | `HANA-LINT-410` |
 | 1283 | `ERR_SQLSCRIPT_OUT_PARAM_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value for an `OUT` or `INOUT` parameter (`DEFAULT EMPTY` of an `OUT` table is allowed). | reported | `HANA-SYN-028` |
 | 1284 | `ERR_SQLSCRIPT_DUP_PARAMETERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parameter name given twice. | reported | `HANA-LINT-404` |
-| 1285 | `ERR_SQLSCRIPT_DUP_DECL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name declared twice. | reported | `HANA-LINT-404` |
+| 1285 | `ERR_SQLSCRIPT_DUP_DECL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name declared twice. Not reported: a cursor or a condition as one of the two, and a declaration before `BEGIN` with one after it. | partly | `HANA-LINT-404` |
 | 1286 | `ERR_SQLSCRIPT_CURSOR_SELECT_STMT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A cursor whose statement is no query. Reported for another statement, for a name alone and for a misspelled `SELECT`. Not reported: a statement after a common table expression, a function call and a string. | partly | `HANA-SYN-021`, `HANA-SYN-025`, `HANA-SYN-042`, `HANA-LINT-425` |
 | 1287 | `ERR_SQLSCRIPT_ID_NOT_DECLARED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name that is not declared. Reported for assignments, reads, range loops, conditions and cursors. Not reported: a bare name inside SQL, which may be a column. | reported | `HANA-LINT-405`, `HANA-LINT-406`, `HANA-LINT-425` |
 | 1288 | `ERR_SQLSCRIPT_NOT_ASSIGN_TARGET` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the target of an assignment. Reported for `a + 1 = 2`. Not reported: `(o) = 1` and `:o = 1`. | partly | `HANA-SYN-041`, `HANA-SYN-042` |
@@ -173,7 +174,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1302 | `ERR_SQLSCRIPT_OUT_PARAM_IN_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An `OUT` or `INOUT` parameter of a function. | reported | `HANA-SYN-028` |
 | 1304 | `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `OPEN` of a cursor that is already open. Reported as a warning when it is open on every path to the statement: 2.0 SPS 08 accepts it (`type-rules.md` §27.1). | partly | `HANA-LINT-426` |
 | 1305 | `ERR_SQLSCRIPT_INVALID_RETURN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A return type that is not valid for the routine kind. Reported for a missing `RETURNS`. Not reported: a type that does not exist. | partly | `HANA-SYN-028`, `HANA-SYN-029`, `HANA-LINT-414` |
-| 1306 | `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A returned value that does not fit the declared return type. Reported for another number of columns, and for other names or another order of them. Not reported: a table function that returns a scalar value, and a column of the wrong type. | partly | `HANA-LINT-414` |
+| 1306 | `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A returned value that does not fit the declared return type. Reported for another number of columns, and for other names or another order of them. Not reported: a table function that returns a scalar value, a column of the wrong type, and a query that is assigned to a table variable. | partly | `HANA-LINT-414` |
 | 1309 | `ERR_SQLSCRIPT_INVALID_USE_OF_TABLE_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table variable where it cannot be used. | reported | `HANA-LINT-407` |
 | 1310 | `ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A scalar where it cannot be used. | reported | `HANA-LINT-407` |
 | 1314 | `ERR_SQLSCRIPT_INVALID_VARIABLE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A reserved word as a variable name. | reported | `HANA-SYN-045` |
@@ -188,7 +189,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1323 | `ERR_SQLSCRIPT_BUILTIN_PARAM_NOT_COL_OR_AGGR_VECTOR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1324 | `ERR_SQLSCRIPT_BUILTIN_MISSING_JOIN_ATTR_IN_PROJECTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1325 | `ERR_SQLSCRIPT_BUILTIN_PARAM_NOT_SQLIDENT_VECTOR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
-| 1326 | `ERR_SQLSCRIPT_DUPLICATE_ATTRIBUTE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
+| 1326 | `ERR_SQLSCRIPT_DUPLICATE_ATTRIBUTE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A call of a `CE_*` operator with a column name twice. The operators are deprecated, and the rule reports every call. Also a query with such columns that is assigned to a table variable (`type-rules.md` §15.1), which is not reported. | partly | `HANA-PERF-001` |
 | 1327 | `ERR_SQLSCRIPT_PARAM_UNSUPPORTED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1328 | `ERR_SQLSCRIPT_BUILTIN_MISSING_ATTRIBUTE_IN_PROJECTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1329 | `ERR_SQLSCRIPT_BUILTIN_DUPLICATE_COLUMN_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
@@ -229,17 +230,22 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 
 ## 7. Unclear Codes
 
-256, 262, 273, 281–285, 290, 291, 325, 333, 335, 337, 347, 400, 401, 418, 421, 458, 467, 485, 499, 500, 652, 733, 1280, 1289, 1294, 1307, 1308, 1311–1313, 1347, 1351, 1352, 1355, 1360, 2816–2891.
+256, 262, 273, 281–285, 291, 325, 333, 335, 337, 347, 400, 401, 418, 421, 458, 467, 485, 499, 500, 652, 733, 1280, 1289, 1294, 1307, 1308, 1311–1313, 1347, 1351, 1352, 1355, 1360, 2816–2891.
 
 The list describes 2816–2891 only as `SqlScript`. Their type names are close to those of 1281–1365, and some name the `CE_*` operators and routines of other languages. A code moves to §5 when a guide or a probe (`../connectivity/live-access.md` §6.1) shows which statement raises it.
 
-`HANA-LINT-418` reports the statement that 335 (an alias given twice in the select list of a view) may stand for, without this code (`type-rules.md` §19.1).
+`HANA-LINT-418` reports the statement that 335 (an alias given twice in the select list of a view) may stand for, without this code. 2.0 SPS 08 raises 272 for it (`type-rules.md` §19.1).
 
 ---
 
 ## 8. Planned Checks
 
-None. A new check is listed here with the `planned` codes of §5 that it covers, in a table with the columns Check, Codes and Needs. Its rules are specified with the check.
+A new check is listed here with the `planned` codes of §5 that it covers. Its rules are specified with the check.
+
+| Check | Codes | Needs |
+| :--- | :--- | :--- |
+| A name twice in a `WITH` clause | 290 | the statement |
+| A write to a column that SAP HANA generates | 406 | `generated` of the column in the index, with `ALWAYS` told apart from `BY DEFAULT` |
 
 ---
 

@@ -166,9 +166,20 @@ END;
 - **Not reported:**
   - a declaration in a nested block, `IF` branch or loop body that hides an outer one, and a `DECLARE` in a `FOR` body with the loop variable's name;
   - the same name in two branches of one `IF`;
-  - a name declared once by each of two groups: a `DECLARE` of the outermost block with a parameter's name or with the name of a declaration between `AS` and `BEGIN`, or a `RETURNS` name that is also a parameter's. The resolver puts them in one scope (`sql-intellisense.md` §8.2), and the reference does not say whether SAP HANA rejects them;
+  - a name declared once by each of two groups: a `DECLARE` of the outermost block with a parameter's name or with the name of a declaration between `AS` and `BEGIN`, or a `RETURNS` name that is also a parameter's. The resolver puts them in one scope (`sql-intellisense.md` §8.2). See *On 2.0 SPS 08*;
   - cursors and conditions: a `DECLARE CURSOR` or `DECLARE ... CONDITION` with a name the block already has;
   - an implicit table variable assigned again (`lt = SELECT ...;` twice).
+- **On 2.0 SPS 08**, when the routine is created. The guides give the codes and no statement for the pairs of two groups:
+
+  | Two declarations of one name | Answer | Reported |
+  | :--- | :--- | :--- |
+  | two parameters; two names of `RETURNS` | 1284 | yes |
+  | a `RETURNS` name and a parameter | 1284 | no |
+  | two `DECLARE` variables of one block | 1285, not the documented 2821 | yes |
+  | a `DECLARE` of the outermost block and a declaration between `AS` and `BEGIN` | 1285 | no |
+  | a variable and a cursor or a condition of one block; two cursors; two conditions | 1285 | no |
+  | a parameter or a `RETURNS` name, and a `DECLARE` of the outermost block | accepted: the declaration hides the parameter | no |
+  | a parameter and a declaration between `AS` and `BEGIN` | accepted | no |
 
 ```sql
 CREATE PROCEDURE p_dup (IN iv_id INT, IN iv_id INT)  -- HANA-LINT-404 on the second iv_id
@@ -225,7 +236,8 @@ END;
   - a target with a field (`lr.c = 1;`, `lt.c[2] = 1;`): the name before the `.` may be a schema (`app.lib:v = 1;`);
   - a library variable in a member routine of its library (`sql-intellisense.md` §8.2);
   - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`;
-  - in the block of an `SQL FUNCTION`, a name that only the text around the block declares: a variable of the routine, a variable of its library, or a name of an outer `SQL FUNCTION`. The assignment does not write that variable (`sql-intellisense.md` §8.2), so no other rule reads it as a write. The guides do not say whether SAP HANA rejects it (§1 rule 2). A name that is declared nowhere is reported.
+  - in the block of an `SQL FUNCTION`, a name that only the text around the block declares: a variable of the routine, a variable of its library, or a name of an outer `SQL FUNCTION`. The assignment does not write that variable (`sql-intellisense.md` §8.2), so no other rule reads it as a write. A name that is declared nowhere is reported.
+- **`SQL FUNCTION` on 2.0 SPS 08:** the guides do not say what its block sees. It sees none of the names around it: a scalar, a parameter, a library variable and a name of an outer `SQL FUNCTION` are 1287, read or assigned, and a table variable is 1337. A value has to come in as an argument (`(IN w INTEGER => :v)`). The rule does not report these names.
 
 ```sql
 CREATE PROCEDURE p_undeclared (OUT ev_total INT)
@@ -267,7 +279,7 @@ END;
 - **Not reported:**
   - `SQLEXCEPTION`, `SQLWARNING`, `SQL_ERROR_CODE <n>`, and `RESIGNAL` without a name;
   - a word after `SIGNAL` or `RESIGNAL` that neither ends the statement nor comes before `SET`, and names no condition: it starts the next statement after a missing `;` (`RESIGNAL` / `CALL p();`, `HANA-SYN-025`);
-  - a name that a variable, parameter or cursor in scope has: the resolver finds that symbol, and the reference does not say how SAP HANA reads it there;
+  - a name that a variable, parameter or cursor in scope has: the resolver finds that symbol. The guides do not say how SAP HANA reads it there; 2.0 SPS 08 rejects it with 1293, in `SIGNAL`, `RESIGNAL` and a handler alike, and `SIGNAL :<name>` with 257;
   - in the block of an `SQL FUNCTION`, a condition that only the text around the block declares, as for `HANA-LINT-405`. It is no candidate of the QuickFix either;
   - a statement outside a routine body, where no scope is known;
   - a routine with `##IF` / `##ifdef` conditional compilation: the resolver reads the sections one after the other, so a section that closes a block of its own shifts the scopes it sees.
@@ -366,6 +378,18 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 | `NULL` | — | `null` |
 
 - The guides give no type to a number constant (the "Data Types" example only names its columns `integer`, `decimal1`, `decimal2`, `hexadecimal`), so a number literal has the family only.
+- **On 2.0 SPS 08** a constant has these types, read from the column that `CREATE TABLE ... AS` makes of it. The typer does not use them:
+
+  | Written | Type |
+  | :--- | :--- |
+  | an integer up to 2147483647; a larger one up to the limit of `BIGINT`; a longer one | `INTEGER`; `BIGINT`; `DECIMAL(<digits>, 0)` |
+  | `4.2`, `1.10`, `.5`, `1.` | `DECIMAL(2, 1)`, `DECIMAL(3, 2)`, `DECIMAL(1, 1)`, `DECIMAL(1, 0)`: the digits as written, without a leading zero |
+  | `4.2E1`, `1E-3` | `DECIMAL(2, 0)`, `DECIMAL(3, 3)`: no `DOUBLE` |
+  | `0x2A`, `0xFFFFFFFFFF` | `INTEGER`, `BIGINT` |
+  | `''`, `NULL` | `VARCHAR(1)` |
+  | `TIMESTAMP'2024-01-31 10:30:00'` without a fraction | `SECONDDATE` |
+
+  A sign does not change the type. The other literals have the types of the table above.
 - The value of a string is its characters with `''` read as one quote; its length counts characters. A binary string's value is its hexadecimal digits; its length is the number of bytes, rounded up.
 - A sign before a number literal is part of its value (`-42`); parentheses keep the literal. Any operation, a variable and a function result drop it.
 
@@ -556,6 +580,8 @@ END;
 
 A table variable with a declared type keeps it: SAP HANA checks every assignment against it. One without a declaration takes its type from what it is assigned, and is visible in the whole routine, whichever block assigns it first.
 
+**On 2.0 SPS 08** the first assignment fixes that type. A second one with other names, another order, another number of columns or a type that does not convert is 1306 when the routine is created, as for a declared variable (§15.1). The first one in the text counts, also when it stands in a branch or an inner block, or in another branch of the same `IF`. The model below allows it and leaves the columns unknown.
+
 | Table variable | Columns |
 | :--- | :--- |
 | declared, or a parameter, with `TABLE (...)` | the listed ones |
@@ -581,7 +607,7 @@ AS BEGIN
   INSERT INTO :lt_due VALUES (1);                  -- HANA-LINT-412: 2 columns, 1 value
   lt_next = SELECT id FROM :it_open;
   IF :ev_stamp IS NULL THEN
-    lt_next = SELECT due FROM :it_open;            -- other columns: those of lt_next are not certain
+    lt_next = SELECT due FROM :it_open;            -- other columns: those of lt_next are not certain. 2.0 SPS 08: 1306
   END IF;
   INSERT INTO :lt_next VALUES (1, 2);              -- no finding
 END;
@@ -611,7 +637,9 @@ END;
 
 `TIME` has no range in the catalog: the TIME topic allows hour 24, the table of TIME formats in the same topic hours 0 to 23. `REAL` has no limits in the guides.
 
-`BOOLEAN` is in no conversion table. "TO_BOOLEAN Function (Data Type Conversion)" converts `0`, `1`, `'0'`, `'1'`, `'true'`, `'false'` and `'unknown'` (any case) and rejects every other value; whether SAP HANA converts a number or string to `BOOLEAN` implicitly is not stated, so the catalog holds no `BOOLEAN` pair.
+`BOOLEAN` is in no conversion table. "TO_BOOLEAN Function (Data Type Conversion)" converts `0`, `1`, `'0'`, `'1'`, `'true'`, `'false'` and `'unknown'` (any case) and rejects every other value; whether SAP HANA converts a number or string to `BOOLEAN` implicitly is not stated, so the catalog holds no `BOOLEAN` pair. §7.5 has the answer of a system.
+
+**On 2.0 SPS 08** the hour 24 is a valid `TIME` (`24:00:00`, with no minutes or seconds after it). In a `SECONDDATE` or `TIMESTAMP` it is the start of the next day, and 303 on the last day of the range. A declared `VARCHAR`, `NVARCHAR` or `VARBINARY` of a routine, and one in any `CAST`, takes a length up to 2147483647 (§18.1).
 
 ### 7.2 Conversion Tables
 
@@ -646,7 +674,7 @@ The "Data Type Conversion" topic prints one table per group of types (numeric, d
 - `VARBINARY` → `VARCHAR` / `NVARCHAR`: `-` in the character string table, convertible up to 8192 bytes in "Binary Data Types" (both guides); "TO_NVARCHAR Function (Data Type Conversion)" lists `VARBINARY` among its input types. The catalog says `check`. Read with rows as targets (the Platform label), the table's `VARBINARY` row and column would agree with "Binary Data Types", and `NVARCHAR` → `VARBINARY` would be `-`; the Cloud table, labelled rows = sources, prints the same cells. The catalog keeps `NVARCHAR` → `VARBINARY` `ok` as printed: no rule reports an `ok` pair.
 - `JSON` [CLOUD]: the topic allows conversions from `JSON` to four types only and says nothing converts to `JSON` but `PARSE_JSON`, and then that only implicit conversion to `JSON` is supported. The catalog holds the four conversions from `JSON` and nothing to `JSON`; every other pair with `JSON` is unknown.
 - Spatial types: implicit conversion is not supported, and the listed conversion functions are the only way to a string or binary type. The catalog holds those as `explicit`; a pair between two spatial types, and a conversion to a spatial type, are unknown. The Cloud guide has no such section, so the entries are Platform only.
-- **Searched without a hit** (`EXTERNAL_SOURCES.md` §2 S12): the SAP Help Portal and the SQL Reference PDFs of SAP HANA 2.0 SPS 03 and SPS 05 print the same tables and labels; web searches found no other SAP source for these three conflicts, the type of a number literal (§6.3), arithmetic result types beyond `DECIMAL(p, s)` (§8.3) or the type of a `CASE` with differing results (§8.5). Each stays as recorded until a live SAP HANA database confirms it.
+- **Searched without a hit** (`EXTERNAL_SOURCES.md` §2 S12): the SAP Help Portal and the SQL Reference PDFs of SAP HANA 2.0 SPS 03 and SPS 05 print the same tables and labels; web searches found no other SAP source for these three conflicts, the type of a number literal (§6.3), arithmetic result types beyond `DECIMAL(p, s)` (§8.3) or the type of a `CASE` with differing results (§8.5). A system of 2.0 SPS 08 answered all of them but `JSON`, which it does not have (§7.5).
 
 ### 7.3 Conversion Lookup
 
@@ -672,6 +700,47 @@ In an operation on two types, the type of lower precedence converts to the one o
 ```
 
 The two lists differ in the order of `SMALLDECIMAL` and `DECIMAL(p,s)`. The typer (§8.3) uses the precedence only when every platform of the target platform set gives the same winner.
+
+### 7.5 Confirmed Conversions
+
+`confirmedTables` of the catalog (`SPEC_RULES.md` §C.5) has the answers of 2.0 SPS 08 for every pair of 21 types, `[XSC]` `[XSA]` `[HDI]`. A cell names the places where the pair converts:
+
+| Letter | Place | Code where it does not |
+| :--- | :--- | :--- |
+| `A` | assignment to a variable in SQLScript | 1291 |
+| `Q` | `INSERT ... SELECT` | 266; 303 between `DATE` and `TIME` |
+| `C` | `CAST` | 266, or 339 from a datetime type to a number and from `BOOLEAN` to a decimal or floating-point type |
+
+An argument of `CALL` and a value for a column of a table variable follow the assignment, with 266 in place of 1291. This was tried for nine pairs, not for the whole table.
+
+The probe of a pair uses a value that is valid for the target when there is one, since another value fails with its own code (303, 314, 339, 359). **The rules do not read the table yet**, so a pair that `conversionMode` does not know stays silent, and one that the guides give otherwise keeps their answer.
+
+**Where the guides say nothing:**
+
+- **Numbers and datetime types** convert only with `CAST`, from an integer or a decimal to a datetime type. No `REAL` or `DOUBLE` does, and nothing converts a datetime type to a number.
+- **`BOOLEAN`:** no number and no string becomes one without `CAST`. The `CAST` takes 0, 1 and the strings of `TO_BOOLEAN`, and fails with 339 for another value. A `BOOLEAN` becomes a `VARCHAR` or `NVARCHAR` by itself (`true`, `false`; `UNKNOWN` is `NULL`), and an integer only with `CAST`. A comparison with a string works, one with a number is 266.
+- **`ALPHANUM` and `VARBINARY`** become a number only with `CAST`.
+
+**Where the guides say otherwise:**
+
+- **`VARBINARY` and strings:** both directions convert by themselves, in every place. The readings of §7.2 (`check` and `ok`) are right.
+- **`TIME` → `TIMESTAMP`, `SECONDDATE`:** neither `CAST` nor `TO_TIMESTAMP` does it (266). The guides call it an explicit conversion.
+- **LOB types:** an assignment in SQLScript converts `CLOB` and `NCLOB` to each other, to `BLOB` and to most other types. A query converts them only to `VARCHAR` and `NVARCHAR`. A `BLOB` becomes a `VARBINARY` and nothing else, and not with `CAST`. No LOB can be compared (266).
+- **`TEXT`** becomes a string only with `CAST` or `TO_NVARCHAR`, as the guides say. `BINTEXT` does not even then (266).
+
+**Spatial types**, which the table leaves out:
+
+| From | To | Place |
+| :--- | :--- | :--- |
+| `ST_POINT` | `ST_GEOMETRY`, and back | `INSERT ... SELECT`, comparison, `CAST` |
+| a string | `ST_POINT`, `ST_GEOMETRY` | `CAST` only |
+| `ST_POINT`, `ST_GEOMETRY` | `NVARCHAR`, `CLOB` | `CAST` only. The text has the spatial reference system before the shape |
+| `ST_POINT`, `ST_GEOMETRY` | `VARBINARY` | none (266), though the guides list the `CAST` |
+| a number | `ST_POINT`, `ST_GEOMETRY` | none: `CAST` is 669 |
+
+A variable of SQLScript can only be an `ST_GEOMETRY` without an SRID. `ST_POINT` and `ST_GEOMETRY(<srid>)` are error 7, as is a constructor (`NEW ST_Point(...)`) in an expression outside a SQL statement.
+
+**Values** that 2.0 SPS 08 accepts or rejects for a type are in §10.2.
 
 ## 8. Expression Typing
 
@@ -718,6 +787,22 @@ The block is the one of the nearest `SELECT` of the name's level or a level outs
 | `<e1> \|\| <e2>`, both character strings | `NVARCHAR` when either is `NVARCHAR`, `VARCHAR` when both are; else `character` without a name. No length: the guides give none |
 | `<a1> \|\| <a2>`, both arrays | `array` of the common element type (§8.5) |
 | `<e1> \|\| <e2>`, any other operands | `unknown` |
+
+**On 2.0 SPS 08**, where the guides give no type. The typer does not use these results:
+
+| Expression | Type |
+| :--- | :--- |
+| `+ - *` of two integers | `BIGINT` with a `BIGINT`, else `INTEGER`, also for two `TINYINT` |
+| an integer with a `DECIMAL(p, s)` | the formulas of the table above, with `TINYINT` as `DECIMAL(3, 0)`, `SMALLINT` as 5, `INTEGER` as 10 and `BIGINT` as 19 digits |
+| `/` of two integers | `DECIMAL(p + 6, 6)`, `p` the digits of the wider one |
+| a literal | its own type (§6.3) in the same formulas: `<INTEGER> + 1.5` is `DECIMAL(12, 1)` |
+| other numbers | the type of higher precedence, by the list of SAP HANA Platform (§7.4) |
+| a string with an integer; with a decimal or another string | `INTEGER`; the floating `DECIMAL`. A constant counts with its digits: `DECIMAL(5, 2) + '1'` is `DECIMAL(6, 2)` |
+| `MOD` of two integers | `INTEGER` |
+| `+ - * /` with a datetime type or a `BOOLEAN` | error 266, also between two dates. The functions do it (`ADD_DAYS`, `DAYS_BETWEEN`) |
+| `\|\|` | `NVARCHAR` when either side is, else `VARCHAR`. The lengths add up; an `INTEGER` counts 11, a `DATE` 10 and a `VARBINARY(n)` 2 × `n` |
+
+A typed literal of a date or time is no operand of an expression in SQLScript at all (§10.2).
 
 ### 8.4 Calls
 
@@ -770,6 +855,22 @@ The result has no length or dimension: `LPAD`, `REPLACE` and `SUBVECTOR` change 
 
 The guides give no rule for the type of a `CASE` whose results differ, so the typer goes no further than the family they share.
 
+**On 2.0 SPS 08** `CASE`, `COALESCE`, `IFNULL`, `MAP`, `GREATEST` and `LEAST` agree. The typer does not use this yet:
+
+| Results | Type |
+| :--- | :--- |
+| integers | the wider one |
+| `DECIMAL(p, s)` and an integer or another one | the most digits before the point and the most after it: `INTEGER` and `DECIMAL(5, 2)` give `DECIMAL(12, 2)`. Above 38 digits the floating `DECIMAL` |
+| other numbers | the type of higher precedence (§7.4) |
+| `VARCHAR` and `NVARCHAR` | `NVARCHAR` with the larger length |
+| a string and a number, or a string and a datetime type | the number or the datetime type. A string that is none fails with 339 or 303 |
+| `DATE`, `SECONDDATE`, `TIMESTAMP` | the one with more parts |
+| `BOOLEAN` and a string | the string, with a length of 7 or more |
+| `VARBINARY` and a string | the string |
+| `DATE` and `TIME`; a number and a datetime type, a `BOOLEAN` or a `VARBINARY` | error 266 |
+
+`TIME` and `TIMESTAMP` give a `TIME` in `CASE` and error 316 in `COALESCE`. `NULL` results do not count, and `NULLIF` has the type of its first argument, but `INTEGER` for a `TINYINT` next to an `INTEGER`.
+
 ### 8.6 Examples
 
 ```sql
@@ -805,6 +906,7 @@ A table variable, an array and a scalar are all read as `:<name>`, so a mix-up s
 - The array row is a closed list: "Multi-valued Data Types" names every function and expression an array supports, and the array topics of the SQLScript Reference add `CONCAT`, routine arguments and values in queries. Arithmetic and comparison operators are not among them.
 - An assignment whose whole value is a query binds a table variable, also when the query stands in parentheses. With a declared scalar as its target SAP HANA rejects it (`ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE`). A query that is one operand of a larger expression is a scalar subquery and valid.
 - A table variable is read by position only with a column (`:lt.<column>[<index>]`). The guides give no read of a whole row by position, and 2.0 SPS 08 rejects it with 1291, also for a `ROW` variable or another table variable as the target.
+- **One table variable assigned to another** (`lt2 = :lt;`). The guides give it, and 2.0 SPS 08 rejects it: 7 when `lt2` is declared or an `OUT` parameter, and 1337 when it is not declared and read later. `lt2 = SELECT * FROM :lt;` works. No rule reports it.
 - **Two arrays.** The array row lists no comparison. In an expression of SQLScript, 2.0 SPS 08 rejects one (7, a feature that is not supported). In a SQL statement it compares two arrays, variables and columns alike, with every comparison operator. An array next to a scalar is 266 in both, and so is an array in `COALESCE`, `IFNULL` and `NULLIF`.
 
 ### 9.2 Known Kinds
@@ -831,7 +933,7 @@ Unknown and never reported, too:
 - a name that two symbols of one scope share, such as a cursor and a variable;
 - every symbol of a routine with `##IF` / `##ifdef` conditional compilation, where the scopes the resolver sees may be shifted (as for `HANA-LINT-406`).
 
-A scalar of the families `vector`, `json`, `lob` and `spatial` is a scalar everywhere but in row 7 of §9.4: the guides do not say whether such a value takes an index.
+A scalar of the families `vector`, `json`, `lob` and `spatial` is a scalar everywhere but in row 7 of §9.4: the guides do not say whether such a value takes an index. On 2.0 SPS 08 a LOB and an `ST_GEOMETRY` take none (1291, read and written), as every other scalar. A vector and a `JSON` value exist in SAP HANA Cloud only.
 
 ### 9.3 Function Parameters
 
@@ -879,7 +981,7 @@ Only a call of a `SYS` function written without a qualifier is checked. A user-d
 
 **Row 4, `FROM`.** `FROM` is a table position when the word before it at the same parenthesis level is reached from `SELECT` without another `FROM`, or is `DELETE`. `EXTRACT(YEAR FROM :lv)`, `TRIM(... FROM :lv)`, `SUBSTRING(:lv FROM 2)` and `IS [NOT] DISTINCT FROM :lv` are not. A name after a comma of the `FROM` list is not checked.
 
-**Row 6.** The kind of a value is that of the one symbol it names (§9.2), `table` for a query, else the kind of its type (§8); `NULL` and an unknown type are silent. A scalar and an array are no mismatch when the conversion catalog converts one to the other on a target platform (`ARRAY` and the vector types `[CLOUD]`). A query is reported only as the value of an assignment statement, not as a `DECLARE` default, which the guides do not show. A value that already holds a finding of rows 1 – 5, 7 or 8 gets no second one (`lv_count = ABS(:lt_orders);` reports the argument only).
+**Row 6.** The kind of a value is that of the one symbol it names (§9.2), `table` for a query, else the kind of its type (§8); `NULL` and an unknown type are silent. A scalar and an array are no mismatch when the conversion catalog converts one to the other on a target platform (`ARRAY` and the vector types `[CLOUD]`). A query is reported only as the value of an assignment statement, not as a `DECLARE` default, which the guides do not show. On 2.0 SPS 08 such a default is a syntax error (257), also in parentheses and for a constant, an array or a declaration between `AS` and `BEGIN`. As one operand of a larger expression (`= (SELECT ...) + 1`) and as the default of a table variable it works. A value that already holds a finding of rows 1 – 5, 7 or 8 gets no second one (`lv_count = ABS(:lt_orders);` reports the argument only).
 
 **Messages:**
 
@@ -903,7 +1005,7 @@ Only a call of a `SYS` function written without a qualifier is checked. A user-d
 - **Not reported:**
   - a symbol of an unknown kind (§9.2), and a call the catalog does not know (§9.3);
   - a table variable or array with a member after it (`:lt.amount[1]`, `:lt.amount`, `:lt.INSERT(...)`, `:la[2]`), which is a cell, a column, an operation or an element;
-  - an operand of a predicate that is no comparison operator (`:la IS NULL`, `:lv MEMBER OF :la`, `IN`, `BETWEEN`, `LIKE`), and an array next to `\|\|`: the other operand may be an array;
+  - an operand of a predicate that is no comparison operator (`:la IS NULL`, `:lv MEMBER OF :la`, `IN`, `BETWEEN`, `LIKE`), and an array next to `\|\|`: the other operand may be an array. On 2.0 SPS 08 a table variable is 266 in each of these predicates but `MEMBER OF`, and an array in `IN` and `BETWEEN`. `IS NULL` of an array works in a SQL statement and is an internal error (403) in an expression of SQLScript;
   - an array as a value of a query or DML statement (`SELECT :la FROM dummy`, `VALUES (1, :la)`, `SET ids = :la`), which the guides allow;
   - a row written by position (`lt[2] = (1, 'a');`), a row field or table cell as an assignment target, a multiple assignment `(a, b) = f(...)`, and a `ROW` variable anywhere;
   - a cursor as an argument of `CALL`, as an assignment target, and before `.`; a bare name inside a SQL statement, where a column of that name takes precedence (`sql-intellisense.md` §8.3 row 10);
@@ -974,13 +1076,19 @@ Not a target: an array, table or row as a whole, a named type, `LIKE` (unless th
 
 **Read with care**, each in favour of no finding (§1 rule 2):
 
-- **Hour 24.** The `TIME` text allows hours 0 to 24, the table of time formats 0 to 23. Hour 24 is not reported.
+- **Hour 24.** The `TIME` text allows hours 0 to 24, the table of time formats 0 to 23. Hour 24 is not reported. 2.0 SPS 08 accepts `24:00:00`, and rejects a later time of that hour (303, §7.1).
 - **Session formats.** A session may put day and month, or the parts of a time, in another order. A date is reported only when it is none with its second and third part read either way (`'2024-13-45'`, `'2024-02-30'`), a time only when a part is above 59 or no part can be the hour. `'2024-13-12'` (13 December with the parts swapped) is not reported.
+
+  On 2.0 SPS 08 the session format has less to say in SQLScript. A string constant for a datetime variable or parameter is read twice: in the default format when the routine is created, and in the format of the session when it runs. So `'2024-13-12'` always fails, with 303, or 336 as the default of a parameter, also in a branch that never runs. In a SQL statement, and through a string variable, only the format of the session counts.
+- **Typed literals.** `DATE'...'`, `TIME'...'` and `TIMESTAMP'...'` follow the format of the session, too: with `DD.MM.YYYY`, `DATE'2024-02-03'` is 303 on 2.0 SPS 08.
+
+  **In an expression of SQLScript** 2.0 SPS 08 does not support them at all: the routine is created, and error 7 comes when it runs. This holds for a `DECLARE` default, an assignment, a condition, an argument of a function or a `CALL`, and `SELECT DATE'...' INTO v FROM DUMMY`. They work in the other SQL statements of a routine, as the default of a parameter or a column, and in a view. The guides do not mention the limit, and no rule reports it.
+- **Other default formats.** 2.0 SPS 08 also reads `31.01.2024`, `2024.01.31`, `2024-01`, `2024`, `T` between the date and the time, and spaces before the value. It rejects `02/03/2024`, `03-02-2024`, `Jan 31, 2024`, `Z` at the end, and spaces after the value (303).
 - **Length.** The guides give `n` as the maximum length of a string or binary type, but no statement on a SQLScript variable that gets a longer value. On 2.0 SPS 08 the assignment fails with 359 when the routine runs, as a default, from a literal, a variable or `SELECT ... INTO`, spaces at the end included. The default of a parameter fails with 336 when the routine is created, a value for a column with 274. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding. The length of a library variable is not checked (rows 6 and 7): its value is kept in a session variable, and "Limitations in the SQLScript Code Analyzer" § Library Variables Not Supported shows a library that assigns a longer string to a `VARCHAR` variable.
-- **Scale.** A number with more decimal places than a `DECIMAL(p, s)` target is rounded, so it is not reported. For a string with too many decimal places the guides give one example, with an integer target; a `DECIMAL(p, s)` target is not reported.
-- **Rounding up.** `999.995` for `DECIMAL(5, 2)` may round to a value with one digit more. Only the digits as written are counted.
-- **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). No rule reports a literal for a `BOOLEAN` target, or a boolean literal for another target, until a live SAP HANA database settles it.
-- **Other strings.** A string with digits that has none of the default shapes (`'31.01.2024'`, `'Jan 31, 2024'`) may fit a session format and is not reported. A string with spaces around its value, an empty string for a numeric target, and a string that starts with `0x` are not reported either.
+- **Scale.** A number with more decimal places than a `DECIMAL(p, s)` target is rounded, so it is not reported. For a string with too many decimal places the guides give one example, with an integer target; a `DECIMAL(p, s)` target is not reported. 2.0 SPS 08 does not round but cuts the digits off, for numbers and strings, in `CAST` and `TO_DECIMAL`, in SQLScript and in an insert: `1.239` gives 1.23, and `-1.235` gives -1.23.
+- **Rounding up.** `999.995` for `DECIMAL(5, 2)` may round to a value with one digit more. Only the digits as written are counted. On 2.0 SPS 08 it is 999.99.
+- **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). No rule reports a literal for a `BOOLEAN` target, or a boolean literal for another target. 2.0 SPS 08 rejects `1`, `0` and `'true'` for a `BOOLEAN` variable (1291), column value (266) and default of a parameter or column (336), and `TRUE` for a number (1291). `TRUE` for a string works, and so does the odd `INTEGER DEFAULT TRUE` of a table column.
+- **Other strings.** A string with digits that has none of the default shapes (`'31.01.2024'`, `'Jan 31, 2024'`) may fit a session format and is not reported. A string with spaces around its value, an empty string for a numeric target, and a string that starts with `0x` are not reported either. On 2.0 SPS 08 spaces around a number do not matter (`' 12 '`), and an empty string, a blank one and `'0x1F'` are 339 for every numeric type.
 
 ### 10.3 `HANA-LINT-408` — Literal Does Not Fit the Declared Type
 
@@ -1031,9 +1139,9 @@ AS BEGIN
 
   la_codes[1] = 'ABC';                              -- HANA-LINT-408: 3 characters for NVARCHAR(2)
   lv_qty = -2147483649;                             -- HANA-LINT-408: below the smallest INTEGER
-  lv_rate = 999.994;                                -- no finding: the decimal places are rounded
+  lv_rate = 999.994;                                -- no finding: the decimal places are cut off
   lv_day = '2024-02-29';                            -- no finding
-  lv_day = DATE'2024-01-31';                        -- no finding
+  lv_day = DATE'2024-01-31';                        -- no finding, but error 7 on 2.0 SPS 08 when it runs (§10.2)
 END;
 ```
 
@@ -1060,8 +1168,8 @@ A procedure that calls another one with arguments that do not fit fails when SAP
 
 **Read with care**, each in favour of no finding (§1 rule 2):
 
-- **Left out by position.** "Default Values for Parameters" uses the defaults through named arguments only. A positional call that leaves out trailing parameters which all have a default is not reported.
-- **Positional and named in one call.** The guides show either form, never both. In a call that mixes them only the named arguments are bound (§11.2), and only rows 1, 3 and 4 of §11.4 apply.
+- **Left out by position.** "Default Values for Parameters" uses the defaults through named arguments only. A positional call that leaves out trailing parameters which all have a default is not reported. 2.0 SPS 08 accepts it, for a procedure and a function, and rejects one that leaves out a parameter without a default (1281).
+- **Positional and named in one call.** The guides show either form, never both. In a call that mixes them only the named arguments are bound (§11.2), and only rows 1, 3 and 4 of §11.4 apply. 2.0 SPS 08 accepts positional arguments before named ones and binds them from the left. A named argument for a parameter that is bound already is 1281, and a positional one after a named one 257. Functions do the same.
 - **`:<name>` for an output.** "Any Table Type Parameter" passes `:ott` to an `OUT` table parameter. A `:<name>` is no finding of row 5 for any mode.
 
 ### 11.2 The Called Procedure
@@ -1528,7 +1636,9 @@ A table function declares the table it returns, and a procedure the table of eac
 **Read with care:**
 
 - **Order.** The guides do not say whether the declared names in another order are accepted. 2.0 SPS 08 rejects them with 1306 when it creates the routine: it compares the name at each position, for `RETURN`, for an `OUT` table parameter and for a declared table variable. In a set operation the first query gives the names.
-- **Types** are not compared: the default for a different length is a warning of SAP HANA itself.
+- **Types** are not compared: the default for a different length is a warning of SAP HANA itself. On 2.0 SPS 08 a type that converts is accepted, and one that does not (`DATE` to `INTEGER`) is 1306.
+- **Declared table variables.** 2.0 SPS 08 checks an assignment to one in the same way: other names, another order and another number of columns are 1306 when the routine is created. The rule compares `RETURN` and `OUT` parameters only (§15.2).
+- **A column name twice** in a query that is assigned to a table variable is 1326 on 2.0 SPS 08, also through a `*` over a join.
 
 ### 15.2 Checked Results
 
@@ -1553,7 +1663,13 @@ The **first `SELECT`** names the columns: the first query of a set operation, re
 | `*`, `t.*` | the columns that it stands for (`workspace-index.md` §3.8), where those of a table variable must be certain (§6.5) |
 | any other expression, a scalar subquery included | none |
 
-SAP HANA names an expression without an alias itself. The guides do not say how, so such an item counts as the declared column when the two may be the same:
+SAP HANA names an expression without an alias itself. On 2.0 SPS 08 the name is
+
+- the last part, for a column in parentheses (`(id)`, `(t.id)`) in a query that is assigned to a table variable or returned. In the result of a plain query and in a view it is `(ID)`;
+- else the text of the expression in upper case without its spaces: `price * 2` is `PRICE*2`, `count(*)` is `COUNT(*)`, `(SELECT 5 AS x FROM dummy)` is `(SELECT5ASXFROMDUMMY)`. Quoted names keep their letters and lose the quotes. `CAST(n AS BIGINT)` keeps its spaces, and `DATE'2024-01-31'` is `2024-01-31`;
+- none for a variable: `SELECT :v FROM ...` without an alias is error 7 in a table assignment and after `RETURN`.
+
+The guides do not say this, and the rule takes less for certain. Such an item counts as the declared column when the two may be the same:
 
 - the declared name is no ordinary identifier: it has a character other than letters, digits, `_`, `#`, `$`, `.` and space, or starts with a digit (`"SUM(AMOUNT)"`, `"1"`);
 - the item is a single name in parentheses, a variable or a path (`(id)`, `:id`, `orders[status = 1].id`), or a subquery with such an item, and its last part is the declared name.
@@ -1641,11 +1757,11 @@ END;
 
 **Read with care:**
 
-- **Aliases.** The guides do not say which clauses may read an alias of the select list. A name that is such an alias is not reported.
+- **Aliases.** The guides do not say which clauses may read an alias of the select list. On 2.0 SPS 08 only `ORDER BY` may, also inside an expression (`ORDER BY total + 1`). In the select list itself, `WHERE`, `ON`, a window, `GROUP BY`, `HAVING` and their subqueries it is 260. A name that is such an alias is not reported in any clause.
 - **`LATERAL`.** The guides do not say whether a subquery in the `FROM` clause may read the tables next to it without `LATERAL`. On 2.0 SPS 08 it may not: 260, with and without a qualifier, after a comma and after `JOIN`. The tables of a query around the `FROM` clause can be read.
 - **Where 260 is raised.** 2.0 SPS 08 raises it for a name in each clause of §16.2, in each statement that changes a table, and when it creates a routine, also in a branch that never runs.
-- **`UPDATE ... FROM`.** The guides do not say which of the tables of the `FROM` clause a name of `SET` or `WHERE` may read. Such an `UPDATE` is not checked; its subqueries are.
-- **`MERGE INTO` branches.** The guides do not say which of the two tables the condition after `WHEN [NOT] MATCHED AND`, the right side of `SET` and the `VALUES` of a branch may read. They are not checked; their subqueries are.
+- **`UPDATE ... FROM`.** The guides do not say which of the tables of the `FROM` clause a name of `SET` or `WHERE` may read. Such an `UPDATE` is not checked; its subqueries are. On 2.0 SPS 08 both read all tables of `FROM`: 260 for an unknown name, 268 for an ambiguous one. The target of `SET` can only be a column of the changed table (260), and that table has to be in `FROM` under the name after `UPDATE` (259).
+- **`MERGE INTO` branches.** The guides do not say which of the two tables the condition after `WHEN [NOT] MATCHED AND`, the right side of `SET` and the `VALUES` of a branch may read. They are not checked; their subqueries are. On 2.0 SPS 08 `WHEN MATCHED` reads both tables, in its condition and in `SET` (260, 268). In `WHEN NOT MATCHED` the changed table with a qualifier is 383, in the condition and in `VALUES`; a name without one is looked up in both tables (268 when both have it).
 
 ### 16.2 Checked Queries and Names
 
@@ -1880,6 +1996,14 @@ The limits are those of the catalog (§7.1). A size outside them is one of these
 **Read with care**, each in favour of no finding (§1 rule 2):
 
 - **SQLScript.** A `VARCHAR` or `NVARCHAR` of a routine may have up to 8388607 characters ("Scalar Data Types"). The built-in library `SQLSCRIPT_STRING` returns a table with a column of that length, so the limit also holds for the columns of an inline `TABLE (...)` or `ROW (...)` of a routine. Whether it holds for a `CAST` in a routine is not stated; the larger limit is used. The guides extend no other type: `VARBINARY` and `ALPHANUM` keep theirs.
+- **On 2.0 SPS 08** the limits of the guides hold for the columns of tables. Elsewhere it accepts more than the rule does:
+
+  | Position | `VARCHAR`, `NVARCHAR`, `VARBINARY` |
+  | :--- | :--- |
+  | a declared type of a routine, also in `TABLE (...)`, `ROW (...)`, an array and `RETURNS` | up to 2147483647; 0 is 338 |
+  | `CAST`, in a routine, a query and a view | the same, and 0 is accepted. A view reports such a column with 5000 |
+
+  So a `CAST` over 5000 outside a routine and a `VARBINARY` over 5000 are findings that this release does not raise. `DECIMAL` is 318 and 319 in both positions, and an `ALPHANUM` over 127 is 267 as a declaration and 384 in `CAST`.
 - **Classic tables.** The examples of "Table Configuration Syntax" have a `DECIMAL` column with a precision of 2 and a scale of 3. In a key-value file a scale above the precision is therefore not reported, only one above the largest precision.
 - **`JSON_TABLE`.** An example of the SAP HANA Cloud guides gives a column of `JSON_TABLE` an `NVARCHAR` length far above 5000. The column definitions of table functions in `FROM` are not checked.
 - **CDS.** The CDS guide gives other limits than the SQL guides for the same types: `String` up to 1333 or 5000 depending on the use, `Binary` up to 4000, `Decimal` up to a precision of 34. The error codes above are those of SQL statements. Element types of `.hdbdd` and `.hdbcds` files are not checked.
@@ -1957,8 +2081,11 @@ SAP HANA stores an unquoted name in upper case and a quoted one as written, so `
   - 271 is raised when the later item is a subquery, and for an alias given twice in `UPDATE ... FROM`.
 
   So the finding is an `error` in the last two cases, else a `warning`.
-- **The select list of a view.** 335 (`ERR_SQL_EXST_ALIAS`) reads like the error for an alias given twice there, and again no source shows a statement that raises it. A view needs a different name for each column, as a table does; SAP Community reports 272 for a view whose select list reads a column of the same name from two tables. Items without an alias are therefore checked, too: `SELECT a.id, b.id`.
-- **Other queries.** A query that defines no view or table may return two columns of one name. Whether a derived table, a `WITH` query or a table variable may have them is not stated, so none of them is checked.
+- **The select list of a view.** 335 (`ERR_SQL_EXST_ALIAS`) reads like the error for an alias given twice there, and again no source shows a statement that raises it. A view needs a different name for each column, as a table does; SAP Community reports 272 for a view whose select list reads a column of the same name from two tables, and 2.0 SPS 08 raises it for a view and for `CREATE TABLE ... AS`. No tested statement raises 335. Items without an alias are therefore checked, too: `SELECT a.id, b.id`.
+- **Other queries.** A query that defines no view or table may return two columns of one name. Whether a derived table, a `WITH` query or a table variable may have them is not stated, so none of them is checked. On 2.0 SPS 08:
+  - a derived table, a `WITH` query, a cursor and `INSERT ... SELECT` may, until a query reads the name (268);
+  - a table variable may not: 1326 (§15.1);
+  - a second `WITH` query of one name is 290, also when nothing reads the queries; 268 when a query reads a column that both have.
 
 ### 19.2 Positions
 
@@ -2033,10 +2160,14 @@ A query groups when it has a `GROUP BY` clause, or an aggregate function in its 
 
 **Read with care:**
 
-- **276 and 277.** The guides give only the names. SAP Community questions show 277 for a selected column that `GROUP BY` leaves out; no source shows a statement that raises 276 (`EXTERNAL_SOURCES.md` S14). Its name fits a query without `GROUP BY`. The messages of the rule name no code.
-- **Aliases.** The guides do not say whether `GROUP BY` may name an alias of the select list. If a `GROUP BY` item has the name of an alias, both the column of that name and the expression with the alias count as grouped. An alias in `HAVING` is error 260 by a SAP Community answer, and is left to that error.
-- **Positions.** The syntax of `ORDER BY` has a position, that of `GROUP BY` has none. A query with a number as a `GROUP BY` item is not checked.
-- **Equal expressions.** The guides do not say when two expressions are the same. §20.3 compares their text, and stays silent where another spelling could be the same expression.
+- **276 and 277.** The guides give only the names. SAP Community questions show 277 for a selected column that `GROUP BY` leaves out; no source shows a statement that raises 276 (`EXTERNAL_SOURCES.md` S14). Its name fits a query without `GROUP BY`. The messages of the rule name no code. On 2.0 SPS 08 a query with `GROUP BY` gives 277, also in `HAVING` and `ORDER BY`. One without it gives 260, and 277 for a column in `HAVING`. `SELECT *` with a `GROUP BY` that leaves out one of its columns is 260, too, and `t.*` 277; both work when every column is grouped. No tested statement raises 276.
+- **Aliases.** The guides do not say whether `GROUP BY` may name an alias of the select list. If a `GROUP BY` item has the name of an alias, both the column of that name and the expression with the alias count as grouped. An alias in `HAVING` is error 260 by a SAP Community answer, and is left to that error. On 2.0 SPS 08 the alias is 260 in both clauses, also in `ROLLUP`, and a name that is both means the column.
+- **Positions.** The syntax of `ORDER BY` has a position, that of `GROUP BY` has none. A query with a number as a `GROUP BY` item is not checked. On 2.0 SPS 08 the number is a constant and no position, so the columns of the select list are 277.
+- **Equal expressions.** The guides do not say when two expressions are the same. §20.3 compares their text, and stays silent where another spelling could be the same expression. 2.0 SPS 08 compares what the expressions consist of:
+  - spaces, letter case, qualifiers and parentheses around the whole do not count, nor does the spelling of a synonym: `UCASE` is `UPPER`, and `CAST(n AS BIGINT)` is `TO_BIGINT(n)`;
+  - a grouped expression may be a part of a larger one: `(n + 1) * 2` with `GROUP BY n + 1`;
+  - the order of operands counts (`1 + n`), and so do another function or operator for the same result (`CONCAT` and `||`) and another number (`1.0`);
+  - a column of a grouped expression alone or in another expression is 277, as is the equal column of a joined table.
 
 ### 20.2 Positions
 
@@ -2127,10 +2258,10 @@ SELECT c.id, (SELECT MAX(o.amount) + c.credit FROM orders AS o WHERE o.customer_
 
 **Read with care:**
 
-- **Codes.** The guides give the names of the codes and no statement that raises them. The messages of the rule name no code. An unknown qualifier gives 260 on 2.0 SPS 08, as in an SAP Community question (`EXTERNAL_SOURCES.md` S15), so 263 stands for something else.
-- **`SET`.** An SAP Community question shows 275 for a `SUM` in the `SET` of an `UPDATE ... FROM` (S22). `SET` computes one value for each changed row, so the rule takes it that no aggregate function may stand there. No source covers the branches of `MERGE INTO`, which are not checked.
-- **Nested aggregate functions.** 278 suggests that they need a `GROUP BY`, 279 that they are never allowed. An SAP Community question shows 279 for `SUM(COUNT(...))` without `GROUP BY`; no source shows a query with one. So one function inside another is reported only without `GROUP BY`; a third level is reported always, since both names rule it out.
-- **Set operators.** The guides state the equal number of columns for unions. They say nothing about `INTERSECT` and `EXCEPT`, which are not checked. No source names the code.
+- **Codes.** The guides give the names of the codes and no statement that raises them. The messages of the rule name no code. An unknown qualifier gives 260 on 2.0 SPS 08, as in an SAP Community question (`EXTERNAL_SOURCES.md` S15), so 263 stands for something else, and no tested statement raises it. The same release gives 275 for an aggregate function in `WHERE`, `ON`, `GROUP BY` and `SET`, 280 for a position, and 293 for a column list of a view with another length. In the column list of an insert and after `FOR UPDATE OF` an unknown qualifier is 383.
+- **`SET`.** An SAP Community question shows 275 for a `SUM` in the `SET` of an `UPDATE ... FROM` (S22). `SET` computes one value for each changed row, so the rule takes it that no aggregate function may stand there. No source covers the branches of `MERGE INTO`, which are not checked. On 2.0 SPS 08 an aggregate function is 275 in each part of `MERGE INTO`, and in `SET` and `WHERE` of `UPDATE ... FROM`.
+- **Nested aggregate functions.** 278 suggests that they need a `GROUP BY`, 279 that they are never allowed. An SAP Community question shows 279 for `SUM(COUNT(...))` without `GROUP BY`; no source shows a query with one. So one function inside another is reported only without `GROUP BY`; a third level is reported always, since both names rule it out. 2.0 SPS 08 raises 279 for one function inside another in every query, with `GROUP BY` and without, also in `HAVING` and `ORDER BY`.
+- **Set operators.** The guides state the equal number of columns for unions. They say nothing about `INTERSECT` and `EXCEPT`, which are not checked. No source names the code. On 2.0 SPS 08 it is 426 for `UNION [ALL]`, `INTERSECT`, `EXCEPT` and `MINUS`; two columns whose types do not convert are 266.
 - **`LATERAL`.** As in §16.1, a subquery in the `FROM` clause does not read the tables next to it without `LATERAL`.
 
 ### 21.2 Checks
@@ -2184,7 +2315,7 @@ Table variables have neither associations nor documents and count as known.
 - **QuickFix** (preferred, with a close name): `Replace 'ordres' with 'orders'`.
 - **Not reported:**
   - a qualifier that is the name of a variable or parameter of the text, that starts with `$`, or in a name with more than two parts; `s.t` as the whole argument of a function that is not built in, which may be a table;
-  - the name of a table that has an alias (`SELECT orders.id FROM orders AS o`): the guides do not say whether it may still be used;
+  - the name of a table that has an alias (`SELECT orders.id FROM orders AS o`): the guides do not say whether it may still be used. 2.0 SPS 08 rejects it with 260;
   - names in a query whose `FROM` clause holds an item that is not read (`workspace-index.md` §3.8), and in a subquery of a statement whose tables are not read;
   - a `SELECT` whose clauses do not read: the next statement follows without a `;`, a `BY` follows neither `GROUP` nor `ORDER`, or the query groups by `GROUP CLUSTER BY`; a condition in which two operands follow each other without an operator (`WHERE a = 1 HAVNG SUM(b) > 1`);
   - window functions in `WHERE`, `ON`, `GROUP BY` or `SET`; aggregate functions in the branches of `MERGE INTO` and in the `WHERE` of `UPDATE ... FROM`;
@@ -2228,10 +2359,10 @@ When two tables of a query have a column `id`, the name `id` without a qualifier
 **Read with care:**
 
 - **268.** The guides give only the name. SAP Community questions show it for a column that two joined tables have, with a qualifier as the answer (`EXTERNAL_SOURCES.md` S17).
-- **Aliases.** The guides do not say which clauses may read an alias of the select list (§16.1, §20.1). A name that is one is not reported in any clause, also when the alias repeats the name of the column (`o.id AS id`).
-- **`ORDER BY`.** The guides do not say whether a name in it means a column of the result before it means one of the tables. The rule stays silent where the first reading gives one column, and reports a name that is ambiguous in both.
-- **`ON`.** The guides do not say whether the condition of a join sees the tables that later joins of the clause add, or those before a comma. Only the tables that the join connects count.
-- **Hidden columns.** A query may name a `HIDDEN` column (§16.1). Whether it makes a name ambiguous is not stated, so it does not count.
+- **Aliases.** The guides do not say which clauses may read an alias of the select list (§16.1, §20.1). A name that is one is not reported in any clause, also when the alias repeats the name of the column (`o.id AS id`). On 2.0 SPS 08 only `ORDER BY` reads aliases, so the name is ambiguous in every other clause (§16.1).
+- **`ORDER BY`.** The guides do not say whether a name in it means a column of the result before it means one of the tables. The rule stays silent where the first reading gives one column, and reports a name that is ambiguous in both. 2.0 SPS 08 does the same: a column of the result comes first, also inside an expression, and two of that name are 268.
+- **`ON`.** The guides do not say whether the condition of a join sees the tables that later joins of the clause add, or those before a comma. Only the tables that the join connects count. On 2.0 SPS 08 the condition sees no other table: a name of a later join or from the other side of a comma is 260, also with its qualifier.
+- **Hidden columns.** A query may name a `HIDDEN` column (§16.1). Whether it makes a name ambiguous is not stated, so it does not count. On 2.0 SPS 08 it does (268).
 
 ### 22.2 Checked Names and Tables
 
@@ -2314,9 +2445,10 @@ A foreign key references a key of another table, one column for each of its own.
 
 - **365.** The guides give only the name. An SAP Community question shows it for a foreign key that names one column of a primary key of three (`EXTERNAL_SOURCES.md` S18).
 - **Unique keys of several columns.** The guides speak of a unique column. A unique constraint may have several columns, and each one counts as a key here.
-- **Unique indexes.** For HDI they stand for unique constraints. An SAP Community answer says that an index made by `CREATE UNIQUE INDEX` is not enough. The guides do not say so, and a unique index counts as a key.
-- **Order.** Whether a foreign key may name the columns of a key in another order is not stated. Such a list is not reported.
-- **Column types.** The guides do not say which types may reference each other, and no source shows an error for two types that differ. The rule does not compare them.
+- **Unique indexes.** For HDI they stand for unique constraints. An SAP Community answer says that an index made by `CREATE UNIQUE INDEX` is not enough. The guides do not say so, and a unique index counts as a key. 2.0 SPS 08 accepts such a foreign key, in column and row tables.
+- **Order.** Whether a foreign key may name the columns of a key in another order is not stated. Such a list is not reported. 2.0 SPS 08 rejects it with 365, for a primary and a unique key. The order of the referencing columns is free: they take the order of the list, or of the primary key without one.
+- **Column types.** The guides do not say which types may reference each other, and no source shows an error for two types that differ. The rule does not compare them. On 2.0 SPS 08 any two types that can be compared fit (`BIGINT`, `DECIMAL` or `NVARCHAR` with `INTEGER`, another length, `DATE` with `TIMESTAMP`); others are 266 (`DATE` with `INTEGER`).
+- **Codes.** 2.0 SPS 08 raises 367 for a list of another length, and 365 for one column that references a primary key of several without a list. Without a list, a table that has no primary key is error 7, not 366. An unknown referenced column is 260.
 - **CDS associations.** They have no such error: a foreign key that is no key of the target is allowed. Their columns are not checked.
 
 ### 23.2 Positions
@@ -2360,7 +2492,7 @@ CREATE COLUMN TABLE vans (
   bay INTEGER REFERENCES bays,                              -- HANA-LINT-422: the key has 2 columns
   label NVARCHAR(9) REFERENCES bays (label),                -- no finding: a unique column
   FOREIGN KEY (depot_id, bay) REFERENCES bays,              -- no finding
-  FOREIGN KEY (bay, depot_id) REFERENCES bays (bay, depot_id),  -- no finding: the key in another order
+  FOREIGN KEY (bay, depot_id) REFERENCES bays (bay, depot_id),  -- no finding, but 365 on 2.0 SPS 08: the key in another order
   FOREIGN KEY (bay) REFERENCES bays (bay)                   -- HANA-LINT-422: a part of the key
 );
 ```
@@ -2384,7 +2516,14 @@ CREATE COLUMN TABLE vans (
 - **368.** Its text speaks of any temporary table, but a global temporary row table supports unique constraints. The rule reports the other three kinds: local temporary tables, and global temporary column tables. No source shows a statement that raises the code (`EXTERNAL_SOURCES.md` S19).
 - **Primary keys of temporary column tables.** The guides list only the creation without a primary key. They name no error for one with a key, so it is not reported.
 - **Primary keys over 16 columns.** The limit depends on the store of the table. 16 applies where the text says that it is a row table, 1,000 everywhere else.
-- **363.** The code names index columns. A `UNIQUE` constraint and a primary key have limits of their own in "System Limitations"; whether SAP HANA raises the same code for them is not stated.
+- **363.** The code names index columns. A `UNIQUE` constraint and a primary key have limits of their own in "System Limitations"; whether SAP HANA raises the same code for them is not stated. 2.0 SPS 08 raises it for all three, and its limit follows the store of the table:
+
+  | Table | Index, `UNIQUE` constraint, primary key |
+  | :--- | :--- |
+  | row table | 16 columns |
+  | column table | 1,000 columns |
+
+  So rows 4 and 5 of §24.2 report 17 to 1,000 columns of a column table, which this release accepts.
 
 ### 24.2 Checks
 
@@ -2620,8 +2759,16 @@ END;
 **Read with care:**
 
 - **Triggers.** No guide says whether SAP HANA checks the constraint before or after a `BEFORE` trigger has run (`EXTERNAL_SOURCES.md` S21). 2.0 SPS 08 checks it afterwards, for inserts and updates: a trigger may replace the `NULL`, and it may exist only in the database. The rule is a `warning` (§1 rule 2).
-- **Generated columns.** No guide says what a written `NULL` does in an identity column. It may stand for the next value, so it is not reported.
-- **Dropped keys.** No guide says whether the columns of a dropped primary key stay `NOT NULL`. They count as columns that take `NULL` (`workspace-index.md` §2.10).
+- **Generated columns.** No guide says what a written `NULL` does in an identity column. It may stand for the next value, so it is not reported. On 2.0 SPS 08 it does not:
+
+  | Column | Written `NULL` | Written value |
+  | :--- | :--- | :--- |
+  | `BY DEFAULT AS IDENTITY`, `NOT NULL` or key | 287 | stored |
+  | `BY DEFAULT AS IDENTITY`, nullable | stored as `NULL` | stored |
+  | `ALWAYS`, as identity or from an expression | 406 | 406 |
+
+  An `INSERT` without a column list skips an `ALWAYS` column: a value for it is one too many (269).
+- **Dropped keys.** No guide says whether the columns of a dropped primary key stay `NOT NULL`. They count as columns that take `NULL` (`workspace-index.md` §2.10). 2.0 SPS 08 agrees, for column and row tables; a column that was declared `NOT NULL` itself keeps that.
 
 ### 28.2 Statements
 
@@ -2660,5 +2807,5 @@ UPDATE parcels SET zone = NULL WHERE id = 1;                -- HANA-LINT-427: zo
 
 INSERT INTO parcels VALUES (1, 'N', NULL);                  -- no finding: note takes NULL
 INSERT INTO parcels (id) VALUES (2);                        -- no finding: a trigger may fill zone
-INSERT INTO scans VALUES (NULL, 'dock');                    -- no finding: nr is an identity column
+INSERT INTO scans VALUES (NULL, 'dock');                    -- no finding, but 287 on 2.0 SPS 08: nr is an identity column
 ```

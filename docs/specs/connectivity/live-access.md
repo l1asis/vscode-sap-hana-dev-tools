@@ -180,7 +180,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 - The connection comes from environment variables, or from the file `.env.live` in the root of the repository, which Git ignores (Node.js 20.12 or later). A variable of the environment wins over the file.
 - **A test whose variables are missing is skipped.** An empty value counts as missing.
 - **Each user logs in once per interface.** The tests of one user share the connection, and after a failed login the others fail with the same error. Repeated failures would lock the user.
-- **The tests only read, except for those of the repository, the catalog, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. The test of the catalog creates objects with a random prefix in the schema of the developer, and drops them at the end. That of the editor does the same, and also creates a table with the name of a public synonym, when the schema has none. For the probes see §6.1. The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
+- **The tests only read, except for those of the repository, the catalog, the deployment to the HDI container and the probes.** The first create a package with a random name in `HANA_TEST_XSC_PACKAGE`, one of them with a table and a view in the schema of the user, and delete it at the end. The test of the change lists leaves an empty open list. The deployment uses a module folder with a random name, and undeploys and deletes its files at the end. The test of the catalog creates objects with a random prefix in the schema of the developer, and drops them at the end. That of the editor does the same, and also creates a table with the name of a public synonym, when the schema has none. The probes create objects in the schema of the developer and in the container, and remove them at the end (§6.1). The tests print the versions that they find, and never a password. The error of a connection that cannot be opened names the address.
 
 | Variable | Needed for | Meaning |
 | :--- | :--- | :--- |
@@ -194,7 +194,7 @@ The codes that end the opening of a connection are in [connections.md](connectio
 | `HANA_TEST_HDI_CONTAINER` | HDI | Name of the container. The deployment needs its build plug-ins (`CONFIGURE_LIBRARIES`) |
 | `HANA_TEST_HDI_USER`, `HANA_TEST_HDI_PASSWORD` | | Another user for the container |
 | `HANA_TEST_HDI_APP_USER`, `HANA_TEST_HDI_APP_PASSWORD` | Service binding | The application user of the container, with the default privileges for its schema and none for its API |
-| `HANA_TEST_PROBES` | Probes | `true` runs them (§6.1) |
+| `HANA_TEST_PROBES` | Probes | `true` runs them (§6.1). The probes of the container also need its user and its application user |
 | `HANA_TEST_NOPRIV_USER`, `HANA_TEST_NOPRIV_PASSWORD` | Missing privileges | A user without the role and the privileges |
 
 A user of the REST API or of the container counts only together with its password. One without the other is an error, so that a password is never tried with the wrong user.
@@ -224,8 +224,11 @@ A user of the REST API or of the container counts only together with its passwor
 
 A probe answers a question that the guides leave open, or answer in two ways. `test/live/sql-probes.ts` holds them: the question, the section of the spec that states the answer, and statements with the answer of SAP HANA 2.0 SPS 08 (2.00.089.06) `[XSC]` `[XSA]` `[HDI]`. An answer is an error code, the rows of a query, or that the statement works.
 
+- **How a question becomes a probe:** the smallest statement that needs the answer. A conversion is an assignment in a `DO` block, an `INSERT ... SELECT` and a `CAST`. The type of an expression is that of the column which `CREATE TABLE ... AS` makes of it, read from `SYS.TABLE_COLUMNS`. The error code tells a conversion that does not exist (266, 1291) from a value that does not fit (303, 314, 339, 359).
+- **The conversion table** `confirmedTables` of `type-conversions.json` (`SPEC_RULES.md` §C.5) is a probe of its own: each cell is asked again.
 - **On request only:** a probe creates objects, so it runs only with `HANA_TEST_PROBES=true`, and never on a connection of the extension.
-- **In the schema of the developer**, which needs no further privilege. The names of the objects start with a random prefix. At the end, also after a failure, the test drops the objects with that prefix and no others.
+- **CDS and calculation views** need a deployment. `test/live/hdi-probes.ts` holds these probes: files, and the queries or the errors of the deployment that answer the question. A probe deploys its files to the container in a module folder with a random name, and a namespace of its own. The queries run as the application user. At the end the test undeploys and deletes the files. The answers are those of `[HDI]`; where a spec names `[XSC]` for one of them, it was asked by hand in the repository.
+- **In the schema of the developer**, which needs no further privilege. The names of the objects start with a random prefix. At the end, also after a failure, the test drops the objects with that prefix and no others. This holds for the probes of `sql-probes.ts`.
 - **A failed probe is a finding:** the system answers otherwise than the release above. Record the answer with its release in the section that the test names.
 - A `DO` block returns no rows through the driver. A probe that needs a value from one writes it to a table of its own.
 
