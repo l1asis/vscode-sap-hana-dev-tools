@@ -1,6 +1,6 @@
 # Highlighting
 
-The extension colors 115 file extensions, from XS Classic repository files to HDI and SAP HANA Cloud SQL. The [README](../../README.md#supported-file-types) lists every one with what it gets.
+The extension colors 116 file extensions, from XS Classic repository files to HDI and SAP HANA Cloud SQL. The [README](../../README.md#supported-file-types) lists every one with what it gets.
 
 ## Classic and HDI syntax in the same file type
 

@@ -2,6 +2,34 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.49.0] - 2026-12-29
+
+The checks no longer report several lengths, index sizes and `CLOB` values that SAP HANA accepts. Three file types of XS Classic also get better support: `.hdbviewcache`, `.procedure` and `.halmscenario`.
+
+The new limits were confirmed on SAP HANA 2.0 SPS 08. When SAP HANA Cloud is your only target platform, the limits of its guides still apply.
+
+### Added
+
+- **View Caches of XS Classic:** `.hdbviewcache` files have an icon, highlighting, Format Document, checks, completion and hover.
+  - **Caches that are never created:** SAP HANA activates a file without `view` or without `"is_template": false`, but creates no cache. The hover cards explain this.
+  - **Comments:** they are an error, because SAP HANA rejects them in these files.
+  - **Migration:** `HANA-MIG-013` names `.hdbresultcache` as the replacement in HDI.
+- **SQL in `.procedure` Files:** the SQLScript in the body of these XML files is now [highlighted](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/highlighting#sql-inside-strings-and-xml). The SQL checks do not read it yet.
+
+### Changed
+
+- **String Variables of Libraries (`HANA-LINT-417`):** one that is longer than 5000 is now an error when SAP HANA Cloud is not among your target platforms, because SAP HANA 2.0 rejects it.
+
+### Fixed
+
+- **False Errors in SQL and SQLScript:** these are no longer reported:
+  - **Long types (`HANA-LINT-417`):** variables, parameters and `CAST` may have a length of up to 2,147,483,647. A `CAST` may also have the length 0.
+  - **Indexes and `UNIQUE` constraints with many columns (`HANA-LINT-423`):** up to 1,000 are allowed. For a row table, the limit is still 16.
+  - **`CLOB` and `NCLOB` variables (`HANA-LINT-410`, `412`, `416`):** they can be used where another LOB type is expected, such as `BLOB`.
+- **`TIME` for a `TIMESTAMP`:** the message recommended `CAST`, which SAP HANA rejects as well. It now says that there is no conversion.
+- **`.halmscenario` Files:** they contain JSON, but were highlighted and checked as XML. Format Document now works in them, too.
+- **`CHR`:** highlighting, completion and hover no longer offer this function, because SAP HANA does not have it. `CHAR` returns the character of a code.
+
 ## [0.48.0] - 2026-12-28
 
 A connection now does much more. Browse the schemas and objects of the database, use them in completion and hover, and deploy files to an HDI container. From the **Source Control** view, you can activate or deploy the files that you changed in Git. This version also fixes a crash of the JavaScript and TypeScript support of VS Code.

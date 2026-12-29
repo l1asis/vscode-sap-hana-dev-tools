@@ -13,7 +13,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 
 | Feature | What it does |
 | :--- | :--- |
-| **Highlighting** | 115 file extensions, from classic repository artifacts to HDI and HANA Cloud SQL. |
+| **Highlighting** | 116 file extensions, from classic repository artifacts to HDI and HANA Cloud SQL. |
 | **Formatting** | SQLScript, CDS, `.xsodata`, classic key-value files, JSON configs, and roles. It never breaks a design-time artifact. |
 | **Error checking** | Finds syntax errors as you type, many with a QuickFix. Also flags security and performance problems in SQLScript and XSJS. |
 | **IntelliSense** | Completion, hover docs, and signature help for 593 built-in functions, those of the `SQLSCRIPT_*` libraries and GraphScript included, and for the XSJS `$` API. Rename, references, and go to definition for SQLScript variables, and for tables, views, routines, CDS entities and their columns across the workspace. |
@@ -160,7 +160,7 @@ More in the guide: [Git and SAP HANA](https://l1asis.github.io/vscode-sap-hana-d
 
 ## Supported File Types
 
-The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud. The guide shows [each one with its icon](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/file-types).
+The extension recognizes 116 file extensions across XS Classic, HDI, and SAP HANA Cloud. The guide shows [each one with its icon](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/file-types).
 
 <details>
 <summary><strong>Show every file type and what it gets</strong></summary>
