@@ -664,21 +664,25 @@ test('Newly added HDI DDL, HDI JSON, XS Classic JSON, XML & Config artifacts', (
   assert.ok(xsjsInj?.injectTo?.includes('source.xsjs'), 'xsjs.injection must inject into source.xsjs');
 });
 
-test('hanasql: TO_CHAR, TO_NCHAR, CHR, GET_NUM_SERVERS, RECORD_COUNT and IS_EMPTY are built-in functions', () => {
+test('hanasql: TO_CHAR, TO_NCHAR, GET_NUM_SERVERS, RECORD_COUNT and IS_EMPTY are built-in functions', () => {
   const t = tokenize(
     'source.hanasql',
-    'SELECT TO_CHAR(a), to_nchar(a), CHR(65), GET_NUM_SERVERS() FROM DUMMY;\nn = RECORD_COUNT(:t);\nIF IS_EMPTY(:t) THEN n = 0; END IF;'
+    'SELECT TO_CHAR(a), to_nchar(a), GET_NUM_SERVERS() FROM DUMMY;\nn = RECORD_COUNT(:t);\nIF IS_EMPTY(:t) THEN n = 0; END IF;'
   );
   check(t, 'TO_CHAR', 'support.function.conversion');
   check(t, 'to_nchar', 'support.function.conversion');
-  check(t, 'CHR', 'support.function.string');
   check(t, 'GET_NUM_SERVERS', 'support.function');
   check(t, 'RECORD_COUNT', 'support.function.sqlscript');
   check(t, 'IS_EMPTY', 'support.function.sqlscript');
 
+  // SAP HANA has no CHR: `CHAR` returns the character of a code
+  const chars = tokenize('source.hanasql', 'SELECT CHAR(72), CHR(72) FROM DUMMY;');
+  check(chars, 'CHAR', 'support.function.string');
+  assert.ok(!has(chars, 'CHR', 'support.function.string'));
+
   // Without `(` the same names are plain columns
-  const cols = tokenize('source.hanasql', 'SELECT chr, is_empty FROM T;');
-  for (const name of ['chr', 'is_empty']) {
+  const cols = tokenize('source.hanasql', 'SELECT record_count, is_empty FROM T;');
+  for (const name of ['record_count', 'is_empty']) {
     assert.ok(
       !cols.some((tok) => tok.text === name && tok.scopes.some((s) => s.includes('support.function'))),
       `${name} must stay unscoped`
