@@ -4,6 +4,8 @@ Bring the files that you changed in Git to the database with one command, let SA
 
 This works for the [XS Classic repository](xs-classic-repository.md) and for [HDI containers](hdi-deployment.md), also when one Git repository has files for both.
 
+If your files are not in Git yet, start with [From an XS Classic system to Git](from-system-to-git.md).
+
 ## Before the first file
 
 1. **Set up the files** as described for [XS Classic](xs-classic-repository.md#before-the-first-file) or [HDI](hdi-deployment.md#before-the-first-file).

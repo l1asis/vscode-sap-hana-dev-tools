@@ -4,6 +4,8 @@ Download one, several or all packages of an XS Classic repository into your work
 
 The files of your workspace stay the source. Every command works with their content as it is on your disk, and saves open changes first.
 
+Are your files only in the system so far? [From an XS Classic system to Git](from-system-to-git.md) leads you through the first steps.
+
 ## Before the first file
 
 1. **Add the repository to a connection.** Create a [connection](connections.md) and choose [**XS Classic**](connections.md#xs-classic) in its list.
