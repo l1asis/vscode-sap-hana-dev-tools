@@ -460,6 +460,7 @@ A content that is not UTF-8 or has a NUL byte cannot be shown, and a message say
 | `hanasql.updateFromRepository` | Update from Repository… | A folder, a package. Without one, it asks for the package |
 | `hanasql.downloadRepositoryFiles` | Download | Files in both views, and several selected packages and files below **Packages** |
 | `hanasql.openRepositoryFile` | Open | A file in both views |
+| `hanasql.editRepositoryFile` | Edit in Workspace | A file below **Packages** that is not deleted, and the read-only editor with a version of the repository (§9.7) |
 | `hanasql.refreshRepository` | Refresh | **Packages**, a package |
 | `hanasql.updateComparison`, `hanasql.refreshComparison`, `hanasql.closeComparison` | Update from Repository…, Refresh, Close | The title of the view with the differences |
 
@@ -484,3 +485,23 @@ The view of the connections allows several nodes to be selected. Only the downlo
 - VS Code can open a new folder in Restricted Mode. The extension and its view are off there until the user trusts the folder, so the message names this step too.
 - The password is asked for again, unless it is stored.
 - The connection has to be in the settings of the user. A saved workspace without a folder can have connections of its own, so there the command asks the user to add a folder instead.
+
+### 9.7 Edit in the workspace
+
+`hanasql.editRepositoryFile` goes from a file of the repository to a local file that can be edited. Selecting a file below **Packages** still opens it read-only, so looking around writes nothing.
+
+| Local file | What happens |
+| :--- | :--- |
+| none | The file is downloaded as in §9.2, and opened |
+| the same as the base of §8.2 | It is opened |
+| `changed` | It is opened. A message says that it has changes that the repository does not have, and offers **Compare** |
+| `conflict` | It is opened. A message says that the repository has another version, and offers **Compare** |
+| there, and the repository has the file no more | It is opened. A message says so |
+
+- **A local file is opened before the repository is asked,** so a failed or cancelled login does not keep the user from it. It is never written, and its unsaved changes stay unsaved. The comparison takes the content on the disk.
+- **Compare** shows the base of §8.2 next to the local file, without a choice of versions.
+- The local file takes the place of a read-only preview of the same file. A read-only editor that the user keeps open stays.
+- The folder is found as for a download (§7). A name that this computer cannot have (§9.3) is an error.
+- The read-only editor keeps the connection and the file that it was opened with. When the extension started again since then, the command asks the user to open the file from the view again.
+- The command has an entry in the Command Palette while such an editor is active, so it can be reached with the keyboard from there as well as from the menu of the view.
+- Without an open folder, the user chooses one as in §9.6. The entry in the global storage says that the file is to be edited, so the table above holds in the new folder too.
