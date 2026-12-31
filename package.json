@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/l1asis/vscode-sap-hana-dev-tools/issues"
   },
-  "homepage": "https://github.com/l1asis/vscode-sap-hana-dev-tools#readme",
+  "homepage": "https://l1asis.github.io/vscode-sap-hana-dev-tools/",
   "license": "MIT",
   "engines": {
     "vscode": "^1.82.0"
