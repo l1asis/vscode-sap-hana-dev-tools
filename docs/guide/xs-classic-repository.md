@@ -18,7 +18,7 @@ Open the **SAP HANA** view in the activity bar and expand a connection with XS C
 
 ![Browsing the packages of a connection: opening a procedure from the repository, selecting two packages, and downloading them together into folders of the workspace](../media/packages.gif)
 
-- Select a file to read it. It opens read-only.
+- Select a file to read it. It opens read-only. To change it, [edit it in the workspace](#edit-a-file).
 - The context menu of a package or file has the commands below. The arrow with the cloud downloads.
 - Hold `Ctrl` (`Cmd` on macOS) or `Shift` to select several. **Download** gets all of them. The other commands use the one that you clicked.
 - A package is read once. **Refresh** reads it again.
@@ -42,6 +42,15 @@ The packages below a package are always included.
 A file that changes while the list is open is kept, and a message names it.
 
 **Without an open folder,** you choose one, and VS Code opens it. If it opens in Restricted Mode, trust the folder: until then, the extension is off. Then open the **SAP HANA** view, and the download continues. After an hour, or when the connection is not in your user settings, start it again.
+
+## Edit a file
+
+Choose **Edit in Workspace** in the menu of a file under **Packages**. It is also the pencil in the title of the read-only editor, and in the Command Palette while that editor is active.
+
+- **The file is not in your workspace yet:** it is downloaded into the folder of its package and opened.
+- **It is there:** your file is opened and never overwritten. When it is not the same as in the repository, a message says why, and **Compare** shows the difference.
+
+[**Activate** or **Save Without Activating**](#commands) brings your change to the repository. Without an open folder, you choose one first, as for a [download](#download-packages).
 
 ## Compare with the repository
 
