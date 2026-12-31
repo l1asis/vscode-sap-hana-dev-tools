@@ -138,6 +138,14 @@ Save a [connection to SAP HANA](https://l1asis.github.io/vscode-sap-hana-dev-too
 
 More in the guide: [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog)
 
+## Running SQL
+
+Press `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) in a `.sql` file to run the statement at the cursor or the selection. The results open in a grid, with export to CSV.
+
+Placeholders get a form for their values, errors appear on their lines, and a productive system asks before every change.
+
+More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql)
+
 ## Working with the XS Classic Repository
 
 Browse the packages below a connection and download them into your workspace. A comparison shows which files changed on which side.
@@ -164,7 +172,7 @@ The extension recognizes 116 file extensions across XS Classic, HDI, and SAP HAN
 
 ## Roadmap & Feedback
 
-Coming next: run SQL and preview the data of a table. See the [roadmap](./ROADMAP.md) for all plans.
+Coming next: preview the data of a table, and see the plan of a query. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 

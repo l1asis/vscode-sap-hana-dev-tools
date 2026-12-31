@@ -2,7 +2,7 @@
 
 Browse the schemas and objects of a connected database: tables, views, procedures, functions, libraries, sequences, synonyms, table types and triggers. From an object you can open its definition, go to the file in your workspace that defines it, and generate SQL for it.
 
-The catalog shows how the objects are built. It doesn't show their data, and it changes nothing.
+The catalog shows how the objects are built. It doesn't show their data, and it changes nothing. To read data, [run a query](run-sql.md).
 
 ![Filtering a schema for the text order, opening the definition of a procedure, and going from a table to its file in the workspace](../media/catalog.gif)
 
