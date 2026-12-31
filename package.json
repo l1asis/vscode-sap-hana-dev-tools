@@ -2513,6 +2513,12 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "hanasql.downloadPackages",
+        "title": "Download Packages…",
+        "category": "SAP HANA Repository",
+        "icon": "$(cloud-download)"
+      },
+      {
         "command": "hanasql.updateFromRepository",
         "title": "Update from Repository…",
         "category": "SAP HANA Repository",
@@ -2791,6 +2797,10 @@
           "when": "config.hanasql.connections =~ /\"xsClassic\"/"
         },
         {
+          "command": "hanasql.downloadPackages",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/"
+        },
+        {
           "command": "hanasql.updateFromRepository",
           "when": "config.hanasql.connections =~ /\"xsClassic\"/"
         },
@@ -3030,6 +3040,11 @@
           "group": "inline@1"
         },
         {
+          "command": "hanasql.downloadPackages",
+          "when": "view == hanasql.connections && viewItem == repositoryPackages",
+          "group": "inline@1"
+        },
+        {
           "command": "hanasql.refreshRepository",
           "when": "view == hanasql.connections && viewItem =~ /^repositoryPackages?$/",
           "group": "inline@2"
@@ -3046,8 +3061,18 @@
         },
         {
           "command": "hanasql.downloadPackage",
-          "when": "view == hanasql.connections && viewItem == repositoryPackage",
+          "when": "view == hanasql.connections && viewItem == repositoryPackage && !listMultiSelection",
           "group": "1_get@3"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "view == hanasql.connections && viewItem == repositoryPackage && listMultiSelection",
+          "group": "1_get@3"
+        },
+        {
+          "command": "hanasql.downloadPackages",
+          "when": "view == hanasql.connections && viewItem == repositoryPackages",
+          "group": "1_get@1"
         },
         {
           "command": "hanasql.refreshRepository",

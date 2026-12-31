@@ -180,11 +180,11 @@ export class PackageFinder {
     return { place, name };
   }
 
-  /** Where the packages start, for a package that may have no folder yet; `undefined` when the user cancels. */
-  async start(name: string): Promise<PackagePlace | undefined> {
+  /** Where the packages start, for a package that may have no folder yet; `undefined` when the user cancels. `what` names several packages. */
+  async start(name: string, what = name): Promise<PackagePlace | undefined> {
     const folders = vscode.workspace.workspaceFolders ?? [];
     if (!folders.length) throw new Error('open a folder first. The packages are compared with it and downloaded into it.');
-    const folder = folders.length === 1 ? folders[0] : (await vscode.window.showQuickPick(folders.map((entry) => ({ label: entry.name, entry })), { title: `SAP HANA: Workspace Folder for ${name}`, ignoreFocusOut: true }))?.entry;
+    const folder = folders.length === 1 ? folders[0] : (await vscode.window.showQuickPick(folders.map((entry) => ({ label: entry.name, entry })), { title: `SAP HANA: Workspace Folder for ${what}`, ignoreFocusOut: true }))?.entry;
     if (!folder) return undefined;
     const start = (await this.index()).packageRoot(folder.uri.toString()) ?? (await askStart(folder, name));
     return start && { folder, start };
