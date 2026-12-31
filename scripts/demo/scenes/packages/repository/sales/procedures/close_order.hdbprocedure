@@ -1,0 +1,11 @@
+PROCEDURE "SHOP"."sales.procedures::close_order" (
+    IN iv_order_id INTEGER
+  )
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+AS
+BEGIN
+  UPDATE "SHOP"."sales.data::ORDERS"
+     SET STATUS = 'CLOSED'
+   WHERE ORDER_ID = :iv_order_id;
+END

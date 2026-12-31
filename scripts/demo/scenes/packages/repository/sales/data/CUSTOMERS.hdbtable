@@ -1,0 +1,9 @@
+table.schemaName = "SHOP";
+table.tableType = COLUMNSTORE;
+table.description = "Customers of the shop";
+table.columns = [
+    {name = "CUSTOMER_ID"; sqlType = INTEGER; nullable = false;},
+    {name = "NAME"; sqlType = NVARCHAR; nullable = false; length = 80;},
+    {name = "COUNTRY"; sqlType = NVARCHAR; length = 2;}
+];
+table.primaryKey.pkcolumns = ["CUSTOMER_ID"];

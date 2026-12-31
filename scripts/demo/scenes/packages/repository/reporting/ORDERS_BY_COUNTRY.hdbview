@@ -1,0 +1,3 @@
+schema = "SHOP";
+query = "SELECT C.COUNTRY, COUNT(*) AS ORDERS FROM \"SHOP\".\"sales.data::ORDERS\" AS O JOIN \"SHOP\".\"sales.data::CUSTOMERS\" AS C ON C.CUSTOMER_ID = O.CUSTOMER_ID GROUP BY C.COUNTRY";
+depends_on_table = ["sales.data::ORDERS", "sales.data::CUSTOMERS"];

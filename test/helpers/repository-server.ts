@@ -33,6 +33,8 @@ export interface RepositoryServerOptions {
   readonly certificate?: TestCertificate;
   /** The packages of the start, with dots. The privileges of the users count for the first and all below it. */
   readonly packages?: readonly string[];
+  /** The active files of the start by `<a/b>/<name>`, in packages of {@link packages}. The first user activated them. */
+  readonly files?: Readonly<Record<string, string>>;
   /** Other packages for which users have their privileges, instead of the first one. */
   readonly rights?: Readonly<Record<string, readonly string[]>>;
   /** Change tracking is on. */
@@ -91,6 +93,7 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
   const log: string[] = [];
   let lastHeaders: http.IncomingHttpHeaders = {};
   let clock = 1_000;
+  for (const [key, text] of Object.entries(options.files ?? {})) activateVersion(key, { content: Buffer.from(text), etag: String(++clock), user: [...users.keys()][0], number: 1 });
 
   const failure = (code: number, message: string, more: object = {}): object => ({
     Message: 'made up by the stand-in',

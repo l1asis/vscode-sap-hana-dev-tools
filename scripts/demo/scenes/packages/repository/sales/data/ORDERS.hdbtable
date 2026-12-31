@@ -1,0 +1,10 @@
+table.schemaName = "SHOP";
+table.tableType = COLUMNSTORE;
+table.description = "Orders of the shop";
+table.columns = [
+    {name = "ORDER_ID"; sqlType = INTEGER; nullable = false;},
+    {name = "CUSTOMER_ID"; sqlType = INTEGER; nullable = false;},
+    {name = "STATUS"; sqlType = NVARCHAR; length = 10;},
+    {name = "ORDERED_AT"; sqlType = DATE;}
+];
+table.primaryKey.pkcolumns = ["ORDER_ID"];

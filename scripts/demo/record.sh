@@ -67,7 +67,7 @@ fi
 # The same paths as in the checkout: the scenes use the compiled stand-ins of the tests
 DEMO=$RUN/scripts/demo
 mkdir -p "$DEMO"
-cp -r "$HERE/record.mjs" "$HERE/scenes" "$DEMO/"
+cp -r "$HERE"/*.mjs "$HERE/scenes" "$DEMO/"
 ln -s "$APP/node_modules" "$DEMO/node_modules"
 ln -s "$(realpath "$HERE/../../out")" "$RUN/out"
 
