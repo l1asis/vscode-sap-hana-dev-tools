@@ -50,8 +50,8 @@ The question is modal, names the connection and shows the statement. It is asked
 
 - **Each run has a session of its own.** Its statements share it, so a `SET SCHEMA` or a local temporary table of one counts for the next. Every statement is committed on its own.
 - The statements run in order. The run stops at the first error, and the rest is marked as not run.
-- **One run at a time.** A new one during a run asks whether to cancel it. A new run replaces the results of the last one and ends its session.
-- The session stays open only while a result has more rows, or a large value that is not read to its end. After 10 minutes without a request it is closed: an open cursor keeps old versions of rows alive in the database. The rows stay, and the view says that the rest needs another run.
+- **One run at a time.** A new one during a run asks whether to cancel it, and during an export whether to stop the export. A new run replaces the results of the last one and ends its session.
+- The session stays open only while a result has more rows, or a large value that is not read to its end. After 10 minutes without a request it is closed, but never during an export: an open cursor keeps old versions of rows alive in the database. The rows stay, and the view says that the rest needs another run.
 
 `SqlSession.execute(sql, bind?)` (`live-access.md` §1) runs one statement and leaves its result sets open.
 
@@ -69,11 +69,14 @@ The time of a statement is the one from sending it to its reply, without the for
 
 | Limit | Value |
 | :--- | :--- |
-| Rows of a page | 1,000 |
-| Rows kept for the grid | 100,000, or fewer with many columns: at most 2,000,000 values |
+| Rows of a page | 1,000, or fewer once they have 8,000,000 characters |
+| Rows of a reply of the database | As many as fill about 2 MB, by the size of the reply before |
+| Rows kept for the grid | 100,000, or fewer: at most 2,000,000 values and about 50,000,000 characters |
 
-- The first page is read when the statement ends, the next ones when the user scrolls to the end of the rows. The driver reads a few thousand rows ahead and then waits.
-- At the limit the grid says so. The export (§4.2) still gets every row.
+- The first page is read when the statement ends, the next ones when the user scrolls to the end of the rows. The driver reads the reply after the current one ahead and then waits.
+- **Size of a reply:** SAP HANA gives as many rows as the driver asks for, whatever their size: 1,000 rows with 50 full `NVARCHAR(5000)` columns are one reply of 240 MB. Narrow rows need the opposite: through a tunnel, 200,000 small rows take 7.8 s with 1,024 rows per reply, and 1.3 s with as many as fit. So the number of rows starts between 128 and 1,024, by the declared length of the columns, and grows at most fourfold from one reply to the next. It never exceeds what 128 MB hold when every column is full, except that 128 rows are always allowed. The first rows come with the reply to the statement itself, which the driver has no setting for.
+- At the limit the grid says so. The export (§4.2) still gets every row: the rows of a page that the grid takes only in part wait for it.
+- **The view gets the rows page by page**, when the user scrolls to them. An export can read many rows that the grid keeps, and one message with all of them can be too long for VS Code.
 - Rows are arrays: with objects, a second column with the same name would replace the first.
 
 ### 2.2 Cancel
@@ -156,8 +159,8 @@ The driver is asked for its data format 8 (`dataFormatSupport`), only for these 
 | A line break | `↵`: a cell has one line |
 
 - **The rest of a large value** takes a request for each value, so it is read only when the value is opened, copied or exported, and only while the session is open. The driver gives the bytes of a text as CESU-8, where a character outside the Basic Multilingual Plane has six bytes.
-- At most 50 MB of one value are read.
-- `Enter` or a double-click opens a value in a read-only editor (scheme `hanasql-value`).
+- `Enter` or a double-click opens a value in a read-only editor (scheme `hanasql-value`), at most the first 48 MB of a text or 24 MB of binary data, which has two digits for each byte. VS Code opens no file over 50 MB for an extension. A message says when there is more. The export writes values of any size.
+- The value of an `OUT` parameter is read with the reply, up to 50 MB: the driver can't start it again.
 
 ### 4.2 Copy and export
 
@@ -166,7 +169,14 @@ The driver is asked for its data format 8 (`dataFormatSupport`), only for these 
 | Copy (`Ctrl+C`), Copy with Headers, also in the context menu of the grid | One cell goes as it is. Several have a tab between the columns. A value with a tab, a line break or `"` is in quotes. `NULL` is empty |
 | Export to CSV | All rows of the result, also those that are not in the grid yet: UTF-8 with a byte order mark, `,`, CRLF, a header. A value with `,`, `"`, a line break or a space at an end is in quotes, and so is an empty string. `NULL` is empty without quotes |
 
-The export reads page by page and can be cancelled. When the session has ended before the last row, or before the end of a large value, a message says what is missing. The rows go to a temporary file next to the chosen one, which takes its place at the end: a cancelled or failed export leaves the old file as it was.
+**Copying** stops at 50,000,000 characters, and with a value that is too large to be read as a whole. The clipboard then stays as it was, and the message leads to the export. It can be cancelled while it reads large values.
+
+**The export is complete, or leaves the file as it was:**
+
+- It writes text in parts of about 1,000,000 characters, and a large value part by part as it arrives, so its memory depends neither on the number of rows nor on the size of a value. A value that is not complete in its row is always in quotes, because the rest is not known when it starts.
+- The rows go to a temporary file next to the chosen one, which takes its place at the end. An export that is cancelled or fails deletes the temporary file. A session that ends meanwhile is such a failure.
+- **Something is missing before it starts:** the session has ended before the last row or before the end of a large value, an earlier export has read rows that the grid did not keep, or an `OUT` parameter is larger than what was read. A modal question says what is missing, and only a clear yes exports the rest. When more was lost by the time the export really starts, it fails: the dialog for the file can stay open for a long time, and a second export of a result waits for the first.
+- The rows that it reads stay in the grid up to its limit, so that the user can still scroll.
 
 **Nothing else writes results to disk.**
 
