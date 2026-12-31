@@ -13,6 +13,7 @@ import { fileSuffix, SUFFIX_MIGRATIONS, type SuffixMigration } from '../src/anal
 import { ALL_FORMATTER_LANGUAGES, JSON_ARTIFACT_LANGUAGES, SQL_LANGUAGES } from '../src/formatter/dispatch';
 import { ARTIFACT_INTELLISENSE_LANGUAGES } from '../src/sql/artifact-intellisense';
 import { HDI_PLUGIN_VALUES } from '../src/sql/json-artifact-keys';
+import { ARTIFACT_OBJECT_LANGUAGES } from '../src/sql/artifact-objects';
 import { SQL_INTELLISENSE_LANGUAGES } from '../src/sql/intellisense-core';
 import { KEYWORD_CARD_LANGUAGES } from '../src/sql/keyword-cards';
 import { REPO_ROOT } from './helpers/samples';
@@ -161,6 +162,10 @@ function checkRegistry(markdown: string, impl: Implementation): string[] {
     if ((r.intellisense === 'keywords') !== (KEYWORD_CARD_LANGUAGES.includes(r.languageId) && r.languageId !== 'hdbrole')) {
       errors.push(`${where}: IntelliSense "keywords" disagrees with KEYWORD_CARD_LANGUAGES`);
     }
+    // the other values say more, so only a row without them says `objects`
+    if (['objects', '—'].includes(r.intellisense) && (r.intellisense === 'objects') !== ARTIFACT_OBJECT_LANGUAGES.includes(r.languageId)) {
+      errors.push(`${where}: IntelliSense "${r.intellisense}" disagrees with ARTIFACT_OBJECT_LANGUAGES`);
+    }
 
     const mig = impl.suffixMigrations[r.suffix];
     if (r.migrator.includes('`HANA-MIG-013`') !== Boolean(mig)) errors.push(`${where}: HANA-MIG-013 disagrees with SUFFIX_MIGRATIONS`);
@@ -232,6 +237,8 @@ test('artifact registry: dispatch, migration and plug-in drift is reported', () 
   );
   const noAnalyzer = ANALYZER_LANGUAGES.filter((l) => l !== 'aflpmml');
   assert.ok(checkRegistry(markdown, { ...IMPL, analyzerLanguages: noAnalyzer }).some((e) => e.startsWith('registry row .aflpmml: analyzer')));
+  const claimed = markdown.replace(/^(\| `\.hdbreptask` .*\| )—( \| [^|]+ \|)$/m, '$1objects$2');
+  assert.ok(checkRegistry(claimed, IMPL).some((e) => e.startsWith('registry row .hdbreptask: IntelliSense "objects"')));
   const { ['.searchruleset']: _dropped, ...fewer } = SUFFIX_MIGRATIONS;
   assert.ok(checkRegistry(markdown, { ...IMPL, suffixMigrations: fewer }).some((e) => e.includes('.searchruleset: HANA-MIG-013')));
   assert.deepEqual(checkRegistry(markdown, { ...IMPL, plugins: [...IMPL.plugins, 'com.sap.hana.di.made.up'] }), [

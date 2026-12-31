@@ -51,7 +51,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | **Formatter** | `sql`, `kv`, `kv / sql` (content-sniffed), `cds`, `role / json`, `xsodata`, `migration table`, `json`, `xsjs` (delegated), `—` (`src/formatter/dispatch.ts`) |
 | **Analyzer** | Checks that run (`src/analyzer/dispatch.ts`): `syntax`, `security`, `performance`, `calcview`, `xsjs`, `migration only` (`HANA-MIG-013` only), `—` (not in `ANALYZER_LANGUAGES`) |
 | **Migrator** | `HANA-MIG-*` rules that can fire (`docs/specs/diagnostics/migration-xsc-to-hdi.md`), `—` |
-| **IntelliSense** | `sql` (SQL completion, hover, signature help), `artifact` (JSON / KV key completion and hover), `keywords` (hover on keywords; a Classic `.hdbrole` has it, too), `xsjs`, `schema` (JSON schema via `contributes.jsonValidation`), `—` |
+| **IntelliSense** | `sql` (SQL completion, hover, signature help), `artifact` (JSON / KV key completion and hover), `keywords` (completion and hover of keywords; a Classic `.hdbrole` has it, too), `objects` (only completion, hover and definition of the objects that the file names, `ARTIFACT_OBJECT_LANGUAGES`; rows with another value can have it, too), `xsjs`, `schema` (JSON schema via `contributes.jsonValidation`), `—` |
 
 ---
 
@@ -145,13 +145,13 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbtextrule` | `hdbtextrule` | `[XSC]` `[XSA]` `[HDI]` | current | `com.sap.hana.di.textrule` | `source.hdbtextrule` | — | syntax | — | — | H1, M1 |
 | `.hdbtextinclude` | `hdbtextinclude` | `[XSC]` `[XSA]` `[HDI]` | current | `com.sap.hana.di.textrule.include` | `source.hdbtextinclude` | — | syntax | — | — | H1, M1 |
 | `.hdbtextlexicon` | `hdbtextlexicon` | `[XSC]` `[XSA]` `[HDI]` | current | `com.sap.hana.di.textrule.lexicon` | `source.hdbtextlexicon` | — | syntax | — | — | H1, M1 |
-| `.calculationview` | `calculationview` | `[XSC]` | renamed → .hdbcalculationview | Repository | `text.xml.hana` | — | calcview | `HANA-MIG-013` | — | S1, M1 |
-| `.hdbcalculationview` | `hdbcalculationview` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.calculationview` | `text.xml.hana` | — | calcview | — | — | C1 |
-| `.attributeview` | `attributeview` | `[XSC]` | replaced → .hdbcalculationview | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | S1, M1, A-VIEWS |
-| `.analyticview` | `analyticview` | `[XSC]` | replaced → .hdbcalculationview | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | S1, M1, A-VIEWS |
-| `.analyticprivilege` | `analyticprivilege` | `[XSC]` | replaced → .hdbanalyticprivilege | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | M1 |
-| `.hdbanalyticprivilege` | `hdbanalyticprivilege` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.analyticprivilege` | `text.xml.hana` | — | syntax | — | — | C1 |
-| `.hdbflowgraph` | `hdbflowgraph` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.flowgraph` | `text.xml.hana` | — | syntax | — | — | C1, M1 |
+| `.calculationview` | `calculationview` | `[XSC]` | renamed → .hdbcalculationview | Repository | `text.xml.hana` | — | calcview | `HANA-MIG-013` | objects | S1, M1 |
+| `.hdbcalculationview` | `hdbcalculationview` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.calculationview` | `text.xml.hana` | — | calcview | — | objects | C1 |
+| `.attributeview` | `attributeview` | `[XSC]` | replaced → .hdbcalculationview | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | objects | S1, M1, A-VIEWS |
+| `.analyticview` | `analyticview` | `[XSC]` | replaced → .hdbcalculationview | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | objects | S1, M1, A-VIEWS |
+| `.analyticprivilege` | `analyticprivilege` | `[XSC]` | replaced → .hdbanalyticprivilege | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | objects | M1 |
+| `.hdbanalyticprivilege` | `hdbanalyticprivilege` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.analyticprivilege` | `text.xml.hana` | — | syntax | — | objects | C1 |
+| `.hdbflowgraph` | `hdbflowgraph` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.flowgraph` | `text.xml.hana` | — | syntax | — | objects | C1, M1 |
 | `.hdbreptask` | `hdbreptask` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.reptask` | `text.xml.hana` | — | syntax | — | — | C1, M1 |
 | `.hdbsearchruleset` | `hdbsearchruleset` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.searchruleset` | `text.xml.hana` | — | syntax | — | — | C1 |
 | `.searchruleset` | `hdbsearchruleset` | `[XSC]` | renamed → .hdbsearchruleset | Repository | `text.xml.hana` | — | syntax | `HANA-MIG-013` | — | S1, M1 |

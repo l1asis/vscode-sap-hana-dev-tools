@@ -71,7 +71,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | Page | What it covers |
 | :--- | :--- |
 | [Settings](settings.md) | Every setting with its values and examples, and how to share settings in a team |
-| [File types and icons](file-types.md) | Every file type with its icon, what it is for, and the platforms that use it |
+| [File types and icons](file-types.md) | Every file type with its icon, what it is for, what you get, and the platforms that use it |
 
 ## Words used in this guide
 
