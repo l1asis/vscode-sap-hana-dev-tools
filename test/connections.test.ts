@@ -299,9 +299,9 @@ test('opening: the options of a connection reach the driver', async () => {
     {
       host: 'qas.test', port: 30713, database: 'T1', user: 'TESTER', password: 'a', schema: 'S',
       tls: { ca: '-----BEGIN CERTIFICATE-----\n', certificateHost: 'real.test', validateCertificate: false },
-      proxy: { ...FULL.proxy, password: 'b' },
+      proxy: { ...FULL.proxy, password: 'b' }, exactValues: undefined,
     },
-    { host: 'dev.test', port: 30015, database: undefined, user: 'TESTER', password: 'a', schema: undefined, tls: false, proxy: undefined },
+    { host: 'dev.test', port: 30015, database: undefined, user: 'TESTER', password: 'a', schema: undefined, tls: false, proxy: undefined, exactValues: undefined },
   ]);
 });
 

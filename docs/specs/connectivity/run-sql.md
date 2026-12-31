@@ -1,0 +1,186 @@
+# Running SQL (`run-sql.md`)
+
+**Status:** Active
+**Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
+**Implementation:** `src/connectivity/run-statements.ts` (statements and their class), `src/connectivity/sql-values.ts` (types and values), `src/connectivity/sql-run.ts` (a run), `src/connectivity/finding-position.ts` (places of errors), `src/connectivity/hdb-driver.ts` (`execute`), `src/connectivity/vscode-run-sql.ts` (commands, view, errors), `src/connectivity/results-page.ts`, `src/connectivity/results-protocol.ts` and `src/connectivity/webview/results-view.ts` (page of the view)
+**Tests:** `test/run-statements.test.ts`, `test/sql-values.test.ts`, `test/sql-run.test.ts`, `test/results-view.test.ts`, `test/host/run-sql.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
+
+Runs SQL of an editor on the connection of its file (`connections.md` §5). The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
+
+---
+
+## 1. Statements
+
+> Source: Internal implementation plan
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+The statement walker of the analyzer (`../grammars/sql-sqlscript.md` §4.1) gives the blocks and statements.
+
+- **A statement ends at a `;` outside every block, or at the end of the text.** Where the walker sees a new statement without a `;` before it, both stay one: `DELETE FROM T`, a line break and a mistyped `WHERE` must never run as two.
+- The text that is sent starts at the first token of the statement and ends before its `;`. Comments before it are left out. Empty statements are skipped: SAP HANA refuses them (257), and ends the session when the text has no character at all.
+- **Unclear ends:** from the first statement on whose blocks do not close, whose string or quoted name does not close, that starts with `END`, or that the walker does not cover, no end is certain. A part of the body of a routine could run on its own. Nothing runs then, also not the statements before it, and the message names the line.
+
+| What runs | Statements |
+| :--- | :--- |
+| Selection, or several of them in the order of the text | The statements in it. When their ends are unclear, the selection is sent as one statement |
+| Cursor | The statement that has the cursor in it or at its end; else the last one that ends on the line of the cursor; else the one whose comment has the cursor, when no empty line is between them |
+| File | All of them, in order |
+
+The selection can be in a file of any language. The other two need the language `hanasql`: the other SQL files hold definitions for a deployment, which the database does not take as they are.
+
+### 1.1 Classes
+
+| Class | Statements | On a productive connection |
+| :--- | :--- | :--- |
+| `read` | `SELECT` and `WITH`, also in parentheses, without `FOR UPDATE`, `FOR SHARE` and `NEXTVAL` | Runs |
+| `session` | `SET SCHEMA`, `SET TRANSACTION`, `SET '<variable>'`, `UNSET`, `COMMIT`, `ROLLBACK` | Runs: the session ends with the run |
+| `change` | Everything else, also what the extension does not know, `CALL`, `DO` and `EXPLAIN PLAN`, which writes rows | Asks first, for each statement |
+
+The question is modal, names the connection and shows the statement. It is asked right before the statement is sent, after its values were entered. Without a clear yes, the run stops there.
+
+---
+
+## 2. A run
+
+> Source: hdb@2.31.1 (npm): README.md § Query, § Prepare a Statement, § Execute a Statement, § Read Streams
+> Source: hdb@2.31.1 (npm): lib/protocol/Result.js, lib/protocol/ResultSet.js, lib/protocol/Statement.js, lib/protocol/Lob.js, lib/protocol/PhysicalConnection.js
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+- **Each run has a session of its own.** Its statements share it, so a `SET SCHEMA` or a local temporary table of one counts for the next. Every statement is committed on its own.
+- The statements run in order. The run stops at the first error, and the rest is marked as not run.
+- **One run at a time.** A new one during a run asks whether to cancel it. A new run replaces the results of the last one and ends its session.
+- The session stays open only while a result has more rows, or a large value that is not read to its end. After 10 minutes without a request it is closed: an open cursor keeps old versions of rows alive in the database. The rows stay, and the view says that the rest needs another run.
+
+`SqlSession.execute(sql, bind?)` (`live-access.md` §1) runs one statement and leaves its result sets open.
+
+| Reply | Result |
+| :--- | :--- |
+| `INSERT`, `UPDATE`, `DELETE`, `UPSERT`, `REPLACE`, `MERGE INTO` | The number of affected rows |
+| Query | One result set |
+| `CALL`, `DO` | The scalar `OUT` parameters as a result with one row, the table outputs in the order of the signature, then the result sets of the body |
+| `EXPLAIN PLAN` | Done. The driver knows no result for it and reports `Invalid or unsupported FunctionCode`, after the statement ran |
+| Anything else | Done |
+
+The time of a statement is the one from sending it to its reply, without the forms and questions before it, and without the first page.
+
+### 2.1 Rows
+
+| Limit | Value |
+| :--- | :--- |
+| Rows of a page | 1,000 |
+| Rows kept for the grid | 100,000, or fewer with many columns: at most 2,000,000 values |
+
+- The first page is read when the statement ends, the next ones when the user scrolls to the end of the rows. The driver reads a few thousand rows ahead and then waits.
+- At the limit the grid says so. The export (§4.2) still gets every row.
+- Rows are arrays: with objects, a second column with the same name would replace the first.
+
+### 2.2 Cancel
+
+**Cancel** closes the session. SAP HANA ends the statement within about one second and rolls it back. This needs no second login. The statement counts as cancelled in the view, and what the earlier ones committed stays.
+
+`destroy()` of the driver without an error forgets the statement that waits, whose callback then never runs. The driver file passes an error.
+
+### 2.3 Errors
+
+The message of the database has a position. Its number `at pos` counts from 1 for a syntax error (257) and from 0 for others, so only `line <l> col <c>` is read, which always counts from 1, in UTF-16 units, from the start of the text that was sent.
+
+| Message | Place in the file |
+| :--- | :--- |
+| `line <l> col <c>` | The word or quoted name there |
+| The same after `"<schema>"."<routine>":` | The first line of the statement: the position is in the routine |
+| After `"<schema>"."(DO statement)":` | As in the first row: the text is the one in the file |
+| Without a position | The first line of the statement |
+
+The error is a diagnostic with the source `SAP HANA` and the code of the database. It goes away with the next run of the file, a change of its text, and when it is closed. When the text was changed during the run, only the view has the error.
+
+---
+
+## 3. Values for `?`
+
+A statement with a `?` outside of strings and comments is prepared, and the database gives the type of each parameter. The view then shows a form with one field for each `IN` and `INOUT` parameter. A statement with `OUT` parameters alone needs none.
+
+| Name of the field, first that fits | Example |
+| :--- | :--- |
+| Name from the database, for a `CALL` and the parameters of a `DO` | `CALL P(?, ?)` |
+| Column in the list of an `INSERT`, `UPSERT` or `REPLACE` with `VALUES` | `INSERT INTO T (ID, NAME) VALUES (?, ?)` |
+| Name before a comparison or an assignment | `WHERE ID = ?`, `SET NAME = ?` |
+| `Parameter <n>` | |
+
+- The database reports no table parameter. `CALL` returns the table `OUT` parameters as results.
+- Each field has a check box for `NULL`. An empty field is an empty string for the types of text, and an error for others.
+- `Enter` runs the statement, `Shift+Enter` starts a new line in a value, and `Escape` cancels the run. A value that does not fit its type is marked, and nothing is sent.
+- The form takes the focus. It starts in the first field, or in the first one with a problem.
+- The form remembers the values of the same statement until the window closes, and never writes them to disk.
+
+| Type | Accepted | Sent as |
+| :--- | :--- | :--- |
+| `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | A whole number in the range of the type | Text of the number |
+| `DECIMAL`, `REAL`, `DOUBLE` | A number with `.`, also with an exponent | Text of the number |
+| `BOOLEAN` | `true`, `false`, `1`, `0` | `true` or `false` |
+| `DATE` | `YYYY-MM-DD` | Text |
+| `TIME` | `HH:MM:SS` | Text |
+| `TIMESTAMP`, `SECONDDATE` | `YYYY-MM-DD HH:MM:SS`, with a fraction for the first; `T` instead of the space; a date alone means midnight | Text |
+| `VARBINARY`, `BLOB`, `ST_GEOMETRY`, `ST_POINT` | Hexadecimal digits | Bytes |
+| Any other | Any text | Text; for `NCLOB`, `CLOB` and `TEXT` its bytes in CESU-8, because SAP HANA refuses a character with four bytes there |
+
+---
+
+## 4. Results
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Datetime Data Types
+
+The view **SAP HANA Results** (`hanasql.results`) is in the panel at the bottom. A run opens it and leaves the focus in the editor.
+
+- **Before the first run**, the view is hidden.
+- **Header:** the connection with its role, what the run is doing and for how long, and **Cancel**.
+- **Messages:** one row for each statement with its first line, the affected rows or the number of results, its time, or its error. It leads to the statement in the editor.
+- **One tab for each result.** At the end, the run shows the first result, or the messages when there is none or a statement failed.
+- The grid draws only the rows and columns in sight. The arrow keys, `Home`, `End`, `Page Up` and `Page Down` move the active cell, and `Shift` extends the selection.
+
+### 4.1 Values
+
+The driver is asked for its data format 8 (`dataFormatSupport`), only for these sessions. The default format cuts a `TIMESTAMP` to milliseconds and gives a `BOOLEAN` as a number.
+
+| Value | Shown as |
+| :--- | :--- |
+| `NULL` | `NULL` in italics and another color, with its own label for screen readers. An empty string is an empty cell |
+| `DECIMAL` | Without an exponent |
+| `REAL` | The shortest number that is the same `REAL` |
+| `BOOLEAN` | `TRUE`, `FALSE` |
+| `TIMESTAMP` | `YYYY-MM-DD HH:MM:SS.FFFFFFF`, its precision |
+| `VARBINARY`, `ST_GEOMETRY`, `ST_POINT` | Hexadecimal digits |
+| `NCLOB`, `CLOB`, `BLOB`, `TEXT` | The beginning, which comes with the row (about 1,000 characters), with `…` when there is more |
+| A text with more than 300 characters | Its first 300 and `…`. The view does not get the rest |
+| A line break | `↵`: a cell has one line |
+
+- **The rest of a large value** takes a request for each value, so it is read only when the value is opened, copied or exported, and only while the session is open. The driver gives the bytes of a text as CESU-8, where a character outside the Basic Multilingual Plane has six bytes.
+- At most 50 MB of one value are read.
+- `Enter` or a double-click opens a value in a read-only editor (scheme `hanasql-value`).
+
+### 4.2 Copy and export
+
+| Action | Format |
+| :--- | :--- |
+| Copy (`Ctrl+C`), Copy with Headers, also in the context menu of the grid | One cell goes as it is. Several have a tab between the columns. A value with a tab, a line break or `"` is in quotes. `NULL` is empty |
+| Export to CSV | All rows of the result, also those that are not in the grid yet: UTF-8 with a byte order mark, `,`, CRLF, a header. A value with `,`, `"`, a line break or a space at an end is in quotes, and so is an empty string. `NULL` is empty without quotes |
+
+The export reads page by page and can be cancelled. When the session has ended before the last row, or before the end of a large value, a message says what is missing. The rows go to a temporary file next to the chosen one, which takes its place at the end: a cancelled or failed export leaves the old file as it was.
+
+**Nothing else writes results to disk.**
+
+---
+
+## 5. Commands
+
+| Command | Title | Where |
+| :--- | :--- | :--- |
+| `hanasql.runStatement` | SAP HANA: Run Statement or Selection | `Ctrl+Alt+Enter` (`Cmd+Alt+Enter`) and the context menu, for the language `hanasql` and for a selection in the languages `hdb…`; the run button of the editor for `hanasql` |
+| `hanasql.runFile` | SAP HANA: Run All Statements of File | Menu of the run button, for the language `hanasql` |
+| `hanasql.cancelRun` | SAP HANA: Cancel Running SQL | Command Palette during a run. The view has a button of its own |
+| `hanasql.copyCells`, `hanasql.copyCellsWithHeaders` | Copy, Copy with Headers | Context menu of the grid |
+
+- The button, the key and the entries of the menus and of the Command Palette need a connection in the settings.
+- A file without a connection asks for one, as the other features do.
+- Nothing runs in Restricted Mode, and nothing runs without one of the first two commands.

@@ -17,7 +17,8 @@ The readers (§2 – §4) get their access as a parameter and never open a conne
 | :--- | :--- | :--- |
 | `SqlConnection` | `query(sql, parameters?)` | Runs one statement and returns its rows. A row is an object with the column names as keys. |
 | | `call(sql, parameters?)` | Runs one `CALL`. Returns `output`, the scalar `OUT` parameters by name, and `tables`, the table `OUT` parameters in the order of the signature. |
-| | `close()` | Ends the session. |
+| | `close()` | Ends the session. A statement that waits for its answer fails. |
+| `SqlSession`, a `SqlConnection` | `execute(sql, bind?)` | Runs one statement and leaves its result sets open, to read them page by page (`run-sql.md` §2). `bind` gets the parameters of a statement with `?` and gives their values, or nothing to leave the statement. |
 | `HttpClient` | `request({ method, path, headers?, body?, signal?, timeout? })` | Sends one request to the server of the client and returns `status`, `headers` (names in lower case) and `body` as bytes. Every status is a result, also 4xx and 5xx. Only a request without a response rejects. |
 
 A refused statement rejects with a `SqlError`: the `code` of the database (§5) and its message. A connection problem without such a code rejects with the error of the driver.
@@ -43,7 +44,7 @@ A refused statement rejects with a `SqlError`: the `code` of the database (§5) 
 | with parameters | `client.prepare(sql, cb)`, `statement.exec(values, cb)`, `statement.drop()` | `cb(err, rows)` |
 | `CALL` | prepared, as above | `cb(err, scalars, table1, table2, ...)`; `scalars` is `{}` when there are none |
 
-A prepared statement is dropped after its use, also after an error. With several rows of parameters, `values` is an array of arrays, and all rows go to the server in one request. `close()` ends the socket at once while a statement waits for its answer, which then fails. The extension ships the driver with its dependencies and their licenses. `src/connectivity/hdb-driver.ts` is the only file that loads it, when the first connection opens.
+A prepared statement is dropped after its use, also after an error. With several rows of parameters, `values` is an array of arrays, and all rows go to the server in one request. `close()` ends the socket at once while a statement waits for its answer, which then fails. The driver has to get an error for that: without one, its `destroy()` never calls back. The extension ships the driver with its dependencies and their licenses. `src/connectivity/hdb-driver.ts` is the only file that loads it, when the first connection opens.
 
 ---
 
@@ -207,6 +208,7 @@ A user of the REST API or of the container counts only together with its passwor
 | Service binding | A `default-env.json` that is written by hand opens a session for each of its two users. The application user has the schema as its current one and gets error 258 from `STATUS`; the other one gets its answer (`service-bindings.md` §3) |
 | Catalog | The queries and the mapping of [catalog.md](catalog.md) on objects of every kind, their definitions, what a user without privileges sees, and the statements of [editor-catalog.md](editor-catalog.md) §3 with the same result |
 | Editor | What names stand for (`editor-catalog.md` §2): the current schema, a synonym, a public synonym, a flexible table |
+| Running SQL | The statements, values and results of [run-sql.md](run-sql.md): values of the main types from placeholders, the rest of a large value, the first page of a million rows, the places of errors, and a cancelled statement that ends in the database |
 | Deployment to the HDI container | Files are deployed, and skipped when they did not change. Errors have the positions of `hdi-deployment.md` §5.2, also in a dependent file. The plan of an undeployment has the dependent files and the objects. Skipped without a user of the container |
 | Changed files on the HDI container | A simulated make finds the errors, also of a dependent file, and changes nothing. A removed and a new table with the view between them go in one make. The hashes of the deployed files are those of the bytes (`git-changes.md` §3.1, §4.2, §5.1) |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |
@@ -231,7 +233,7 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 - **CDS and calculation views** need a deployment. `test/live/hdi-probes.ts` holds these probes: files, and the queries or the errors of the deployment that answer the question. A probe deploys its files to the container in a module folder with a random name, and a namespace of its own. The queries run as the application user. At the end the test undeploys and deletes the files. The answers are those of `[HDI]`; where a spec names `[XSC]` for one of them, it was asked by hand in the repository.
 - **In the schema of the developer**, which needs no further privilege. The names of the objects start with a random prefix. At the end, also after a failure, the test drops the objects with that prefix and no others. This holds for the probes of `sql-probes.ts`.
 - **A failed probe is a finding:** the system answers otherwise than the release above. Record the answer with its release in the section that the test names.
-- A `DO` block returns no rows through the driver. A probe that needs a value from one writes it to a table of its own.
+- `query` gives no rows of a `DO` block: the driver returns its result sets after an object with the scalar outputs, as for a `CALL`. A probe that needs a value from one writes it to a table of its own.
 
 ### 6.2 Probes of the repository
 
@@ -254,4 +256,4 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 
 `test/helpers/hdi-stand-in.ts` is a container with files, objects and makes. A test sets what the next make answers, and whether another one runs. It implements the calls and views of `hdi-deployment.md` §1.
 
-`test/helpers/hdb-client.ts` is the client of the driver on top of these: the host tests and the scenes of `scripts/demo` put it into the extension. `test/helpers/repository-server.ts` is a server on this computer for the REST API of `xsc-repository.md`.
+`test/helpers/hdb-client.ts` is the client of the driver on top of these: it also answers the statements that the user runs, with open results. The host tests and the scenes of `scripts/demo` put it into the extension. `test/helpers/repository-server.ts` is a server on this computer for the REST API of `xsc-repository.md`.

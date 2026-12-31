@@ -21,6 +21,67 @@ export interface SqlConnection {
   close(): Promise<void>;
 }
 
+/** The type of a column or a parameter, as the driver names it. */
+export interface SqlType {
+  /** The code of the type in the protocol of the database. */
+  readonly code: number;
+  readonly length: number;
+  /** The digits after the point; a larger number than a `DECIMAL` can have stands for one without a scale. */
+  readonly fraction: number;
+}
+
+export interface SqlColumn {
+  readonly name: string;
+  readonly type: SqlType;
+}
+
+/** A parameter that needs a value. */
+export interface SqlParameter {
+  /** Missing outside of a `CALL` and a `DO` block. */
+  readonly name?: string;
+  readonly type: SqlType;
+}
+
+/** A value whose beginning came with its row. */
+export interface LargeValue {
+  readonly start: Buffer;
+  /** `start` is all of it. */
+  readonly complete: boolean;
+  /** Reads all of it, or up to about `limit` bytes, while the session is open. */
+  read(limit: number): Promise<{ readonly bytes: Buffer; readonly complete: boolean }>;
+}
+
+export const isLargeValue = (value: unknown): value is LargeValue => typeof value === 'object' && value !== null && 'start' in value && 'read' in value;
+
+export interface SqlPage {
+  /** The values in the order of the columns; {@link LargeValue} for a LOB. */
+  readonly rows: readonly (readonly unknown[])[];
+  readonly more: boolean;
+}
+
+export interface SqlResultSet {
+  readonly columns: readonly SqlColumn[];
+  /** The next rows. */
+  next(): Promise<SqlPage>;
+}
+
+export interface SqlExecution {
+  /** The affected rows, for a statement that has such a number. */
+  readonly affected?: number;
+  /** The scalar `OUT` parameters with their columns. */
+  readonly output?: { readonly columns: readonly SqlColumn[]; readonly row: readonly unknown[] };
+  /** The open result sets. They end with the session. */
+  readonly results: readonly SqlResultSet[];
+}
+
+/** Gives the values for the parameters, or `undefined` to leave the statement. */
+export type Bind = (parameters: readonly SqlParameter[]) => Promise<readonly unknown[] | undefined>;
+
+export interface SqlSession extends SqlConnection {
+  /** Runs one statement and leaves its result sets open. With `bind`, it is prepared first. `undefined` when `bind` leaves it. */
+  execute(sql: string, bind?: Bind): Promise<SqlExecution | undefined>;
+}
+
 /** The database refused a login or a statement. */
 export class SqlError extends Error {
   constructor(

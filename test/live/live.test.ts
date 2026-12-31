@@ -40,11 +40,14 @@ import {
 } from '../../src/connectivity/repository-sync';
 import type { VersionRecord } from '../../src/connectivity/version-store';
 import { comparePackages, downloadPlan, localSystem, withLineEnds, type LocalPackages } from '../../src/connectivity/repository-packages';
-import { rangeOfFinding, rangeOfHdiMessage } from '../../src/connectivity/finding-position';
+import { rangeOfFinding, rangeOfHdiMessage, rangeOfSqlError } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
+import { findStatements } from '../../src/connectivity/run-statements';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
+import { isCut, SqlRun } from '../../src/connectivity/sql-run';
+import { typedValue } from '../../src/connectivity/sql-values';
 import { REPO_ROOT } from '../helpers/conformance';
 import {
   DOUBLE_BLOCK_FORMS, ETAG_FORMS, KEYWORD_TEXTS, NO_KEYWORD_FORMS, REJECTED_BLOCK_FORMS, RETAIN_ORDER_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS,
@@ -425,6 +428,101 @@ test('live: the editor finds what the names of a file stand for', { skip: missin
     cache.stop();
     await connection.query(`DROP SYNONYM "${prefix}Y"`).catch(() => undefined);
     for (const name of ['T', 'FLEX']) await connection.query(`DROP TABLE "${prefix}${name}"`).catch(() => undefined);
+  }
+});
+
+/** A run of `sql` in a session of its own, with `values` for its placeholders. The caller closes it. */
+async function runSql(sql: string, values: readonly (string | null)[] = [], started: (run: SqlRun) => void = () => undefined): Promise<SqlRun> {
+  const { statements, unclearFrom } = findStatements(sql);
+  assert.equal(unclearFrom, undefined);
+  const run = new SqlRun(await connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true }), statements, {
+    ask: async (_, parameters) =>
+      parameters.map(({ type }, i) => {
+        const typed = typedValue(values[i], type);
+        return 'value' in typed ? typed.value : assert.fail(typed.problem);
+      }),
+    // no statement of these tests changes something that stays
+    confirm: async () => true,
+    changed: () => undefined,
+  });
+  started(run);
+  await run.start();
+  return run;
+}
+const statesOf = (run: SqlRun): string[] => run.reports.map(({ state, error }) => (error ? `${state} ${error.code}` : state));
+
+test('live: SQL runs with values for its placeholders, and its results have every digit', { skip: missing('sql', 'developer') }, async () => {
+  const text = '\u{1f600}'.repeat(1500);
+  const run = await runSql(
+    `CREATE LOCAL TEMPORARY COLUMN TABLE #RUN (ID BIGINT, NAME NVARCHAR(20), PRICE DECIMAL(10,2), AT TIMESTAMP, OK BOOLEAN, BYTES VARBINARY(4), LONGTEXT NCLOB);
+INSERT INTO #RUN (ID, NAME, PRICE, AT, OK, BYTES, LONGTEXT) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO #RUN (ID, NAME) VALUES (1, '');
+SELECT * FROM #RUN ORDER BY ID DESC;
+EXPLAIN PLAN SET STATEMENT_NAME = 'LIVE_RUN' FOR SELECT * FROM DUMMY;
+DO BEGIN SELECT 1 AS A, 2 AS A FROM DUMMY; SELECT 3 AS B FROM DUMMY; END;
+DELETE FROM EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = 'LIVE_RUN';`,
+    ['9223372036854775807', 'gr\u00fcn', '-1.5', '2024-02-03 04:05:06.1234567', 'true', '00ff', text],
+  );
+  try {
+    assert.deepEqual(statesOf(run), Array(7).fill('done'));
+    assert.deepEqual([run.reports[1].affected, run.reports[4].affected, run.reports[6].affected! > 0], [1, undefined, true]);
+    const [table, first, second] = run.results;
+    const [[...cells], other] = table.rows;
+    const large = cells.pop()!;
+    assert.deepEqual(cells, ['9223372036854775807', 'gr\u00fcn', '-1.50', '2024-02-03 04:05:06.1234567', 'TRUE', '00FF']);
+    assert.deepEqual(other, ['1', '', null, null, null, null, null]);
+    // the beginning came with the row, and the rest can still be read
+    assert.ok(isCut(large) && large.text.length < text.length && text.startsWith(large.text));
+    assert.deepEqual(await run.whole(large, table.columns[6]), { text, complete: true });
+    assert.deepEqual([first.columns.map(({ name }) => name), first.rows, second.rows], [['A', 'A'], [['1', '2']], [['3']]]);
+  } finally {
+    await run.close();
+  }
+});
+
+test('live: a query with a million rows shows its first page without the rest', { skip: missing('sql', 'developer') }, async (t) => {
+  const run = await runSql('SELECT ROW_NUMBER() OVER () AS N FROM (SELECT TOP 1000 1 AS X FROM OBJECTS) A, (SELECT TOP 1000 1 AS X FROM OBJECTS) B');
+  try {
+    const [{ rows }] = run.results;
+    assert.deepEqual([rows.length, run.results[0].more, run.open], [1000, true, true]);
+    t.diagnostic(`the first page after ${Math.round(run.reports[0].time!)} ms`);
+    await run.loadMore(0);
+    assert.deepEqual([rows.length, rows[1999]], [2000, ['2000']]);
+  } finally {
+    await run.close();
+  }
+});
+
+test('live: an error ends a run, and its position is the one of the statement', { skip: missing('sql', 'developer') }, async () => {
+  const cases: [string, string, string][] = [
+    ["SELECT '\u{1f600}' AS A,\n  NOPE\nFROM DUMMY", 'NOPE', 'failed 260'],
+    ['SELECT 1\nFROM NOPE', 'NOPE', 'failed 259'],
+    ['SELECT 1 FROM\nWHERE 1 = 1', 'WHERE', 'failed 257'],
+    ['DO BEGIN\n  DECLARE A INTEGER;\n  A = 1 / 0;\nEND', 'A', 'failed 304'],
+  ];
+  for (const [sql, word, state] of cases) {
+    const run = await runSql(`${sql};\nCOMMIT`);
+    assert.deepEqual(statesOf(run), [state, 'skipped'], sql);
+    const { line, start, end } = rangeOfSqlError(run.reports[0].error!.message, sql);
+    assert.equal(sql.split('\n')[line].slice(start, end), word, run.reports[0].error!.message);
+  }
+});
+
+test('live: a run that is cancelled ends at once, and its statement ends in the database', { skip: missing('sql', 'developer') }, async () => {
+  const name = `RUN${randomBytes(4).toString('hex')}`;
+  const others = await session(settings.developer!);
+  const active = async (): Promise<number> =>
+    (await others.query(`SELECT STATEMENT_STRING FROM M_ACTIVE_STATEMENTS WHERE STATEMENT_STRING LIKE '%AS ${name};%' AND CONNECTION_ID <> CURRENT_CONNECTION`)).length;
+  const start = Date.now();
+  let before = 0;
+  const run = await runSql(`COMMIT;\nDO BEGIN USING SQLSCRIPT_SYNC AS ${name}; CALL ${name}:SLEEP_SECONDS(30); END;\nCOMMIT`, [], (own) =>
+    setTimeout(() => void active().then((count) => ((before = count), own.cancel())), 1500),
+  );
+  assert.deepEqual(statesOf(run), ['done', 'cancelled', 'skipped']);
+  assert.ok(before > 0 && Date.now() - start < 10_000);
+  for (let i = 0; (await active()) > 0; i++) {
+    assert.ok(i < 20, 'the statement still runs');
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 });
 

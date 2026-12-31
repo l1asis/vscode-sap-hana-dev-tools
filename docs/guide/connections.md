@@ -1,6 +1,6 @@
 # Connections to SAP HANA
 
-Save the SAP HANA databases that you work with, test them, and select one for each file. You can then browse the [catalog of the database](catalog.md), and work with the [XS Classic repository](xs-classic-repository.md) and with [HDI containers](hdi-deployment.md).
+Save the SAP HANA databases that you work with, test them, and select one for each file. You can then browse the [catalog of the database](catalog.md), [run SQL](run-sql.md), and work with the [XS Classic repository](xs-classic-repository.md) and with [HDI containers](hdi-deployment.md).
 
 Completion, hover and one check use the [objects of the database](intellisense.md#objects-of-the-connected-database) in addition to your files. Everything works without a connection too.
 
@@ -162,7 +162,7 @@ VS Code turns the extension off in Restricted Mode. No connection is opened in a
 
 ## What the database sees
 
-The extension opens a session of the database only when you test a connection or use a command for an HDI container, and closes it right after that. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
+The extension opens a session of the database only when you test a connection or use a command for an HDI container, and closes it right after that. The [catalog](catalog.md) and each [run of SQL](run-sql.md#good-to-know) have a session of their own, which closes after a time without use. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
 
 ## Limits
 

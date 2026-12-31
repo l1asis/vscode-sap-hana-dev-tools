@@ -34,7 +34,7 @@ import { readDatabaseInfo } from './database-info';
 import { readContainerStatus } from './hdi-container';
 import { openConnection } from './open-connection';
 import { openRepository, type OpenRepository } from './open-repository';
-import type { SqlConnection } from './sql';
+import type { SqlConnection, SqlSession } from './sql';
 import { askImport, showImported } from './vscode-connection-import';
 import { ConnectionNode } from './vscode-connection-view';
 import { askNewConnection, showConnectionForm, type Draft, type FormActions } from './vscode-connection-form';
@@ -60,6 +60,11 @@ export type PickedConnection = ConnectionEntry & { readonly connection: Connecti
 export interface OpenSession {
   readonly session: SqlConnection;
   readonly connection: Connection;
+}
+
+/** As {@link OpenSession}, for {@link Connections.sessionToRun}. */
+export interface RunSession extends OpenSession {
+  readonly session: SqlSession;
 }
 
 /** The user selected a connection for a file. */
@@ -379,7 +384,7 @@ export class Connections implements vscode.Disposable {
    * user cancels; every other failure is a `ConnectionError`. The caller closes the session. `quiet`: nothing is asked, and
    * a missing password gives `undefined` as well.
    */
-  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection', quiet = false): Promise<SqlConnection | undefined> {
+  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection', quiet = false, exactValues = false): Promise<SqlSession | undefined> {
     const target = by === 'hdi' ? asHdiUser(connection) : connection;
     const kind = by === 'hdi' && hdiOf(connection)?.ownUser ? 'hdiPassword' : 'password';
     const { user, proxy } = target;
@@ -390,7 +395,7 @@ export class Connections implements vscode.Disposable {
     if (!password) return undefined;
     const proxyPassword = proxy?.user ? known.proxyPassword ?? (await this.askPassword(connection, `Password of ${proxy.user} for the proxy ${proxy.host}:${proxy.port}`)) : undefined;
     if (proxy?.user && !proxyPassword) return undefined;
-    return this.attempt(connection, source, { [kind]: password, proxyPassword }, (_, signal) => openConnection(target, { password, proxyPassword }, { signal }), by, quiet);
+    return this.attempt(connection, source, { [kind]: password, proxyPassword }, (_, signal) => openConnection(target, { password, proxyPassword }, { signal, exactValues }), by, quiet);
   }
 
   /** As {@link login}, for the XS Classic repository of a connection. */
@@ -453,6 +458,11 @@ export class Connections implements vscode.Disposable {
     return this.connectionFor(uris, () => true, 'Connection for the Database Catalog');
   }
 
+  /** As {@link anyFor}, to run SQL on it. */
+  toRunOn(uri: vscode.Uri): Promise<PickedConnection | undefined> {
+    return this.connectionFor([uri], () => true, 'Connection to Run SQL On');
+  }
+
   /** Logs in as the user of the HDI container. `undefined` when the user cancels. The caller closes the session. */
   hdiSessionOf(entry: PickedConnection): Promise<OpenSession | undefined> {
     return this.sessionFor(entry, 'hdi');
@@ -463,9 +473,14 @@ export class Connections implements vscode.Disposable {
     return this.sessionFor(entry, 'connection', quiet);
   }
 
-  private async sessionFor({ connection: given, place }: PickedConnection, by: SqlUser, quiet = false): Promise<OpenSession | undefined> {
+  /** As {@link sessionOf}, for SQL whose results the user sees: its values have all digits. */
+  sessionToRun(entry: PickedConnection): Promise<RunSession | undefined> {
+    return this.sessionFor(entry, 'connection', false, true);
+  }
+
+  private async sessionFor({ connection: given, place }: PickedConnection, by: SqlUser, quiet = false, exactValues = false): Promise<RunSession | undefined> {
     const { connection, source } = this.ready(given, place, this.stored(given, place));
-    const session = await this.login(connection, source, by, quiet);
+    const session = await this.login(connection, source, by, quiet, exactValues);
     return session && { session, connection };
   }
 

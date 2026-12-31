@@ -9,13 +9,13 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 ### Documentation (in progress)
 
 * **User guide:** a getting started page, every rule explained, troubleshooting, and the migration of an example project from XS Classic to HDI.
-* **Tutorial:** learn SQLScript and SAP HANA in chapters with exercises and solutions. It starts once the extension can run SQL.
+* **Tutorial:** learn SQLScript and SAP HANA in chapters with exercises and solutions. It uses the extension to run them.
 
 ### Phase 4: Live Connection to SAP HANA (in progress)
 
 Everything that works offline today keeps working without a connection.
 
-* **Run SQL:** run a statement or file and read the results in a grid, preview the data of a table, and see the plan of a query.
+* **More for SQL:** preview the data of a table, keep a session open across runs, and see the plan of a query.
 * **Live database diagram:** draw the diagram from the connected database, to see what is really deployed.
 
 ### Phase 3: Offline Features (ongoing)
@@ -76,6 +76,7 @@ These ideas are looked into first and may not be built:
 * [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases and HDI containers, also from service bindings and service keys, with a role, encryption and the password in the secret storage of VS Code.
 * [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog): browse schemas and objects, open definitions, generate SQL, and go from an object to its file and back.
 * [Database objects in the editor](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database): completion, hover, parameter hints and the check for unknown columns also know the objects that exist only in the database.
+* [Running SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql): run a statement, selection or file, read the results in a grid, and export them.
 * [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): download and compare packages, and check, activate, save and delete files from the editor, with the errors on their lines. [From a system to Git](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/from-system-to-git) shows the first steps.
 * [HDI deployment](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment): deploy, compare and undeploy files of an HDI container from the editor, with the errors on their lines.
 * [Git](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/git): activate or deploy the changed files together, check them before each commit, and after a branch switch. [Working in a team](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/team-workflow) has a workflow and sample pipelines.

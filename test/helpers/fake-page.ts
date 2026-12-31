@@ -26,6 +26,8 @@ export class FakeElement {
   value = '';
   textContent = '';
   scrollTop = 0;
+  scrollLeft = 0;
+  readonly style: Record<string, string> = {};
   constructor(readonly tagName = 'div') {}
   get parentElement(): FakeElement | null {
     return this.parent ?? null;

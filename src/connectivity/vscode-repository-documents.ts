@@ -1,4 +1,4 @@
-/** Shows versions of the XS Classic repository and of an HDI container, and definitions of the catalog, in the editor, read-only (`docs/specs/connectivity/xsc-repository.md` §9.4, `docs/specs/connectivity/hdi-deployment.md` §6). */
+/** Shows versions of the XS Classic repository and of an HDI container, definitions of the catalog and values of results, in the editor, read-only (`docs/specs/connectivity/xsc-repository.md` §9.4, `docs/specs/connectivity/hdi-deployment.md` §6). */
 import * as vscode from 'vscode';
 import { isText } from './repository-packages';
 import type { RepositoryFile } from './repository-names';
@@ -33,7 +33,7 @@ export class RepositoryDocuments implements vscode.Disposable {
   private readonly files = new Map<string, ShownFile>();
   private readonly disposables: vscode.Disposable[];
 
-  constructor(private readonly scheme: 'hanasql-repository' | 'hanasql-catalog' = 'hanasql-repository') {
+  constructor(private readonly scheme: 'hanasql-repository' | 'hanasql-catalog' | 'hanasql-value' = 'hanasql-repository') {
     this.disposables = [
       vscode.workspace.registerTextDocumentContentProvider(scheme, { provideTextDocumentContent: (uri) => this.contents.get(uri.toString()) ?? '' }),
       vscode.workspace.onDidCloseTextDocument(({ uri }) => {

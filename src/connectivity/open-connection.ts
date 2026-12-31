@@ -6,10 +6,12 @@ import { ConnectionError, toConnectionError } from './connection-error';
 import { portOf, type Connection } from './connection-settings';
 import type { Credentials } from './credential-store';
 import { connectHdb, type HdbOptions, type LoginLimits } from './hdb-driver';
-import type { SqlConnection } from './sql';
+import type { SqlSession } from './sql';
 
 /** Opens a session of the driver. Tests pass a stand-in. */
-export type Connect = (options: HdbOptions, limits: LoginLimits) => Promise<SqlConnection>;
+export type Connect = (options: HdbOptions, limits: LoginLimits) => Promise<SqlSession>;
+
+export type OpenOptions = LoginLimits & Pick<HdbOptions, 'exactValues'>;
 
 /** The certificate authority of a connection in PEM format; `undefined` when it has none of its own. */
 export async function certificateAuthorityOf(connection: Connection): Promise<string | undefined> {
@@ -33,7 +35,7 @@ export async function certificateAuthorityOf(connection: Connection): Promise<st
  * Logs in once. Every failure is a `ConnectionError`, except for the reason of `signal`, which
  * is passed on as it is.
  */
-export async function openConnection(connection: Connection, { password = '', proxyPassword }: Credentials, limits: LoginLimits = {}, connect: Connect = connectHdb): Promise<SqlConnection> {
+export async function openConnection(connection: Connection, { password = '', proxyPassword }: Credentials, { exactValues, ...limits }: OpenOptions = {}, connect: Connect = connectHdb): Promise<SqlSession> {
   const { host, database, user, schema, tls, proxy } = connection;
   try {
     const ca = tls.enabled ? await certificateAuthorityOf(connection) : undefined;
@@ -45,6 +47,7 @@ export async function openConnection(connection: Connection, { password = '', pr
         user,
         password,
         schema,
+        exactValues,
         tls: tls.enabled && { ca, certificateHost: tls.certificateHost, validateCertificate: tls.validateCertificate },
         proxy: proxy && { ...proxy, password: proxyPassword },
       },
