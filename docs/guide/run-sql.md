@@ -29,7 +29,7 @@ The view **SAP HANA Results** opens in the panel at the bottom. **Messages** lis
 - **Copy** the selected cells with `Ctrl+C` (`Cmd+C`), also with the names of the columns. You can paste them into a spreadsheet. The clipboard takes up to 50 million characters.
 - **Export to CSV…** writes all rows to a file, also those that the grid doesn't show, with large values of any size. An empty string is `""` there, and `NULL` is nothing.
 
-An export that you cancel, or that fails, leaves an old file as it was. If rows or values are missing before it starts, for example because the session is closed, the extension asks first.
+An export that you cancel, or that fails, leaves an old file as it was. On Windows, close the old file in other programs first. If rows or values are missing before it starts, for example because the session is closed, the extension asks first.
 
 Your results are written to disk only when you export them.
 
@@ -53,6 +53,7 @@ A `CALL`, a `DO` block, and everything that the extension doesn't know count as 
 
 - **Each run has its own session.** Its statements share it, so a local temporary table (`#NAME`) works within one run and is gone in the next.
 - **The session stays open while there is more to read**, for 10 minutes without use at most, and as long as an export takes. After that, run the statement again for the rest.
+- **Many large values are slow to export or copy.** SAP HANA gives each `NCLOB`, `CLOB` or `BLOB` with more than 1,024 characters or bytes in a request of its own. For text, write `TO_NVARCHAR(<column>)` in the query, and the whole text comes with the row.
 - **One run at a time.** A second one asks whether to stop the first, or an export that is still reading.
 - **Only `.sql` files run without a selection.** A `.hdbprocedure` or `.hdbtable` file holds a definition: [activate](xs-classic-repository.md) or [deploy](hdi-deployment.md) it.
 - An HDI container runs SQL with its application user, who sees the data of the container.

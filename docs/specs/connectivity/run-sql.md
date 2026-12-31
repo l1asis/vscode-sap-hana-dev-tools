@@ -158,7 +158,9 @@ The driver is asked for its data format 8 (`dataFormatSupport`), only for these 
 | A text with more than 300 characters | Its first 300 and `…`. The view does not get the rest |
 | A line break | `↵`: a cell has one line |
 
-- **The rest of a large value** takes a request for each value, so it is read only when the value is opened, copied or exported, and only while the session is open. The driver gives the bytes of a text as CESU-8, where a character outside the Basic Multilingual Plane has six bytes.
+- **The rest of a large value** takes at least one request, so it is read only when the value is opened, copied or exported, and only while the session is open. It stays the value that the query found, also when another session changes or drops the table. The driver gives the bytes of a text as CESU-8, where a character outside the Basic Multilingual Plane has six bytes.
+- **Size of a request:** 4,194,304 characters or bytes. The driver asks for 204,800 by default, and each request costs a round trip.
+- **One value per request:** SAP HANA answers only one of several locators in a request, refuses the locator of another session (1033), and closes the session when a second request arrives before the first one is answered. It needs about 0.03 ms for a request, so the time is that of the network. The first 1,024 characters or bytes come with the row, and neither the data format nor the packet size changes that. Only the query can avoid the requests: `TO_NVARCHAR(<column>)` gives the whole text with the row, also with 320,000 characters.
 - `Enter` or a double-click opens a value in a read-only editor (scheme `hanasql-value`), at most the first 48 MB of a text or 24 MB of binary data, which has two digits for each byte. VS Code opens no file over 50 MB for an extension. A message says when there is more. The export writes values of any size.
 - The value of an `OUT` parameter is read with the reply, up to 50 MB: the driver can't start it again.
 
@@ -169,12 +171,14 @@ The driver is asked for its data format 8 (`dataFormatSupport`), only for these 
 | Copy (`Ctrl+C`), Copy with Headers, also in the context menu of the grid | One cell goes as it is. Several have a tab between the columns. A value with a tab, a line break or `"` is in quotes. `NULL` is empty |
 | Export to CSV | All rows of the result, also those that are not in the grid yet: UTF-8 with a byte order mark, `,`, CRLF, a header. A value with `,`, `"`, a line break or a space at an end is in quotes, and so is an empty string. `NULL` is empty without quotes |
 
-**Copying** stops at 50,000,000 characters, and with a value that is too large to be read as a whole. The clipboard then stays as it was, and the message leads to the export. It can be cancelled while it reads large values.
+**Copying** stops at 50,000,000 characters, and with a value that is too large to be read as a whole. The clipboard then stays as it was, and the message leads to the export. It can be cancelled while it reads large values, and then ends at once.
 
 **The export is complete, or leaves the file as it was:**
 
-- It writes text in parts of about 1,000,000 characters, and a large value part by part as it arrives, so its memory depends neither on the number of rows nor on the size of a value. A value that is not complete in its row is always in quotes, because the rest is not known when it starts.
+- It writes text in parts of about 1,000,000 characters, and a large value part by part as it arrives (§4.1), so its memory depends neither on the number of rows nor on the size of a value. A value that is not complete in its row is always in quotes, because the rest is not known when it starts.
 - The rows go to a temporary file next to the chosen one, which takes its place at the end. An export that is cancelled or fails deletes the temporary file. A session that ends meanwhile is such a failure.
+- **Cancelling ends it at once**, also when the network is silent and the database never answers. A page of rows that is still on its way stays available for the next export.
+- **Windows can refuse to replace the chosen file**, because another program has it open or it is read-only. This is checked before the first row is read: the rows that the grid does not keep can be read only once.
 - **Something is missing before it starts:** the session has ended before the last row or before the end of a large value, an earlier export has read rows that the grid did not keep, or an `OUT` parameter is larger than what was read. A modal question says what is missing, and only a clear yes exports the rest. When more was lost by the time the export really starts, it fails: the dialog for the file can stay open for a long time, and a second export of a result waits for the first.
 - The rows that it reads stay in the grid up to its limit, so that the user can still scroll.
 

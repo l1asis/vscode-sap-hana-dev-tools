@@ -103,6 +103,20 @@ export interface RunHost {
   changed(): void;
 }
 
+/** What `work` gives, or `undefined` as soon as `signal` stops it. The work itself goes on: nobody can take a request back. */
+async function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined> {
+  if (!signal) return work;
+  let stop = (): void => undefined;
+  const stopped = new Promise<undefined>((resolve) => (stop = () => resolve(undefined)));
+  if (signal.aborted) stop();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    return await Promise.race([work, stopped]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class SqlRun {
@@ -282,9 +296,9 @@ export class SqlRun {
 
   /**
    * The cells of `range` for the clipboard, and the number of large values of which only the beginning is there.
-   * `undefined` when it was stopped.
+   * `undefined` as soon as it is stopped.
    */
-  async copy(id: number, { top, bottom, left, right }: CellRange, headers: boolean, isStopped: () => boolean = () => false): Promise<{ readonly text: string; readonly cut: number } | undefined> {
+  async copy(id: number, { top, bottom, left, right }: CellRange, headers: boolean, signal?: AbortSignal): Promise<{ readonly text: string; readonly cut: number } | undefined> {
     const { rows, columns: all } = this.results[id];
     const columns = all.slice(left, right + 1);
     let [cut, length] = [0, 0];
@@ -292,8 +306,9 @@ export class SqlRun {
     for (const row of rows.slice(top, bottom + 1)) {
       const line: (string | null)[] = [];
       for (const [i, cell] of row.slice(left, right + 1).entries()) {
-        if (isStopped()) return undefined;
-        const { text, missing } = isCut(cell) ? await this.whole(cell, columns[i]) : { text: cell };
+        const whole = isCut(cell) ? await unlessStopped(this.whole(cell, columns[i]), signal) : { text: cell };
+        if (!whole || signal?.aborted) return undefined;
+        const { text, missing }: WholeValue = whole;
         length += (text?.length ?? 0) + 1;
         if ((missing && missing !== 'session') || length > MAX_COPY) throw new Error('the cells are too large for the clipboard. Export the result instead.');
         if (missing) cut++;
@@ -315,14 +330,16 @@ export class SqlRun {
   }
 
   /**
-   * Writes all rows as CSV, also those that the grid does not have, and gives their number, or `undefined` when it was
-   * stopped. `progress` gets the number of the rows that are written. Only what is `accepted` can be missing: the export
-   * fails when more is lost, before it starts or meanwhile.
+   * Writes all rows as CSV, also those that the grid does not have, and gives their number, or `undefined` as soon as
+   * it is stopped, also when the database does not answer. `write` is not called after that. `progress` gets the number of
+   * the rows that are written. Only what is `accepted` can be missing: the export fails when more is lost, before it starts
+   * or meanwhile.
    */
-  exportCsv(id: number, write: (text: string) => Promise<void>, isStopped: () => boolean = () => false, progress: (rows: number) => void = () => undefined, accepted: Missing = this.missing(id)): Promise<number | undefined> {
+  exportCsv(id: number, write: (text: string) => Promise<void>, signal?: AbortSignal, progress: (rows: number) => void = () => undefined, accepted: Missing = this.missing(id)): Promise<number | undefined> {
     const result = this.results[id];
     const source = this.sources.get(result)!;
     const { columns } = result;
+    const isStopped = (): boolean => signal?.aborted === true;
     let isWhole = true;
     let [text, written] = [`\ufeff${csvHeader(columns)}${CRLF}`, 0];
     const flush = async (): Promise<void> => {
@@ -392,7 +409,8 @@ export class SqlRun {
     };
     this.exports++;
     clearTimeout(this.timer);
-    return this.queued(result, run).finally(() => {
+    // a page that is still on its way keeps its place in the queue, and its rows stay
+    return unlessStopped(this.queued(result, run), signal).finally(() => {
       this.exports--;
       this.wait();
       this.host.changed();

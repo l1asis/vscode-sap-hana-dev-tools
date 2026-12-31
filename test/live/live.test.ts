@@ -531,17 +531,19 @@ test('live: an export has every row, also when the grid is full, and wide rows c
 });
 
 test('live: a large value is exported whole, and an export fails when its session ends', { skip: missing('sql', 'developer') }, async () => {
-  // characters with 1, 2, 3 and 6 bytes, and quotes, so that the parts of the driver end everywhere
+  // characters with 1, 2, 3 and 6 bytes, and quotes. The first request ends after 4,194,304 UTF-16 units, which is between
+  // the two halves of an emoji because of the three characters at the beginning
   const word = '\u{1f600}a"\u00fc\u20ac';
-  const count = 600;
+  const count = 1500;
+  assert.equal((4 * 1024 * 1024 - 3) % word.length, 1);
   const doubled = Array(8).fill('C').join(' || ');
   const create = `CREATE LOCAL TEMPORARY COLUMN TABLE #A (C NCLOB); CREATE LOCAL TEMPORARY COLUMN TABLE #B (C NCLOB); CREATE LOCAL TEMPORARY COLUMN TABLE #C (ID INTEGER, C NCLOB);
-INSERT INTO #A VALUES (?); INSERT INTO #B SELECT ${doubled} FROM #A; INSERT INTO #A SELECT ${doubled} FROM #B; INSERT INTO #C SELECT 1, ${doubled} FROM #A WHERE LENGTH(C) > 100000;`;
+INSERT INTO #A VALUES (?); INSERT INTO #B SELECT ${doubled} FROM #A; INSERT INTO #A SELECT ${doubled} FROM #B; INSERT INTO #C SELECT 1, 'xyz' || ${doubled} FROM #A WHERE LENGTH(C) > 100000;`;
   const run = await runSql(`${create} SELECT * FROM #C`, [word.repeat(count)]);
   try {
     assert.deepEqual(statesOf(run), Array(8).fill('done'));
     const { rows, hash } = await exportOf(run);
-    assert.deepEqual([rows, hash], [1, hashOf(`1,"${word.repeat(count * 512).replace(/"/g, '""')}"\r\n`)]);
+    assert.deepEqual([rows, hash], [1, hashOf(`1,"xyz${word.repeat(count * 512).replace(/"/g, '""')}"\r\n`)]);
     // the first write comes in the middle of the value
     await assert.rejects(run.exportCsv(0, () => run.close()));
     assert.equal(run.missing(0).values, 1);

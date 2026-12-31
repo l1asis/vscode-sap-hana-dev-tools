@@ -27,7 +27,7 @@ export interface RunStandIn {
 }
 
 /** An open result of the driver with `total` rows. The driver knows their number once all have arrived. */
-export function fakeResult(names: readonly string[], total: number, row: (i: number) => unknown[], createLob: () => unknown = () => assert.fail('there is no LOB')): object {
+export function fakeResult(names: readonly string[], total: number, row: (i: number) => unknown[], createLob: (locator: unknown, options: { readonly readSize: number }) => unknown = () => assert.fail('there is no LOB')): object {
   let sent = 0;
   return {
     metadata: names.map((columnDisplayName) => ({ columnDisplayName, dataType: 11, length: 10, fraction: 0 })),

@@ -308,12 +308,17 @@ test('hdb: a statement with parameters gets its values once their types are know
 });
 
 test('hdb: a large value has its beginning, and the rest is read when it is needed', async () => {
-  const set = fakeResult(['L'], 2, (i) => [new FakeLob(i ? ['all'] : ['begin', 'more', 'end'])], () => new FakeLob(['begin', 'more', 'end']));
+  const sizes = new Set<number>();
+  const set = fakeResult(['L'], 2, (i) => [new FakeLob(i ? ['all'] : ['begin', 'more', 'end'])], (_, { readSize }) => { sizes.add(readSize); return new FakeLob(['begin', 'more', 'end']); });
   const connection = await openSession(fakeClient({ query: [null, set] }).client);
   const { rows: [[large], [small]] } = await (await connection.execute('query'))!.results[0].next();
   assert.ok(isLargeValue(large) && isLargeValue(small));
   assert.deepEqual([String(large.start), large.complete, String(small.start), small.complete], ['begin', false, 'all', true]);
-  assert.deepEqual([String((await large.read(6)).bytes), (await large.read(6)).complete, String((await large.read(100)).bytes), (await large.read(100)).complete], ['beginmore', false, 'beginmoreend', true]);
+  const read = async (limit: number): Promise<unknown[]> => [String((await large.read(limit)).bytes), (await large.read(limit)).complete];
+  // never more than the limit, also when a part goes beyond it
+  assert.deepEqual([await read(6), await read(11), await read(12), await read(100)], [['beginm', false], ['beginmoreen', false], ['beginmoreend', true], ['beginmoreend', true]]);
+  // the driver would ask for about 200 KB at once
+  assert.deepEqual([...sizes], [4 * 1024 * 1024]);
   assert.equal(String((await small.read(1)).bytes), 'all');
   const parts: string[] = [];
   let isWriting = false;

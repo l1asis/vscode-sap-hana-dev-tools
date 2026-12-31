@@ -119,7 +119,7 @@ Each password carries the place of its connection: the user settings of this com
 The driver is loaded when the first connection opens, never at activation.
 
 - **One login per attempt.** Nothing is repeated without the user.
-- **Time limit:** 30 seconds from the start to the end of the first statement (§3.3). The driver limits only the first reply of the server. An `AbortSignal` in the options of the driver reaches the socket and closes it. A login that ends after the limit all the same, through a proxy, is closed at once.
+- **Time limit:** 30 seconds from the start to the end of the first statement (§3.3). The driver limits only the first reply of the server, to 15 seconds here (`initializationTimeout`): its default of 5 seconds is too short for a busy network, and 30 would hide that a port gives no answer (§3.3). An `AbortSignal` in the options of the driver reaches the socket and closes it. A login that ends after the limit all the same, through a proxy, is closed at once.
 - **No tracing:** `dynatrace` and `openTelemetry` are `false`. The driver writes requests to a file when `HDB_TRACE` is set while it loads; the variable is hidden from it.
 
 ### 3.1 TLS

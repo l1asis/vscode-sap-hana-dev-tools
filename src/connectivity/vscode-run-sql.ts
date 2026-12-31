@@ -54,7 +54,7 @@ interface FileRun {
   /** The results of which the view asked for more rows. */
   readonly asked: Set<number>;
   /** The exports that are under way. */
-  readonly exports: Set<{ isStopped: boolean }>;
+  readonly exports: Set<AbortController>;
 }
 
 /** The form that is open. */
@@ -394,7 +394,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
         const { result, range, headers } = request;
         const isLong = run.sql.results[result].rows.slice(range.top, range.bottom + 1).some((row) => row.slice(range.left, range.right + 1).some(isCut));
         const options = isLong ? { location: vscode.ProgressLocation.Notification, title: 'Copying large values\u2026', cancellable: true } : { location: { viewId: RESULTS_VIEW } };
-        const copied = await vscode.window.withProgress(options, (_, token) => run.sql.copy(result, range, headers, () => token.isCancellationRequested));
+        const copied = await vscode.window.withProgress(options, (_, token) => run.sql.copy(result, range, headers, stopWith(token, new AbortController())));
         if (!copied) return;
         await vscode.env.clipboard.writeText(copied.text);
         if (copied.cut) void vscode.window.showWarningMessage(`SAP HANA: the cells were copied. ${cutValues(copied.cut)} Run the statement again to get all of it.`);
@@ -508,13 +508,15 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     if (!target) return;
     if (target.scheme !== 'file') throw new Error('the file has to be in a folder of this computer or of the remote host.');
     const name = path.basename(target.fsPath);
-    const state = { isStopped: false };
+    // before the progress starts: another run has to know of it
+    const state = new AbortController();
     run.exports.add(state);
     let written: number | undefined;
     try {
-      written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${title}\u2026`, cancellable: true }, (progress, token) =>
-        writeResult(run.sql, result, target.fsPath, (rows) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }), () => state.isStopped || token.isCancellationRequested, lost),
-      );
+      written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${title}\u2026`, cancellable: true }, (progress, token) => {
+        stopWith(token, state);
+        return writeResult(run.sql, result, target.fsPath, (rows) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }), state.signal, lost);
+      });
     } catch (error) {
       throw new Error(`the export of ${title} failed, and ${name} was not written: ${messageOf(error)}`, { cause: error });
     } finally {
@@ -529,23 +531,51 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
 }
 
 function stopExports({ exports }: FileRun): void {
-  for (const state of exports) state.isStopped = true;
+  for (const state of exports) state.abort();
+}
+
+/** Lets `token` stop `controller` as well, and gives its signal. */
+function stopWith(token: vscode.CancellationToken, controller: AbortController): AbortSignal {
+  if (token.isCancellationRequested) controller.abort();
+  token.onCancellationRequested(() => controller.abort());
+  return controller.signal;
+}
+
+/** Runs a step that Windows refuses while another program has the file open, or when it is read-only. */
+async function replacing(step: () => Promise<void>): Promise<void> {
+  try {
+    await step();
+  } catch (error) {
+    const isInUse = ['EBUSY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '');
+    throw isInUse ? new Error('the file cannot be replaced. Close it in other programs, or choose another name.', { cause: error }) : error;
+  }
+}
+
+/** Fails when `file` could not be replaced at the end, and leaves it as it is. Other systems than Windows replace open files. */
+async function checkReplaceable(file: string): Promise<void> {
+  if (process.platform !== 'win32' || !fs.existsSync(file)) return;
+  await replacing(async () => {
+    // each of the two finds locks that the other one misses
+    await (await fs.promises.open(file, 'r+')).close();
+    await fs.promises.rename(file, file);
+  });
 }
 
 /** Writes all rows to `file`, which stays as it was until the last one is there. Gives their number, or `undefined` when the export is stopped. */
-async function writeResult(run: SqlRun, result: Result, file: string, progress: (rows: number) => void, isStopped: () => boolean, accepted: Missing): Promise<number | undefined> {
+async function writeResult(run: SqlRun, result: Result, file: string, progress: (rows: number) => void, signal: AbortSignal, accepted: Missing): Promise<number | undefined> {
+  await checkReplaceable(file);
   const part = `${file}.${randomUUID()}.part`;
   const output = await fs.promises.open(part, 'wx');
   let isDone = false;
   try {
     let written: number | undefined;
     try {
-      written = await run.exportCsv(result.id, (text) => output.appendFile(text), isStopped, progress, accepted);
+      written = await run.exportCsv(result.id, (text) => output.appendFile(text), signal, progress, accepted);
     } finally {
       await output.close();
     }
-    if (written === undefined || isStopped()) return undefined;
-    await fs.promises.rename(part, file);
+    if (written === undefined || signal.aborted) return undefined;
+    await replacing(() => fs.promises.rename(part, file));
     isDone = true;
     return written;
   } finally {

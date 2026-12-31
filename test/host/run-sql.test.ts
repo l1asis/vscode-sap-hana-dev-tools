@@ -4,6 +4,7 @@
  * test, so no case needs a system.
  */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import { Readable } from 'node:stream';
 import * as vscode from 'vscode';
@@ -195,6 +196,8 @@ test('run SQL: an export writes all rows, and a cancelled one leaves the file as
   const target = vscode.Uri.joinPath(root, 'export.csv');
   const window = vscode.window as unknown as Record<string, unknown>;
   const { showSaveDialog, withProgress } = window;
+  const cancelled = new vscode.CancellationTokenSource();
+  cancelled.cancel();
   window.showSaveDialog = async () => target;
   try {
     const run: RunStandIn = { execute: async () => [fakeResult(['A'], 25_000, (i) => [String(i)])] };
@@ -204,7 +207,7 @@ test('run SQL: an export writes all rows, and a cancelled one leaves the file as
       const lines = fs.readFileSync(target.fsPath, 'utf8').split('\r\n');
       assert.deepEqual([lines.length, lines[0], lines[1], lines[25_000]], [25_002, '\ufeffA', '0', '24999']);
       fs.writeFileSync(target.fsPath, 'mine');
-      window.withProgress = async (_: unknown, task: (progress: object, token: object) => Promise<unknown>) => task({ report: () => undefined }, { isCancellationRequested: true });
+      window.withProgress = async (_: unknown, task: (progress: object, token: object) => Promise<unknown>) => task({ report: () => undefined }, cancelled.token);
       await request({ type: 'export', result: 0 });
       assert.equal(fs.readFileSync(target.fsPath, 'utf8'), 'mine');
       assert.deepEqual(fs.readdirSync(root.fsPath).filter((name) => name.endsWith('.part')), []);
@@ -274,6 +277,70 @@ test('run SQL: an export that fails leaves the old file, and the rest is exporte
       assert.equal(written().split('\r\n').length, 2002);
     });
     assert.deepEqual(seen.messages, ['Result 1 is not complete.', 'Result 1 is not complete.', 'SAP HANA: 2,000 rows were exported to old.csv. Rows are missing: the session has ended, or an earlier export has read them.']);
+  });
+});
+
+test('run SQL: an export can be cancelled while the database does not answer', async () => {
+  const window = vscode.window as unknown as Record<string, unknown>;
+  const { withProgress } = window;
+  const user = new vscode.CancellationTokenSource();
+  const run: RunStandIn = {
+    execute: async () => [
+      slowResult(async function* () {
+        for (let i = 0; i < 15; i++) yield batch('x');
+        await never();
+      }),
+    ],
+  };
+  await withTarget(async (_, written) => {
+    const seen = await withFile('silent.sql', '|SELECT * FROM T', [], run, async ({ request }) => {
+      await command('runStatement');
+      window.withProgress = async (_options: unknown, task: (progress: object, token: vscode.CancellationToken) => Promise<unknown>) => task({ report: () => undefined }, user.token);
+      try {
+        const exporting = request({ type: 'export', result: 0 });
+        await eventually(() => assert.equal(fs.readdirSync(root.fsPath).some((name) => name.endsWith('.part')), true));
+        user.cancel();
+        await exporting;
+      } finally {
+        window.withProgress = withProgress;
+      }
+      assert.equal(written(), 'old');
+    });
+    assert.deepEqual(seen.messages, []);
+  });
+});
+
+test('run SQL: an export fails before it reads anything when another program has the file open', async () => {
+  // other systems replace a file that is open
+  if (process.platform !== 'win32') return;
+  let read = 0;
+  const run: RunStandIn = {
+    execute: async () => [
+      slowResult(async function* () {
+        for (;;) yield (read++, batch('x'));
+      }),
+    ],
+  };
+  await withTarget(async (target, written) => {
+    // spreadsheets let others read the file, and other programs also let them write
+    for (const share of ['Read', 'ReadWrite']) {
+      const script = `$file = [IO.File]::Open('${target.fsPath.replace(/'/g, "''")}', 'Open', 'Read', '${share}'); 'open'; [Console]::In.ReadLine()`;
+      const other = spawn('powershell', ['-NoProfile', '-Command', script], { windowsHide: true });
+      const closed = new Promise((resolve) => other.once('close', resolve));
+      try {
+        await new Promise((resolve) => other.stdout.once('data', resolve));
+        await withFile('open.sql', '|SELECT * FROM T', [], run, async ({ request }) => {
+          await command('runStatement');
+          const before = read;
+          await assert.rejects(request({ type: 'export', result: 0 }), /old\.csv was not written: the file cannot be replaced\. Close it in other programs, or choose another name\.$/);
+          assert.equal(read, before);
+        });
+      } finally {
+        other.stdin.end('\n');
+        await closed;
+      }
+      assert.equal(written(), 'old');
+    }
   });
 });
 
