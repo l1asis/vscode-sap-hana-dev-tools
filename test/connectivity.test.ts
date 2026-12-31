@@ -200,6 +200,8 @@ const fakeClient = (replies: Readonly<Record<string, unknown[]>>, connectError?:
   const reply = (sql: string, callback: (...args: any[]) => void) => callback(...(replies[sql] ?? [new Error(`unexpected: ${sql}`)]));
   const client: HdbClient = {
     on: (event) => log.push(`on ${event}`),
+    setAutoCommit: (on) => log.push(`auto-commit ${on}`),
+    _connection: { _transaction: { kind: 'none' } },
     connect: (callback) => (log.push('connect'), callback(connectError)),
     exec: (sql, callback) => (log.push('exec'), reply(sql, callback)),
     execute: (sql, options, callback) => (log.push(`execute ${JSON.stringify(options)}`), reply(sql, callback)),
@@ -301,10 +303,14 @@ test('hdb: a statement with parameters gets its values once their types are know
   assert.deepEqual([columns.map(({ name }) => name), b, execution.results.length], [['B', 'C'], 'b', 1]);
   assert.ok(isLargeValue(c) && !c.complete && c.start.length === 1000);
   assert.deepEqual([(await c.read(1)).bytes.length, (await c.read(1)).complete], [1800, true]);
+  // a dropped statement would end its results
+  assert.equal(log.includes('drop'), false);
+  await execution.results[0].close();
+  assert.equal(log.at(-1), 'drop');
   // without values nothing runs
   const runs = log.length;
   assert.equal(await connection.execute('stopped', async () => undefined), undefined);
-  assert.deepEqual(log.slice(runs), ['prepare']);
+  assert.deepEqual(log.slice(runs), ['prepare', 'drop']);
 });
 
 test('hdb: a large value has its beginning, and the rest is read when it is needed', async () => {

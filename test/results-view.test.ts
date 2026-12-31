@@ -239,7 +239,7 @@ test('grid: the end of the rows asks for more, once, and says why there are none
   assert.equal(page.byId('count').textContent, 'First 1,001 rows');
   const texts: [Partial<Extract<ToResults, { type: 'state' }>>, RegExp][] = [
     [{ open: true, results: [view({ more: true, full: true })] }, /takes no more\. The export gets all rows/],
-    [{ open: false, results: [view({ more: true })] }, /session is closed/],
+    [{ open: false, results: [view({ more: true })] }, /result is closed/],
     [{ open: false, results: [view({ problem: 'gone' })] }, /could not be read: gone/],
     [{ open: false }, /^1,001 rows$/],
   ];
@@ -252,7 +252,7 @@ test('grid: the end of the rows asks for more, once, and says why there are none
   assert.equal(requests(page).length, before);
 });
 
-test('grid: asks for rows that the extension has, also when the session is closed or the grid is full', () => {
+test('grid: asks for rows that the extension has, also when the result is closed or the grid is full', () => {
   const page = shown(Array.from({ length: 50 }, (_, i) => [String(i), 'x']), { open: false, results: [view({ more: true, waiting: true, full: true })] });
   // small pages come early enough, but not all at once
   assert.deepEqual([requests(page), page.byId('count').textContent], [[], 'First 50 rows']);

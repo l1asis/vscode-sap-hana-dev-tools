@@ -276,7 +276,7 @@ test('run SQL: an export that fails leaves the old file, and the rest is exporte
       await request({ type: 'export', result: 0 });
       assert.equal(written().split('\r\n').length, 2002);
     });
-    assert.deepEqual(seen.messages, ['Result 1 is not complete.', 'Result 1 is not complete.', 'SAP HANA: 2,000 rows were exported to old.csv. Rows are missing: the session has ended, or an earlier export has read them.']);
+    assert.deepEqual(seen.messages, ['Result 1 is not complete.', 'Result 1 is not complete.', 'SAP HANA: 2,000 rows were exported to old.csv. Rows are missing: the result is closed, or an earlier export has read them.']);
   });
 });
 

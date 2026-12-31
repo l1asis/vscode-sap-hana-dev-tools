@@ -17,6 +17,7 @@ function rows(count: number, size = 1000, read: number[] = []): SqlResultSet {
   let at = 0;
   return {
     columns: [ID],
+    close: async () => undefined,
     next: async () => {
       read.push(read.length + 1);
       const page = Array.from({ length: Math.min(size, count - at) }, (_, i) => [at + i + 1]);
@@ -25,7 +26,7 @@ function rows(count: number, size = 1000, read: number[] = []): SqlResultSet {
     },
   };
 }
-const result = (columns: readonly SqlColumn[], ...values: unknown[][]): SqlResultSet => ({ columns, next: async () => ({ rows: values, more: false }) });
+const result = (columns: readonly SqlColumn[], ...values: unknown[][]): SqlResultSet => ({ columns, next: async () => ({ rows: values, more: false }), close: async () => undefined });
 
 type Answer = SqlExecution | Error | ((bind?: Bind) => Promise<SqlExecution | undefined>);
 /** A session that gives `answers` in their order. */
@@ -129,6 +130,7 @@ test('rows: long texts fill the grid earlier, and the rest of a page is still ex
   let at = 0;
   const set: SqlResultSet = {
     columns: [ID, NAME],
+    close: async () => undefined,
     next: async () => {
       const page = Array.from({ length: Math.min(700, total - at) }, () => [++at, long]);
       return { rows: page, more: at < total };
@@ -156,7 +158,7 @@ test('rows: the rest of the last page needs no session', async () => {
 });
 
 test('rows: an error while more are read stays with the result', async () => {
-  const set: SqlResultSet = { columns: [ID], next: async () => (set.next = async () => Promise.reject(new Error('gone')), { rows: [[1]], more: true }) } as { columns: SqlColumn[]; next: SqlResultSet['next'] };
+  const set: SqlResultSet = { columns: [ID], close: async () => undefined, next: async () => (set.next = async () => Promise.reject(new Error('gone')), { rows: [[1]], more: true }) } as SqlResultSet & { next: unknown };
   const run = new SqlRun(session({ results: [set] }), selectedStatements('SELECT * FROM T'), host());
   await run.start();
   await run.loadMore(0);
@@ -298,7 +300,7 @@ test('export: fails when the session ends meanwhile, and can be stopped inside a
   const pages = rows(5000);
   let read = 0;
   const between: SqlRun = await withLobs(session({ results: [{ ...pages, next: async () => (++read === 3 && (await between.close()), pages.next()) }] }));
-  await assert.rejects(exported(between), /the session has ended/);
+  await assert.rejects(exported(between), /the result was closed/);
   // what it left behind is no longer complete, and says so
   assert.equal(between.missing(0).rows, true);
   assert.equal(between.exporting, false);

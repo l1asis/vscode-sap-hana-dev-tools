@@ -46,7 +46,8 @@ import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { findStatements } from '../../src/connectivity/run-statements';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
-import { isCut, SqlRun } from '../../src/connectivity/sql-run';
+import { SqlConsole } from '../../src/connectivity/sql-console';
+import { isCut, SqlRun, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
 import { REPO_ROOT } from '../helpers/conformance';
 import {
@@ -583,6 +584,106 @@ test('live: a run that is cancelled ends at once, and its statement ends in the 
     assert.ok(i < 20, 'the statement still runs');
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
+});
+
+// ---- SQL consoles (sql-console.md) -----------------------------------------------------------------------------------
+
+/** Runs `body` with a function that opens consoles of the developer, and closes them. */
+async function withConsoles(body: (open: () => Promise<{ readonly sql: SqlConsole; readonly lost: boolean[]; readonly run: (sql: string, cancelAfter?: number) => Promise<SqlRun> }>) => Promise<void>): Promise<void> {
+  const consoles: SqlConsole[] = [];
+  const connect = () => connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true });
+  const host: RunHost = { ask: async () => assert.fail('asked for values'), confirm: async () => true, changed: () => undefined };
+  try {
+    await body(async () => {
+      const lost: boolean[] = [];
+      const sql = new SqlConsole({ open: connect, openSecond: connect, mayEnd: async (reason) => assert.fail(`not cancelled: ${String(reason)}`), changed: () => undefined, lost: (hadChanges) => void lost.push(hadChanges) });
+      consoles.push(sql);
+      await sql.connect();
+      const run = async (text: string, cancelAfter?: number): Promise<SqlRun> => {
+        const started = new SqlRun(sql.forRun(), findStatements(text).statements, host);
+        const timer = cancelAfter === undefined ? undefined : setTimeout(() => void started.cancel(), cancelAfter);
+        await started.start();
+        clearTimeout(timer);
+        return started;
+      };
+      return { sql, lost, run };
+    });
+  } finally {
+    await Promise.all(consoles.map((sql) => sql.close().catch(() => undefined)));
+  }
+}
+
+test('live: a console keeps its session, and shares it with no other one', { skip: missing('sql', 'developer') }, async () => {
+  await withConsoles(async (open) => {
+    const [one, two] = await Promise.all([open(), open()]);
+    assert.equal(one.sql.schema, settings.developer!.user);
+    assert.deepEqual(statesOf(await one.run("CREATE LOCAL TEMPORARY TABLE #T (A INTEGER);\nINSERT INTO #T VALUES (7);\nSET 'MINE' = 'yes';\nSET SCHEMA SYS")), ['done', 'done', 'done', 'done']);
+    await one.sql.refresh();
+    assert.equal(one.sql.schema, 'SYS');
+    // the temporary table belongs to the schema in which it was created
+    const read = `SELECT A, SESSION_CONTEXT('MINE') AS B, CURRENT_SCHEMA AS C FROM ${delimited(settings.developer!.user)}.#T`;
+    const { reports, results } = await one.run(read);
+    assert.equal(reports[0].error, undefined);
+    assert.deepEqual(results[0].rows, [['7', 'yes', 'SYS']]);
+    assert.deepEqual(statesOf(await two.run(read)), ['failed 259']);
+    // an administrator, or the database, ends it
+    const [{ ID }] = await session(settings.developer!).then((others) => others.query(`SELECT TO_NVARCHAR(MAX(CONNECTION_ID)) AS ID FROM M_CONNECTIONS WHERE CURRENT_SCHEMA_NAME = 'SYS' AND USER_NAME = CURRENT_USER AND CONNECTION_STATUS = 'IDLE' AND CONNECTION_ID <> CURRENT_CONNECTION`));
+    await (await session(settings.developer!)).query(`ALTER SYSTEM DISCONNECT SESSION '${ID}'`);
+    for (let i = 0; one.sql.state === 'open' && i < 50; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual([one.sql.state, one.lost, two.sql.state], ['lost', [false], 'open']);
+  });
+});
+
+test('live: a console knows from the database whether changes are not committed', { skip: missing('sql', 'developer') }, async () => {
+  const table = `CON${randomBytes(4).toString('hex').toUpperCase()}`;
+  await withConsoles(async (open) => {
+    const [{ sql, run }, other] = await Promise.all([open(), open()]);
+    const after = async (text: string): Promise<boolean> => (assert.deepEqual(statesOf(await run(text)), ['done']), sql.hasChanges);
+    const count = async (): Promise<unknown> => (await other.run(`SELECT COUNT(*) AS N FROM ${table}`)).results[0].rows[0][0];
+    try {
+      assert.equal(await after(`CREATE TABLE ${table} (A INTEGER)`), false);
+      assert.equal(await after(`INSERT INTO ${table} VALUES (1)`), false);
+      sql.setAutoCommit(false);
+      assert.equal(await after(`SELECT A FROM ${table}`), false);
+      assert.equal(await after(`INSERT INTO ${table} VALUES (2)`), true);
+      // an error leaves the change open
+      assert.deepEqual([statesOf(await run('SELECT A FROM NO_SUCH_TABLE')), sql.hasChanges], [['failed 259'], true]);
+      assert.equal(await count(), '1');
+      await sql.endTransaction('ROLLBACK');
+      assert.deepEqual([sql.hasChanges, await count()], [false, '1']);
+      await run(`INSERT INTO ${table} VALUES (2)`);
+      await sql.endTransaction('COMMIT');
+      assert.deepEqual([sql.hasChanges, await count()], [false, '2']);
+      assert.equal(await after(`DO BEGIN INSERT INTO ${table} VALUES (3); COMMIT; END`), false);
+      await run(`INSERT INTO ${table} VALUES (4)`);
+      // DDL commits it as well
+      assert.equal(await after(`ALTER TABLE ${table} ADD (B INTEGER)`), false);
+      assert.equal(await count(), '4');
+    } finally {
+      await other.run(`DROP TABLE ${table}`);
+    }
+  });
+});
+
+test('live: a console cancels a statement and keeps its session, but not the changes before it', { skip: missing('sql', 'developer') }, async () => {
+  const sleep = 'DO BEGIN USING SQLSCRIPT_SYNC AS SYNC; CALL SYNC:SLEEP_SECONDS(20); END;';
+  await withConsoles(async (open) => {
+    await Promise.all(
+      [true, false].map(async (isAutoCommit) => {
+        const { sql, run, lost } = await open();
+        await run('CREATE LOCAL TEMPORARY TABLE #T (A INTEGER)');
+        sql.setAutoCommit(isAutoCommit);
+        const start = Date.now();
+        assert.deepEqual(statesOf(await run(`${sleep}\nCOMMIT`, 1000)), ['cancelled', 'skipped']);
+        assert.ok(Date.now() - start < 15_000, `${Date.now() - start} ms`);
+        await run('INSERT INTO #T VALUES (1)');
+        const slow = await run('SELECT SUM(MOD(A.GENERATED_PERIOD_START * B.GENERATED_PERIOD_START, 7)) AS N FROM SERIES_GENERATE_INTEGER(1, 0, 60000) A, SERIES_GENERATE_INTEGER(1, 0, 60000) B', 1000);
+        assert.deepEqual([statesOf(slow), slow.results.length, sql.hasChanges], [['cancelled'], 0, false]);
+        // the session has its temporary table
+        assert.deepEqual([(await run('SELECT A FROM #T')).results[0].rows, sql.state, lost], [isAutoCommit ? [['1']] : [], 'open', []]);
+      }),
+    );
+  });
 });
 
 test('live: the REST Info API refuses an unknown user', { skip: missing('xscUrl') }, async (t) => {

@@ -35,6 +35,11 @@ export function fakeResult(names: readonly string[], total: number, row: (i: num
     createLob,
     on: () => undefined,
     setFetchSize: () => undefined,
+    close: (done: (error: null) => void) => {
+      // a closed result gives no more rows
+      sent = total;
+      done(null);
+    },
     createArrayStream: (size: number) =>
       Readable.from(
         (function* () {
@@ -45,7 +50,20 @@ export function fakeResult(names: readonly string[], total: number, row: (i: num
   };
 }
 
+/** A session of the stand-in (`docs/specs/connectivity/sql-console.md`). */
+export interface SessionStandIn {
+  readonly id: string;
+  /** The statements that the user runs, with commits, rollbacks and cancellations. */
+  readonly sent: string[];
+  schema: string;
+  /** The database ends the session. */
+  end(): void;
+  readonly isClosed: boolean;
+}
+
 export interface HdbStandIn {
+  /** Gets every session after its login. */
+  readonly sessions?: SessionStandIn[];
   /** Answers the statements that the user runs. */
   readonly runs?: RunStandIn;
   /** Answers the statements, except for the first one of a session and the version of the database. */
@@ -60,8 +78,14 @@ export interface HdbStandIn {
 
 type Done = (error: unknown, ...results: unknown[]) => void;
 
+/** The sessions of all clients by their number. */
+const open = new Map<string, { cancel(): void }>();
+let connections = 300_000;
+/** What starts a transaction that writes. */
+const WRITES = /^\s*(?:INSERT|UPDATE|UPSERT|DELETE|MERGE|CALL)\b/i;
+
 /** `createClient` of the driver. */
-export function hdbClient({ database, runs, info = { SYSTEM_ID: 'TST', DATABASE_NAME: 'UNIT', VERSION: '9.10.011.12' }, login, called }: HdbStandIn): (options: ClientOptions) => object {
+export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST', DATABASE_NAME: 'UNIT', VERSION: '9.10.011.12' }, login, called }: HdbStandIn): (options: ClientOptions) => object {
   const answer = (sql: string, parameters: readonly unknown[], done: Done): void => {
     const reply = sql.startsWith('CALL') ? database!.call(sql, parameters).then(({ output, tables }) => [output, ...tables]) : database!.query(sql, parameters).then((rows) => [rows]);
     reply.then((results) => done(null, ...results), done);
@@ -69,20 +93,67 @@ export function hdbClient({ database, runs, info = { SYSTEM_ID: 'TST', DATABASE_
   return (options) => {
     /** The statements that run. */
     const waiting = new Set<Done>();
+    const closed: (() => void)[] = [];
+    const transaction = { kind: 'none' };
+    let isAutoCommit = true;
+    let isClosed = false;
+    const id = String(++connections);
+    const fail = (error: Error): void => waiting.forEach((done) => (waiting.delete(done), done(error)));
+    const ended = (): void => {
+      if (isClosed) return;
+      isClosed = true;
+      open.delete(id);
+      closed.forEach((listener) => listener());
+    };
+    const session: SessionStandIn = {
+      id,
+      sent: [],
+      schema: options.user,
+      end: () => {
+        fail(Object.assign(new Error('Connection closed by server'), { code: 'EHDBCLOSE' }));
+        ended();
+      },
+      get isClosed() {
+        return isClosed;
+      },
+    };
     const run = (sql: string, values: readonly unknown[] | undefined, done: Done): void => {
+      session.sent.push(sql);
       waiting.add(done);
       const settle: Done = (...reply) => void (waiting.delete(done) && done(...reply));
+      if (/^\s*(?:COMMIT|ROLLBACK)\b/i.test(sql)) transaction.kind = 'none';
+      else if (!isAutoCommit && WRITES.test(sql)) transaction.kind = 'write';
       runs!.execute(sql, values).then((results) => settle(null, ...results), settle);
     };
+    /** What a console sends besides the statements of the user. `false`: it is another statement. */
+    const own = (sql: string, callback: Done): boolean => {
+      if (sql.includes('CURRENT_CONNECTION')) callback(null, [{ ID: id, SCHEMA: session.schema }]);
+      else if (/^(?:COMMIT|ROLLBACK)$/.test(sql)) {
+        session.sent.push(sql);
+        transaction.kind = 'none';
+        callback(null);
+      } else if (sql.startsWith('ALTER SYSTEM CANCEL SESSION')) {
+        session.sent.push(sql);
+        open.get(sql.split("'")[1])?.cancel();
+        callback(null);
+      } else return false;
+      return true;
+    };
     return {
-      on: () => undefined,
+      on: (event: string, listener: () => void) => void (event === 'close' && closed.push(listener)),
+      setAutoCommit: (on: boolean) => void (isAutoCommit = on),
+      _connection: { _transaction: transaction },
       connect: (callback: Done) => {
         const code = login?.(options);
+        if (code === undefined) {
+          open.set(id, { cancel: () => (transaction.kind = 'none', fail(Object.assign(new Error('transaction rolled back by an internal error: canceled'), { code: 139 }))) });
+          sessions?.push(session);
+        }
         callback(code === undefined ? null : Object.assign(new Error('refused by the test'), { code }));
       },
       setClientInfo: () => undefined,
       exec: (sql: string, callback: Done) =>
-        database && !/^SELECT (?:\* FROM SYS\.DUMMY|SYSTEM_ID)/.test(sql) ? answer(sql, [], callback) : callback(null, sql.includes('M_DATABASE') ? [info] : []),
+        own(sql, callback) || (database && !/^SELECT (?:\* FROM SYS\.DUMMY|SYSTEM_ID)/.test(sql) ? answer(sql, [], callback) : callback(null, sql.includes('M_DATABASE') ? [info] : [])),
       execute: (sql: string, _options: object, callback: Done) => run(sql, undefined, callback),
       // the status of an HDI container without changed files
       prepare: (sql: string, callback: (error: null, statement: unknown) => void) => {
@@ -95,8 +166,11 @@ export function hdbClient({ database, runs, info = { SYSTEM_ID: 'TST', DATABASE_
         });
       },
       disconnect: (callback: (error: null) => void) => callback(null),
-      end: () => undefined,
-      destroy: (error: Error) => waiting.forEach((done) => done(error)),
+      end: ended,
+      destroy: (error: Error) => {
+        fail(error);
+        ended();
+      },
     };
   };
 }
