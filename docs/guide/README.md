@@ -17,7 +17,7 @@ It works offline on the files of your workspace. A [connection](connections.md) 
 - **VS Code:** get it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=l1asis.sap-hana-dev-tools), or search for `l1asis.sap-hana-dev-tools` in the Extensions view.
 - **VSCodium and other editors that use Open VSX:** get it from [Open VSX](https://open-vsx.org/extension/l1asis/sap-hana-dev-tools).
 
-Then open a folder with SAP HANA files. There is nothing to set up.
+Then open a folder with SAP HANA files. There is nothing to set up. If your files are only in an XS Classic system, [get them from there](from-system-to-git.md) first.
 
 ## About this guide
 
@@ -61,6 +61,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | [Connections to SAP HANA](connections.md) | Add, test and select connections, service bindings of HDI containers, the view in the activity bar, passwords, encryption and error messages |
 | [Database catalog](catalog.md) | Browse schemas and objects, open their definitions, go to the file of an object and back, generate SQL |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
+| [From an XS Classic system to Git](from-system-to-git.md) | The way from an empty folder to the first commit, and what replaces the views of SAP HANA studio |
 | [Deploy to an HDI container](hdi-deployment.md) | Deploy files and folders with the errors on their lines, compare and undeploy them, run the HDI Deployer |
 | [Git and SAP HANA](git.md) | Activate or deploy the files that you changed in Git, check them before each commit, and after a branch switch |
 | [Working in a team](team-workflow.md) | Branches, pull and merge requests, containers and shared systems, with sample pipelines for GitHub and GitLab |

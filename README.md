@@ -144,7 +144,7 @@ Browse the packages below a connection and download them into your workspace. A 
 
 Right-click a file or folder and open **SAP HANA Repository** to check, activate, save or delete it. The errors of the system appear on their lines. A newer version of a colleague is never overwritten without asking, and a productive system asks before every change.
 
-More in the guide: [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository)
+More in the guide: [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository), [From a system to Git](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/from-system-to-git)
 
 ## Deploying to an HDI Container
 
