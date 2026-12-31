@@ -21,7 +21,7 @@ interface HdbResultSet {
   /** The number of rows once all of them have arrived, else -1. */
   getRowCount(): number;
   /** A LOB that starts at its beginning again. Without a part of it, nothing is kept. */
-  createLob(locator: { readonly type: number; readonly locatorId: Buffer; readonly charLength: number | string; readonly byteLength: number | string }): HdbLob;
+  createLob(locator: { readonly type: number; readonly locatorId: Buffer; readonly charLength: number | string; readonly byteLength: number | string }, options: { readonly readSize: number }): HdbLob;
   createArrayStream(length: number): AsyncIterable<unknown[][]> & { on(event: 'error', listener: () => void): unknown };
   /** The bytes of each reply with rows. */
   on(event: 'data', listener: (reply: Buffer) => void): unknown;
@@ -105,6 +105,9 @@ const FIRST_ROWS = [128, 1024] as const;
 /** The longest value that comes as a whole with its row. A LOB comes with less. */
 const MAX_INLINE = 5000;
 
+/** The most characters or bytes of a LOB that one request reads. Each request takes a round trip. */
+const LOB_PART = 4 * MB;
+
 const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 const OUTPUT_START_BYTES = 1000;
 
@@ -116,6 +119,8 @@ export interface LoginLimits {
 }
 
 const LOGIN_TIMEOUT = 30_000;
+/** The most milliseconds until the first answer of the server. The driver has 5 seconds, which a busy network can take. */
+const FIRST_ANSWER_TIMEOUT = 15_000;
 
 /** The value of the session variable `APPLICATION`, by which administrators tell the sessions of the extension. */
 const APPLICATION = 'Developer Tools for SAP HANA';
@@ -172,6 +177,7 @@ function driverOptions({ host, port, database, user, password, tls, exactValues,
     ...(exactValues ? { dataFormatSupport: 8, vectorOutputType: 'Array' } : {}),
     // the driver hands its options to the socket, which closes on this signal
     signal,
+    initializationTimeout: FIRST_ANSWER_TIMEOUT,
     dynatrace: false,
     openTelemetry: false,
   };
@@ -338,7 +344,7 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
     const start = await readParts(lob, 0);
     const complete = lob.finished;
     const { type, locatorId, length } = lob;
-    const again = (): HdbLob => rs.createLob({ type, locatorId, charLength: length, byteLength: length });
+    const again = (): HdbLob => rs.createLob({ type, locatorId, charLength: length, byteLength: length }, { readSize: LOB_PART });
     return {
       start,
       complete,
@@ -346,7 +352,8 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
         if (complete) return { bytes: start, complete };
         const whole = again();
         const bytes = await counted(() => readParts(whole, limit));
-        return { bytes, complete: whole.finished };
+        // the last part can go far beyond the limit
+        return bytes.length > limit ? { bytes: bytes.subarray(0, limit), complete: false } : { bytes, complete: whole.finished };
       },
       stream: (write) => (complete ? write(start) : counted(() => writeParts(again(), write))),
     };
