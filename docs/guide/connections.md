@@ -83,8 +83,9 @@ The file has no address for [XS Classic](#xs-classic). Add it with **Edit Connec
 | An open lock | The connection is not encrypted, or any certificate is accepted |
 | A warning triangle | The entry in the settings is not valid. The text says why, and a click opens the settings |
 
-The buttons of a connection test and edit it. Its context menu, also with `Shift+F10`, has every action:
+The buttons of a connection open an SQL console, test it and edit it. Its context menu, also with `Shift+F10`, has every action:
 
+- **Open SQL Console** opens an [editor for SQL](sql-console.md) that keeps its session.
 - **Use Connection for Active File** selects it for the file in the active editor.
 - **Test Connection…**, **Edit Connection…** and **Remove Connection…** do the same as in the Command Palette.
 - **Copy Connection Address** copies the host and the port.
@@ -162,7 +163,7 @@ VS Code turns the extension off in Restricted Mode. No connection is opened in a
 
 ## What the database sees
 
-The extension opens a session of the database only when you test a connection or use a command for an HDI container, and closes it right after that. The [catalog](catalog.md) and each [run of SQL](run-sql.md#good-to-know) have a session of their own, which closes after a time without use. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
+The extension opens a session of the database only when you test a connection or use a command for an HDI container, and closes it right after that. The [catalog](catalog.md) and each [run of SQL](run-sql.md#good-to-know) have a session of their own, which closes after a time without use. An [SQL console](sql-console.md) keeps its session until you close it, for 8 hours without use at most. For XS Classic, the first command logs in, or **Packages** in the SAP HANA view when you expand it. Everything after that uses the same session. It ends on the server after a time without requests. Administrators see it with the application name `Developer Tools for SAP HANA`. As with every SAP HANA client, the database also receives the name of your computer and of your operating system user.
 
 ## Limits
 

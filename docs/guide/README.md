@@ -61,6 +61,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | [Connections to SAP HANA](connections.md) | Add, test and select connections, service bindings of HDI containers, the view in the activity bar, passwords, encryption and error messages |
 | [Database catalog](catalog.md) | Browse schemas and objects, open their definitions, go to the file of an object and back, generate SQL |
 | [Run SQL](run-sql.md) | Run a statement, a selection or a file, read, copy and export the results, enter values for placeholders, cancel |
+| [SQL Console](sql-console.md) | Keep one session for temporary tables and variables, commit and roll back, run earlier statements again |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
 | [From an XS Classic system to Git](from-system-to-git.md) | The way from an empty folder to the first commit, and what replaces the views of SAP HANA studio |
 | [Deploy to an HDI container](hdi-deployment.md) | Deploy files and folders with the errors on their lines, compare and undeploy them, run the HDI Deployer |
