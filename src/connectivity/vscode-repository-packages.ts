@@ -3,14 +3,14 @@ import * as vscode from 'vscode';
 import { credentialKey, type Connection } from './connection-settings';
 import type { FileContent, FileVersion, VersionChoice } from './repository';
 import { fileKey, packageProblem, type RepositoryFile } from './repository-names';
-import { comparePackages, downloadPlan, isInRepository, updatePlan, withLineEnds, withoutNested, type FileDifference, type PackageComparison } from './repository-packages';
-import { orMissing, readFiles } from './repository-sync';
+import { comparePackages, differenceOf, downloadPlan, isInRepository, localSystem, placeable, updatePlan, withLineEnds, withoutNested, type FileDifference, type PackageComparison } from './repository-packages';
+import { compareFiles, conflictText, orMissing, readFiles, type ComparedFile } from './repository-sync';
 import { hashOf } from './version-store';
 import type { PickedConnection } from './vscode-connections';
 import type { PendingDownload, Wanted } from './vscode-pending-download';
 import { info, pickFiles, withProgress, type RepositoryAccess, type Target } from './vscode-repository-access';
 import { ComparedNode, noteOf, type Comparison, type ComparisonView } from './vscode-repository-comparison';
-import type { RepositoryDocuments } from './vscode-repository-documents';
+import type { RepositoryDocuments, ShownFile } from './vscode-repository-documents';
 import { localPackages, localUri, namesOf, packageFolder, pathOf, readIfThere, shown, type PackageFinder, type PackagePlace } from './vscode-repository-files';
 import { PackageNode, RepositoryFileNode, type RepositoryTree } from './vscode-repository-tree';
 
@@ -34,6 +34,12 @@ interface Fetched {
   readonly kept: string[];
   /** Those of them that were to be written. */
   readonly notWritten: FileDifference[];
+}
+
+/** A local file that was opened and is not the same as in the repository. */
+interface OpenedFile {
+  readonly target: Target;
+  readonly compared: ComparedFile & { readonly uri: vscode.Uri };
 }
 
 const dateOf = (time: number): string => new Date(time).toLocaleString();
@@ -74,6 +80,17 @@ async function askPackage(title: string, value = ''): Promise<string | undefined
   return typed?.trim();
 }
 
+/** Opens a local file in place of a read-only preview of it, which VS Code would keep as another tab with the same name. */
+async function openInPlace(uri: vscode.Uri, file: RepositoryFile): Promise<void> {
+  const shownIn = (): vscode.Tab[] =>
+    vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs).filter(({ input }) => input instanceof vscode.TabInputText && input.uri.scheme === 'hanasql-repository' && input.uri.path === `/${pathOf(file)}`);
+  const keyOf = ({ input }: vscode.Tab): string => (input as vscode.TabInputText).uri.toString();
+  const previews = new Set(shownIn().filter(({ isPreview }) => isPreview).map(keyOf));
+  await vscode.commands.executeCommand('vscode.open', uri);
+  const left = shownIn().filter((tab) => previews.has(keyOf(tab)));
+  if (left.length) await vscode.window.tabGroups.close(left, true);
+}
+
 export class PackageCommands implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[];
 
@@ -98,6 +115,7 @@ export class PackageCommands implements vscode.Disposable {
       command('closeComparison', () => this.view.show(undefined)),
       command('downloadRepositoryFiles', (clicked, selected) => this.access.locked(() => this.downloadFiles(Array.isArray(selected) ? selected : [clicked]))),
       command('openRepositoryFile', (node) => this.open(node)),
+      command('editRepositoryFile', (clicked) => this.edit(this.shownFile(clicked))),
       command('refreshRepository', async (node) => {
         if (node instanceof PackageNode) this.tree.refresh(node.entry.connection, node.name);
       }),
@@ -107,7 +125,7 @@ export class PackageCommands implements vscode.Disposable {
         if (comparison && !this.isKnown(comparison.entry.connection)) void this.view.show(undefined);
       }),
     ];
-    void this.access.report(() => this.access.locked(() => this.continueDownload()));
+    void this.access.report(() => this.continueDownload());
   }
 
   dispose(): void {
@@ -245,9 +263,67 @@ export class PackageCommands implements vscode.Disposable {
       const isDeleted = compared !== undefined && !isInRepository(compared.difference);
       const read = isDeleted ? undefined : await repository.read(file, compared && !compared.difference.ownInactive ? 'active' : 'current');
       const version = { path: pathOf(file), title: connection.name, id: read?.etag ?? 'deleted', content: read?.content };
-      if (compared?.difference.hash === undefined) await this.documents.open(version);
+      if (compared?.difference.hash === undefined) await this.documents.open(version, { entry: target.entry, file });
       else await this.documents.compare(version, compared.uri);
     });
+  }
+
+  // ---- edit -------------------------------------------------------------------------------------------------------
+
+  /** The file of a node, or the one that a read-only editor shows. */
+  private shownFile(clicked: unknown): ShownFile {
+    if (clicked instanceof RepositoryFileNode) return clicked;
+    const uri = clicked instanceof vscode.Uri ? clicked : vscode.window.activeTextEditor?.document.uri;
+    const found = uri && this.documents.fileOf(uri);
+    if (!found) throw new Error('open the file under Packages in the SAP HANA view again, then run the command.');
+    return found;
+  }
+
+  /** Opens the local file of a file in the repository. It is downloaded when there is none, and never written otherwise. */
+  private async edit({ entry, file }: ShownFile): Promise<void> {
+    if (!vscode.workspace.workspaceFolders?.length) return this.pending.openFolderFor({ entry, names: [], files: [file], edit: true });
+    const opened = await this.access.locked(() => this.openLocal(entry, file));
+    // the next command can run while the message is there
+    if (opened) await this.tellDifference(opened);
+  }
+
+  /** Opens the local file, and gives it when the repository has something else. */
+  private async openLocal(entry: PickedConnection, file: RepositoryFile): Promise<OpenedFile | undefined> {
+    // an answer of a server: no path is made of a name before this
+    const [leftOut] = placeable([file], localSystem(), () => false).leftOut;
+    if (leftOut) throw new Error(`${fileKey(file)} cannot be on this computer. ${leftOut.reason}`);
+    const place = await this.packages.start(file.package, file.name);
+    if (!place) return undefined;
+    const uri = localUri(place, file);
+    const content = await readIfThere(uri);
+    if (!content && !hasChanges(uri.toString())) {
+      await this.download({ entry, place, names: [], files: [file] });
+      if (await readIfThere(uri)) await openInPlace(uri, file);
+      return undefined;
+    }
+    // before the login, which can fail
+    await openInPlace(uri, file);
+    const target = content && (await this.access.open(entry));
+    if (!target) return undefined;
+    return this.access.use(target, async () => {
+      const { connection, repository, store } = target;
+      const [compared] = await withProgress(`Comparing ${file.name} with ${connection.name}`, (signal) => compareFiles(repository, [{ uri, file, key: uri.toString(), content }], store, signal), true);
+      const difference = differenceOf(compared);
+      return difference && difference.status !== 'inactive' ? { target, compared } : undefined;
+    });
+  }
+
+  /** Says how a file that was opened differs from the repository, and shows the difference when the user wants it. */
+  private async tellDifference({ target, compared }: OpenedFile): Promise<void> {
+    const { file, difference, base } = compared;
+    const { name } = target.connection;
+    if (difference === 'new') return info(`${fileKey(file)} is not in the repository of ${name} any more.`);
+    if (!base || base.deleted) return this.warn([conflictText(compared, name)]);
+    const button = 'Compare';
+    const picked = difference === 'changed'
+      ? await vscode.window.showInformationMessage(`SAP HANA: ${file.name} has changes that are not in the repository of ${name}.`, button)
+      : await vscode.window.showWarningMessage(`SAP HANA: ${conflictText(compared, name)} Your file was opened as it is.`, button);
+    if (picked === button) await this.access.use(target, () => this.documents.compareBase(target, compared));
   }
 
   // ---- download ---------------------------------------------------------------------------------------------------
@@ -310,7 +386,8 @@ export class PackageCommands implements vscode.Disposable {
   /** Goes on with the download for which VS Code opened a folder of this window. */
   private async continueDownload(): Promise<void> {
     const wanted = await this.pending.take(this.access.connections.entries());
-    if (wanted) await this.downloadWanted(wanted);
+    if (wanted?.edit) await this.edit({ entry: wanted.entry, file: wanted.files[0] });
+    else if (wanted) await this.access.locked(() => this.downloadWanted(wanted));
   }
 
   private async download(scope: Scope | undefined): Promise<void> {

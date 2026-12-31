@@ -36,6 +36,15 @@ export interface OperationOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Says how the repository `name` differs from a local file that is in a conflict with it. */
+export function conflictText({ file, base, recorded }: ComparedFile, name: string): string {
+  if (!base || base.deleted) return `${file.name} was deleted in the repository of ${name}.`;
+  const by = base.activatedBy ? ` It was activated by ${base.activatedBy}.` : '';
+  return recorded
+    ? `The repository of ${name} has a newer version of ${file.name}.${by}`
+    : `The repository of ${name} has another version of ${file.name}, and it is not known which one your file came from.${by}`;
+}
+
 /** The most requests at a time. */
 const PARALLEL = 6;
 

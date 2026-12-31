@@ -12,6 +12,8 @@ export interface Wanted {
   readonly entry: PickedConnection;
   readonly names: readonly string[];
   readonly files: readonly RepositoryFile[];
+  /** The one file is opened to be edited, and not written when it is there already (§9.7). */
+  readonly edit?: boolean;
 }
 
 /** What is kept while VS Code starts the extension again. */
@@ -22,6 +24,7 @@ interface Pending {
   readonly name: string;
   readonly names: readonly string[];
   readonly files: readonly RepositoryFile[];
+  readonly edit?: boolean;
   /** Milliseconds since 1970. */
   readonly until: number;
 }
@@ -30,7 +33,7 @@ export class PendingDownload {
   constructor(private readonly storage: Pick<vscode.Memento, 'get' | 'update'>) {}
 
   /** Lets the user choose a folder for the download, keeps the download, and opens the folder. */
-  async openFolderFor({ entry, names, files }: Wanted): Promise<void> {
+  async openFolderFor({ entry, names, files, edit }: Wanted): Promise<void> {
     // it can have connections of its own, which another folder does not have
     if (vscode.workspace.workspaceFile) throw new Error('the workspace has no folder. Add one with File > Add Folder to Workspace…, then run the command again.');
     const button = 'Choose Folder…';
@@ -42,7 +45,7 @@ export class PendingDownload {
     if (chosen !== button) return;
     const [folder] = (await vscode.window.showOpenDialog({ title: 'SAP HANA: Folder for the Packages', openLabel: 'Open and Download', canSelectFiles: false, canSelectFolders: true })) ?? [];
     if (!folder) return;
-    const pending: Pending = { folder: folder.toString(), connection: credentialKey(entry.connection), name: entry.connection.name, names, files, until: Date.now() + LIFETIME };
+    const pending: Pending = { folder: folder.toString(), connection: credentialKey(entry.connection), name: entry.connection.name, names, files, edit, until: Date.now() + LIFETIME };
     await this.storage.update(KEY, pending);
     await vscode.commands.executeCommand('vscode.openFolder', folder, { forceReuseWindow: true });
   }
@@ -57,6 +60,6 @@ export class PendingDownload {
     if (isOver) return undefined;
     const entry = entries.find((candidate): candidate is PickedConnection => candidate.connection !== undefined && credentialKey(candidate.connection) === pending.connection);
     if (!entry) throw new Error(`the connection ${pending.name} is not in the settings of this folder, so nothing was downloaded.`);
-    return { entry, names: pending.names, files: pending.files };
+    return { entry, names: pending.names, files: pending.files, edit: pending.edit };
   }
 }
