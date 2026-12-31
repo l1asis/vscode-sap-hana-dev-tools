@@ -14,7 +14,7 @@ import { PendingDownload } from '../../src/connectivity/vscode-pending-download'
 import { PackageFinder } from '../../src/connectivity/vscode-repository-files';
 import { PackageCommands } from '../../src/connectivity/vscode-repository-packages';
 import { PackageNode, RepositoryFileNode, RepositoryTree } from '../../src/connectivity/vscode-repository-tree';
-import { test } from './harness';
+import { eventually, test } from './harness';
 import { answering, type Answer, type Prompts } from './prompts';
 import { FOLDER, put, read, root, run, settings, uriOf, withServer } from './repository-workspace';
 
@@ -368,6 +368,91 @@ test('repository packages: a cancelled download of several packages keeps comple
   });
 });
 
+const activeFile = (): string | undefined => vscode.window.activeTextEditor?.document.uri.toString();
+
+test('repository packages: a file is edited in the workspace, and a local file is never written', async () => {
+  await withServer({}, async (_server, other) => {
+    await activate(other, { 'unit/a.txt': 'one\n', 'unit/b.txt': 'b\n', 'unit/own.txt': 'active\n' });
+    await vscode.workspace.fs.createDirectory(uriOf('unit'));
+    const node = fileNode('unit', 'a.txt');
+    const local = uriOf('unit/a.txt').toString();
+
+    // selecting it still writes nothing; the title of the read-only editor has the command too
+    await runOn('openRepositoryFile', node);
+    const shown = vscode.window.activeTextEditor!.document.uri;
+    assert.deepEqual([shown.scheme, await exists('unit/a.txt')], ['hanasql-repository', false]);
+    assert.deepEqual((await runOn('editRepositoryFile', shown)).messages, ['SAP HANA: a.txt is downloaded from XSC.']);
+    assert.deepEqual([activeFile(), await read('unit/a.txt')], [local, 'one\n']);
+    const readOnly = (): string[] => vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs).flatMap(({ input }) => (input instanceof vscode.TabInputText && input.uri.scheme === 'hanasql-repository' ? [input.uri.path] : []));
+    assert.deepEqual(readOnly(), [], 'the preview gives way to the file');
+    await runOn('openRepositoryFile', node);
+    await vscode.commands.executeCommand('workbench.action.keepEditor');
+    await runOn('editRepositoryFile');
+    assert.deepEqual([activeFile(), readOnly()], [local, ['/unit/a.txt']], 'a tab that the user keeps stays');
+    // as from the Command Palette
+    await runOn('openRepositoryFile', fileNode('unit', 'b.txt'));
+    await runOn('editRepositoryFile');
+    assert.deepEqual([activeFile(), await read('unit/b.txt')], [uriOf('unit/b.txt').toString(), 'b\n']);
+    assert.match((await runOn('editRepositoryFile')).messages[0], /open the file under Packages/);
+
+    // the same as in the repository: no message
+    assert.deepEqual((await runOn('editRepositoryFile', node)).messages, []);
+    assert.equal(activeFile(), local);
+
+    // changes of the user alone
+    await put('unit/a.txt', 'mine\n');
+    const mine = await runOn('editRepositoryFile', node, ['Compare']);
+    assert.deepEqual(mine.messages, ['SAP HANA: a.txt has changes that are not in the repository of XSC.']);
+    assert.deepEqual([await textOf(diffTab().original), diffTab().modified.toString(), await read('unit/a.txt')], ['one\n', local, 'mine\n']);
+
+    // another version in the repository, and changes that are not saved
+    await activate(other, { 'unit/a.txt': 'two\n' });
+    const document = await vscode.workspace.openTextDocument(uriOf('unit/a.txt'));
+    // VS Code would drop an edit that comes before the new text of the file
+    await eventually(() => assert.equal(document.getText(), 'mine\n'));
+    const change = new vscode.WorkspaceEdit();
+    change.insert(document.uri, new vscode.Position(0, 0), 'not saved ');
+    await vscode.workspace.applyEdit(change);
+    assert.equal(document.isDirty, true);
+    const both = await runOn('editRepositoryFile', node, [undefined]);
+    assert.deepEqual(both.messages, ['SAP HANA: The repository of XSC has a newer version of a.txt. It was activated by OTHER. Your file was opened as it is.']);
+    assert.deepEqual([activeFile(), document.isDirty, document.getText().trim(), await read('unit/a.txt')], [local, true, 'not saved mine', 'mine\n']);
+    await vscode.window.showTextDocument(document);
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+
+    // the version of the user that is not active
+    await put('unit/own.txt', 'inactive\n');
+    await run('saveToRepository', ['unit/own.txt'], ['Overwrite']);
+    const own = fileNode('unit', 'own.txt');
+    assert.deepEqual((await runOn('editRepositoryFile', own)).messages, []);
+    await vscode.workspace.fs.delete(uriOf('unit/own.txt'));
+    assert.deepEqual((await runOn('editRepositoryFile', own)).messages, ['SAP HANA: own.txt is downloaded from XSC.']);
+    assert.equal(await read('unit/own.txt'), 'inactive\n');
+    await put('unit/own.txt', 'later\n');
+    await runOn('editRepositoryFile', own, ['Compare']);
+    assert.equal(await textOf(diffTab().original), 'inactive\n');
+
+    // gone in the meantime: with a local file, without one, and one that was never there
+    await other.delete({ package: 'unit', name: 'b.txt' }, { activate: true });
+    assert.deepEqual((await runOn('editRepositoryFile', fileNode('unit', 'b.txt'))).messages, ['SAP HANA: b.txt was deleted in the repository of XSC.']);
+    assert.deepEqual([activeFile(), await read('unit/b.txt')], [uriOf('unit/b.txt').toString(), 'b\n']);
+    await put('unit/local.txt', 'x');
+    assert.match((await runOn('editRepositoryFile', fileNode('unit', 'local.txt'))).messages[0], /unit\/local\.txt is not in the repository of XSC any more/);
+    assert.match((await runOn('editRepositoryFile', fileNode('unit', 'none.txt'))).messages[0], /unit\/none\.txt is not in the repository of XSC any more/);
+    // a name that leads out of the package
+    assert.match((await runOn('editRepositoryFile', fileNode('unit', '../out.txt'))).messages[0], /cannot be on this computer/);
+  });
+});
+
+test('repository packages: a local file is opened to be edited also when the login fails', async () => {
+  await withServer({}, async (server) => {
+    await put('unit/a.txt', 'mine\n');
+    await server.close();
+    const { messages } = await runOn('editRepositoryFile', fileNode('unit', 'a.txt'));
+    assert.deepEqual([messages.length, activeFile(), await read('unit/a.txt')], [1, uriOf('unit/a.txt').toString(), 'mine\n']);
+  });
+});
+
 test('repository packages: without an open folder, the download goes on in the folder that the user chooses', async () => {
   await withServer({ packages: ['unit', 'unit.sub'] }, async (_server, other) => {
     await activate(other, { 'unit/a.txt': 'a', 'unit/sub/b.txt': 'b' });
@@ -437,6 +522,26 @@ test('repository packages: without an open folder, the download goes on in the f
         assert.deepEqual(seen.messages, ['SAP HANA: 2 files are downloaded from XSC.']);
       });
       assert.deepEqual([stored.size, await read('unit/a.txt'), await read('unit/sub/b.txt')], [0, 'a', 'b']);
+
+      // a file to be edited: the one that is there already is only opened
+      folders = [];
+      const edited = handlers.get('hanasql.editRepositoryFile')!;
+      await activate(other, { 'unit/c.txt': 'c' });
+      await put('unit/a.txt', 'mine');
+      for (const [name, text, message] of [['c.txt', 'c', /c\.txt is downloaded from XSC/], ['a.txt', 'mine', /another version of a\.txt.*Your file was opened as it is/]] as const) {
+        folders = [];
+        await answering(['Choose Folder…'], () => edited(fileNode('unit', name)));
+        folders = own.get ? (own.get.call(vscode.workspace) as readonly vscode.WorkspaceFolder[]) : (own.value as readonly vscode.WorkspaceFolder[]);
+        await answering(name === 'a.txt' ? [undefined] : [], async (seen) => {
+          start();
+          await eventually(() => {
+            assert.match(seen.messages.join(), message);
+            assert.equal(activeFile(), uriOf(`unit/${name}`).toString());
+          });
+        });
+        assert.deepEqual([stored.size, await read(`unit/${name}`)], [0, text]);
+      }
+      opened.length = 1;
 
       // the name that was typed, all packages, a connection that is gone, and a download that is too old
       folders = [];
