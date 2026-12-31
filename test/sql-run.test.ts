@@ -286,9 +286,9 @@ test('export: large values are written part by part, also when a part ends insid
 
 test('export: fails when the session ends meanwhile, and can be stopped inside a value', async () => {
   const parts = Array<Buffer>(50).fill(Buffer.from('part'));
-  let isStopped = false;
-  const stopped = await withLobs(session({ results: [result([LOB], [inParts(parts, (i) => (assert.ok(i < 6), (isStopped = i === 5)))])] }));
-  assert.equal(await stopped.exportCsv(0, async () => undefined, () => isStopped), undefined);
+  const stop = new AbortController();
+  const stopped = await withLobs(session({ results: [result([LOB], [inParts(parts, (i) => (assert.ok(i < 6), i === 5 && stop.abort()))])] }));
+  assert.equal(await stopped.exportCsv(0, async () => undefined, stop.signal), undefined);
   await stopped.close();
 
   const gone = await withLobs(session({ results: [result([LOB], [inParts(parts, (i) => i === 5 && assert.fail('Connection closed'))])] }));
@@ -302,6 +302,34 @@ test('export: fails when the session ends meanwhile, and can be stopped inside a
   // what it left behind is no longer complete, and says so
   assert.equal(between.missing(0).rows, true);
   assert.equal(between.exporting, false);
+});
+
+test('export and copy: end at once when they are stopped, also when the database does not answer', async () => {
+  const silent = new Promise<never>(() => undefined);
+  const stopping = async (work: (signal: AbortSignal) => Promise<unknown>): Promise<void> => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 20);
+    assert.equal(await work(stop.signal), undefined);
+  };
+  const large: LargeValue = { start: Buffer.from('begin'), complete: false, read: () => silent, stream: async (write) => (await write(Buffer.from('begin')), silent) };
+  const inValue = await withLobs(session({ results: [result([LOB], [large])] }));
+  await stopping((signal) => inValue.exportCsv(0, async () => assert.fail('nothing is written'), signal));
+  await stopping((signal) => inValue.copy(0, { top: 0, bottom: 0, left: 0, right: 0 }, false, signal));
+  assert.equal(inValue.exporting, false);
+  await inValue.close();
+
+  // a page that comes later is not lost, and nothing is written for the export that was stopped
+  const pages = rows(5000);
+  let [read, answer] = [0, (): void => undefined];
+  const between = await withLobs(session({ results: [{ ...pages, next: async () => (++read === 3 && (await new Promise<void>((resolve) => (answer = resolve))), pages.next()) }] }));
+  let isOver = false;
+  await stopping((signal) => between.exportCsv(0, async () => assert.equal(isOver, false), signal));
+  isOver = true;
+  const next = exported(between);
+  answer();
+  const { written, text } = await next;
+  assert.deepEqual([written, text], [5000, `\ufeffID\r\n${Array.from({ length: 5000 }, (_, i) => `${i + 1}\r\n`).join('')}`]);
+  await between.close();
 });
 
 test('export: fails when something was lost before it starts, which nobody accepted', async () => {
@@ -339,7 +367,7 @@ test('large values: an editor and the clipboard have a limit, and an output para
   assert.deepEqual([run.missing(0), run.missing(1)], [{ rows: false, values: 0, output: true }, { rows: false, values: 0, output: false }]);
   const cell = { top: 0, bottom: 0, left: 0, right: 0 };
   await assert.rejects(run.copy(1, cell, false), /too large for the clipboard/);
-  assert.equal(await run.copy(1, cell, false, () => true), undefined);
+  assert.equal(await run.copy(1, cell, false, AbortSignal.abort()), undefined);
   await run.close();
 
   const many = await withLobs(session({ results: [result([NAME], ...Array<unknown[]>(4000).fill(['x'.repeat(13_000)]))] }));
@@ -359,7 +387,7 @@ test('export: UTF-8 with a mark, a header and CRLF, and it can be stopped', asyn
   let text = '';
   assert.equal(await run.exportCsv(0, async (part) => void (text += part)), 3);
   assert.equal(text, '\ufeffID,NAME\r\n1,\r\n2,""\r\n3,"a,b"\r\n');
-  assert.equal(await run.exportCsv(0, async () => assert.fail('is stopped'), () => true), undefined);
+  assert.equal(await run.exportCsv(0, async () => assert.fail('is stopped'), AbortSignal.abort()), undefined);
 });
 
 test('error positions: the name at the line and column of the statement', () => {

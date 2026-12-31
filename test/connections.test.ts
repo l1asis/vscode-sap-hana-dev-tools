@@ -319,7 +319,7 @@ async function withClient(reply: (sql: string) => unknown, run: (log: string[]) 
   const log: string[] = [];
   const done = (callback: (error: null) => void): void => callback(null);
   hdb.createClient = (options: Record<string, unknown>) => {
-    log.push(`trace ${options.dynatrace} ${options.openTelemetry}`);
+    log.push(`trace ${options.dynatrace} ${options.openTelemetry}, first answer within ${options.initializationTimeout}`);
     return {
       on: () => undefined,
       connect: done,
@@ -346,7 +346,7 @@ test('opening: the first statement sets the schema, without tracing', async () =
   await withClient(() => [], async (log) => {
     await connectHdb({ ...options, schema: 'A"B' });
     await connectHdb(options);
-    assert.deepEqual(log, ['trace false false', 'APPLICATION', 'SET SCHEMA "A""B"', 'trace false false', 'APPLICATION', 'SELECT * FROM SYS.DUMMY']);
+    assert.deepEqual(log, ['trace false false, first answer within 15000', 'APPLICATION', 'SET SCHEMA "A""B"', 'trace false false, first answer within 15000', 'APPLICATION', 'SELECT * FROM SYS.DUMMY']);
   });
 });
 
