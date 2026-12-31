@@ -455,6 +455,9 @@ test('view: every action on a row is in the context menu too, and every action i
   const selected = items.filter(({ command, group }) => command === 'hanasql.downloadRepositoryFiles' && !group.startsWith('inline')).map(({ when }) => when);
   assert.ok(selected.includes('view == hanasql.connections && viewItem == repositoryPackage && listMultiSelection'));
   assert.ok(selected.includes('view == hanasql.connections && viewItem == repositoryFile'));
+  // a file that is deleted in the repository cannot be edited, and the Command Palette has the command for the keyboard
+  assert.deepEqual(items.filter(({ command }) => command === 'hanasql.editRepositoryFile').map(({ when }) => when), ['view == hanasql.connections && viewItem == repositoryFile']);
+  assert.equal(menus.commandPalette.find(({ command }) => command === 'hanasql.editRepositoryFile')?.when, menus['editor/title'].find(({ command }) => command === 'hanasql.editRepositoryFile')?.when);
   const linked = contributes.viewsWelcome.flatMap(({ contents }) => [...contents.matchAll(/\(command:([^)]+)\)/g)].map((m) => m[1]));
   for (const command of [...items, ...menus['view/title']].map((item) => item.command).concat(linked)) assert.ok(commands.some((c) => c.command === command), command);
 });

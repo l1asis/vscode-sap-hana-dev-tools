@@ -1,7 +1,12 @@
 /** Shows versions of the XS Classic repository and of an HDI container, and definitions of the catalog, in the editor, read-only (`docs/specs/connectivity/xsc-repository.md` §9.4, `docs/specs/connectivity/hdi-deployment.md` §6). */
 import * as vscode from 'vscode';
 import { isText } from './repository-packages';
+import type { RepositoryFile } from './repository-names';
+import type { ComparedFile } from './repository-sync';
 import { hashOf } from './version-store';
+import type { PickedConnection } from './vscode-connections';
+import type { Target } from './vscode-repository-access';
+import { pathOf } from './vscode-repository-files';
 
 /** A version of a file with its content. */
 export interface ShownVersion {
@@ -15,15 +20,26 @@ export interface ShownVersion {
   readonly content?: Uint8Array;
 }
 
+/** The file of the repository that an editor shows, and its connection. */
+export interface ShownFile {
+  readonly entry: PickedConnection;
+  readonly file: RepositoryFile;
+}
+
 export class RepositoryDocuments implements vscode.Disposable {
   /** The contents that editors show, by URI. */
   private readonly contents = new Map<string, string>();
+  /** The files that editors show alone, by URI. */
+  private readonly files = new Map<string, ShownFile>();
   private readonly disposables: vscode.Disposable[];
 
   constructor(private readonly scheme: 'hanasql-repository' | 'hanasql-catalog' = 'hanasql-repository') {
     this.disposables = [
       vscode.workspace.registerTextDocumentContentProvider(scheme, { provideTextDocumentContent: (uri) => this.contents.get(uri.toString()) ?? '' }),
-      vscode.workspace.onDidCloseTextDocument(({ uri }) => void this.contents.delete(uri.toString())),
+      vscode.workspace.onDidCloseTextDocument(({ uri }) => {
+        this.contents.delete(uri.toString());
+        this.files.delete(uri.toString());
+      }),
     ];
   }
 
@@ -46,10 +62,23 @@ export class RepositoryDocuments implements vscode.Disposable {
     await vscode.commands.executeCommand('vscode.diff', this.keep(version), local, `${name} (${title} ↔ workspace)`);
   }
 
-  /** Shows a version alone. */
-  async open(version: ShownVersion): Promise<void> {
+  /** Shows the version that a local file was compared with next to it. */
+  async compareBase({ connection, repository }: Target, { uri, file, base, own }: Pick<ComparedFile, 'file' | 'base' | 'own'> & { readonly uri: vscode.Uri }): Promise<void> {
+    const content = !base || base.deleted ? undefined : (await repository.read(file, own === 'live' ? 'current' : 'active')).content;
+    await this.compare({ path: pathOf(file), title: connection.name, id: base?.etag ?? 'deleted', content }, uri);
+  }
+
+  /** Shows a version alone. `shown`: the file of the repository that it belongs to. */
+  async open(version: ShownVersion, shown?: ShownFile): Promise<void> {
     if (version.content && !isText(version.content)) throw new Error(`${version.path} is not a text and cannot be shown.`);
-    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(this.keep(version)), { preview: true });
+    const uri = this.keep(version);
+    if (shown) this.files.set(uri.toString(), shown);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true });
+  }
+
+  /** The file of the repository that an editor with `uri` shows. */
+  fileOf(uri: vscode.Uri): ShownFile | undefined {
+    return this.files.get(uri.toString());
   }
 
   private keep({ path, title, id, content }: ShownVersion): vscode.Uri {

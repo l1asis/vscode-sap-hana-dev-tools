@@ -2536,6 +2536,12 @@
         "category": "SAP HANA Repository"
       },
       {
+        "command": "hanasql.editRepositoryFile",
+        "title": "Edit in Workspace",
+        "category": "SAP HANA Repository",
+        "icon": "$(edit)"
+      },
+      {
         "command": "hanasql.refreshRepository",
         "title": "Refresh",
         "category": "SAP HANA Repository",
@@ -2813,6 +2819,10 @@
           "when": "false"
         },
         {
+          "command": "hanasql.editRepositoryFile",
+          "when": "resourceScheme == hanasql-repository && !isInDiffEditor"
+        },
+        {
           "command": "hanasql.refreshRepository",
           "when": "false"
         },
@@ -2906,6 +2916,11 @@
           "command": "hanasql.toggleCalculationViewGraphLock",
           "when": "activeWebviewPanelId == 'hanasql.calculationViewGraph'",
           "group": "navigation@90"
+        },
+        {
+          "command": "hanasql.editRepositoryFile",
+          "when": "resourceScheme == hanasql-repository && !isInDiffEditor",
+          "group": "navigation@1"
         }
       ],
       "explorer/context": [
@@ -3090,14 +3105,19 @@
           "group": "1_get@1"
         },
         {
-          "command": "hanasql.compareWithRepository",
+          "command": "hanasql.editRepositoryFile",
           "when": "view == hanasql.connections && viewItem == repositoryFile",
           "group": "1_get@2"
         },
         {
-          "command": "hanasql.downloadRepositoryFiles",
+          "command": "hanasql.compareWithRepository",
           "when": "view == hanasql.connections && viewItem == repositoryFile",
           "group": "1_get@3"
+        },
+        {
+          "command": "hanasql.downloadRepositoryFiles",
+          "when": "view == hanasql.connections && viewItem == repositoryFile",
+          "group": "1_get@4"
         },
         {
           "command": "hanasql.downloadRepositoryFiles",

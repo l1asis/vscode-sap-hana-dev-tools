@@ -16,6 +16,7 @@ import {
   checkChange,
   checkFiles,
   compareFiles,
+  conflictText,
   createPackages,
   deleteFile,
   inactiveFiles,
@@ -76,14 +77,6 @@ function stateText({ difference, own, base, recorded }: ComparedFile): string {
   if (difference === 'conflict') return !base ? '$(warning) deleted in the repository' : recorded ? '$(warning) the repository has a newer version' : '$(warning) the repository has another version';
   if (difference === 'new') return 'new';
   return difference === 'changed' ? 'changed' : own === 'live' ? 'saved, not active' : 'active';
-}
-
-function conflictText({ file, base, recorded }: ComparedFile, { name }: Connection): string {
-  if (!base || base.deleted) return `${file.name} was deleted in the repository of ${name}.`;
-  const by = base.activatedBy ? ` It was activated by ${base.activatedBy}.` : '';
-  return recorded
-    ? `The repository of ${name} has a newer version of ${file.name}.${by}`
-    : `The repository of ${name} has another version of ${file.name}, and it is not known which one your file came from.${by}`;
 }
 
 export class RepositoryCommands implements vscode.Disposable {
@@ -365,19 +358,14 @@ export class RepositoryCommands implements vscode.Disposable {
   /** Lets the user compare the versions. Gives those that may be overwritten; `undefined` to change nothing. */
   private async askOverwrite({ target, files }: Conflict): Promise<Accepted | undefined> {
     const { connection } = target;
-    const text = files.length === 1 ? conflictText(files[0], connection) : `The repository of ${connection.name} has other versions of ${files.length} files: ${files.map(({ file }) => file.name).join(', ')}.`;
+    const text = files.length === 1 ? conflictText(files[0], connection.name) : `The repository of ${connection.name} has other versions of ${files.length} files: ${files.map(({ file }) => file.name).join(', ')}.`;
     for (;;) {
       const picked = await vscode.window.showWarningMessage(`SAP HANA: ${text} Nothing was changed.`, 'Compare', 'Overwrite');
       if (picked === 'Overwrite') return new Map(files.map(({ key, base }) => [key, base?.etag]));
       if (picked !== 'Compare') return undefined;
       const file = files.length === 1 ? files[0] : (await vscode.window.showQuickPick(files.map((entry) => ({ label: entry.file.name, description: stateText(entry), entry })), { title: 'SAP HANA: Compare with the Repository' }))?.entry;
-      if (file) await this.show(target, file);
+      if (file) await this.documents.compareBase(target, file);
     }
-  }
-
-  private async show({ connection, repository }: Target, { uri, file, base, own }: Compared): Promise<void> {
-    const content = !base || base.deleted ? undefined : (await repository.read(file, own === 'live' ? 'current' : 'active')).content;
-    await this.documents.compare({ path: pathOf(file), title: connection.name, id: base?.etag ?? 'deleted', content }, uri);
   }
 
   /** Tells the views that a command changed files in the repository. */
