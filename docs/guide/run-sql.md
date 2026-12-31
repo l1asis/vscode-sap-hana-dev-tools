@@ -23,11 +23,13 @@ The statements run in order until the first error. The error is marked on its li
 
 The view **SAP HANA Results** opens in the panel at the bottom. **Messages** lists the statements with their affected rows, their time and their error. A click on one goes to it in the editor. Each result has its own tab, also the tables and the output parameters of a procedure.
 
-- **Large results:** you see the first 1,000 rows at once, and more when you scroll to the end. The grid keeps up to 100,000 rows, fewer for tables with many columns.
+- **Large results:** you see the first 1,000 rows at once, and more when you scroll to the end. The grid keeps up to 100,000 rows, fewer for tables with many columns or long texts.
 - **`NULL`** is in italics. An empty string is an empty cell.
-- **Long values** end with `…`. Double-click one, or press `Enter`, to open it in an editor.
-- **Copy** the selected cells with `Ctrl+C` (`Cmd+C`), also with the names of the columns. You can paste them into a spreadsheet.
-- **Export to CSV…** writes all rows to a file, also those that the grid doesn't show. An empty string is `""` there, and `NULL` is nothing.
+- **Long values** end with `…`. Double-click one, or press `Enter`, to open it in an editor, which shows up to 48 MB of text or 24 MB of binary data.
+- **Copy** the selected cells with `Ctrl+C` (`Cmd+C`), also with the names of the columns. You can paste them into a spreadsheet. The clipboard takes up to 50 million characters.
+- **Export to CSV…** writes all rows to a file, also those that the grid doesn't show, with large values of any size. An empty string is `""` there, and `NULL` is nothing.
+
+An export that you cancel, or that fails, leaves an old file as it was. If rows or values are missing before it starts, for example because the session is closed, the extension asks first.
 
 Your results are written to disk only when you export them.
 
@@ -50,8 +52,8 @@ A `CALL`, a `DO` block, and everything that the extension doesn't know count as 
 ## Good to know
 
 - **Each run has its own session.** Its statements share it, so a local temporary table (`#NAME`) works within one run and is gone in the next.
-- **The session stays open while there is more to read**, for 10 minutes without use at most. After that, run the statement again for the rest.
-- **One run at a time.** A second one asks whether to stop the first.
+- **The session stays open while there is more to read**, for 10 minutes without use at most, and as long as an export takes. After that, run the statement again for the rest.
+- **One run at a time.** A second one asks whether to stop the first, or an export that is still reading.
 - **Only `.sql` files run without a selection.** A `.hdbprocedure` or `.hdbtable` file holds a definition: [activate](xs-classic-repository.md) or [deploy](hdi-deployment.md) it.
 - An HDI container runs SQL with its application user, who sees the data of the container.
 
