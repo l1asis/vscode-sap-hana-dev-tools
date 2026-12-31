@@ -473,7 +473,7 @@ DELETE FROM EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = 'LIVE_RUN';`,
     assert.deepEqual(other, ['1', '', null, null, null, null, null]);
     // the beginning came with the row, and the rest can still be read
     assert.ok(isCut(large) && large.text.length < text.length && text.startsWith(large.text));
-    assert.deepEqual(await run.whole(large, table.columns[6]), { text, complete: true });
+    assert.deepEqual(await run.whole(large, table.columns[6]), { text });
     assert.deepEqual([first.columns.map(({ name }) => name), first.rows, second.rows], [['A', 'A'], [['1', '2']], [['3']]]);
   } finally {
     await run.close();
@@ -488,6 +488,63 @@ test('live: a query with a million rows shows its first page without the rest', 
     t.diagnostic(`the first page after ${Math.round(run.reports[0].time!)} ms`);
     await run.loadMore(0);
     assert.deepEqual([rows.length, rows[1999]], [2000, ['2000']]);
+  } finally {
+    await run.close();
+  }
+});
+
+/** The export of the first result, its hash without the mark and the header, and the longest part that was written. */
+async function exportOf(run: SqlRun): Promise<{ readonly rows: number | undefined; readonly hash: string; readonly longest: number }> {
+  const hash = createHash('sha256');
+  let [longest, isFirst] = [0, true];
+  const rows = await run.exportCsv(0, async (text) => {
+    longest = Math.max(longest, text.length);
+    hash.update(isFirst ? text.slice(text.indexOf('\r\n') + 2) : text);
+    isFirst = false;
+  });
+  return { rows, hash: hash.digest('hex'), longest };
+}
+const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+test('live: an export has every row, also when the grid is full, and wide rows come in small pages', { skip: missing('sql', 'developer') }, async (t) => {
+  const small = await runSql('SELECT GENERATED_PERIOD_START AS N FROM SERIES_GENERATE_INTEGER(1, 0, 150000) ORDER BY 1');
+  try {
+    const start = Date.now();
+    const { rows, hash } = await exportOf(small);
+    assert.deepEqual([rows, hash], [150_000, hashOf(Array.from({ length: 150_000 }, (_, i) => `${i}\r\n`).join(''))]);
+    assert.deepEqual([small.results[0].rows.length, small.results[0].full, small.missing(0).rows], [100_000, true, true]);
+    t.diagnostic(`150,000 rows after ${Date.now() - start} ms`);
+  } finally {
+    await small.close();
+  }
+  const columns = Array.from({ length: 20 }, (_, i) => `RPAD(TO_NVARCHAR(GENERATED_PERIOD_START), 5000, '${i % 10}') AS C${i}`);
+  const wide = await runSql(`SELECT ${columns.join(', ')} FROM SERIES_GENERATE_INTEGER(1, 0, 600) ORDER BY GENERATED_PERIOD_START`);
+  try {
+    assert.equal(wide.results[0].rows.length, 100);
+    const { rows, hash, longest } = await exportOf(wide);
+    const line = (row: number): string => `${Array.from({ length: 20 }, (_, i) => String(row).padEnd(5000, String(i % 10))).join(',')}\r\n`;
+    assert.deepEqual([rows, hash], [600, hashOf(Array.from({ length: 600 }, (_, i) => line(i)).join(''))]);
+    assert.ok(longest < 1_200_000, String(longest));
+  } finally {
+    await wide.close();
+  }
+});
+
+test('live: a large value is exported whole, and an export fails when its session ends', { skip: missing('sql', 'developer') }, async () => {
+  // characters with 1, 2, 3 and 6 bytes, and quotes, so that the parts of the driver end everywhere
+  const word = '\u{1f600}a"\u00fc\u20ac';
+  const count = 600;
+  const doubled = Array(8).fill('C').join(' || ');
+  const create = `CREATE LOCAL TEMPORARY COLUMN TABLE #A (C NCLOB); CREATE LOCAL TEMPORARY COLUMN TABLE #B (C NCLOB); CREATE LOCAL TEMPORARY COLUMN TABLE #C (ID INTEGER, C NCLOB);
+INSERT INTO #A VALUES (?); INSERT INTO #B SELECT ${doubled} FROM #A; INSERT INTO #A SELECT ${doubled} FROM #B; INSERT INTO #C SELECT 1, ${doubled} FROM #A WHERE LENGTH(C) > 100000;`;
+  const run = await runSql(`${create} SELECT * FROM #C`, [word.repeat(count)]);
+  try {
+    assert.deepEqual(statesOf(run), Array(8).fill('done'));
+    const { rows, hash } = await exportOf(run);
+    assert.deepEqual([rows, hash], [1, hashOf(`1,"${word.repeat(count * 512).replace(/"/g, '""')}"\r\n`)]);
+    // the first write comes in the middle of the value
+    await assert.rejects(run.exportCsv(0, () => run.close()));
+    assert.equal(run.missing(0).values, 1);
   } finally {
     await run.close();
   }
