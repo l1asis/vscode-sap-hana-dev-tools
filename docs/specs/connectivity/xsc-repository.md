@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`
-**Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection), `src/connectivity/repository-sync.ts` (check, save, activate, delete), `src/connectivity/repository-packages.ts` (whole packages), `src/connectivity/version-store.ts` (record of the versions), `src/connectivity/finding-position.ts` (position of an error), `src/connectivity/vscode-repository.ts` (commands that change the repository), `src/connectivity/vscode-repository-packages.ts` (download, comparison, update), `src/connectivity/vscode-repository-access.ts` (session of the commands), `src/connectivity/vscode-repository-tree.ts` (packages in the view), `src/connectivity/vscode-repository-comparison.ts` (list of the differences), `src/connectivity/vscode-repository-documents.ts` (versions in the editor), `src/connectivity/vscode-repository-files.ts` (files of a selection, their packages), `src/connectivity/vscode-repository-findings.ts` (diagnostics)
+**Implementation:** `src/connectivity/rest-session.ts` (login, token), `src/connectivity/repository.ts` (File API, change tracking), `src/connectivity/repository-names.ts` (names), `src/connectivity/rest-error.ts` (failures), `src/connectivity/open-repository.ts` (opening it for a connection), `src/connectivity/repository-sync.ts` (check, save, activate, delete), `src/connectivity/repository-packages.ts` (whole packages), `src/connectivity/version-store.ts` (record of the versions), `src/connectivity/finding-position.ts` (position of an error), `src/connectivity/vscode-repository.ts` (commands that change the repository), `src/connectivity/vscode-repository-packages.ts` (download, comparison, update), `src/connectivity/vscode-pending-download.ts` (download into a folder that is opened for it), `src/connectivity/vscode-repository-access.ts` (session of the commands), `src/connectivity/vscode-repository-tree.ts` (packages in the view), `src/connectivity/vscode-repository-comparison.ts` (list of the differences), `src/connectivity/vscode-repository-documents.ts` (versions in the editor), `src/connectivity/vscode-repository-files.ts` (files of a selection, their packages), `src/connectivity/vscode-repository-findings.ts` (diagnostics)
 **Tests:** `test/repository.test.ts`, `test/repository-sync.test.ts` and `test/repository-packages.test.ts` (offline, with a stand-in server), `test/host/repository.test.ts` and `test/host/repository-packages.test.ts` (the commands), `test/live/live.test.ts` (against a system, `live-access.md` §6)
 
 The address, user and password come from the connection ([connections.md](connections.md) §1.2). The HTTP client is in [live-access.md](live-access.md) §1.1. The database procedures behind the repository are not used (§6.1).
@@ -98,7 +98,7 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 
 | Function | Request | `SapBackPack` | Success |
 | :--- | :--- | :--- | :--- |
-| `list` | `GET <package>?depth=<n>`; -1 stands for all levels | | 200, JSON with `Children` |
+| `list` | `GET <package>?depth=<n>`; -1 stands for all levels, see *Lists of all levels* | | 200, JSON with `Children` |
 | `read` | `GET <file>?parts=meta,body` | `Active` for the active version | 200, `multipart/form-data`: the metadata as JSON, then the content |
 | `state` | `GET <file>?parts=meta` | `Active` for the active version | 200, the metadata as JSON |
 | `read` of a version | the same | `Version` | the same. 404 when there is no such version, or the file is deleted |
@@ -112,6 +112,13 @@ The header holds a JSON object with what is specific to SAP HANA. Characters out
 | `regenerate` | the same | `MassTransfer`, `MassTransferData`, `Activate: true`, `Regenerate: true` | 200, a `CheckResult`. Without `Activate`, 2.0 SPS 08 answers 204 without a result |
 
 **State of a file.** `Attributes.SapBackPack.Activated` says whether the version is the active one. `IsDeletion` marks a deletion that is not active yet: on 2.0 SPS 08, its metadata can be read, its content gives 404, and a list has it. `SapBackPack.Version` is the number of the version. An inactive version has the number that it gets once it is active.
+
+**Lists of all levels.** On 2.0 SPS 08, `depth=-1` does not always reach every level:
+
+- The answer has the packages above a package that the user may read, also when the user has no `REPO.READ` on them. The list of such a package has no files, and ends at the packages directly below it. These have no `Children`, while a package that was read and is empty has an empty array.
+- The root answers in the same way, for every user.
+- So `list` with -1 lists each package without `Children` as well. A package that has no files in the answer, and only packages without `Children`, is given back as **not readable**.
+- The server needs about 1.5 ms for each file: 107 s for 70,000 files in 9,100 packages. The time limit of this request is 10 minutes, and it can be cancelled.
 
 **ETag.** The time of the last change in milliseconds, without quotes. An activation gives the version a new one. It is in the header and the metadata of a file. In a list, `SapBackPack` of a child is a JSON text instead of an object, and its `LastChangedAt` or `ActivatedAt` is the same number. `If-Match: <etag>` makes `write` and `delete` fail with 412 when the version is another one, and also when the file does not exist. A value in quotes, as in the examples of the reference, never matches on 2.0 SPS 08.
 
@@ -271,6 +278,7 @@ The setting `hanasql.repositoryRoot` is the folder of a workspace folder that is
 - The names of new files, completion and hover take the package from the same function. For a folder outside of the root, they use the whole path.
 - A folder whose name breaks the rules of §2 is no package.
 - **A folder cannot stand for a package below the root of the repository.** The package `a.b` is always the folder `a/b` below the root. The workspace index finds the objects of files by the names of their folders (`diagnostics/workspace-index.md` §3.2), so a folder with another meaning would need a second rule in every feature that reads a name. Open a folder above it instead. A download always creates these folders.
+- Without an open folder, a download asks for one (§9.6). A comparison fails with a message.
 - `SchemaIndex.packageRoot` gives the folder of the root for a package that has no folder yet. When only the workspace folder says it, the user chooses between the workspace folder and the folders directly in it, and the answer is written to `hanasql.repositoryRoot`.
 
 ---
@@ -401,6 +409,7 @@ A file with another status whose base is the inactive version of the user has a 
 - Unsaved changes are saved first, as for every command.
 - The local files are those that the search of VS Code finds, and each file of the repository is looked for at its own path as well. So a file that `files.exclude` hides is not taken for a missing one.
 - Local files and folders with names that the repository does not take (§2, §8.6) are left out.
+- Nobody knows what a package holds that the user may not read (§3.2, *Lists of all levels*). Local files in it, and in packages below it that the list does not have, are left out.
 
 ### 9.2 Download and update
 
@@ -414,6 +423,7 @@ A file with another status whose base is the inactive version of the user has a 
 - A new file gets the bytes of the repository. A text that replaces a local file with only CRLF as line ends gets CRLF too. All other bytes stay.
 - Each file is written and recorded as soon as its request ends. After a cancellation, the files so far stay and are complete.
 - A deletion goes to the trash when VS Code is set to use it, and can be undone.
+- **What was left out is named** in the message at the end, and in full in the output channel: packages that are missing or that the user may not read, files that are gone, and those of §9.3. The other files are downloaded. When nothing is left to compare, the message is an error.
 - When a request for several files gives 404, its files are read one by one, and those that are gone are left out.
 
 ### 9.3 Names on the local computer
@@ -445,9 +455,32 @@ A content that is not UTF-8 or has a NUL byte cannot be shown, and a message say
 | Command | Title | On |
 | :--- | :--- | :--- |
 | `hanasql.compareWithRepository` | Compare with Repository | A file, a folder, a package |
-| `hanasql.downloadPackage` | Download Package… | A folder, a package. Without one, it asks for the package |
+| `hanasql.downloadPackage` | Download Package… | A folder, a package, or the selected nodes (§9.6). Without one, it asks for the package |
+| `hanasql.downloadPackages` | Download Packages… | **Packages**. Without it, it asks for the connection |
 | `hanasql.updateFromRepository` | Update from Repository… | A folder, a package. Without one, it asks for the package |
-| `hanasql.downloadRepositoryFiles` | Download | Files in both views |
+| `hanasql.downloadRepositoryFiles` | Download | Files in both views, and several selected packages and files below **Packages** |
 | `hanasql.openRepositoryFile` | Open | A file in both views |
 | `hanasql.refreshRepository` | Refresh | **Packages**, a package |
 | `hanasql.updateComparison`, `hanasql.refreshComparison`, `hanasql.closeComparison` | Update from Repository…, Refresh, Close | The title of the view with the differences |
+
+The view of the connections allows several nodes to be selected. Only the downloads work on the whole selection. Every other command works on the node that was clicked.
+
+### 9.6 Several packages
+
+**Selection.** The packages and files that are selected below **Packages** are one download: one comparison, one list of the files that would be overwritten, one progress, and one message.
+
+- A package below another selected one, and a file in a selected package or below it, is part of that package. So each file is downloaded once.
+- Deleted files and the node **Packages** itself are left out of a selection.
+- Nodes of different connections are refused: their packages would have the same folders.
+- VS Code shows the commands that all selected nodes have. So packages have **Download** instead of **Download Package…** in the menu of a selection, as files do.
+
+**All packages.** `hanasql.downloadPackages` shows a list of the packages at the top of the repository. All are selected except for `sap`, which holds the content that SAP delivers. The selected ones are then downloaded as a selection.
+
+**No open folder.** The user chooses a folder, and VS Code opens it in the same window. This starts the extension again, so the download is kept before:
+
+- `hanasql.pendingDownload` in the global storage of the extension has the folder, the key and the name of the connection, the packages and files, and the time when it ends, one hour later. It has no secret.
+- When the extension starts in a window with that folder, it deletes the entry and continues. Another folder leaves the entry as it is.
+- VS Code starts the extension only when it is needed, and an empty folder does not need it. The message before the choice says that opening the view **SAP HANA** continues the download.
+- VS Code can open a new folder in Restricted Mode. The extension and its view are off there until the user trusts the folder, so the message names this step too.
+- The password is asked for again, unless it is stored.
+- The connection has to be in the settings of the user. A saved workspace without a folder can have connections of its own, so there the command asks the user to add a folder instead.
