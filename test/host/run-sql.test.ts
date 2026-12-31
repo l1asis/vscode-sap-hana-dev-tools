@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import { Readable } from 'node:stream';
 import * as vscode from 'vscode';
 import type { ResultsRequest, ToResults } from '../../src/connectivity/results-protocol';
 import { onResultsMessage, resultsRequest } from '../../src/connectivity/vscode-run-sql';
@@ -213,6 +214,99 @@ test('run SQL: an export writes all rows, and a cancelled one leaves the file as
     Object.assign(window, { showSaveDialog, withProgress });
     remove(target.fsPath, { force: true });
   }
+});
+
+/** An open result whose rows come from `batches`, 100 at once. */
+const slowResult = (batches: () => AsyncGenerator<unknown[][]>): object => ({ ...fakeResult(['A'], 1_000_000, () => []), createArrayStream: () => Readable.from(batches(), { highWaterMark: 1 }) });
+const batch = (value: string): unknown[][] => Array.from({ length: 100 }, () => [value]);
+
+/** Runs `body` with a file that is there already, which every export takes as its target. */
+async function withTarget(body: (target: vscode.Uri, written: () => string) => Promise<void>): Promise<void> {
+  const target = vscode.Uri.joinPath(root, 'old.csv');
+  const window = vscode.window as unknown as Record<string, unknown>;
+  const { showSaveDialog } = window;
+  window.showSaveDialog = async () => target;
+  fs.writeFileSync(target.fsPath, 'old');
+  try {
+    await body(target, () => fs.readFileSync(target.fsPath, 'utf8'));
+    assert.deepEqual(fs.readdirSync(root.fsPath).filter((name) => name.endsWith('.part')), []);
+  } finally {
+    window.showSaveDialog = showSaveDialog;
+    remove(target.fsPath, { force: true });
+  }
+}
+
+test('run SQL: the view gets the rows that an export has read page by page', async () => {
+  const run: RunStandIn = { execute: async () => [fakeResult(['A'], 5000, (i) => [String(i)])] };
+  await withTarget(async () => {
+    await withFile('pages.sql', '|SELECT * FROM T', [undefined], run, async ({ request, rows, state, messages }) => {
+      await command('runStatement');
+      await request({ type: 'export', result: 0 });
+      assert.deepEqual([rows(0).length, state().results[0].more, state().results[0].waiting], [1000, false, true]);
+      const before = messages.length;
+      await request({ type: 'more', result: 0 });
+      // the rows come before the state, which lets the view ask again
+      assert.deepEqual(messages.slice(before).map(({ type }) => type), ['rows', 'state']);
+      assert.deepEqual([rows(0).length, rows(0)[1999][0]], [2000, '1999']);
+      for (let i = 0; i < 4; i++) await request({ type: 'more', result: 0 });
+      assert.deepEqual([rows(0).length, state().results[0].waiting], [5000, false]);
+    });
+  });
+});
+
+test('run SQL: an export that fails leaves the old file, and the rest is exported only after a question', async () => {
+  const run: RunStandIn = {
+    execute: async () => [
+      slowResult(async function* () {
+        for (let i = 0; i < 25; i++) yield batch('x');
+        throw new Error('Connection closed');
+      }),
+    ],
+  };
+  await withTarget(async (_, written) => {
+    const seen = await withFile('fails.sql', '|SELECT * FROM T', [undefined, 'Export Anyway', undefined], run, async ({ request }) => {
+      await command('runStatement');
+      await assert.rejects(request({ type: 'export', result: 0 }), /^Error: the export of Result 1 failed, and old\.csv was not written: Connection closed$/);
+      assert.equal(written(), 'old');
+      await request({ type: 'export', result: 0 });
+      assert.equal(written(), 'old');
+      await request({ type: 'export', result: 0 });
+      assert.equal(written().split('\r\n').length, 2002);
+    });
+    assert.deepEqual(seen.messages, ['Result 1 is not complete.', 'Result 1 is not complete.', 'SAP HANA: 2,000 rows were exported to old.csv. Rows are missing: the session has ended, or an earlier export has read them.']);
+  });
+});
+
+test('run SQL: another run asks before it stops an export', async () => {
+  let end = (_: Error): void => undefined;
+  const ended = new Promise<never>((_, reject) => (end = reject));
+  ended.catch(() => undefined);
+  let runs = 0;
+  const run: RunStandIn = {
+    execute: async () => [
+      runs++
+        ? fakeResult(['A'], 1, () => ['second'])
+        : slowResult(async function* () {
+            for (let i = 0; i < 15; i++) yield batch('x');
+            await ended;
+          }),
+    ],
+  };
+  await withTarget(async (_, written) => {
+    const seen = await withFile('exporting.sql', '|SELECT * FROM T', [undefined, 'Stop It and Run'], run, async ({ request, messages }) => {
+      await command('runStatement');
+      const exporting = request({ type: 'export', result: 0 });
+      await eventually(() => assert.equal(fs.readdirSync(root.fsPath).some((name) => name.endsWith('.part')), true));
+      await command('runStatement');
+      assert.equal(runs, 1);
+      await command('runStatement');
+      end(new Error('Connection closed'));
+      await exporting;
+      assert.equal(written(), 'old');
+      assert.deepEqual(messages.filter((m) => m.type === 'rows').at(-1)!.rows, [['second']]);
+    });
+    assert.deepEqual(seen.messages, Array(2).fill('A result of DEV is still being exported.'));
+  });
 });
 
 test('run SQL: what has no certain end, no statement or another language does not run, and needs no login', async () => {

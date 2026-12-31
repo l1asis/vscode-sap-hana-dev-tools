@@ -33,6 +33,8 @@ export function fakeResult(names: readonly string[], total: number, row: (i: num
     metadata: names.map((columnDisplayName) => ({ columnDisplayName, dataType: 11, length: 10, fraction: 0 })),
     getRowCount: () => (sent === total ? total : -1),
     createLob,
+    on: () => undefined,
+    setFetchSize: () => undefined,
     createArrayStream: (size: number) =>
       Readable.from(
         (function* () {

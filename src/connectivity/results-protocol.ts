@@ -28,7 +28,11 @@ export interface ResultView {
   /** The index of its statement. */
   readonly statement: number;
   readonly columns: readonly ColumnView[];
+  /** The database has more rows. */
   readonly more: boolean;
+  /** The extension has rows that the view did not get yet. */
+  readonly waiting: boolean;
+  /** The extension keeps no more rows. */
   readonly full: boolean;
   readonly problem?: string;
 }

@@ -315,6 +315,65 @@ test('hdb: a large value has its beginning, and the rest is read when it is need
   assert.deepEqual([String(large.start), large.complete, String(small.start), small.complete], ['begin', false, 'all', true]);
   assert.deepEqual([String((await large.read(6)).bytes), (await large.read(6)).complete, String((await large.read(100)).bytes), (await large.read(100)).complete], ['beginmore', false, 'beginmoreend', true]);
   assert.equal(String((await small.read(1)).bytes), 'all');
+  const parts: string[] = [];
+  let isWriting = false;
+  const write = async (part: Buffer): Promise<void> => {
+    assert.equal(isWriting, false);
+    isWriting = true;
+    await new Promise(setImmediate);
+    parts.push(String(part));
+    isWriting = false;
+  };
+  await large.stream(write);
+  await small.stream(write);
+  assert.deepEqual(parts, ['begin', 'more', 'end', 'all']);
+  await assert.rejects(large.stream(async () => Promise.reject(new Error('disk full'))), /disk full/);
+});
+
+test('hdb: the session fails while a large value is read', async () => {
+  const set = fakeResult(['L'], 1, () => [new FakeLob(['begin', 'more'])], () => new FakeLob(['begin'], Object.assign(new Error('gone'), { code: 2048 })));
+  const connection = await openSession(fakeClient({ query: [null, set] }).client);
+  const { rows: [[large]] } = await (await connection.execute('query'))!.results[0].next();
+  assert.ok(isLargeValue(large));
+  await assert.rejects(large.stream(async () => undefined), (e) => e instanceof SqlError && e.code === 2048);
+});
+
+test('hdb: wide rows end a page earlier, and none is lost', async () => {
+  const text = 'x'.repeat(5000);
+  const set = fakeResult(['N', ...Array(9).fill('T')], 1000, (i) => [i, ...Array(9).fill(text)]);
+  const { results: [wide] } = (await (await openSession(fakeClient({ query: [null, set] }).client)).execute('query'))!;
+  const pages: number[][] = [];
+  for (let more = true; more; ) {
+    const page = await wide.next();
+    pages.push(page.rows.map(([n]) => n as number));
+    ({ more } = page);
+  }
+  assert.deepEqual(pages.map(({ length }) => length), [200, 200, 200, 200, 200]);
+  assert.deepEqual(pages.flat(), Array.from({ length: 1000 }, (_, i) => i));
+});
+
+test('hdb: the number of rows of a reply follows the size of the one before', async () => {
+  const asked = async (columns: readonly number[], replies: readonly number[]): Promise<number[]> => {
+    const sizes: number[] = [];
+    let reply = (_: Buffer): void => undefined;
+    const set = {
+      ...fakeResult([], 0, () => []),
+      metadata: columns.map((length) => ({ columnDisplayName: 'C', dataType: 11, length, fraction: 0 })),
+      on: (_: string, listener: typeof reply) => void (reply = listener),
+      setFetchSize: (rows: number) => sizes.push(rows),
+    };
+    await (await openSession(fakeClient({ query: [null, set] }).client)).execute('query');
+    for (const kilobytes of replies) reply(Buffer.alloc(kilobytes * 1024));
+    return sizes;
+  };
+  // small rows: up to what the protocol allows. The size of the first reply says nothing
+  assert.deepEqual(await asked([10, 20], [1, 23, 92, 370, 800]), [1024, 4096, 16384, 32767, 32767]);
+  // 50 full columns: fewer rows, and never more than fit into 128 MB
+  const wide = Array<number>(50).fill(5000);
+  assert.deepEqual(await asked(wide, [7800, 31_000, 1950]), [128, 16, 17]);
+  assert.deepEqual((await asked(wide, [1, 1, 1, 1, 1])).at(-1), 537);
+  // a LOB column has no length, or a very large one
+  assert.deepEqual(await asked([0, 2 ** 31 - 1], []), [419]);
 });
 
 test('hdb: the plan of a statement has no result, and an error of the database keeps its code', async () => {

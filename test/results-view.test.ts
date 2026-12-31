@@ -91,7 +91,7 @@ function openPage(): Page {
 const RUN: ToResults = { type: 'run', run: 4, connection: 'DEV', role: 'development', file: 'a.sql' };
 const statement = (own: Partial<StatementView> = {}): StatementView => ({ title: 'SELECT * FROM T', line: 3, state: 'done', time: 12, ...own });
 const view = (own: Partial<ResultView> = {}): ResultView => ({
-  title: 'Result 1', statement: 0, columns: [{ name: 'ID', type: 'INTEGER', numeric: true }, { name: 'NAME', type: 'NVARCHAR(20)', numeric: false }], more: false, full: false, ...own,
+  title: 'Result 1', statement: 0, columns: [{ name: 'ID', type: 'INTEGER', numeric: true }, { name: 'NAME', type: 'NVARCHAR(20)', numeric: false }], more: false, waiting: false, full: false, ...own,
 });
 const state = (own: Partial<Extract<ToResults, { type: 'state' }>> = {}): ToResults => ({ type: 'state', running: false, open: false, statements: [statement()], results: [view()], ...own });
 const ROWS: CellView[][] = [['1', 'a'], ['2', null], ['3', ''], ['4', ['long']], ['5', 'two\nlines']];
@@ -250,6 +250,18 @@ test('grid: the end of the rows asks for more, once, and says why there are none
     assert.match(page.byId('count').textContent, text);
   }
   assert.equal(requests(page).length, before);
+});
+
+test('grid: asks for rows that the extension has, also when the session is closed or the grid is full', () => {
+  const page = shown(Array.from({ length: 50 }, (_, i) => [String(i), 'x']), { open: false, results: [view({ more: true, waiting: true, full: true })] });
+  // small pages come early enough, but not all at once
+  assert.deepEqual([requests(page), page.byId('count').textContent], [[], 'First 50 rows']);
+  page.key('End', { ctrlKey: true });
+  assert.deepEqual(requests(page), [{ type: 'more', result: 0, run: 4 }]);
+  page.send({ type: 'rows', result: 0, from: 50, rows: [['50', 'y']] });
+  page.send(state({ results: [view({ more: true, full: true })] }));
+  assert.match(page.byId('count').textContent, /^First 51 rows: the view takes no more/);
+  assert.equal(requests(page).length, 1);
 });
 
 test('form: sends the values with NULL apart from an empty text, and shows the problems', () => {

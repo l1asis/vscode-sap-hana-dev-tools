@@ -49,6 +49,10 @@ export interface LargeValue {
   readonly complete: boolean;
   /** Reads all of it, or up to about `limit` bytes, while the session is open. */
   read(limit: number): Promise<{ readonly bytes: Buffer; readonly complete: boolean }>;
+  /** Gives all of it part by part, each once `write` is done with the one before. An error of `write` ends it. */
+  stream(write: (part: Buffer) => Promise<void>): Promise<void>;
+  /** The end is lost: `read` and `stream` give only what came with the reply. */
+  readonly isShort?: boolean;
 }
 
 export const isLargeValue = (value: unknown): value is LargeValue => typeof value === 'object' && value !== null && 'start' in value && 'read' in value;

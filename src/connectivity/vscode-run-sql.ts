@@ -14,7 +14,7 @@ import { resultsPage } from './results-page';
 import type { CellView, FieldView, FormView, FromResults, ResultsRequest, ToResults } from './results-protocol';
 import { findStatements, selectedStatements, statementAt, type RunStatement } from './run-statements';
 import type { SqlParameter } from './sql';
-import { isCut, SqlRun, type Cell, type Result, type RunHost, type Written } from './sql-run';
+import { isCut, SqlRun, type Cell, type Missing, type Result, type RunHost } from './sql-run';
 import { isNumeric, typedValue, typeName } from './sql-values';
 import type { Connections, PickedConnection, RunSession } from './vscode-connections';
 import { RepositoryDocuments } from './vscode-repository-documents';
@@ -27,6 +27,9 @@ const HAS_RUN = 'hanasql.hasRun';
 const IS_RUNNING = 'hanasql.isRunning';
 /** The most characters of a cell that the view gets. */
 const CELL_LENGTH = 300;
+/** The most rows of one message to the view, and the number of characters that ends it earlier. */
+const MESSAGE_ROWS = 1000;
+const MESSAGE_LENGTH = 8_000_000;
 /** The most lines and characters of a statement in a question. */
 const QUESTION_LINES = 20;
 const QUESTION_LENGTH = 1500;
@@ -48,6 +51,10 @@ interface FileRun {
   readonly places: readonly vscode.Position[];
   /** The number of rows of each result that the view has. */
   sent: number[];
+  /** The results of which the view asked for more rows. */
+  readonly asked: Set<number>;
+  /** The exports that are under way. */
+  readonly exports: Set<{ isStopped: boolean }>;
 }
 
 /** The form that is open. */
@@ -78,12 +85,32 @@ function cellView(cell: Cell): CellView {
   return isCut(cell) || text.length > CELL_LENGTH ? [text.slice(0, CELL_LENGTH)] : text;
 }
 
-/** What is missing in a copy or a file, as sentences. */
-const missingIn = ({ partial, cut }: Written): string =>
+/** The next rows for the view, which does not get long texts. */
+function nextRows(rows: readonly Cell[][], from: number): (readonly CellView[])[] {
+  const next: CellView[][] = [];
+  for (let [at, length] = [from, 0]; at < rows.length && next.length < MESSAGE_ROWS && length < MESSAGE_LENGTH; at++) {
+    const row = rows[at].map(cellView);
+    for (const cell of row) length += typeof cell === 'string' ? cell.length : CELL_LENGTH;
+    next.push(row);
+  }
+  return next;
+}
+
+const cutValues = (count: number): string => (count === 1 ? 'One large value has only its beginning.' : `${count.toLocaleString('en-US')} large values have only their beginning.`);
+
+/** What an export would lack, as sentences. */
+const missingIn = ({ rows, values, output }: Missing): string =>
   [
-    ...(partial ? ['The rest of the rows is missing. Run the statement again to get all of them.'] : []),
-    ...(cut ? [`${cut === 1 ? 'One large value is' : `${cut} large values are`} cut. Run the statement again to get the whole of ${cut === 1 ? 'it' : 'them'}.`] : []),
+    ...(rows ? ['Rows are missing: the session has ended, or an earlier export has read them.'] : []),
+    ...(values ? [cutValues(values)] : []),
+    ...(output ? ['An output parameter has only its first 50 MB.'] : []),
   ].join(' ');
+
+const WHY_CUT = {
+  size: 'It is too large for an editor. The export has all of it.',
+  session: 'Run the statement again to get the whole of it.',
+  output: 'It is an output parameter, of which only the first 50 MB are read.',
+} as const;
 
 const messageListeners = new Set<(message: ToResults) => void>();
 
@@ -138,6 +165,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
 
   dispose(): void {
     this.form?.answer(undefined);
+    if (this.current) stopExports(this.current);
     void this.current?.sql.close();
     for (const disposable of this.disposables) disposable.dispose();
   }
@@ -199,9 +227,15 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     await this.start(opened, statements, source);
   }
 
-  /** Asks whether to cancel the run that is under way. `false`: it goes on. */
+  /** Asks whether to cancel the run or the exports that are under way. `false`: they go on. */
   private async endCurrent(): Promise<boolean> {
     const { current } = this;
+    if (current?.exports.size) {
+      const button = 'Stop It and Run';
+      const picked = await vscode.window.showWarningMessage(`A result of ${current.connection.name} is still being exported.`, { modal: true, detail: 'A new run ends the session that the export reads from. No file is written then.' }, button);
+      if (picked !== button) return false;
+      stopExports(current);
+    }
     if (!current?.sql.running) return true;
     const button = 'Stop It and Run';
     const picked = await vscode.window.showWarningMessage(`SQL is still running on ${current.connection.name}.`, { modal: true, detail: 'One run is possible at a time. The database rolls back the statement that runs. Earlier ones are committed.' }, button);
@@ -223,7 +257,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
         if (isCurrent()) this.sendState();
       },
     };
-    const run: FileRun = { id, sql: new SqlRun(session, statements, host), connection, ...source, sent: [] };
+    const run: FileRun = { id, sql: new SqlRun(session, statements, host), connection, ...source, sent: [], asked: new Set(), exports: new Set() };
     this.current = run;
     this.errors.delete(document.uri);
     await vscode.commands.executeCommand('setContext', IS_RUNNING, true);
@@ -345,18 +379,25 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     switch (request.type) {
       case 'cancel':
         return this.cancel();
-      case 'more':
-        return run.sql.loadMore(request.result);
+      case 'more': {
+        const { result } = request;
+        run.asked.add(result);
+        // an export can have read them already
+        if ((run.sql.results[result]?.rows.length ?? 0) > (run.sent[result] ?? 0)) return this.sendState();
+        return run.sql.loadMore(result);
+      }
       case 'values':
         return this.takeValues(request.values);
       case 'reveal':
         return this.reveal(run, request.statement);
       case 'copy': {
         const { result, range, headers } = request;
-        const copied = await vscode.window.withProgress({ location: { viewId: RESULTS_VIEW } }, () => run.sql.copy(result, range, headers));
+        const isLong = run.sql.results[result].rows.slice(range.top, range.bottom + 1).some((row) => row.slice(range.left, range.right + 1).some(isCut));
+        const options = isLong ? { location: vscode.ProgressLocation.Notification, title: 'Copying large values\u2026', cancellable: true } : { location: { viewId: RESULTS_VIEW } };
+        const copied = await vscode.window.withProgress(options, (_, token) => run.sql.copy(result, range, headers, () => token.isCancellationRequested));
+        if (!copied) return;
         await vscode.env.clipboard.writeText(copied.text);
-        const missing = missingIn(copied);
-        if (missing) void vscode.window.showWarningMessage(`SAP HANA: the cells were copied. ${missing}`);
+        if (copied.cut) void vscode.window.showWarningMessage(`SAP HANA: the cells were copied. ${cutValues(copied.cut)} Run the statement again to get all of it.`);
         return;
       }
       case 'export':
@@ -385,7 +426,17 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
   private sendState(): void {
     const { current } = this;
     if (!current) return;
-    const { sql, places, sent } = current;
+    const { sql, places, sent, asked } = current;
+    const send = (id: number, rows: readonly Cell[][]): void => {
+      const from = sent[id] ?? 0;
+      const next = nextRows(rows, from);
+      sent[id] = from + next.length;
+      this.post({ type: 'rows', result: id, from, rows: next });
+    };
+    // before the state, which lets the view ask again
+    for (const { id, rows } of sql.results) if (asked.has(id) && rows.length > sent[id]) send(id, rows);
+    asked.clear();
+    const added = sql.results.filter(({ id }) => sent[id] === undefined);
     this.post({
       type: 'state',
       running: sql.running,
@@ -398,20 +449,17 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
         ...(time === undefined ? {} : { time }),
         ...(error ? { error } : {}),
       })),
-      results: sql.results.map(({ title, statement, columns, more, full, problem }) => ({
+      results: sql.results.map(({ id, title, statement, columns, rows, more, full, problem }) => ({
         title,
         statement,
         columns: columns.map(({ name, type }) => ({ name, type: typeName(type), numeric: isNumeric(type) })),
         more,
+        waiting: sent[id] !== undefined && rows.length > sent[id],
         full,
         ...(problem === undefined ? {} : { problem }),
       })),
     });
-    for (const { id, rows } of sql.results) {
-      const from = sent[id] ?? 0;
-      if (rows.length > from || sent[id] === undefined) this.post({ type: 'rows', result: id, from, rows: rows.slice(from).map((row) => row.map(cellView)) });
-      sent[id] = rows.length;
-    }
+    for (const { id, rows } of added) send(id, rows);
   }
 
   private sendForm(): void {
@@ -436,49 +484,67 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
   private async openValue({ id, sql }: FileRun, { title, rows, columns }: Result, row: number, column: number): Promise<void> {
     const cell = rows[row]?.[column];
     if (cell === undefined) return;
-    const { text, complete } = await vscode.window.withProgress({ location: { viewId: RESULTS_VIEW } }, () => sql.whole(cell, columns[column]));
+    const { text, missing } = await vscode.window.withProgress({ location: { viewId: RESULTS_VIEW } }, () => sql.whole(cell, columns[column]));
     if (text === null) return void vscode.window.showInformationMessage('SAP HANA: the value is NULL.');
     // a name can have every character
     const name = `${title}, row ${row + 1}, ${columns[column].name.replace(/[\\/]/g, '_')}.txt`;
     await this.values.open({ path: name, title: '', id: String(id), content: new TextEncoder().encode(text) });
-    if (!complete) void vscode.window.showWarningMessage('SAP HANA: only the beginning of the value is shown. Run the statement again to get the whole of it.');
+    if (missing) void vscode.window.showWarningMessage(`SAP HANA: only the beginning of the value is shown. ${WHY_CUT[missing]}`);
   }
 
   private async exportResult(run: FileRun, result: Result): Promise<void> {
+    const { title } = result;
+    const lost = run.sql.missing(result.id);
+    const missing = missingIn(lost);
+    const anyway = 'Export Anyway';
+    if (missing && (await vscode.window.showWarningMessage(`${title} is not complete.`, { modal: true, detail: `${missing}${lost.rows || lost.values ? ' To export all of it, run the statement again.' : ''}` }, anyway)) !== anyway) return;
     const folder = vscode.workspace.getWorkspaceFolder(run.document.uri)?.uri ?? vscode.workspace.workspaceFolders?.[0]?.uri;
-    const name = `${path.posix.basename(run.document.uri.path).replace(/\.\w+$/, '')} ${result.title}.csv`;
+    const suggested = `${path.posix.basename(run.document.uri.path).replace(/\.\w+$/, '')} ${result.title}.csv`;
     const target = await vscode.window.showSaveDialog({
       title: 'SAP HANA: Export to CSV',
       filters: { CSV: ['csv'] },
-      ...(folder?.scheme === 'file' ? { defaultUri: vscode.Uri.joinPath(folder, name) } : {}),
+      ...(folder?.scheme === 'file' ? { defaultUri: vscode.Uri.joinPath(folder, suggested) } : {}),
     });
     if (!target) return;
     if (target.scheme !== 'file') throw new Error('the file has to be in a folder of this computer or of the remote host.');
-    const written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${result.title}\u2026`, cancellable: true }, (progress, token) =>
-      writeResult(run.sql, result, target.fsPath, (rows) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }), () => token.isCancellationRequested),
-    );
-    if (!written) return;
+    const name = path.basename(target.fsPath);
+    const state = { isStopped: false };
+    run.exports.add(state);
+    let written: number | undefined;
+    try {
+      written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${title}\u2026`, cancellable: true }, (progress, token) =>
+        writeResult(run.sql, result, target.fsPath, (rows) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }), () => state.isStopped || token.isCancellationRequested, lost),
+      );
+    } catch (error) {
+      throw new Error(`the export of ${title} failed, and ${name} was not written: ${messageOf(error)}`, { cause: error });
+    } finally {
+      run.exports.delete(state);
+    }
+    if (written === undefined) return;
     const open = 'Open File';
-    const text = `SAP HANA: ${written.rows.toLocaleString('en-US')} ${written.rows === 1 ? 'row was' : 'rows were'} exported to ${path.basename(target.fsPath)}.`;
-    const missing = missingIn(written);
+    const text = `SAP HANA: ${written.toLocaleString('en-US')} ${written === 1 ? 'row was' : 'rows were'} exported to ${name}.`;
     // not awaited: the message can stay for a long time
     void (missing ? vscode.window.showWarningMessage(`${text} ${missing}`, open) : vscode.window.showInformationMessage(text, open)).then((picked) => (picked === open ? vscode.window.showTextDocument(target) : undefined));
   }
 }
 
-/** Writes all rows to `file`, which stays as it was until the last one is there. `undefined` when the user cancels. */
-async function writeResult(run: SqlRun, result: Result, file: string, progress: (rows: number) => void, isStopped: () => boolean): Promise<Written | undefined> {
+function stopExports({ exports }: FileRun): void {
+  for (const state of exports) state.isStopped = true;
+}
+
+/** Writes all rows to `file`, which stays as it was until the last one is there. Gives their number, or `undefined` when the export is stopped. */
+async function writeResult(run: SqlRun, result: Result, file: string, progress: (rows: number) => void, isStopped: () => boolean, accepted: Missing): Promise<number | undefined> {
   const part = `${file}.${randomUUID()}.part`;
   const output = await fs.promises.open(part, 'wx');
   let isDone = false;
   try {
-    let written: Written;
+    let written: number | undefined;
     try {
-      written = await run.exportCsv(result.id, (text) => output.appendFile(text), isStopped, progress);
+      written = await run.exportCsv(result.id, (text) => output.appendFile(text), isStopped, progress, accepted);
     } finally {
       await output.close();
     }
-    if (isStopped()) return undefined;
+    if (written === undefined || isStopped()) return undefined;
     await fs.promises.rename(part, file);
     isDone = true;
     return written;
