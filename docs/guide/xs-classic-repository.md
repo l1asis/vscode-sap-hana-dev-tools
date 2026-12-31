@@ -1,6 +1,6 @@
 # XS Classic Repository
 
-Download the packages of an XS Classic repository into your workspace, see what differs, and check, activate, save and delete files in it. The errors of the repository appear in the **Problems** view, on their lines.
+Download one, several or all packages of an XS Classic repository into your workspace, see what differs, and check, activate, save and delete files in it. The errors of the repository appear in the **Problems** view, on their lines.
 
 The files of your workspace stay the source. Every command works with their content as it is on your disk, and saves open changes first.
 
@@ -18,18 +18,28 @@ Open the **SAP HANA** view in the activity bar and expand a connection with XS C
 
 - Select a file to read it. It opens read-only.
 - The context menu of a package or file has the commands below. The arrow with the cloud downloads.
+- Hold `Ctrl` (`Cmd` on macOS) or `Shift` to select several. **Download** gets all of them. The other commands use the one that you clicked.
 - A package is read once. **Refresh** reads it again.
 
-## Download a package
+## Download packages
 
-Run **Download Package…** from the menu of a package in the view, of a folder in the Explorer, or from the Command Palette, where you type the name of the package. The packages below it are included.
+| What | How |
+| :--- | :--- |
+| **One package** | **Download Package…** in the menu of a package in the view or of a folder in the Explorer. From the Command Palette, you type its name |
+| **Several packages and files** | Select them in the view, and choose **Download** in their menu |
+| **All packages** | **Download Packages…** in the menu of **Packages** or from the Command Palette. Clear those that you don't need. `sap` has the content that SAP delivers and is not selected: it can hold tens of thousands of files |
+
+The packages below a package are always included.
 
 - New files are written at once.
 - When local files would be overwritten, a list shows them first. Only the selected ones are replaced. Those with your own changes are marked and not selected.
 - You get what you see in the repository: your inactive version of a file if you have one, else the active version.
 - You can cancel. The files that are there by then are complete.
+- When you may not read a package, the message at the end names it. The others are downloaded.
 
 A file that changes while the list is open is kept, and a message names it.
+
+**Without an open folder,** you choose one, and VS Code opens it. If it opens in Restricted Mode, trust the folder: until then, the extension is off. Then open the **SAP HANA** view, and the download continues. After an hour, or when the connection is not in your user settings, start it again.
 
 ## Compare with the repository
 

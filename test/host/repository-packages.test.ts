@@ -10,7 +10,10 @@ import type { ViewNode } from '../../src/connectivity/vscode-connection-view';
 import type { PickedConnection } from '../../src/connectivity/vscode-connections';
 import { RepositoryAccess } from '../../src/connectivity/vscode-repository-access';
 import { ComparedNode, sessionComparison } from '../../src/connectivity/vscode-repository-comparison';
-import { PackageNode, RepositoryTree } from '../../src/connectivity/vscode-repository-tree';
+import { PendingDownload } from '../../src/connectivity/vscode-pending-download';
+import { PackageFinder } from '../../src/connectivity/vscode-repository-files';
+import { PackageCommands } from '../../src/connectivity/vscode-repository-packages';
+import { PackageNode, RepositoryFileNode, RepositoryTree } from '../../src/connectivity/vscode-repository-tree';
 import { test } from './harness';
 import { answering, type Answer, type Prompts } from './prompts';
 import { FOLDER, put, read, root, run, settings, uriOf, withServer } from './repository-workspace';
@@ -270,7 +273,6 @@ test('repository packages: the folder where they start is asked for when nothing
       assert.deepEqual(sessionComparison().comparison?.names, ['unit']);
     }
     await runOn('closeComparison');
-    const { PackageFinder } = require('../../src/connectivity/vscode-repository-files') as typeof import('../../src/connectivity/vscode-repository-files');
     const finder = new PackageFinder(() => undefined);
     await settings().update('repositoryRoot', undefined, vscode.ConfigurationTarget.WorkspaceFolder);
     let place: Awaited<ReturnType<typeof finder.start>>;
@@ -284,5 +286,175 @@ test('repository packages: the folder where they start is asked for when nothing
     assert.deepEqual([placed?.name, placed?.place.start], ['', [FOLDER]]);
     assert.deepEqual((await finder.placeFolder(uriOf('unit/sub')))?.name, 'unit.sub');
     await assert.rejects(finder.placeFolder(vscode.Uri.joinPath(root, 'src')), /outside of the folder where the packages start/);
+  });
+});
+
+/** Nodes as the view has them, for the connection of the case. */
+const packageNode = (name: string, entry = entryOf()): PackageNode => new PackageNode(entry, name, async () => []);
+const fileNode = (folder: string, name: string, deleted = false): RepositoryFileNode => new RepositoryFileNode(entryOf(), { package: folder, name }, { active: !deleted, deleted });
+
+test('repository packages: selected packages and files are one download', async () => {
+  await withServer({ packages: ['unit', 'unit.one', 'unit.one.low', 'unit.two', 'unit.three'] }, async (server, other) => {
+    await activate(other, { 'unit/a.txt': 'a', 'unit/b.txt': 'b', 'unit/one/c.txt': 'c', 'unit/one/low/d.txt': 'd', 'unit/two/e.txt': 'e', 'unit/three/f.txt': 'f' });
+    await put('unit/one/c.txt', 'mine');
+    await put('unit/two/e.txt', 'mine');
+    const nodes = [packageNode('unit.one.low'), packageNode('unit.one'), packageNode('unit.two'), fileNode('unit', 'a.txt'), fileNode('unit.one', 'c.txt'), fileNode('unit', 'gone.txt', true), packageNode('')];
+    const requests = server.log.length;
+    const first = await runOn('downloadRepositoryFiles', nodes[0], ['e.txt'], nodes);
+    assert.deepEqual(first.picks, [['c.txt|$(warning) changed on both sides, your changes would be lost, not known which one is newer', 'e.txt|$(warning) changed on both sides, your changes would be lost, not known which one is newer']]);
+    assert.deepEqual(first.messages, ['SAP HANA: 3 files are downloaded from XSC.']);
+    assert.deepEqual([await read('unit/a.txt'), await read('unit/one/c.txt'), await read('unit/one/low/d.txt'), await read('unit/two/e.txt')], ['a', 'mine', 'd', 'e']);
+    assert.deepEqual([await exists('unit/b.txt'), await exists('unit/three')], [false, false]);
+    assert.equal(server.log.slice(requests).filter((line) => line.includes('depth=')).length, 3, 'a list for each of the two packages, and one for the file');
+
+    // the arrow at a package of the selection means the selection too; a missing package does not stop the others
+    const second = await runOn('downloadPackage', packageNode('unit.three'), [], [packageNode('unit.three'), packageNode('unit.none')]);
+    assert.deepEqual(second.messages, ['SAP HANA: f.txt is downloaded from XSC. unit.none is not in the repository of XSC, or you may not read it.']);
+    assert.match((await runOn('downloadPackage', packageNode('unit.three'))).messages[0], /nothing to download for unit\.three/);
+    assert.match((await runOn('downloadPackage', packageNode('unit.none'))).messages[0], /unit\.none is not in the repository/);
+    assert.match((await runOn('downloadRepositoryFiles', fileNode('unit', 'none.txt'))).messages[0], /unit\/none\.txt is not in the repository of XSC any more/);
+
+    // two connections would share the folders
+    const { connection, ...entry } = entryOf();
+    const elsewhere = packageNode('unit.two', { ...entry, connection: { ...connection, host: 'elsewhere' } });
+    assert.match((await runOn('downloadPackage', nodes[1], [], [nodes[1], elsewhere])).messages[0], /several connections/);
+    // the other commands work on the node that was clicked
+    await runOn('compareWithRepository', nodes[1], [], [nodes[1], nodes[2]]);
+    assert.deepEqual(sessionComparison().comparison?.names, ['unit.one']);
+    await runOn('closeComparison');
+  });
+});
+
+test('repository packages: all packages are downloaded from a list without the content of SAP', async () => {
+  const packages = ['unit', 'unit.sub', 'other', 'sap', 'sap.hana', 'sap.hana.mine', 'hidden'];
+  await withServer({ packages, rights: { TESTER: ['unit', 'other', 'sap.hana.mine'], OTHER: ['unit', 'other', 'sap', 'hidden'] } }, async (_server, other) => {
+    await activate(other, { 'unit/sub/a.txt': 'a', 'other/b.txt': 'b', 'sap/hana/c.txt': 'c', 'sap/hana/mine/d.txt': 'd', 'hidden/e.txt': 'e' });
+    await vscode.workspace.fs.createDirectory(uriOf(''));
+    const left = await runOn('downloadPackages', packageNode(''), [undefined]);
+    assert.deepEqual([left.picks, left.messages], [[['other|', 'sap|the content that SAP delivers', 'unit|']], []]);
+    // without a node, the connection of the files counts
+    assert.deepEqual((await runOn('downloadPackages', undefined, ['*'])).messages, ['SAP HANA: 2 files are downloaded from XSC.']);
+    assert.deepEqual([await read('unit/sub/a.txt'), await read('other/b.txt'), await exists('sap')], ['a', 'b', false]);
+    const { messages } = await runOn('downloadPackage', packageNode(''), ['sap']);
+    assert.deepEqual(messages, ['SAP HANA: d.txt is downloaded from XSC. You may not read sap, sap.hana: only packages below them are included.']);
+    assert.deepEqual([await read('sap/hana/mine/d.txt'), await exists('sap/hana/c.txt')], ['d', false]);
+  });
+});
+
+test('repository packages: a cancelled download of several packages keeps complete files only', async () => {
+  await withServer({ packages: ['unit', 'unit.one', 'unit.two'] }, async (_server, other) => {
+    // more requests than run at a time, so that some have not started when the user cancels
+    for (const sub of ['one', 'two']) await activate(other, Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`unit/${sub}/f${i}.txt`, 'x'.repeat(1000)])));
+    await vscode.workspace.fs.createDirectory(uriOf('unit'));
+    const window = vscode.window as unknown as { withProgress: unknown };
+    const { withProgress } = window;
+    let progresses = 0;
+    window.withProgress = async (options: { title: string }, task: (progress: unknown, token: vscode.CancellationToken) => Promise<unknown>) => {
+      const source = new vscode.CancellationTokenSource();
+      if (options.title.includes('Downloading')) progresses++;
+      return task({ report: () => options.title.includes('Downloading') && source.cancel() }, source.token);
+    };
+    try {
+      const nodes = [packageNode('unit.one'), packageNode('unit.two')];
+      const { messages } = await runOn('downloadPackage', nodes[0], [], nodes);
+      const [, done] = /the download was cancelled\. (\d+) of 400 files are in the workspace/.exec(messages[0]) ?? [];
+      const files = await vscode.workspace.findFiles(new vscode.RelativePattern(uriOf('unit'), '**/*.txt'));
+      assert.deepEqual([messages.length, progresses], [1, 1]);
+      assert.ok(files.length > 0 && files.length < 400 && files.length === Number(done), `${files.length} files, and the message says ${done}`);
+      for (const uri of files) assert.equal((await vscode.workspace.fs.readFile(uri)).length, 1000);
+    } finally {
+      window.withProgress = withProgress;
+    }
+  });
+});
+
+test('repository packages: without an open folder, the download goes on in the folder that the user chooses', async () => {
+  await withServer({ packages: ['unit', 'unit.sub'] }, async (_server, other) => {
+    await activate(other, { 'unit/a.txt': 'a', 'unit/sub/b.txt': 'b' });
+    await vscode.workspace.fs.createDirectory(uriOf('unit'));
+    const stored = new Map<string, unknown>();
+    const storage = { get: (key: string): unknown => stored.get(key), update: async (key: string, value: unknown): Promise<void> => void (value === undefined ? stored.delete(key) : stored.set(key, JSON.parse(JSON.stringify(value)))) } as unknown as vscode.Memento;
+    const entry = entryOf();
+    const access = {
+      connections: { entries: () => [entry], onDidChange: () => new vscode.Disposable(() => undefined), xsClassicFor: async () => entry },
+      report: RepositoryAccess.prototype.report,
+      locked: (body: () => Promise<unknown>) => body(),
+      open: async () => ({ entry, connection: entry.connection, user: 'OTHER', repository: other, store: { get: () => undefined, set: () => undefined } }),
+      use: (_target: unknown, body: () => Promise<unknown>) => body(),
+      saveDocuments: async () => undefined,
+    } as unknown as RepositoryAccess;
+    /** The commands as a start of the extension registers them. */
+    const start = (): Map<string, (...args: unknown[]) => Promise<void>> => {
+      const handlers = new Map<string, (...args: unknown[]) => Promise<void>>();
+      const { registerCommand } = vscode.commands;
+      const commands = vscode.commands as { registerCommand: unknown };
+      commands.registerCommand = (name: string, run: (...args: unknown[]) => Promise<void>) => (handlers.set(name, run), new vscode.Disposable(() => undefined));
+      try {
+        new PackageCommands(access, new PackageFinder(() => undefined), undefined as never, undefined as never, sessionComparison(), new PendingDownload(storage), () => undefined);
+      } finally {
+        commands.registerCommand = registerCommand;
+      }
+      return handlers;
+    };
+    const opened: string[] = [];
+    let folders: readonly vscode.WorkspaceFolder[] | undefined = [];
+    const own = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders')!;
+    const window = vscode.window as unknown as { showOpenDialog: unknown };
+    const commands = vscode.commands as unknown as { executeCommand: unknown };
+    const { showOpenDialog } = window;
+    const { executeCommand } = commands;
+    let chosen: vscode.Uri[] | undefined;
+    window.showOpenDialog = async () => chosen;
+    commands.executeCommand = async (name: string, ...args: unknown[]) => (name === 'vscode.openFolder' ? void opened.push(String(args[0])) : (executeCommand as (...all: unknown[]) => unknown)(name, ...args));
+    Object.defineProperty(vscode.workspace, 'workspaceFolders', { configurable: true, get: () => folders });
+    try {
+      const handlers = start();
+      const download = (answers: Answer[], ...args: unknown[]): Promise<Prompts> => answering(answers, () => handlers.get('hanasql.downloadPackage')!(...args));
+      // nothing is kept when the user leaves a dialog
+      const left = await download([undefined], packageNode('unit'));
+      assert.match(left.messages[0], /needs an open folder/);
+      assert.match(left.details[0], /trust it.*open the SAP HANA view/i);
+      await download(['Choose Folder…'], packageNode('unit'));
+      assert.deepEqual([stored.size, opened], [0, []]);
+
+      chosen = [root];
+      const nodes = [packageNode('unit.sub'), fileNode('unit', 'a.txt')];
+      assert.deepEqual((await download(['Choose Folder…'], nodes[0], nodes)).messages.length, 1);
+      assert.deepEqual([stored.size, opened], [1, [root.toString()]]);
+      assert.doesNotMatch(JSON.stringify([...stored]), /secret/);
+      // a start in another folder leaves it, and the one in its folder continues once
+      await answering([], start);
+      assert.equal(stored.size, 1);
+      folders = own.get ? (own.get.call(vscode.workspace) as readonly vscode.WorkspaceFolder[]) : (own.value as readonly vscode.WorkspaceFolder[]);
+      const window = vscode.window as unknown as { showInformationMessage: unknown };
+      await answering([], async (seen) => {
+        const { showInformationMessage } = window;
+        const ended = new Promise<void>((resolve) => {
+          window.showInformationMessage = (...args: unknown[]) => ((showInformationMessage as (...all: unknown[]) => unknown)(...args), resolve());
+        });
+        start();
+        await ended;
+        assert.deepEqual(seen.messages, ['SAP HANA: 2 files are downloaded from XSC.']);
+      });
+      assert.deepEqual([stored.size, await read('unit/a.txt'), await read('unit/sub/b.txt')], [0, 'a', 'b']);
+
+      // the name that was typed, all packages, a connection that is gone, and a download that is too old
+      folders = [];
+      await download(['unit', 'Choose Folder…'], undefined);
+      assert.deepEqual((stored.get('hanasql.pendingDownload') as { names: string[] }).names, ['unit']);
+      await answering(['unit', 'Choose Folder…'], () => handlers.get('hanasql.downloadPackages')!());
+      assert.equal(opened.length, 3);
+      folders = own.get ? (own.get.call(vscode.workspace) as readonly vscode.WorkspaceFolder[]) : (own.value as readonly vscode.WorkspaceFolder[]);
+      const pending = new PendingDownload(storage);
+      const kept = stored.get('hanasql.pendingDownload') as object;
+      await assert.rejects(pending.take([]), /the connection XSC is not in the settings/);
+      assert.equal(stored.size, 0);
+      stored.set('hanasql.pendingDownload', { ...kept, until: Date.now() - 1 });
+      assert.deepEqual([await pending.take([entry]), stored.size], [undefined, 0]);
+    } finally {
+      Object.defineProperty(vscode.workspace, 'workspaceFolders', own);
+      window.showOpenDialog = showOpenDialog;
+      commands.executeCommand = executeCommand;
+    }
   });
 });

@@ -2,11 +2,12 @@
 import * as vscode from 'vscode';
 import { credentialKey, type Connection } from './connection-settings';
 import type { FileContent, FileVersion, VersionChoice } from './repository';
-import { fileKey, packageProblem } from './repository-names';
-import { compareListed, comparePackages, downloadPlan, isInRepository, updatePlan, withLineEnds, type FileDifference, type LeftOut } from './repository-packages';
+import { fileKey, packageProblem, type RepositoryFile } from './repository-names';
+import { comparePackages, downloadPlan, isInRepository, updatePlan, withLineEnds, withoutNested, type FileDifference, type PackageComparison } from './repository-packages';
 import { orMissing, readFiles } from './repository-sync';
 import { hashOf } from './version-store';
 import type { PickedConnection } from './vscode-connections';
+import type { PendingDownload, Wanted } from './vscode-pending-download';
 import { info, pickFiles, withProgress, type RepositoryAccess, type Target } from './vscode-repository-access';
 import { ComparedNode, noteOf, type Comparison, type ComparisonView } from './vscode-repository-comparison';
 import type { RepositoryDocuments } from './vscode-repository-documents';
@@ -18,7 +19,12 @@ interface Scope {
   readonly entry: PickedConnection;
   readonly place: PackagePlace;
   readonly names: readonly string[];
+  /** Single files besides the packages. */
+  readonly files?: readonly RepositoryFile[];
 }
+
+/** The package at the top with the content that SAP delivers. */
+const DELIVERED = 'sap';
 
 /** What became of the files of a download. */
 interface Fetched {
@@ -33,6 +39,14 @@ interface Fetched {
 const dateOf = (time: number): string => new Date(time).toLocaleString();
 const count = (files: readonly unknown[]): string => `${files.length} ${files.length === 1 ? 'file' : 'files'}`;
 const listed = (texts: readonly string[], most = 3): string => [...texts.slice(0, most), ...(texts.length > most ? [`and ${texts.length - most} more`] : [])].join(' ');
+
+const are = (names: readonly unknown[]): string => (names.length === 1 ? 'is' : 'are');
+
+/** Names packages and single files in a message. */
+function textOf(names: readonly string[], files: readonly RepositoryFile[] = []): string {
+  const packages = names.length > 3 ? `${names.length} packages` : names.join(', ');
+  return [packages, files.length ? namesOf(files.map((file) => ({ file }))) : ''].filter(Boolean).join(' and ');
+}
 
 const isFolder = (uri: vscode.Uri): Thenable<boolean> => vscode.workspace.fs.stat(uri).then(({ type }) => (type & vscode.FileType.Directory) !== 0, () => false);
 const hasChanges = (key: string): boolean => vscode.workspace.textDocuments.some((document) => document.isDirty && document.uri.toString() === key);
@@ -49,6 +63,17 @@ function updateText({ status, note }: FileDifference): string {
   return status === 'remote' ? 'new' : 'changed in the repository';
 }
 
+async function askPackage(title: string, value = ''): Promise<string | undefined> {
+  const typed = await vscode.window.showInputBox({
+    title: `SAP HANA: ${title}`,
+    prompt: 'Package. The packages below it are included',
+    value,
+    ignoreFocusOut: true,
+    validateInput: (text) => (text.trim() ? packageProblem(text.trim()) : 'Enter the name of a package.'),
+  });
+  return typed?.trim();
+}
+
 export class PackageCommands implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[];
 
@@ -58,13 +83,15 @@ export class PackageCommands implements vscode.Disposable {
     private readonly documents: RepositoryDocuments,
     private readonly tree: RepositoryTree,
     private readonly view: ComparisonView,
+    private readonly pending: PendingDownload,
     private readonly log: (line: string) => void,
   ) {
     const command = (name: string, run: (clicked: unknown, selected: unknown) => Promise<void>): vscode.Disposable =>
       vscode.commands.registerCommand(`hanasql.${name}`, (clicked?: unknown, selected?: unknown) => this.access.report(() => run(clicked, selected)));
     this.disposables = [
       command('compareWithRepository', (clicked) => this.compare(clicked)),
-      command('downloadPackage', (clicked) => this.access.locked(async () => this.download(await this.scopeOf(clicked, 'Download Package')))),
+      command('downloadPackage', (clicked, selected) => this.access.locked(() => this.downloadPackage(clicked, selected))),
+      command('downloadPackages', (clicked) => this.access.locked(() => this.choosePackages(clicked))),
       command('updateFromRepository', (clicked) => this.access.locked(async () => this.update(await this.scopeOf(clicked, 'Update from Repository')))),
       command('updateComparison', () => this.access.locked(() => this.update(this.view.comparison))),
       command('refreshComparison', () => this.access.locked(() => this.showDifferences(this.view.comparison))),
@@ -80,6 +107,7 @@ export class PackageCommands implements vscode.Disposable {
         if (comparison && !this.isKnown(comparison.entry.connection)) void this.view.show(undefined);
       }),
     ];
+    void this.access.report(() => this.access.locked(() => this.continueDownload()));
   }
 
   dispose(): void {
@@ -104,43 +132,44 @@ export class PackageCommands implements vscode.Disposable {
       return entry && { entry, place: placed.place, names: [placed.name] };
     }
     const active = vscode.window.activeTextEditor?.document.uri;
-    const typed = await vscode.window.showInputBox({
-      title: `SAP HANA: ${title}`,
-      prompt: 'Package. The packages below it are included',
-      value: active ? await this.packages.packageOf(vscode.Uri.joinPath(active, '..')) : '',
-      ignoreFocusOut: true,
-      validateInput: (text) => (text.trim() ? packageProblem(text.trim()) : 'Enter the name of a package.'),
-    });
-    if (typed === undefined) return undefined;
-    const name = typed.trim();
+    const name = await askPackage(title, active ? await this.packages.packageOf(vscode.Uri.joinPath(active, '..')) : '');
+    if (name === undefined) return undefined;
     const place = await this.packages.start(name);
     const entry = place && (await this.access.connections.xsClassicFor([packageFolder(place, name)]));
     return entry && { entry, place, names: [name] };
   }
 
-  /** Compares the packages. Unsaved changes in them are saved first. */
-  private async read(target: Target, { place, names: wanted }: Scope): Promise<Comparison> {
+  /** Compares the packages. Unsaved changes in them are saved first. `notes`: what the comparison does not have. */
+  private async read(target: Target, { place, names: wanted, files = [] }: Scope): Promise<Comparison & { readonly notes: readonly string[] }> {
     const { connection, repository, store } = target;
     const folders = wanted.map((name) => `${packageFolder(place, name).toString()}/`);
-    await this.access.saveDocuments((uri) => folders.some((folder) => uri.toString().startsWith(folder)));
+    const single = new Set(files.map((file) => localUri(place, file).toString()));
+    await this.access.saveDocuments((uri) => single.has(uri.toString()) || folders.some((folder) => uri.toString().startsWith(folder)));
     const { names, local } = await localPackages(place, wanted);
-    if (!names.length) throw new Error(`${shown(packageFolder(place, ''))} has no packages.`);
-    const shownNames = names.length > 3 ? `${names.length} packages` : names.join(', ');
-    const { differences, leftOut, total, missing } = await withProgress(`Comparing ${shownNames} with ${connection.name}`, (signal) => comparePackages(repository, names, local, store, signal));
-    if (missing.length) {
-      const text = `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not in the repository of ${connection.name}, or you may not read ${missing.length === 1 ? 'it' : 'them'}.`;
-      if (!total) throw new Error(text);
-      void vscode.window.showWarningMessage(`SAP HANA: ${text}`);
-    }
-    this.tellLeftOut(leftOut);
-    return { entry: target.entry, place, names, total, differences };
+    if (!names.length && !files.length) throw new Error(`${shown(packageFolder(place, ''))} has no packages.`);
+    const { differences, total, ...found } = await withProgress(`Comparing ${textOf(names, files)} with ${connection.name}`, (signal) => comparePackages(repository, names, local, store, signal, files));
+    const notes = this.notesOf(connection, found);
+    if (!total && !found.leftOut.length && notes.length) throw new Error(notes.join(' '));
+    return { entry: target.entry, place, names, total, differences, notes };
   }
 
-  private tellLeftOut(leftOut: readonly LeftOut[]): void {
-    if (!leftOut.length) return;
-    const lines = leftOut.map(({ file, reason }) => `${fileKey(file)}: ${reason}`);
-    for (const line of lines) this.log(`Left out: ${line}`);
-    void vscode.window.showWarningMessage(`SAP HANA: ${count(leftOut)} of the repository cannot be on this computer. ${listed(lines)}`);
+  /** Says what a comparison does not have, and writes all of it to the output channel. */
+  private notesOf({ name }: Connection, { missing, unreadable, gone, leftOut }: Pick<PackageComparison, 'missing' | 'unreadable' | 'gone' | 'leftOut'>): string[] {
+    const short = (texts: readonly string[]): string => (texts.length > 3 ? `${texts.slice(0, 3).join(', ')} and ${texts.length - 3} more` : texts.join(', '));
+    const them = missing.length === 1 ? 'it' : 'them';
+    const outside = leftOut.map(({ file, reason }) => `${fileKey(file)}: ${reason}`);
+    const lost = gone.map(fileKey);
+    for (const line of [...missing.map((entry) => `${entry}: not in the repository, or not readable`), ...unreadable.map((entry) => `the files directly in ${entry}: not readable`), ...lost.map((entry) => `${entry}: not in the repository`), ...outside]) this.log(`Left out: ${line}`);
+    return [
+      ...(missing.length ? [`${short(missing)} ${are(missing)} not in the repository of ${name}, or you may not read ${them}.`] : []),
+      ...(unreadable.length ? [`You may not read ${short(unreadable)}: only packages below ${unreadable.length === 1 ? 'it' : 'them'} are included.`] : []),
+      ...(lost.length ? [`${short(lost)} ${are(lost)} not in the repository of ${name} any more.`] : []),
+      ...(outside.length ? [`${count(leftOut)} of the repository cannot be on this computer. ${listed(outside)}`] : []),
+    ];
+  }
+
+  private warn(notes: readonly string[]): void {
+    if (notes.length) void vscode.window.showWarningMessage(`SAP HANA: ${notes.join(' ')}`);
   }
 
   // ---- compare ----------------------------------------------------------------------------------------------------
@@ -166,8 +195,9 @@ export class PackageCommands implements vscode.Disposable {
     const target = scope && (await this.access.open(scope.entry));
     if (!target) return;
     await this.access.use(target, async () => {
-      const comparison = await this.read(target, scope);
+      const { notes, ...comparison } = await this.read(target, scope);
       const { differences, total, names } = comparison;
+      this.warn(notes);
       await this.view.show(differences.length || this.view.comparison ? comparison : undefined);
       if (!differences.length) info(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} the same on ${target.connection.name}: ${total} files.`);
     });
@@ -222,43 +252,90 @@ export class PackageCommands implements vscode.Disposable {
 
   // ---- download ---------------------------------------------------------------------------------------------------
 
+  private async downloadPackage(clicked: unknown, selected: unknown): Promise<void> {
+    if (clicked instanceof PackageNode && !clicked.name) return this.choosePackages(clicked);
+    if (clicked instanceof PackageNode) return this.downloadNodes(Array.isArray(selected) ? selected : [clicked]);
+    if (clicked instanceof vscode.Uri || vscode.workspace.workspaceFolders?.length) return this.download(await this.scopeOf(clicked, 'Download Package'));
+    const name = await askPackage('Download Package');
+    const entry = name && (await this.access.connections.xsClassicFor([]));
+    if (entry) await this.pending.openFolderFor({ entry, names: [name], files: [] });
+  }
+
+  /** Lets the user choose among the packages at the top of the repository, and downloads them. */
+  private async choosePackages(clicked: unknown): Promise<void> {
+    const hasFolder = Boolean(vscode.workspace.workspaceFolders?.length);
+    let entry = clicked instanceof PackageNode ? clicked.entry : undefined;
+    let place: PackagePlace | undefined;
+    if (!entry && hasFolder) {
+      place = await this.packages.start('a.b', 'the Packages');
+      if (!place) return;
+    }
+    entry ??= await this.access.connections.xsClassicFor(place ? [packageFolder(place, '')] : []);
+    const target = await this.access.open(entry);
+    if (!target) return;
+    const { connection, repository } = target;
+    const { packages } = await this.access.use(target, async () => withProgress(`Reading the packages of ${connection.name}`, (signal) => repository.list('', 1, signal), true));
+    // names of a server: no folder is made of one that breaks the rules
+    const names = packages.filter((name) => !packageProblem(name)).sort((a, b) => (a < b ? -1 : 1));
+    if (!names.length) return info(`the repository of ${connection.name} has no packages.`);
+    const items = names.map((label) => ({ label, picked: label !== DELIVERED, description: label === DELIVERED ? 'the content that SAP delivers' : '' }));
+    const chosen = await vscode.window.showQuickPick(items, {
+      title: `SAP HANA: Download Packages from ${connection.name}`,
+      placeHolder: 'The packages below the selected ones are included',
+      canPickMany: true,
+      matchOnDescription: true,
+      ignoreFocusOut: true,
+    });
+    if (chosen?.length) await this.downloadWanted({ entry: target.entry, names: chosen.map(({ label }) => label), files: [] }, place);
+  }
+
+  /** Downloads the selected packages and files of the repository. */
+  private async downloadNodes(nodes: readonly unknown[]): Promise<void> {
+    const packages = nodes.filter((node) => node instanceof PackageNode).filter(({ name }) => name);
+    const files = nodes.filter((node) => node instanceof RepositoryFileNode).filter(({ state }) => !state.deleted);
+    const [first, ...others] = [...packages, ...files];
+    if (!first) return;
+    const key = credentialKey(first.entry.connection);
+    if (others.some(({ entry }) => credentialKey(entry.connection) !== key)) throw new Error('the selection has packages of several connections. Download those of one connection at a time.');
+    await this.downloadWanted({ entry: first.entry, ...withoutNested(packages.map(({ name }) => name), files.map(({ file }) => file)) });
+  }
+
+  /** Downloads into the folder of the packages. Without an open folder, the user chooses one. */
+  private async downloadWanted({ entry, names, files }: Wanted, known?: PackagePlace): Promise<void> {
+    if (!vscode.workspace.workspaceFolders?.length) return this.pending.openFolderFor({ entry, names, files });
+    const place = known ?? (await this.packages.start(names[0] ?? files[0].package, textOf(names, files)));
+    if (place) await this.download({ entry, place, names, files });
+  }
+
+  /** Goes on with the download for which VS Code opened a folder of this window. */
+  private async continueDownload(): Promise<void> {
+    const wanted = await this.pending.take(this.access.connections.entries());
+    if (wanted) await this.downloadWanted(wanted);
+  }
+
   private async download(scope: Scope | undefined): Promise<void> {
     const target = scope && (await this.access.open(scope.entry));
     if (!target) return;
     await this.access.use(target, async () => {
-      const { differences, total, names } = await this.read(target, scope);
+      const { differences, total, names, notes } = await this.read(target, scope);
       const plan = downloadPlan(differences);
-      if (!plan.create.length && !plan.overwrite.length) return info(`${names.join(', ')} has nothing to download from ${target.connection.name}: your files are the same.`);
-      await this.fetchPlanned(target, plan, total);
+      if (plan.create.length || plan.overwrite.length) return this.fetchPlanned(target, plan, total, notes);
+      const text = `there is nothing to download for ${textOf(names, scope.files)}: your files are the same as on ${target.connection.name}.`;
+      if (notes.length) this.warn([text, ...notes]);
+      else info(text);
     });
   }
 
-  /** Downloads the files of nodes. */
+  /** Downloads the files of nodes, which are packages too in the view of the connections. */
   private async downloadFiles(nodes: readonly unknown[]): Promise<void> {
     const compared = nodes.filter((node) => node instanceof ComparedNode);
-    const single = nodes.find((node) => node instanceof RepositoryFileNode);
-    const target = await this.access.open(compared[0]?.comparison.entry ?? single?.entry);
-    if (!target) return;
-    const { repository, store, connection } = target;
-    await this.access.use(target, async () => {
-      if (compared.length) return this.fetchPlanned(target, downloadPlan(compared.map(({ difference }) => difference)), compared.length);
-      const { file } = single!;
-      const place = await this.packages.start(file.package);
-      if (!place) return;
-      const uri = localUri(place, file);
-      await this.access.saveDocuments((document) => document.toString() === uri.toString());
-      const { names: _, local } = await localPackages(place, []);
-      const state = (await repository.list(file.package)).files.filter(({ name }) => name === file.name);
-      const { differences, leftOut } = await compareListed(repository, state, local, store);
-      this.tellLeftOut(leftOut);
-      const plan = downloadPlan(differences);
-      if (plan.create.length || plan.overwrite.length) await this.fetchPlanned(target, plan, 1);
-      else if (!leftOut.length) info(state.length ? `${file.name} is the same on ${connection.name}.` : `${fileKey(file)} is not in the repository of ${connection.name} any more.`);
-    });
+    if (!compared.length) return this.downloadNodes(nodes);
+    const target = await this.access.open(compared[0].comparison.entry);
+    if (target) await this.access.use(target, () => this.fetchPlanned(target, downloadPlan(compared.map(({ difference }) => difference)), compared.length));
   }
 
   /** Downloads new files, and those of the others that the user selects. */
-  private async fetchPlanned(target: Target, { create, overwrite }: ReturnType<typeof downloadPlan>, total: number): Promise<void> {
+  private async fetchPlanned(target: Target, { create, overwrite }: ReturnType<typeof downloadPlan>, total: number, notes: readonly string[] = []): Promise<void> {
     const chosen = overwrite.length
       ? await pickFiles(
           `Overwrite ${count(overwrite)} in the Workspace?`,
@@ -267,14 +344,15 @@ export class PackageCommands implements vscode.Disposable {
           `Selected files are overwritten, the others stay as they are.${create.length ? ` ${count(create)} of ${total} ${create.length === 1 ? 'is' : 'are'} new` : ''}`,
         )
       : [];
-    if (chosen) await this.fetch(target, [...create, ...chosen], []);
+    if (chosen) await this.fetch(target, [...create, ...chosen], [], notes);
   }
 
   private async update(scope: Scope | undefined): Promise<void> {
     const target = scope && (await this.access.open(scope.entry));
     if (!target) return;
     await this.access.use(target, async () => {
-      const { differences, names } = await this.read(target, scope);
+      const { differences, names, notes } = await this.read(target, scope);
+      this.warn(notes);
       const open = updatePlan(differences);
       if (!open.length) return info(`${names.join(', ')} has no updates on ${target.connection.name}.`);
       const chosen = await pickFiles(`Update from ${target.connection.name}`, open, (entry) => ({ text: updateText(entry), picked: isInRepository(entry) }), 'Selected files are changed in the workspace, the others stay as they are');
@@ -283,8 +361,8 @@ export class PackageCommands implements vscode.Disposable {
   }
 
   /** Writes files of the repository into the workspace, and deletes local ones. */
-  private async fetch({ connection, repository, store }: Target, files: readonly FileDifference[], gone: readonly FileDifference[]): Promise<void> {
-    if (!files.length && !gone.length) return;
+  private async fetch({ connection, repository, store }: Target, files: readonly FileDifference[], gone: readonly FileDifference[], notes: readonly string[] = []): Promise<void> {
+    if (!files.length && !gone.length) return this.warn(notes);
     const fetched: Fetched = { written: [], deleted: [], kept: [], notWritten: [] };
     const byFile = new Map(files.map((entry) => [fileKey(entry.file), entry]));
     try {
@@ -312,10 +390,10 @@ export class PackageCommands implements vscode.Disposable {
     } finally {
       this.view.settle(connection, [...fetched.written, ...fetched.deleted].map(({ key }) => key));
     }
-    this.tellFetched(connection, files, fetched);
+    this.tellFetched(connection, files, fetched, notes);
   }
 
-  private tellFetched(connection: Connection, files: readonly FileDifference[], { written, deleted, kept, notWritten }: Fetched): void {
+  private tellFetched(connection: Connection, files: readonly FileDifference[], { written, deleted, kept, notWritten }: Fetched, notes: readonly string[]): void {
     const done = [
       ...(written.length ? [`${namesOf(written)} ${written.length === 1 ? 'is' : 'are'} downloaded from ${connection.name}.`] : []),
       ...(deleted.length ? [`${namesOf(deleted)} ${deleted.length === 1 ? 'is' : 'are'} deleted in the workspace.`] : []),
@@ -323,9 +401,9 @@ export class PackageCommands implements vscode.Disposable {
     // the repository can lose a file while the user reads the list
     const lost = files.length - written.length - notWritten.length;
     const problems = [...kept, ...(lost > 0 ? [`${lost} ${lost === 1 ? 'file is' : 'files are'} not in the repository any more.`] : [])];
-    if (!problems.length) return info(done);
+    if (!problems.length && !notes.length) return info(done);
     for (const line of problems) this.log(`Not downloaded: ${line}`);
-    void vscode.window.showWarningMessage(`SAP HANA: ${done ? `${done} ` : ''}${listed(problems)}`);
+    this.warn([...(done ? [done] : []), ...notes, ...(problems.length ? [listed(problems)] : [])]);
   }
 
   /** Why the local file has to stay as it is: it is not the one that the user saw in the list. */

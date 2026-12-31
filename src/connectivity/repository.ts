@@ -41,6 +41,8 @@ export interface PackageContent {
   /** The packages below, with their full names. */
   readonly packages: readonly string[];
   readonly files: readonly (RepositoryFile & FileState)[];
+  /** Packages of a list of all levels that the user may not read. Only what is below them is in the list. */
+  readonly unreadable: readonly string[];
 }
 
 export interface Finding {
@@ -102,8 +104,10 @@ const sapBackPack = (value: object): Record<string, string> => ({
   SapBackPack: JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`),
 });
 
-/** A list of a large package can take the server some time. */
-const LIST_TIMEOUT = 120_000;
+/** A list of all levels: the server needs about 1.5 ms for each file, and `sap` has 70,000. */
+const LIST_TIMEOUT = 600_000;
+/** The most lists at a time. */
+const LISTS = 4;
 
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -174,9 +178,24 @@ export class Repository {
 
   /** What a package holds, `depth` levels deep; -1 stands for all. */
   async list(name: string, depth = 1, signal?: AbortSignal): Promise<PackageContent> {
+    const { packages, files, closed } = await this.listOnce(name, depth, signal);
+    if (depth >= 0 || !closed.length) return { packages, files, unreadable: [] };
+    // the server opens nothing below a package that the user may not read (§3.2)
+    const below: PackageContent[] = [];
+    for (let i = 0; i < closed.length; i += LISTS) below.push(...(await Promise.all(closed.slice(i, i + LISTS).map((sub) => this.list(sub, depth, signal)))));
+    return {
+      packages: [...packages, ...below.flatMap((content) => content.packages)],
+      files: [...files, ...below.flatMap((content) => content.files)],
+      unreadable: [...(name && !files.length && closed.length === packages.length ? [name] : []), ...below.flatMap((content) => content.unreadable)],
+    };
+  }
+
+  /** One list. `closed`: the packages whose content the answer does not have. */
+  private async listOnce(name: string, depth: number, signal?: AbortSignal): Promise<Omit<PackageContent, 'unreadable'> & { readonly closed: readonly string[] }> {
     const response = await this.send({ method: 'GET', path: `${packagePath(name)}?depth=${depth}`, signal, ...(depth < 0 ? { timeout: LIST_TIMEOUT } : {}) });
     const packages: string[] = [];
     const files: (RepositoryFile & FileState)[] = [];
+    const closed: string[] = [];
     const visit = (parent: string, children: unknown): void => {
       if (!Array.isArray(children)) return;
       for (const child of children.map(record)) {
@@ -185,6 +204,7 @@ export class Repository {
         else {
           const full = parent ? `${parent}.${childName}` : childName;
           packages.push(full);
+          if (!Array.isArray(child.Children)) closed.push(full);
           visit(full, child.Children);
         }
       }
@@ -192,7 +212,7 @@ export class Repository {
     const json = jsonOf(response.body);
     if (!isRecord(json) || !Array.isArray(json.Children)) throw unexpected(response);
     visit(name, json.Children);
-    return { packages, files };
+    return { packages, files, closed };
   }
 
   /** One version of a file with its content. */

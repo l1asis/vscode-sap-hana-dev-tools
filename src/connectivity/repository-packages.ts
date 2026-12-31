@@ -38,6 +38,19 @@ export interface PackageComparison {
   readonly total: number;
   /** The packages that the repository does not have, or that the user may not read. */
   readonly missing: readonly string[];
+  /** The packages that the user may not read, while there are packages below them that the user may read. */
+  readonly unreadable: readonly string[];
+  /** The single files that the repository does not have, or not any more. */
+  readonly gone: readonly RepositoryFile[];
+}
+
+const isBelow = (name: string, above: string): boolean => name.startsWith(`${above}.`);
+
+/** A selection without the packages and files that are in another package of it (§9.6). */
+export function withoutNested(names: readonly string[], files: readonly RepositoryFile[]): { readonly names: string[]; readonly files: RepositoryFile[] } {
+  const top = [...new Set(names)].filter((name) => !names.some((other) => isBelow(name, other)));
+  const single = files.filter((file) => !top.some((name) => file.package === name || isBelow(file.package, name)));
+  return { names: top, files: [...new Map(single.map((file) => [fileKey(file), file])).values()] };
 }
 
 /** The status of a local file; `undefined` when it is the same and active. */
@@ -104,15 +117,31 @@ export interface LocalPackages {
   read(file: RepositoryFile): Promise<Uint8Array | undefined>;
 }
 
-/** Compares packages and all packages below them with the workspace. */
-export async function comparePackages(repository: Repository, names: readonly string[], local: LocalPackages, store: VersionStore, signal?: AbortSignal): Promise<PackageComparison> {
-  const lists = await Promise.all(names.map((name) => orMissing(repository.list(name, -1, signal))));
-  const compared = await compareListed(repository, lists.flatMap((list) => list?.files ?? []), local, store, signal);
-  return { ...compared, missing: names.filter((_, i) => !lists[i]) };
+/** Compares packages and all packages below them with the workspace, and the single files `others`. */
+export async function comparePackages(repository: Repository, wanted: readonly string[], local: LocalPackages, store: VersionStore, signal?: AbortSignal, others: readonly RepositoryFile[] = []): Promise<PackageComparison> {
+  const { names, files } = withoutNested(wanted, others);
+  const lists = await forAll(names, (name) => orMissing(repository.list(name, -1, signal)));
+  const single = new Set(files.map(fileKey));
+  const around = await forAll([...new Set(files.map((file) => file.package))], (name) => orMissing(repository.list(name, 1, signal)));
+  const found = around.flatMap((list) => list?.files ?? []).filter((file) => single.has(fileKey(file)));
+  const there = new Set(found.map(fileKey));
+  const unreadable = lists.flatMap((list) => list?.unreadable ?? []);
+  const shut = new Set(unreadable);
+  const known = new Set([...names, ...lists.flatMap((list) => list?.packages ?? [])]);
+  // nobody knows whether the repository has a local file in a package that the user may not read
+  const isShut = (name: string): boolean => (known.has(name) ? shut.has(name) : name.includes('.') && isShut(name.slice(0, name.lastIndexOf('.'))));
+  const visible = unreadable.length ? { ...local, files: local.files.filter(({ file }) => !isShut(file.package)) } : local;
+  const compared = await compareListed(repository, [...lists.flatMap((list) => list?.files ?? []), ...found], visible, store, signal);
+  return {
+    ...compared,
+    missing: names.filter((_, i) => !lists[i]),
+    unreadable,
+    gone: files.filter((file) => !there.has(fileKey(file))),
+  };
 }
 
 /** Compares files of the repository, as a list gave them, with the workspace. */
-export async function compareListed(repository: Repository, listed: readonly (RepositoryFile & FileState)[], local: LocalPackages, store: VersionStore, signal?: AbortSignal): Promise<Omit<PackageComparison, 'missing'>> {
+async function compareListed(repository: Repository, listed: readonly (RepositoryFile & FileState)[], local: LocalPackages, store: VersionStore, signal?: AbortSignal): Promise<Pick<PackageComparison, 'differences' | 'leftOut' | 'total'>> {
   const { system, keyOf } = local;
   const found = new Map(local.files.map((entry) => [fileKey(entry.file), entry]));
   const { files, leftOut } = placeable(listed, system, (file) => found.has(fileKey(file)));
@@ -121,6 +150,7 @@ export async function compareListed(repository: Repository, listed: readonly (Re
   // a hidden file, or one whose folders are written in another case
   const hidden = (
     await forAll(files.filter((file) => !found.has(fileKey(file))), async ({ package: folder, name }): Promise<LocalFile[]> => {
+      signal?.throwIfAborted();
       const file = { package: folder, name };
       const content = await local.read(file);
       return content ? [{ file, key: keyOf(file), content }] : [];

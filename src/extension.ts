@@ -31,6 +31,7 @@ import { RepositoryCommands } from './connectivity/vscode-repository';
 import { RepositoryAccess } from './connectivity/vscode-repository-access';
 import { sessionComparison } from './connectivity/vscode-repository-comparison';
 import { RepositoryDocuments } from './connectivity/vscode-repository-documents';
+import { PendingDownload } from './connectivity/vscode-pending-download';
 import { PackageFinder } from './connectivity/vscode-repository-files';
 import { GitCommands } from './connectivity/vscode-git';
 import { ChangeTargets } from './connectivity/vscode-git-files';
@@ -318,7 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
     repositoryCommands,
     hdiCommands,
     new GitCommands(context.workspaceState, repository, new ChangeTargets(repository, packageFinder, languageOf), repositoryCommands, hdiCommands, log),
-    new PackageCommands(repository, packageFinder, repositoryDocuments, repositoryTree, sessionComparison(), log),
+    new PackageCommands(repository, packageFinder, repositoryDocuments, repositoryTree, sessionComparison(), new PendingDownload(context.globalState), log),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')
     ),

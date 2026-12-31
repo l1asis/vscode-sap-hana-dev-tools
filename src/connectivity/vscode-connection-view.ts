@@ -82,7 +82,7 @@ export class ConnectionView implements vscode.TreeDataProvider<ViewNode>, vscode
 
   /** Shows the view in the activity bar. */
   register(): vscode.Disposable {
-    this.tree = vscode.window.createTreeView(VIEW, { treeDataProvider: this });
+    this.tree = vscode.window.createTreeView(VIEW, { treeDataProvider: this, canSelectMany: true });
     return this.tree;
   }
 
