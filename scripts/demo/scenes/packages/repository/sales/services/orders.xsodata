@@ -1,0 +1,3 @@
+service {
+    "SHOP"."sales.data::ORDERS" as "Orders";
+}

@@ -16,6 +16,8 @@ Your user needs these privileges on the packages: `REPO.READ`, `REPO.EDIT_NATIVE
 
 Open the **SAP HANA** view in the activity bar and expand a connection with XS Classic, then **Packages**. This logs in, and shows the packages and files that you may read. Files that you saved without activating are marked as inactive.
 
+![Browsing the packages of a connection: opening a procedure from the repository, selecting two packages, and downloading them together into folders of the workspace](../media/packages.gif)
+
 - Select a file to read it. It opens read-only.
 - The context menu of a package or file has the commands below. The arrow with the cloud downloads.
 - Hold `Ctrl` (`Cmd` on macOS) or `Shift` to select several. **Download** gets all of them. The other commands use the one that you clicked.
