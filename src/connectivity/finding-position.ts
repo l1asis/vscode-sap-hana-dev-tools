@@ -1,4 +1,4 @@
-/** Where in a file an error of the repository (`docs/specs/connectivity/xsc-repository.md` §8.4) or of an HDI container (`docs/specs/connectivity/hdi-deployment.md` §5.2) is. */
+/** Where in a file an error of the repository (`docs/specs/connectivity/xsc-repository.md` §8.4), of an HDI container (`docs/specs/connectivity/hdi-deployment.md` §5.2) or of a statement (`docs/specs/connectivity/run-sql.md` §2.3) is. */
 import { codeTokens, isName, readName, up } from '../analyzer/schema-tokens';
 import type { Finding } from './repository';
 
@@ -117,6 +117,17 @@ export function rangeOfHdiMessage({ location, message }: { readonly location: st
     }
   }
   return placeByName(lines, message) ?? wholeLine(lines, 0);
+}
+
+/** The first position in an error of SQL, with the name of the routine that it is in. */
+const SQL_ERROR = /(?:"(?:[^"]|"")+"\."((?:[^"]|"")+)": )?\bline (\d+) col (\d+)/;
+
+/** The place of the error `message` in the statement `text`. */
+export function rangeOfSqlError(message: string, text: string): FindingRange {
+  const lines = linesOf(text);
+  const [, routine, line, column] = SQL_ERROR.exec(message) ?? [];
+  const isHere = line !== undefined && (routine === undefined || routine === '(DO statement)');
+  return isHere ? nameAt(lines, Number(line) - 1, Number(column) - 1) : wholeLine(lines, 0);
 }
 
 /** An object that a routine uses and that does not exist, as `<schema>.<object>` without quotes. */

@@ -38,6 +38,7 @@ import { ChangeTargets } from './connectivity/vscode-git-files';
 import { HdiCommands } from './connectivity/vscode-hdi';
 import { PackageCommands } from './connectivity/vscode-repository-packages';
 import { RepositoryTree } from './connectivity/vscode-repository-tree';
+import { SqlRunner } from './connectivity/vscode-run-sql';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -315,6 +316,7 @@ export function activate(context: vscode.ExtensionContext): void {
     catalog,
     catalogTree,
     new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
+    new SqlRunner(context.extensionUri, connections, log),
     sessionComparison().register(),
     repositoryCommands,
     hdiCommands,

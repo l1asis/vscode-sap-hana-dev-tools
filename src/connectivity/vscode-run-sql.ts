@@ -1,0 +1,488 @@
+/**
+ * Runs SQL of an editor on the connection of its file (`docs/specs/connectivity/run-sql.md`): the commands, the view
+ * with the results, the errors in the file, and the files that the user exports.
+ */
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { CODICONS_PATH, pageNonce } from '../diagram/page';
+import { ConnectionError } from './connection-error';
+import type { Connection } from './connection-settings';
+import { rangeOfSqlError } from './finding-position';
+import { resultsPage } from './results-page';
+import type { CellView, FieldView, FormView, FromResults, ResultsRequest, ToResults } from './results-protocol';
+import { findStatements, selectedStatements, statementAt, type RunStatement } from './run-statements';
+import type { SqlParameter } from './sql';
+import { isCut, SqlRun, type Cell, type Result, type RunHost, type Written } from './sql-run';
+import { isNumeric, typedValue, typeName } from './sql-values';
+import type { Connections, PickedConnection, RunSession } from './vscode-connections';
+import { RepositoryDocuments } from './vscode-repository-documents';
+
+export const RESULTS_VIEW = 'hanasql.results';
+/** The language whose files hold statements to run. The other SQL files hold definitions for a deployment. */
+const LANGUAGE = 'hanasql';
+/** The view is there from the first run on. */
+const HAS_RUN = 'hanasql.hasRun';
+const IS_RUNNING = 'hanasql.isRunning';
+/** The most characters of a cell that the view gets. */
+const CELL_LENGTH = 300;
+/** The most lines and characters of a statement in a question. */
+const QUESTION_LINES = 20;
+const QUESTION_LENGTH = 1500;
+/** The most statements whose values are remembered. */
+const REMEMBERED = 50;
+
+/** A connection to run on, as {@link Connections} has it. */
+export type RunConnections = Pick<Connections, 'toRunOn' | 'sessionToRun'>;
+
+/** A run with what the view and the errors need to know about its file. */
+interface FileRun {
+  readonly id: number;
+  readonly sql: SqlRun;
+  readonly connection: Connection;
+  readonly document: vscode.TextDocument;
+  /** The version of the document that the statements are of. */
+  readonly version: number;
+  /** Where each statement started in it. */
+  readonly places: readonly vscode.Position[];
+  /** The number of rows of each result that the view has. */
+  sent: number[];
+}
+
+/** The form that is open. */
+interface Form {
+  readonly statement: RunStatement;
+  readonly parameters: readonly SqlParameter[];
+  view: FormView;
+  /** `undefined`: the run is cancelled. */
+  readonly answer: (values: readonly unknown[] | undefined) => void;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The first lines of a statement for a question, and how much is missing. */
+function forQuestion(text: string): string {
+  const lines = text.split(/\r\n|\r|\n/);
+  const shown = lines.slice(0, QUESTION_LINES).join('\n').slice(0, QUESTION_LENGTH);
+  const missing = lines.length - shown.split('\n').length;
+  return missing > 0 ? `${shown}\n\u2026 and ${missing} more ${missing === 1 ? 'line' : 'lines'}` : shown.length < text.length && lines.length === 1 ? `${shown}\u2026` : shown;
+}
+
+/** The names of the fields, by the first source that has one (§3). */
+const nameOf = ({ placeholders }: RunStatement, { name }: SqlParameter, i: number): string => name ?? placeholders[i] ?? `Parameter ${i + 1}`;
+
+function cellView(cell: Cell): CellView {
+  const text = isCut(cell) ? cell.text : cell;
+  if (text === null) return null;
+  return isCut(cell) || text.length > CELL_LENGTH ? [text.slice(0, CELL_LENGTH)] : text;
+}
+
+/** What is missing in a copy or a file, as sentences. */
+const missingIn = ({ partial, cut }: Written): string =>
+  [
+    ...(partial ? ['The rest of the rows is missing. Run the statement again to get all of them.'] : []),
+    ...(cut ? [`${cut === 1 ? 'One large value is' : `${cut} large values are`} cut. Run the statement again to get the whole of ${cut === 1 ? 'it' : 'them'}.`] : []),
+  ].join(' ');
+
+const messageListeners = new Set<(message: ToResults) => void>();
+
+/** Reports every message to the view: the host tests read them. */
+export function onResultsMessage(listener: (message: ToResults) => void): vscode.Disposable {
+  messageListeners.add(listener);
+  return new vscode.Disposable(() => messageListeners.delete(listener));
+}
+
+let runner: SqlRunner | undefined;
+
+/** Hands a request to the run that the view shows, as the view sends it: the host tests use it. */
+export const resultsRequest = async (request: ResultsRequest): Promise<void> => runner?.request(request);
+
+export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider {
+  private readonly errors = vscode.languages.createDiagnosticCollection('hanasql-run');
+  private readonly values = new RepositoryDocuments('hanasql-value');
+  /** What the user entered for the parameters of a statement, until the window closes. */
+  private readonly entered = new Map<string, readonly (string | null)[]>();
+  private readonly disposables: vscode.Disposable[];
+  private view: vscode.WebviewView | undefined;
+  /** The page of the view listens. */
+  private isReady = false;
+  private current: FileRun | undefined;
+  private form: Form | undefined;
+  /** A login of a run is under way. */
+  private isOpening = false;
+  private runs = 0;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly connections: RunConnections,
+    private readonly log: (line: string) => void,
+  ) {
+    const command = (name: string, run: (...args: unknown[]) => unknown): vscode.Disposable => vscode.commands.registerCommand(`hanasql.${name}`, (...args: unknown[]) => this.report(async () => void (await run(...args))));
+    runner = this;
+    this.disposables = [
+      this.errors,
+      this.values,
+      command('runStatement', () => this.runEditor(false)),
+      command('runFile', () => this.runEditor(true)),
+      command('cancelRun', () => this.cancel()),
+      command('copyCells', () => this.post({ type: 'copy', headers: false })),
+      command('copyCellsWithHeaders', () => this.post({ type: 'copy', headers: true })),
+      vscode.window.registerWebviewViewProvider(RESULTS_VIEW, this, { webviewOptions: { retainContextWhenHidden: true } }),
+      vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+        if (contentChanges.length) this.errors.delete(document.uri);
+      }),
+      vscode.workspace.onDidCloseTextDocument(({ uri }) => this.errors.delete(uri)),
+    ];
+  }
+
+  dispose(): void {
+    this.form?.answer(undefined);
+    void this.current?.sql.close();
+    for (const disposable of this.disposables) disposable.dispose();
+  }
+
+  private async report(run: () => Promise<void>): Promise<void> {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof vscode.CancellationError) return;
+      this.log(`Running SQL: ${error instanceof ConnectionError && error.cause instanceof Error ? error.cause.message : messageOf(error)}`);
+      void vscode.window.showErrorMessage(`SAP HANA: ${messageOf(error)}`);
+    }
+  }
+
+  // ---- what runs (§1) -----------------------------------------------------------------------------------------------
+
+  /** The statements of the editor, or why there is none. */
+  private statementsOf({ document, selection, selections }: vscode.TextEditor, all: boolean): readonly RunStatement[] | string {
+    const text = document.getText();
+    const selected = selections.filter(({ isEmpty }) => !isEmpty).sort((a, b) => a.start.compareTo(b.start));
+    if (!all && selected.length) {
+      const statements = selected.flatMap((range) => {
+        const offset = document.offsetAt(range.start);
+        return selectedStatements(document.getText(range)).map((s) => ({ ...s, start: s.start + offset, end: s.end + offset }));
+      });
+      return statements.length ? statements : 'the selection has no statement.';
+    }
+    if (document.languageId !== LANGUAGE) return 'select the SQL to run. Without a selection, only files of the language SAP HANA SQL run.';
+    const { statements, unclearFrom } = findStatements(text);
+    const at = all ? undefined : statementAt(text, document.offsetAt(selection.active));
+    if (at === 'unclear' || (all && unclearFrom !== undefined)) {
+      const line = document.positionAt(unclearFrom ?? 0).line + 1;
+      return `nothing was run. From line ${line} on, it is not certain where the statements end: a block, a string or a quoted name can be open. Select the SQL to run it as it is.`;
+    }
+    if (all) return statements.length ? statements : 'the file has no statement.';
+    return at ? [at] : 'there is no statement at the cursor.';
+  }
+
+  private async runEditor(all: boolean): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || this.isOpening) return;
+    const { document } = editor;
+    const statements = this.statementsOf(editor, all);
+    if (typeof statements === 'string') return void vscode.window.showWarningMessage(`SAP HANA: ${statements}`);
+    // the text can change while the connection opens
+    const source = { document, version: document.version, places: statements.map(({ start }) => document.positionAt(start)) };
+    if (!(await this.endCurrent())) return;
+    this.isOpening = true;
+    let opened: RunSession | undefined;
+    let entry: PickedConnection | undefined;
+    try {
+      entry = await this.connections.toRunOn(document.uri);
+      opened = entry && (await this.connections.sessionToRun(entry));
+    } finally {
+      this.isOpening = false;
+    }
+    if (!opened) return;
+    await this.current?.sql.close();
+    await this.start(opened, statements, source);
+  }
+
+  /** Asks whether to cancel the run that is under way. `false`: it goes on. */
+  private async endCurrent(): Promise<boolean> {
+    const { current } = this;
+    if (!current?.sql.running) return true;
+    const button = 'Stop It and Run';
+    const picked = await vscode.window.showWarningMessage(`SQL is still running on ${current.connection.name}.`, { modal: true, detail: 'One run is possible at a time. The database rolls back the statement that runs. Earlier ones are committed.' }, button);
+    if (picked !== button) return false;
+    if (this.current === current) await this.cancel();
+    return true;
+  }
+
+  // ---- a run (§2) -----------------------------------------------------------------------------------------------------
+
+  private async start({ session, connection }: RunSession, statements: readonly RunStatement[], source: Pick<FileRun, 'document' | 'version' | 'places'>): Promise<void> {
+    const id = ++this.runs;
+    const { document, places } = source;
+    const isCurrent = (): boolean => this.current?.id === id;
+    const host: RunHost = {
+      ask: (statement, parameters) => this.ask(statement, parameters, places[statements.indexOf(statement)].line),
+      confirm: async (statement) => connection.role !== 'productive' || this.confirm(connection, statement, statements, document),
+      changed: () => {
+        if (isCurrent()) this.sendState();
+      },
+    };
+    const run: FileRun = { id, sql: new SqlRun(session, statements, host), connection, ...source, sent: [] };
+    this.current = run;
+    this.errors.delete(document.uri);
+    await vscode.commands.executeCommand('setContext', IS_RUNNING, true);
+    await this.open(true);
+    this.sendRun();
+    try {
+      await run.sql.start();
+    } finally {
+      if (isCurrent()) {
+        await vscode.commands.executeCommand('setContext', IS_RUNNING, false);
+        this.showError(run);
+      }
+    }
+  }
+
+  /** Shows the view. `preserveFocus`: the editor keeps the focus. */
+  private async open(preserveFocus: boolean): Promise<void> {
+    await vscode.commands.executeCommand('setContext', HAS_RUN, true);
+    await vscode.commands.executeCommand(`${RESULTS_VIEW}.focus`, { preserveFocus });
+  }
+
+  private async confirm({ name }: Connection, statement: RunStatement, all: readonly RunStatement[], document: vscode.TextDocument): Promise<boolean> {
+    const button = 'Run';
+    const file = path.posix.basename(document.uri.path);
+    const which = all.length > 1 ? `Statement ${all.indexOf(statement) + 1} of ${all.length} in ${file}` : file;
+    const picked = await vscode.window.showWarningMessage(`Run this statement on the productive system ${name}?`, { modal: true, detail: `${which}:\n\n${forQuestion(statement.text)}` }, button);
+    return picked === button;
+  }
+
+  private async cancel(): Promise<void> {
+    const { current, form } = this;
+    if (!current) return;
+    const cancelled = current.sql.cancel();
+    form?.answer(undefined);
+    await cancelled;
+  }
+
+  /** Marks the place of the error, as long as the text is the one that ran. */
+  private showError({ sql, document, version, places }: FileRun): void {
+    const failed = sql.reports.find(({ state }) => state === 'failed');
+    if (!failed?.error || document.version !== version || document.isClosed) return;
+    const { statement, error } = failed;
+    const { line, start, end } = rangeOfSqlError(error.message, statement.text);
+    const first = places[sql.reports.indexOf(failed)];
+    const shift = line === 0 ? first.character : 0;
+    const diagnostic = new vscode.Diagnostic(new vscode.Range(first.line + line, start + shift, first.line + line, end + shift), error.message, vscode.DiagnosticSeverity.Error);
+    diagnostic.source = 'SAP HANA';
+    if (error.code !== undefined) diagnostic.code = error.code;
+    this.errors.set(document.uri, [diagnostic]);
+  }
+
+  // ---- values for `?` (§3) ----------------------------------------------------------------------------------------------
+
+  private async ask(statement: RunStatement, parameters: readonly SqlParameter[], line: number): Promise<readonly unknown[] | undefined> {
+    const known = this.entered.get(statement.text);
+    const fields = parameters.map((parameter, i): FieldView => ({ name: nameOf(statement, parameter, i), type: typeName(parameter.type), value: known?.length === parameters.length ? known[i] : '' }));
+    try {
+      return await new Promise<readonly unknown[] | undefined>((answer) => {
+        this.form = { statement, parameters, answer, view: { statement: statement.text, line: line + 1, fields } };
+        this.sendForm();
+        void this.open(false);
+      });
+    } finally {
+      this.form = undefined;
+      this.sendForm();
+    }
+  }
+
+  private takeValues(values: readonly (string | null)[]): void {
+    const { form } = this;
+    if (!form || values.length !== form.parameters.length) return;
+    const typed = form.parameters.map(({ type }, i) => typedValue(values[i], type));
+    if (typed.some((t) => 'problem' in t)) {
+      const fields = form.view.fields.map(({ name, type }, i): FieldView => ({ name, type, value: values[i], ...('problem' in typed[i] ? { problem: typed[i].problem } : {}) }));
+      form.view = { ...form.view, fields };
+      return this.sendForm();
+    }
+    const { text } = form.statement;
+    this.entered.delete(text);
+    this.entered.set(text, values);
+    if (this.entered.size > REMEMBERED) this.entered.delete(this.entered.keys().next().value!);
+    form.answer(typed.map((t) => ('value' in t ? t.value : null)));
+  }
+
+  // ---- view (§4) --------------------------------------------------------------------------------------------------------
+
+  resolveWebviewView(view: vscode.WebviewView): void {
+    const at = (p: string): vscode.Uri => vscode.Uri.joinPath(this.extensionUri, ...p.split('/'));
+    const { webview } = view;
+    this.view = view;
+    this.isReady = false;
+    webview.options = {
+      enableScripts: true,
+      localResourceRoots: [at('resources/diagram'), at('resources/results'), at('out/src/connectivity/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
+    };
+    webview.onDidReceiveMessage((message: FromResults) => this.report(() => this.receive(message)));
+    view.onDidDispose(() => {
+      if (this.view === view) this.view = undefined;
+    });
+    webview.html = resultsPage({ cspSource: webview.cspSource, nonce: pageNonce(), resource: (p) => webview.asWebviewUri(at(p)).toString() });
+  }
+
+  /** Handles a message as the view sends it. */
+  async receive(message: FromResults): Promise<void> {
+    if (message.type === 'ready') {
+      this.isReady = true;
+      this.sendRun();
+      return;
+    }
+    const { current } = this;
+    if (current && message.run === current.id) await this.answer(current, message);
+  }
+
+  async request(request: ResultsRequest): Promise<void> {
+    if (this.current) await this.answer(this.current, request);
+  }
+
+  private async answer(run: FileRun, request: ResultsRequest): Promise<void> {
+    switch (request.type) {
+      case 'cancel':
+        return this.cancel();
+      case 'more':
+        return run.sql.loadMore(request.result);
+      case 'values':
+        return this.takeValues(request.values);
+      case 'reveal':
+        return this.reveal(run, request.statement);
+      case 'copy': {
+        const { result, range, headers } = request;
+        const copied = await vscode.window.withProgress({ location: { viewId: RESULTS_VIEW } }, () => run.sql.copy(result, range, headers));
+        await vscode.env.clipboard.writeText(copied.text);
+        const missing = missingIn(copied);
+        if (missing) void vscode.window.showWarningMessage(`SAP HANA: the cells were copied. ${missing}`);
+        return;
+      }
+      case 'export':
+        return this.exportResult(run, run.sql.results[request.result]);
+      case 'open':
+        return this.openValue(run, run.sql.results[request.result], request.row, request.column);
+    }
+  }
+
+  private post(message: ToResults): void {
+    for (const listener of messageListeners) listener(message);
+    if (this.isReady) void this.view?.webview.postMessage(message);
+  }
+
+  /** Sends everything about the run: it is another one, or the page is new. */
+  private sendRun(): void {
+    const { current } = this;
+    if (!current) return;
+    const { id, connection, document } = current;
+    current.sent = [];
+    this.post({ type: 'run', run: id, connection: connection.name, role: connection.role, file: vscode.workspace.asRelativePath(document.uri) });
+    this.sendState();
+    if (this.form) this.sendForm();
+  }
+
+  private sendState(): void {
+    const { current } = this;
+    if (!current) return;
+    const { sql, places, sent } = current;
+    this.post({
+      type: 'state',
+      running: sql.running,
+      open: sql.open,
+      statements: sql.reports.map(({ statement, state, affected, time, error }, i) => ({
+        title: statement.text.split(/\r\n|\r|\n/, 1)[0].slice(0, CELL_LENGTH),
+        line: places[i].line + 1,
+        state,
+        ...(affected === undefined ? {} : { affected }),
+        ...(time === undefined ? {} : { time }),
+        ...(error ? { error } : {}),
+      })),
+      results: sql.results.map(({ title, statement, columns, more, full, problem }) => ({
+        title,
+        statement,
+        columns: columns.map(({ name, type }) => ({ name, type: typeName(type), numeric: isNumeric(type) })),
+        more,
+        full,
+        ...(problem === undefined ? {} : { problem }),
+      })),
+    });
+    for (const { id, rows } of sql.results) {
+      const from = sent[id] ?? 0;
+      if (rows.length > from || sent[id] === undefined) this.post({ type: 'rows', result: id, from, rows: rows.slice(from).map((row) => row.map(cellView)) });
+      sent[id] = rows.length;
+    }
+  }
+
+  private sendForm(): void {
+    this.post({ type: 'form', ...(this.form ? { form: this.form.view } : {}) });
+  }
+
+  // ---- what the user does with the results --------------------------------------------------------------------------------
+
+  /** Selects a statement in the editor, also after changes elsewhere in the text. */
+  private async reveal({ document, sql }: FileRun, index: number): Promise<void> {
+    const statement = sql.reports[index]?.statement;
+    if (!statement) return;
+    const viewColumn = vscode.window.visibleTextEditors.find((e) => e.document === document)?.viewColumn;
+    const editor = await vscode.window.showTextDocument(document.uri, { preview: false, viewColumn });
+    const text = editor.document.getText();
+    const start = text.startsWith(statement.text, statement.start) ? statement.start : text.indexOf(statement.text);
+    if (start < 0) return void vscode.window.showInformationMessage('SAP HANA: the statement was changed since it ran.');
+    editor.selection = new vscode.Selection(editor.document.positionAt(start), editor.document.positionAt(start + statement.text.length));
+    editor.revealRange(editor.selection, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
+  private async openValue({ id, sql }: FileRun, { title, rows, columns }: Result, row: number, column: number): Promise<void> {
+    const cell = rows[row]?.[column];
+    if (cell === undefined) return;
+    const { text, complete } = await vscode.window.withProgress({ location: { viewId: RESULTS_VIEW } }, () => sql.whole(cell, columns[column]));
+    if (text === null) return void vscode.window.showInformationMessage('SAP HANA: the value is NULL.');
+    // a name can have every character
+    const name = `${title}, row ${row + 1}, ${columns[column].name.replace(/[\\/]/g, '_')}.txt`;
+    await this.values.open({ path: name, title: '', id: String(id), content: new TextEncoder().encode(text) });
+    if (!complete) void vscode.window.showWarningMessage('SAP HANA: only the beginning of the value is shown. Run the statement again to get the whole of it.');
+  }
+
+  private async exportResult(run: FileRun, result: Result): Promise<void> {
+    const folder = vscode.workspace.getWorkspaceFolder(run.document.uri)?.uri ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+    const name = `${path.posix.basename(run.document.uri.path).replace(/\.\w+$/, '')} ${result.title}.csv`;
+    const target = await vscode.window.showSaveDialog({
+      title: 'SAP HANA: Export to CSV',
+      filters: { CSV: ['csv'] },
+      ...(folder?.scheme === 'file' ? { defaultUri: vscode.Uri.joinPath(folder, name) } : {}),
+    });
+    if (!target) return;
+    if (target.scheme !== 'file') throw new Error('the file has to be in a folder of this computer or of the remote host.');
+    const written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${result.title}\u2026`, cancellable: true }, (progress, token) =>
+      writeResult(run.sql, result, target.fsPath, (rows) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }), () => token.isCancellationRequested),
+    );
+    if (!written) return;
+    const open = 'Open File';
+    const text = `SAP HANA: ${written.rows.toLocaleString('en-US')} ${written.rows === 1 ? 'row was' : 'rows were'} exported to ${path.basename(target.fsPath)}.`;
+    const missing = missingIn(written);
+    // not awaited: the message can stay for a long time
+    void (missing ? vscode.window.showWarningMessage(`${text} ${missing}`, open) : vscode.window.showInformationMessage(text, open)).then((picked) => (picked === open ? vscode.window.showTextDocument(target) : undefined));
+  }
+}
+
+/** Writes all rows to `file`, which stays as it was until the last one is there. `undefined` when the user cancels. */
+async function writeResult(run: SqlRun, result: Result, file: string, progress: (rows: number) => void, isStopped: () => boolean): Promise<Written | undefined> {
+  const part = `${file}.${randomUUID()}.part`;
+  const output = await fs.promises.open(part, 'wx');
+  let isDone = false;
+  try {
+    let written: Written;
+    try {
+      written = await run.exportCsv(result.id, (text) => output.appendFile(text), isStopped, progress);
+    } finally {
+      await output.close();
+    }
+    if (isStopped()) return undefined;
+    await fs.promises.rename(part, file);
+    isDone = true;
+    return written;
+  } finally {
+    if (!isDone) await fs.promises.rm(part, { force: true });
+  }
+}

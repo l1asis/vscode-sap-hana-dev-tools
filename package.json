@@ -2435,6 +2435,34 @@
         "category": "SAP HANA"
       },
       {
+        "command": "hanasql.runStatement",
+        "title": "Run Statement or Selection",
+        "category": "SAP HANA",
+        "icon": "$(play)"
+      },
+      {
+        "command": "hanasql.runFile",
+        "title": "Run All Statements of File",
+        "category": "SAP HANA",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "hanasql.cancelRun",
+        "title": "Cancel Running SQL",
+        "category": "SAP HANA",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "hanasql.copyCells",
+        "title": "Copy",
+        "category": "SAP HANA"
+      },
+      {
+        "command": "hanasql.copyCellsWithHeaders",
+        "title": "Copy with Headers",
+        "category": "SAP HANA"
+      },
+      {
         "command": "hanasql.activateInRepository",
         "title": "Activate",
         "category": "SAP HANA Repository",
@@ -2715,6 +2743,26 @@
       ],
       "commandPalette": [
         {
+          "command": "hanasql.runStatement",
+          "when": "config.hanasql.connections =~ /\"name\"/"
+        },
+        {
+          "command": "hanasql.runFile",
+          "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId == hanasql"
+        },
+        {
+          "command": "hanasql.cancelRun",
+          "when": "hanasql.isRunning"
+        },
+        {
+          "command": "hanasql.copyCells",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.copyCellsWithHeaders",
+          "when": "false"
+        },
+        {
           "command": "hanasql.deployChangedFiles",
           "when": "config.hanasql.connections =~ /\"(xsClassic|hdi|binding)\"/"
         },
@@ -2879,7 +2927,36 @@
           "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/"
         }
       ],
+      "editor/title/run": [
+        {
+          "command": "hanasql.runStatement",
+          "when": "config.hanasql.connections =~ /\"name\"/ && resourceLangId == hanasql && !isInDiffEditor",
+          "group": "navigation@1"
+        },
+        {
+          "command": "hanasql.runFile",
+          "when": "config.hanasql.connections =~ /\"name\"/ && resourceLangId == hanasql && !isInDiffEditor",
+          "group": "navigation@2"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "hanasql.copyCells",
+          "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
+          "group": "9_cutcopypaste@1"
+        },
+        {
+          "command": "hanasql.copyCellsWithHeaders",
+          "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
+          "group": "9_cutcopypaste@2"
+        }
+      ],
       "editor/context": [
+        {
+          "command": "hanasql.runStatement",
+          "when": "config.hanasql.connections =~ /\"name\"/ && (editorLangId == hanasql || editorHasSelection && editorLangId =~ /^hdb/)",
+          "group": "navigation@89"
+        },
         {
           "submenu": "hanasql.hdi",
           "when": "config.hanasql.connections =~ /\"(hdi|binding)\"/ && resourceScheme != untitled",
@@ -3226,6 +3303,14 @@
         }
       ]
     },
+    "keybindings": [
+      {
+        "command": "hanasql.runStatement",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter",
+        "when": "config.hanasql.connections =~ /\"name\"/ && editorTextFocus && (editorLangId == hanasql || editorHasSelection && editorLangId =~ /^hdb/)"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -3233,9 +3318,24 @@
           "title": "SAP HANA",
           "icon": "images/activity-bar.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "hanasqlResults",
+          "title": "SAP HANA Results",
+          "icon": "$(table)"
+        }
       ]
     },
     "views": {
+      "hanasqlResults": [
+        {
+          "type": "webview",
+          "id": "hanasql.results",
+          "name": "SAP HANA Results",
+          "when": "hanasql.hasRun"
+        }
+      ],
       "hanasql": [
         {
           "id": "hanasql.connections",

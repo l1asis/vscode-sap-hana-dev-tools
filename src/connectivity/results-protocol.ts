@@ -1,0 +1,84 @@
+/**
+ * The messages between a run of SQL and the view with its results (docs/specs/connectivity/run-sql.md §3, §4). Types
+ * only: the webview script imports them as types, so nothing of this module runs there.
+ */
+import type { ConnectionRole } from './connection-settings';
+import type { CellRange, StatementState } from './sql-run';
+
+export interface StatementView {
+  /** Its first line. */
+  readonly title: string;
+  /** Where it starts in the file, from 1. */
+  readonly line: number;
+  readonly state: StatementState;
+  readonly affected?: number;
+  /** In milliseconds. */
+  readonly time?: number;
+  readonly error?: { readonly message: string; readonly code?: number };
+}
+
+export interface ColumnView {
+  readonly name: string;
+  readonly type: string;
+  readonly numeric: boolean;
+}
+
+export interface ResultView {
+  readonly title: string;
+  /** The index of its statement. */
+  readonly statement: number;
+  readonly columns: readonly ColumnView[];
+  readonly more: boolean;
+  readonly full: boolean;
+  readonly problem?: string;
+}
+
+/** A list with one text: the beginning of a longer value. */
+export type CellView = string | null | readonly [string];
+
+export interface FieldView {
+  readonly name: string;
+  readonly type: string;
+  readonly value: string | null;
+  readonly problem?: string;
+}
+
+export interface FormView {
+  /** The statement that waits for the values. */
+  readonly statement: string;
+  readonly line: number;
+  readonly fields: readonly FieldView[];
+}
+
+/** From the extension to the view. */
+export type ToResults =
+  /** Another run: the view starts afresh. */
+  | { readonly type: 'run'; readonly run: number; readonly connection: string; readonly role: ConnectionRole; readonly file: string }
+  | {
+      readonly type: 'state';
+      readonly running: boolean;
+      /** The session can still give rows. */
+      readonly open: boolean;
+      readonly statements: readonly StatementView[];
+      readonly results: readonly ResultView[];
+    }
+  /** The rows of a result from the row `from` on. */
+  | { readonly type: 'rows'; readonly result: number; readonly from: number; readonly rows: readonly (readonly CellView[])[] }
+  /** The form for the values of `?`, or none. */
+  | { readonly type: 'form'; readonly form?: FormView }
+  /** Asks for the selected cells: the menu of the grid was used. */
+  | { readonly type: 'copy'; readonly headers: boolean };
+
+/** What the user does with one run. */
+export type ResultsRequest =
+  | { readonly type: 'cancel' }
+  | { readonly type: 'more'; readonly result: number }
+  | { readonly type: 'copy'; readonly result: number; readonly range: CellRange; readonly headers: boolean }
+  | { readonly type: 'export'; readonly result: number }
+  | { readonly type: 'open'; readonly result: number; readonly row: number; readonly column: number }
+  /** Selects the statement in the editor. */
+  | { readonly type: 'reveal'; readonly statement: number }
+  | { readonly type: 'values'; readonly values: readonly (string | null)[] };
+
+/** From the view to the extension. `run`: the one that the view shows, which another one can have replaced. */
+export type FromResults = { readonly type: 'ready' } | (ResultsRequest & { readonly run: number });
