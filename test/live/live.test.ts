@@ -822,6 +822,28 @@ test('live: packages are listed, read in bulk and compared, and old versions can
   });
 });
 
+/** Runs only for a user who may read little of `sap`: a list of all of it takes minutes for the others. */
+test('live: a selection of packages and files, and packages that the user may not read', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async (t) => {
+  await withPackage(async ({ repository, name, activate, local }) => {
+    const inPackage = (folder: string, file: string): LocalFile => ({ ...local(file, `${folder}\n`), file: { package: folder, name: file } });
+    const files = [inPackage(name, 'a.txt'), inPackage(name, 'b.txt'), inPackage(`${name}.one`, 'c.txt'), inPackage(`${name}.one.low`, 'd.txt'), inPackage(`${name}.two`, 'e.txt')];
+    assert.deepEqual(await activate(files), OK);
+    const workspace: LocalPackages = { system: localSystem('linux'), files: [], keyOf: fileKey, read: async () => undefined };
+    const store = { get: () => undefined, set: () => undefined };
+    const single = [{ package: name, name: 'a.txt' }, { package: `${name}.one`, name: 'c.txt' }, { package: name, name: 'none.txt' }];
+    const compared = await comparePackages(repository, [`${name}.one.low`, `${name}.one`, `${name}.none`], workspace, store, undefined, single);
+    assert.deepEqual(compared.differences.map(({ file, status }) => `${fileKey(file).slice(name.length)} ${status}`), ['.one.low/d.txt remote', '.one/c.txt remote', '/a.txt remote']);
+    assert.deepEqual([compared.missing, compared.gone, compared.unreadable], [[`${name}.none`], [single[2]], []]);
+
+    assert.ok((await repository.list('')).packages.includes(settings.xscPackage!.split('.')[0]));
+    const top = await repository.list('sap').catch(() => undefined);
+    if (top?.packages.length !== 1 || top.files.length) return t.skip('the user may read all of sap, or nothing');
+    const { packages, unreadable } = await repository.list('sap', -1);
+    assert.deepEqual(unreadable.slice(0, 2), ['sap', 'sap.hana']);
+    assert.ok(packages.some((entry) => entry.split('.').length > 3), packages.join());
+  });
+});
+
 /** Runs only where change tracking is on. The change list that it creates stays, because the API cannot release one. */
 test('live: the files of an open change list stay in it', { skip: missing('xscUrl', 'xscUser', 'xscPackage') }, async (t) => {
   await withPackage(async ({ repository, local, activate, remove }) => {

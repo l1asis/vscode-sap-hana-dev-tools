@@ -12,6 +12,7 @@ import {
   placeable,
   updatePlan,
   withLineEnds,
+  withoutNested,
   type FileDifference,
   type LocalSystem,
   type PackageComparison,
@@ -43,14 +44,14 @@ class Workspace {
     });
   }
 
-  compare(repository: Repository, names: readonly string[] = ['unit'], signal?: AbortSignal): Promise<PackageComparison> {
+  compare(repository: Repository, names: readonly string[] = ['unit'], signal?: AbortSignal, files: readonly RepositoryFile[] = []): Promise<PackageComparison> {
     const read = async (file: RepositoryFile): Promise<Uint8Array | undefined> => {
       const all = [...this.files, ...this.hidden];
       const same = (path: string): boolean => (this.system.ignoresCase ? path.toLowerCase() === fileKey(file).toLowerCase() : path === fileKey(file));
       const found = all.find(([path]) => same(path));
       return found && Buffer.from(found[1]);
     };
-    return comparePackages(repository, names, { system: this.system, files: this.local(), keyOf: this.keyOf, read }, this.store, signal);
+    return comparePackages(repository, names, { system: this.system, files: this.local(), keyOf: this.keyOf, read }, this.store, signal, files);
   }
 }
 
@@ -275,6 +276,62 @@ test('download: a text keeps the line ends of the local file', () => {
   assert.equal(hashOf(withLineEnds(Buffer.from('ü\n'), Buffer.from('x\r\n'))), hashOf(Buffer.from('ü\n')));
   assert.deepEqual(['ü\n', '', 'a\0b'].map((content) => isText(Buffer.from(content))), [true, true, false]);
   assert.equal(isText(Buffer.from([255])), false);
+});
+
+// ---- several packages (§3.2, §9.6)
+
+test('selection: a package or file inside of another package counts once', () => {
+  const files = [fileOf('a.txt', 'a'), fileOf('b.txt', 'a.b.c'), fileOf('c.txt', 'ab'), fileOf('c.txt', 'ab'), fileOf('d.txt', 'x')];
+  const { names, files: single } = withoutNested(['a.b', 'a', 'a', 'x.y', 'a.b.c'], files);
+  assert.deepEqual([names, single.map(fileKey)], [['a', 'x.y'], ['ab/c.txt', 'x/d.txt']]);
+  assert.deepEqual(withoutNested([], []), { names: [], files: [] });
+});
+
+test('selection: packages and files are compared together, and what is missing is named', async () => {
+  await withServer({ packages: ['unit', 'unit.sub', 'unit.sub.low', 'unit.two'] }, async ({ server, mine, other }) => {
+    await activate(other, { 'a.txt': 'a', 'b.txt': 'b' });
+    await activate(other, { 'c.txt': 'c' }, 'unit.sub');
+    await activate(other, { 'd.txt': 'd' }, 'unit.sub.low');
+    await activate(other, { 'e.txt': 'e' }, 'unit.two');
+    const workspace = new Workspace();
+    workspace.files.set('unit.sub/c.txt', 'mine');
+    const requests = server.log.length;
+    const files = [fileOf('a.txt'), fileOf('d.txt', 'unit.sub.low'), fileOf('lost.txt'), fileOf('x.txt', 'unit.none')];
+    const compared = await workspace.compare(mine, ['unit.sub', 'unit.sub.low', 'unit.gone'], undefined, files);
+    assert.deepEqual(texts(compared), ['unit.sub.low/d.txt: remote', 'unit.sub/c.txt: changed-both unknown', 'unit/a.txt: remote']);
+    assert.deepEqual([compared.missing, compared.gone.map(fileKey), compared.unreadable, compared.total], [['unit.gone'], ['unit/lost.txt', 'unit.none/x.txt'], [], 3]);
+    // one list per package, and the content of the file that is there on both sides
+    assert.equal(server.log.slice(requests).filter((line) => line.includes('depth=')).length, 4);
+  });
+});
+
+test('list: all levels are read below packages that the user may not read, and those are named', async () => {
+  const packages = ['top', 'top.closed', 'top.closed.mine', 'top.closed.mine.low', 'top.closed.theirs', 'top.empty'];
+  await withServer({ packages, rights: { ME: ['top.closed.mine', 'top.empty'], OTHER: ['top'] } }, async ({ server, mine, other }) => {
+    for (const name of packages) await activate(other, { 'a.txt': 'a' }, name);
+    assert.deepEqual(await other.list('top', -1).then(({ files, unreadable }) => [files.length, unreadable]), [6, []]);
+    const requests = server.log.length;
+    const { files, packages: found, unreadable } = await mine.list('top', -1);
+    assert.deepEqual(files.map(fileKey).sort(), ['top.closed.mine.low/a.txt', 'top.closed.mine/a.txt', 'top.empty/a.txt']);
+    assert.deepEqual([[...found].sort(), unreadable], [['top.closed', 'top.closed.mine', 'top.closed.mine.low', 'top.empty'], ['top', 'top.closed']]);
+    assert.equal(server.log.length - requests, 4 + 1, 'the login, and one list for each package that the server did not open');
+    assert.deepEqual((await mine.list('top')).unreadable, [], 'a list of one level says nothing about rights');
+    // the root is never opened, and is no package
+    assert.deepEqual((await other.list('', -1)).unreadable, []);
+
+    // local files that the list cannot say anything about are no differences
+    const workspace = new Workspace();
+    for (const name of ['top.closed', 'top.closed.theirs', 'top.closed.mine']) workspace.files.set(`${name}/new.txt`, 'mine');
+    const compared = await workspace.compare(mine, ['top']);
+    assert.deepEqual([texts(compared).filter((line) => line.includes('new')), compared.unreadable], [['top.closed.mine/new.txt: local'], ['top', 'top.closed']]);
+  });
+});
+
+test('list: a package without content is not taken for one that the user may not read', async () => {
+  await withServer({ packages: ['unit', 'unit.empty', 'unit.empty.low'] }, async ({ mine }) => {
+    const { packages, unreadable } = await mine.list('unit', -1);
+    assert.deepEqual([packages, unreadable], [['unit.empty', 'unit.empty.low'], []]);
+  });
 });
 
 // ---- versions (§9.4)

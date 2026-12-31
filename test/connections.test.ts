@@ -445,10 +445,16 @@ test('view: every action on a row is in the context menu too, and every action i
   const items = menus['view/item/context'];
   const inline = items.filter(({ group }) => group.startsWith('inline'));
   assert.ok(inline.length > 0);
+  // an entry for one node gives way to another one when several are selected
+  const single = (when: string): string => when.replace(' && !listMultiSelection', '');
   for (const { command, when } of inline) {
-    assert.ok(items.some((item) => item.command === command && item.when === when && !item.group.startsWith('inline')), command);
+    assert.ok(items.some((item) => item.command === command && single(item.when) === when && !item.group.startsWith('inline')), command);
     assert.ok(commands.find((c) => c.command === command)?.icon, `${command} has no icon`);
   }
+  // VS Code shows the commands that all selected nodes have: packages and files share one download
+  const selected = items.filter(({ command, group }) => command === 'hanasql.downloadRepositoryFiles' && !group.startsWith('inline')).map(({ when }) => when);
+  assert.ok(selected.includes('view == hanasql.connections && viewItem == repositoryPackage && listMultiSelection'));
+  assert.ok(selected.includes('view == hanasql.connections && viewItem == repositoryFile'));
   const linked = contributes.viewsWelcome.flatMap(({ contents }) => [...contents.matchAll(/\(command:([^)]+)\)/g)].map((m) => m[1]));
   for (const command of [...items, ...menus['view/title']].map((item) => item.command).concat(linked)) assert.ok(commands.some((c) => c.command === command), command);
 });

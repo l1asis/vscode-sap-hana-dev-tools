@@ -33,6 +33,8 @@ export interface RepositoryServerOptions {
   readonly certificate?: TestCertificate;
   /** The packages of the start, with dots. The privileges of the users count for the first and all below it. */
   readonly packages?: readonly string[];
+  /** Other packages for which users have their privileges, instead of the first one. */
+  readonly rights?: Readonly<Record<string, readonly string[]>>;
   /** Change tracking is on. */
   readonly changeTracking?: boolean;
   /** What an activation or a check finds in a file, besides the errors that its text asks for. `path` is `<a/b>/<name>`. */
@@ -98,7 +100,7 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
     555,
     failure(40156, `Not authorized;User '${user}' has no authorization, privilege: '${privilege}', package: '${name || '.REPO_PACKAGE_ROOT'}'!`),
   ];
-  const mayUse = (user: string, name: string): boolean => user !== 'NOPRIV' && (name === granted || name.startsWith(`${granted}.`));
+  const mayUse = (user: string, name: string): boolean => user !== 'NOPRIV' && (options.rights?.[user] ?? [granted]).some((right) => name === right || name.startsWith(`${right}.`));
   const metaOf = (key: string, version: Version, isActive: boolean): object => ({
     Name: key.slice(key.lastIndexOf('/') + 1),
     Directory: false,
@@ -247,20 +249,23 @@ export async function repositoryServer(options: RepositoryServerOptions = {}): P
         return [201, { Name: slug, Directory: true }];
       }
       const readable = [...packages].filter((p) => mayUse(user, p));
-      if (request.method !== 'GET' || (name ? !readable.includes(name) : readable.length === 0)) return [404, failure(404, `Package not found: ${name}`)];
+      // also the packages above one that the user may read, without their files
+      const visible = [...packages].filter((p) => readable.some((r) => r === p || r.startsWith(`${p}.`)));
+      if (request.method !== 'GET' || (name ? !visible.includes(name) : visible.length === 0)) return [404, failure(404, `Package not found: ${name}`)];
       const childrenOf = (parent: string, depth: number): object[] => {
-        if (depth === 0) return []; // -1 stands for all levels
         const folder = parent.replace(/\./g, '/');
         const directChild = (p: string): boolean => (parent ? p.startsWith(`${parent}.`) : true) && !p.slice(parent ? parent.length + 1 : 0).includes('.');
         const files = new Map<string, object>();
-        const seen = [...[...active].map(([key, version]) => [key, version, true] as const), ...[...inactive].filter(([key]) => key.startsWith(own(''))).map(([key, version]) => [key.slice(own('').length), version, false] as const)];
+        // -1 stands for all levels, and ends below a package that the user may not read
+        const isLast = depth === 1 || (depth < 0 && !readable.includes(parent));
+        const seen = !readable.includes(parent) ? [] : [...[...active].map(([key, version]) => [key, version, true] as const), ...[...inactive].filter(([key]) => key.startsWith(own(''))).map(([key, version]) => [key.slice(own('').length), version, false] as const)];
         for (const [key, version, isActive] of seen) {
           if (key.slice(0, key.lastIndexOf('/')) !== folder) continue;
           const { ETag: _, SapBackPack, ...meta } = metaOf(key, version, isActive) as Record<string, unknown>;
           files.set(key, { ...meta, SapBackPack: JSON.stringify(SapBackPack) });
         }
         return [
-          ...readable.filter((p) => p !== parent && directChild(p)).map((p) => ({ Name: p.split('.').at(-1), Directory: true, Children: childrenOf(p, depth - 1) })),
+          ...visible.filter((p) => p !== parent && directChild(p)).map((p) => ({ Name: p.split('.').at(-1), Directory: true, ...(isLast ? {} : { Children: childrenOf(p, depth - 1) }) })),
           ...files.values(),
         ];
       };
