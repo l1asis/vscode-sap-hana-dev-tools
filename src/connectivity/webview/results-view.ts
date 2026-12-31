@@ -31,7 +31,7 @@ import type { CellRange } from '../sql-run';
   const MAX_WIDTH = 360;
   /** Rows that are drawn above and below those in sight. */
   const MARGIN = 5;
-  /** The next page is read when fewer rows are left below. */
+  /** The next page is read when fewer rows are left below, or less than a fifth of all: wide rows come in small pages. */
   const AHEAD = 200;
   /** From here to the right edge of a header, the pointer changes the width of the column. */
   const EDGE = 5;
@@ -121,7 +121,7 @@ import type { CellRange } from '../sql-run';
     if (state === 'cancelled') return 'Cancelled';
     if (state === 'skipped') return 'Not run';
     if (affected !== undefined) return `${count(affected, 'row')} affected`;
-    if (own.length === 1) return `${own[0].view.more ? 'First ' : ''}${count(own[0].rows.length, 'row')}`;
+    if (own.length === 1) return `${own[0].view.more || own[0].view.waiting ? 'First ' : ''}${count(own[0].rows.length, 'row')}`;
     return own.length ? count(own.length, 'result') : 'Done';
   }
 
@@ -223,17 +223,19 @@ import type { CellRange } from '../sql-run';
     const width = result.widths.reduce((sum, w) => sum + w, gutter);
     space.style.width = `${width}px`;
     space.style.height = `${(result.rows.length + 1) * ROW}px`;
-    grid.setAttribute('aria-rowcount', String(result.view.more ? -1 : result.rows.length + 1));
+    grid.setAttribute('aria-rowcount', String(result.view.more || result.view.waiting ? -1 : result.rows.length + 1));
     grid.setAttribute('aria-colcount', String(result.view.columns.length));
     const { rows, view } = result;
-    const known = `${view.more ? 'First ' : ''}${count(rows.length, 'row')}`;
-    $('count').textContent = view.problem
-      ? `${known}. The next rows could not be read: ${view.problem}`
-      : view.more && view.full
-        ? `${known}: the view takes no more. The export gets all rows.`
-        : view.more && !open
-          ? `${known}. The session is closed: run the statement again for the rest.`
-          : known;
+    const known = `${view.more || view.waiting ? 'First ' : ''}${count(rows.length, 'row')}`;
+    $('count').textContent = view.waiting
+      ? known
+      : view.problem
+        ? `${known}. The next rows could not be read: ${view.problem}`
+        : view.more && view.full
+          ? `${known}: the view takes no more. The export gets all rows.`
+          : view.more && !open
+            ? `${known}. The session is closed: run the statement again for the rest.`
+            : known;
   }
 
   /** The columns in sight, with the left edge of each. */
@@ -306,11 +308,12 @@ import type { CellRange } from '../sql-run';
     if (rows.length) grid.setAttribute('aria-activedescendant', 'active');
     else grid.removeAttribute('aria-activedescendant');
     // the first page comes on its own
-    if (rows.length && last > rows.length - AHEAD) askMore(result);
+    if (rows.length && last > rows.length - Math.min(AHEAD, rows.length / 5)) askMore(result);
   }
 
   function askMore(result: Shown): void {
-    if (typeof tab !== 'number' || running || !open || result.asked || !result.view.more || result.view.full) return;
+    const { more, waiting, full } = result.view;
+    if (typeof tab !== 'number' || result.asked || !(waiting || (more && !full && open && !running))) return;
     result.asked = true;
     post({ type: 'more', result: tab });
   }

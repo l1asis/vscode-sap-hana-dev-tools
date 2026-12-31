@@ -23,6 +23,10 @@ interface HdbResultSet {
   /** A LOB that starts at its beginning again. Without a part of it, nothing is kept. */
   createLob(locator: { readonly type: number; readonly locatorId: Buffer; readonly charLength: number | string; readonly byteLength: number | string }): HdbLob;
   createArrayStream(length: number): AsyncIterable<unknown[][]> & { on(event: 'error', listener: () => void): unknown };
+  /** The bytes of each reply with rows. */
+  on(event: 'data', listener: (reply: Buffer) => void): unknown;
+  /** The most rows of the next replies. */
+  setFetchSize(rows: number): unknown;
 }
 
 interface HdbLob {
@@ -83,8 +87,23 @@ export interface HdbOptions {
   readonly proxy?: { readonly type: 'http' | 'socks5'; readonly host: string; readonly port: number; readonly user?: string; readonly password?: string };
 }
 
-/** The rows of one page of an open result. */
+/** The most rows of one page of an open result, and the number of characters that ends it earlier. */
 export const PAGE_ROWS = 1000;
+const PAGE_LENGTH = 8_000_000;
+/** The rows that the driver gives at once. */
+const BATCH_ROWS = 100;
+
+const MB = 1024 * 1024;
+/** The size that a reply with rows should have, and the one that it must not exceed when every column is full. */
+const REPLY_BYTES = 2 * MB;
+const MAX_REPLY_BYTES = 128 * MB;
+/** The most rows that the protocol allows in a reply. */
+const MAX_REPLY_ROWS = 32_767;
+const MIN_REPLY_ROWS = 16;
+/** The rows of the first reply that the driver asks for. */
+const FIRST_ROWS = [128, 1024] as const;
+/** The longest value that comes as a whole with its row. A LOB comes with less. */
+const MAX_INLINE = 5000;
 
 const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 const OUTPUT_START_BYTES = 1000;
@@ -243,6 +262,53 @@ const readParts = (lob: HdbLob, limit: number): Promise<Buffer> =>
     lob.resume();
   });
 
+/** Gives the parts of `lob` to `write`, one after the other. */
+const writeParts = (lob: HdbLob, write: (part: Buffer) => Promise<void>): Promise<void> =>
+  new Promise((resolve, reject) => {
+    let writing = Promise.resolve();
+    const onData = (part: Buffer): void => {
+      lob.pause();
+      writing = write(part);
+      writing.then(() => lob.resume()).catch(onError);
+    };
+    const onEnd = (): void => {
+      settle();
+      writing.then(resolve, reject);
+    };
+    const onError = (error: unknown): void => {
+      settle();
+      reject(toError(error));
+    };
+    const settle = (): void => {
+      lob.removeListener('data', onData);
+      lob.removeListener('end', onEnd);
+      lob.removeListener('error', onError);
+    };
+    lob.on('data', onData);
+    lob.on('end', onEnd);
+    lob.on('error', onError);
+    lob.resume();
+  });
+
+const within = (value: number, min: number, max: number): number => Math.round(Math.max(min, Math.min(max, value)));
+
+/** Lets the number of rows of each reply follow the size of the one before (`run-sql.md` §2.1). */
+function fitReplies(rs: HdbResultSet): void {
+  const widest = rs.metadata.reduce((sum, { length }) => sum + within(length, 8, MAX_INLINE), 0);
+  const most = within(MAX_REPLY_BYTES / widest, FIRST_ROWS[0], MAX_REPLY_ROWS);
+  let rows = within(REPLY_BYTES / widest, ...FIRST_ROWS);
+  // the first rows came with the reply to the statement, and nobody asked for their number
+  let isFirst = true;
+  rs.setFetchSize(rows);
+  rs.on('data', ({ length }) => {
+    if (!isFirst) rs.setFetchSize((rows = within(Math.min((rows * REPLY_BYTES) / Math.max(length, 1), rows * 4), MIN_REPLY_ROWS, most)));
+    isFirst = false;
+  });
+}
+
+/** About the characters that a value of a row has as text. */
+const lengthOf = (value: unknown): number => (typeof value === 'string' ? value.length : Buffer.isBuffer(value) ? value.length * 2 : isLob(value) ? 1000 : 8);
+
 const closed = (): Error => Object.assign(new Error('Connection closed'), { code: 'EHDBCLOSE' });
 
 export async function openSession(client: HdbClient): Promise<SqlSession> {
@@ -272,22 +338,25 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
     const start = await readParts(lob, 0);
     const complete = lob.finished;
     const { type, locatorId, length } = lob;
+    const again = (): HdbLob => rs.createLob({ type, locatorId, charLength: length, byteLength: length });
     return {
       start,
       complete,
       read: async (limit) => {
         if (complete) return { bytes: start, complete };
-        const again = rs.createLob({ type, locatorId, charLength: length, byteLength: length });
-        const bytes = await counted(() => readParts(again, limit));
-        return { bytes, complete: again.finished };
+        const whole = again();
+        const bytes = await counted(() => readParts(whole, limit));
+        return { bytes, complete: whole.finished };
       },
+      stream: (write) => (complete ? write(start) : counted(() => writeParts(again(), write))),
     };
   };
 
   /** A LOB of an `OUT` parameter, which is read at once: it has no result set that would give it again. */
   const largeOutput = async (lob: HdbLob): Promise<LargeValue> => {
     const bytes = await counted(() => readParts(lob, MAX_OUTPUT_BYTES));
-    return { start: bytes.subarray(0, OUTPUT_START_BYTES), complete: lob.finished && bytes.length <= OUTPUT_START_BYTES, read: async () => ({ bytes, complete: lob.finished }) };
+    const isShort = !lob.finished;
+    return { start: bytes.subarray(0, OUTPUT_START_BYTES), complete: !isShort && bytes.length <= OUTPUT_START_BYTES, read: async () => ({ bytes, complete: !isShort }), stream: (write) => write(bytes), isShort };
   };
 
   const withLobs = async (row: readonly unknown[], read: (lob: HdbLob) => Promise<LargeValue>): Promise<unknown[]> => {
@@ -297,22 +366,30 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
   };
 
   const resultSet = (rs: HdbResultSet): SqlResultSet => {
-    const stream = rs.createArrayStream(PAGE_ROWS);
+    fitReplies(rs);
+    const stream = rs.createArrayStream(BATCH_ROWS);
     // the iterator reports it to the reader; without a listener, a session that ends would stop the process
     stream.on('error', () => undefined);
-    const pages = stream[Symbol.asyncIterator]();
+    const batches = stream[Symbol.asyncIterator]();
     let taken = 0;
     return {
       columns: rs.metadata.map((column) => ({ name: column.columnDisplayName, type: typeOf(column) })),
       next: () =>
         counted(async () => {
-          const page = await pages.next().catch((error: unknown) => Promise.reject(toError(error)));
-          if (page.done) return { rows: [], more: false };
           const rows: unknown[][] = [];
-          for (const row of page.value) rows.push(row.some(isLob) ? await withLobs(row, (lob) => largeValue(rs, lob)) : row);
-          taken += rows.length;
-          const all = rs.getRowCount();
-          return { rows, more: rows.length === PAGE_ROWS && (all < 0 || taken < all) };
+          let size = 0;
+          while (rows.length < PAGE_ROWS && size < PAGE_LENGTH) {
+            const batch = await batches.next().catch((error: unknown) => Promise.reject(toError(error)));
+            if (batch.done) return { rows, more: false };
+            for (const row of batch.value) {
+              for (const value of row) size += lengthOf(value);
+              rows.push(row.some(isLob) ? await withLobs(row, (lob) => largeValue(rs, lob)) : row);
+            }
+            taken += batch.value.length;
+            const all = rs.getRowCount();
+            if (batch.value.length < BATCH_ROWS || (all >= 0 && taken >= all)) return { rows, more: false };
+          }
+          return { rows, more: true };
         }),
     };
   };

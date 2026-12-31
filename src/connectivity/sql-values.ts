@@ -102,21 +102,24 @@ function shortReal(value: number): string {
   return String(value);
 }
 
+/** The length of `bytes` without a character at the end that is not complete. */
+function wholeCharacters(bytes: Buffer): number {
+  let end = bytes.length;
+  let start = end;
+  while (start > 0 && end - start < 3 && (bytes[start - 1] & 0xc0) === 0x80) start--;
+  const lead = bytes[start - 1] ?? 0;
+  const wanted = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  if (end - start + 1 < wanted) end = start - 1;
+  // the first half of a pair
+  return end >= 3 && bytes[end - 3] === 0xed && bytes[end - 2] >= 0xa0 && bytes[end - 2] < 0xb0 ? end - 3 : end;
+}
+
 /**
  * The text of `bytes`, which the driver gives in CESU-8: a character outside the BMP is a pair of surrogates with three
  * bytes each. UTF-8 is read as well. `cut`: the bytes can end inside a character, which is left out.
  */
 export function decodeText(bytes: Buffer, cut = false): string {
-  let end = bytes.length;
-  if (cut) {
-    let start = end;
-    while (start > 0 && end - start < 3 && (bytes[start - 1] & 0xc0) === 0x80) start--;
-    const lead = bytes[start - 1] ?? 0;
-    const wanted = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
-    if (end - start + 1 < wanted) end = start - 1;
-    // the first half of a pair
-    if (end >= 3 && bytes[end - 3] === 0xed && bytes[end - 2] >= 0xa0 && bytes[end - 2] < 0xb0) end -= 3;
-  }
+  const end = cut ? wholeCharacters(bytes) : bytes.length;
   const parts: string[] = [];
   let from = 0;
   for (let i = bytes.indexOf(0xed); i >= 0 && i + 5 < end; i = bytes.indexOf(0xed, i + 1)) {
@@ -140,6 +143,23 @@ const hex = (bytes: Buffer): string => bytes.toString('hex').toUpperCase();
 
 /** The bytes of a LOB as text. `cut`: there are more. */
 export const lobText = (bytes: Buffer, type: SqlType, cut = false): string => (infoOf(type).lob === 'text' ? decodeText(bytes, cut) : hex(bytes));
+
+/** The text of a LOB that arrives in parts, which can end inside a character. Without a part, it gives what is left. */
+export function lobReader(type: SqlType): (part?: Buffer) => string {
+  if (infoOf(type).lob !== 'text') return (part) => (part ? hex(part) : '');
+  let rest: Buffer = Buffer.alloc(0);
+  return (part) => {
+    if (!part) return decodeText(rest);
+    const bytes = rest.length ? Buffer.concat([rest, part]) : part;
+    const end = wholeCharacters(bytes);
+    // a copy: the part belongs to a larger reply
+    rest = Buffer.from(bytes.subarray(end));
+    return decodeText(bytes.subarray(0, end));
+  };
+}
+
+/** The most bytes of a LOB whose text is no longer than `length` bytes. */
+export const bytesFor = (length: number, type: SqlType): number => (infoOf(type).lob === 'text' ? length : Math.floor(length / 2));
 
 /** A value that is no LOB as the grid shows it; `null` for `NULL`. */
 export function valueText(value: unknown, type: SqlType): string | null {
@@ -198,11 +218,14 @@ export function typedValue(typed: string | null, type: SqlType): Typed {
 
 // ---- rows as text --------------------------------------------------------------------------------------------------
 
-const quoted = (text: string): string => `"${text.replace(/"/g, '""')}"`;
+/** `text` as a part of a value that is in quotes. */
+export const inQuotes = (text: string): string => text.replace(/"/g, '""');
+const quoted = (text: string): string => `"${inQuotes(text)}"`;
 
-/** A line of a CSV file without its end. An empty string differs from `NULL` by its quotes. */
-export const csvLine = (values: readonly (string | null)[]): string =>
-  values.map((value) => (value === null ? '' : value === '' || /[",\r\n]|^\s|\s$/.test(value) ? quoted(value) : value)).join(',');
+/** A value of a CSV file. An empty string differs from `NULL` by its quotes. */
+export const csvValue = (value: string | null): string => (value === null ? '' : value === '' || /[",\r\n]|^\s|\s$/.test(value) ? quoted(value) : value);
+/** A line of a CSV file without its end. */
+export const csvLine = (values: readonly (string | null)[]): string => values.map(csvValue).join(',');
 
 export const csvHeader = (columns: readonly SqlColumn[]): string => csvLine(columns.map(({ name }) => name));
 
