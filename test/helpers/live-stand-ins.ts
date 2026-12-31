@@ -3,8 +3,9 @@
  *
  * The replies are written for this project: no text, host or user of a real system.
  */
+import assert from 'node:assert/strict';
 import type { HttpClient, HttpRequest, HttpResponse } from '../../src/connectivity/http';
-import type { SqlCallResult, SqlConnection, SqlRow } from '../../src/connectivity/sql';
+import type { SqlCallResult, SqlRow, SqlSession } from '../../src/connectivity/sql';
 
 export interface SqlReply {
   readonly match: RegExp;
@@ -13,7 +14,7 @@ export interface SqlReply {
   readonly error?: Error;
 }
 
-export interface StandInSql extends SqlConnection {
+export interface StandInSql extends SqlSession {
   /** Every statement in the order of the calls. */
   readonly statements: readonly string[];
   readonly closed: boolean;
@@ -39,6 +40,7 @@ export function standInSql(replies: readonly SqlReply[]): StandInSql {
     },
     query: (sql) => reply(sql, 'rows'),
     call: (sql) => reply(sql, 'result'),
+    execute: async (sql) => assert.fail(`the readers leave no result open: ${sql}`),
     close: async () => {
       closed = true;
     },

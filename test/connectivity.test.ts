@@ -1,6 +1,7 @@
 /** The access to a SAP HANA system, with stand-ins (`docs/specs/connectivity/live-access.md`). No test needs a system. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,8 +12,9 @@ import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
 import { createHttpClient } from '../src/connectivity/node-http';
 import { RestError, type RestFailure } from '../src/connectivity/rest-error';
 import { restApiInfoOf, REST_INFO_PATH, type RestApiInfo } from '../src/connectivity/rest-info';
-import { SqlError } from '../src/connectivity/sql';
+import { isLargeValue, SqlError } from '../src/connectivity/sql';
 import { REPO_ROOT } from './helpers/conformance';
+import { fakeResult } from './helpers/hdb-client';
 import { standInHttp, standInSql, type HttpReply } from './helpers/live-stand-ins';
 import { readLiveSettings } from './live/settings';
 
@@ -186,6 +188,12 @@ test('HTTP client: refuses addresses that could leak the credentials', async () 
 
 // ---- SQL driver (§1.2)
 
+const PARAMETERS = [
+  { name: 'A', dataType: 3, length: 10, fraction: 0, ioType: 1 },
+  { name: 'B', dataType: 11, length: 5, fraction: 0, ioType: 2 },
+  { name: 'C', dataType: 26, length: 0, fraction: 0, ioType: 4 },
+];
+
 /** A client with the callbacks of the driver. `replies` holds the arguments of the callback of each statement. */
 const fakeClient = (replies: Readonly<Record<string, unknown[]>>, connectError?: unknown) => {
   const log: string[] = [];
@@ -194,17 +202,20 @@ const fakeClient = (replies: Readonly<Record<string, unknown[]>>, connectError?:
     on: (event) => log.push(`on ${event}`),
     connect: (callback) => (log.push('connect'), callback(connectError)),
     exec: (sql, callback) => (log.push('exec'), reply(sql, callback)),
+    execute: (sql, options, callback) => (log.push(`execute ${JSON.stringify(options)}`), reply(sql, callback)),
     prepare: (sql, callback) => {
       log.push('prepare');
       callback(null, {
+        parameterMetadata: PARAMETERS,
         exec: (values, done) => (log.push(`run ${JSON.stringify(values)}`), reply(sql, done)),
+        execute: (values, _options, done) => (log.push(`run ${JSON.stringify(values)}`), reply(sql, done)),
         drop: (done) => (log.push('drop'), done(null)),
       });
     },
     setClientInfo: () => undefined,
     disconnect: (callback) => (log.push('disconnect'), callback(null)),
     end: () => log.push('end'),
-    destroy: () => log.push('destroy'),
+    destroy: (error) => log.push(`destroy ${error.message}`),
   };
   return { client, log };
 };
@@ -233,7 +244,83 @@ test('hdb: a session with a statement that waits is closed at once', async () =>
   const connection = await openSession(client);
   void connection.query('waits');
   await connection.close();
-  assert.deepEqual(log, ['on error', 'connect', 'destroy']);
+  assert.deepEqual(log, ['on error', 'connect', 'destroy Connection closed']);
+});
+
+/** A LOB of the driver with `parts`, of which the first came with the row. */
+class FakeLob extends EventEmitter {
+  readonly type = 3;
+  readonly locatorId = Buffer.from('id');
+  finished = false;
+  private at = 0;
+  private paused = true;
+  constructor(private readonly parts: readonly string[], private readonly fails?: Error) {
+    super();
+  }
+  get length(): number {
+    return this.parts.join('').length;
+  }
+  pause(): void {
+    this.paused = true;
+  }
+  resume(): void {
+    this.paused = false;
+    while (!this.paused && this.at < this.parts.length) {
+      const part = this.parts[this.at++];
+      this.finished = this.at === this.parts.length;
+      this.emit('data', Buffer.from(part));
+    }
+    if (this.paused) return;
+    if (this.fails) this.emit('error', this.fails);
+    else this.emit('end');
+  }
+}
+
+test('hdb: a statement gives its affected rows, or its results page by page', async () => {
+  const { client, log } = fakeClient({ change: [null, 3], none: [null, undefined], query: [null, fakeResult(['A', 'A'], 2500, (i) => [i, -i])], empty: [null, fakeResult(['A'], 0, () => [])] });
+  const connection = await openSession(client);
+  assert.deepEqual(await connection.execute('change'), { affected: 3, results: [] });
+  assert.deepEqual(await connection.execute('none'), { results: [] });
+  assert.ok(log.includes('execute {"rowsAsArray":true}'));
+  const { results: [set] } = (await connection.execute('query'))!;
+  assert.deepEqual(set.columns.map(({ name }) => name), ['A', 'A']);
+  const pages = [await set.next(), await set.next(), await set.next()];
+  assert.deepEqual(pages.map(({ rows, more }) => [rows.length, more]), [[1000, true], [1000, true], [500, false]]);
+  assert.deepEqual(pages[1].rows[0], [1000, -1000]);
+  assert.deepEqual(await (await connection.execute('empty'))!.results[0].next(), { rows: [], more: false });
+});
+
+test('hdb: a statement with parameters gets its values once their types are known', async () => {
+  const { client, log } = fakeClient({ call: [null, { B: 'b', C: new FakeLob(['x'.repeat(900), 'y'.repeat(900)]) }, fakeResult(['X'], 1, () => [1])], stopped: [null, 1] });
+  const connection = await openSession(client);
+  const execution = (await connection.execute('call', async (parameters) => {
+    assert.deepEqual(parameters.map(({ name, type }) => [name, type.code]), [['A', 3], ['B', 11]]);
+    return [1, 'in'];
+  }))!;
+  const { columns, row: [b, c] } = execution.output!;
+  assert.deepEqual([columns.map(({ name }) => name), b, execution.results.length], [['B', 'C'], 'b', 1]);
+  assert.ok(isLargeValue(c) && !c.complete && c.start.length === 1000);
+  assert.deepEqual([(await c.read(1)).bytes.length, (await c.read(1)).complete], [1800, true]);
+  // without values nothing runs
+  const runs = log.length;
+  assert.equal(await connection.execute('stopped', async () => undefined), undefined);
+  assert.deepEqual(log.slice(runs), ['prepare']);
+});
+
+test('hdb: a large value has its beginning, and the rest is read when it is needed', async () => {
+  const set = fakeResult(['L'], 2, (i) => [new FakeLob(i ? ['all'] : ['begin', 'more', 'end'])], () => new FakeLob(['begin', 'more', 'end']));
+  const connection = await openSession(fakeClient({ query: [null, set] }).client);
+  const { rows: [[large], [small]] } = await (await connection.execute('query'))!.results[0].next();
+  assert.ok(isLargeValue(large) && isLargeValue(small));
+  assert.deepEqual([String(large.start), large.complete, String(small.start), small.complete], ['begin', false, 'all', true]);
+  assert.deepEqual([String((await large.read(6)).bytes), (await large.read(6)).complete, String((await large.read(100)).bytes), (await large.read(100)).complete], ['beginmore', false, 'beginmoreend', true]);
+  assert.equal(String((await small.read(1)).bytes), 'all');
+});
+
+test('hdb: the plan of a statement has no result, and an error of the database keeps its code', async () => {
+  const connection = await openSession(fakeClient({ plan: [new Error('Invalid or unsupported FunctionCode')], wrong: [Object.assign(new Error('refused'), { code: 257 })] }).client);
+  assert.deepEqual(await connection.execute('plan'), { results: [] });
+  await assert.rejects(connection.execute('wrong'), (e) => e instanceof SqlError && e.code === 257);
 });
 
 test('hdb: a failed login is tried once and ends the connection', async () => {
