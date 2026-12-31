@@ -1,6 +1,7 @@
 /**
- * Runs SQL of an editor on the connection of its file (`docs/specs/connectivity/run-sql.md`): the commands, the view
- * with the results, the errors in the file, and the files that the user exports.
+ * Runs SQL of an editor on the connection of its file (`docs/specs/connectivity/run-sql.md`), or in the session of its
+ * console (`docs/specs/connectivity/sql-console.md`): the commands, the view with the results, the errors in the file,
+ * and the files that the user exports.
  */
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -14,10 +15,11 @@ import { resultsPage } from './results-page';
 import type { CellView, FieldView, FormView, FromResults, ResultsRequest, ToResults } from './results-protocol';
 import { findStatements, selectedStatements, statementAt, type RunStatement } from './run-statements';
 import type { SqlParameter } from './sql';
-import { isCut, SqlRun, type Cell, type Missing, type Result, type RunHost } from './sql-run';
+import { isCut, SqlRun, type Cell, type Missing, type Result, type RunAccess, type RunHost } from './sql-run';
 import { isNumeric, typedValue, typeName } from './sql-values';
-import type { Connections, PickedConnection, RunSession } from './vscode-connections';
+import type { Connections } from './vscode-connections';
 import { RepositoryDocuments } from './vscode-repository-documents';
+import { ROLLS_BACK, type OpenConsole, type SqlConsoles } from './vscode-sql-consoles';
 
 export const RESULTS_VIEW = 'hanasql.results';
 /** The language whose files hold statements to run. The other SQL files hold definitions for a deployment. */
@@ -39,9 +41,20 @@ const REMEMBERED = 50;
 /** A connection to run on, as {@link Connections} has it. */
 export type RunConnections = Pick<Connections, 'toRunOn' | 'sessionToRun'>;
 
+/** All files share one run, and each console has one of its own. */
+const FILES = 'files';
+type Owner = OpenConsole | typeof FILES;
+
+/** The session of a run and its connection. */
+interface Opened {
+  readonly session: RunAccess;
+  readonly connection: Connection;
+}
+
 /** A run with what the view and the errors need to know about its file. */
 interface FileRun {
   readonly id: number;
+  readonly owner: Owner;
   readonly sql: SqlRun;
   readonly connection: Connection;
   readonly document: vscode.TextDocument;
@@ -55,6 +68,10 @@ interface FileRun {
   readonly asked: Set<number>;
   /** The exports that are under way. */
   readonly exports: Set<AbortController>;
+  /** The form for the values that the run waits for. */
+  form?: Form;
+  /** Resolves once no statement runs any more. */
+  over: Promise<unknown>;
 }
 
 /** The form that is open. */
@@ -101,7 +118,7 @@ const cutValues = (count: number): string => (count === 1 ? 'One large value has
 /** What an export would lack, as sentences. */
 const missingIn = ({ rows, values, output }: Missing): string =>
   [
-    ...(rows ? ['Rows are missing: the session has ended, or an earlier export has read them.'] : []),
+    ...(rows ? ['Rows are missing: the result is closed, or an earlier export has read them.'] : []),
     ...(values ? [cutValues(values)] : []),
     ...(output ? ['An output parameter has only its first 50 MB.'] : []),
   ].join(' ');
@@ -134,25 +151,40 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
   private view: vscode.WebviewView | undefined;
   /** The page of the view listens. */
   private isReady = false;
+  /** The run that the view shows. */
   private current: FileRun | undefined;
-  private form: Form | undefined;
-  /** A login of a run is under way. */
-  private isOpening = false;
+  /** The last run of each console and of the files. */
+  private readonly last = new Map<Owner, FileRun>();
+  /** Those whose login for a run is under way. */
+  private readonly opening = new Set<Owner>();
   private runs = 0;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly connections: RunConnections,
+    private readonly consoles: SqlConsoles,
     private readonly log: (line: string) => void,
   ) {
     const command = (name: string, run: (...args: unknown[]) => unknown): vscode.Disposable => vscode.commands.registerCommand(`hanasql.${name}`, (...args: unknown[]) => this.report(async () => void (await run(...args))));
     runner = this;
+    consoles.use({
+      activityOf: (owner) => {
+        const run = this.last.get(owner);
+        return run?.sql.running ? 'running' : run?.exports.size ? 'exporting' : undefined;
+      },
+      stop: (owner) => this.stop(this.last.get(owner)),
+      release: (owner) => {
+        const run = this.last.get(owner);
+        // a statement that runs fails by itself
+        if (run && !run.sql.running) void run.sql.close().then(() => this.changed(run));
+      },
+    });
     this.disposables = [
       this.errors,
       this.values,
       command('runStatement', () => this.runEditor(false)),
       command('runFile', () => this.runEditor(true)),
-      command('cancelRun', () => this.cancel()),
+      command('cancelRun', () => this.cancelByUser(this.current)),
       command('copyCells', () => this.post({ type: 'copy', headers: false })),
       command('copyCellsWithHeaders', () => this.post({ type: 'copy', headers: true })),
       vscode.window.registerWebviewViewProvider(RESULTS_VIEW, this, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -160,13 +192,16 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
         if (contentChanges.length) this.errors.delete(document.uri);
       }),
       vscode.workspace.onDidCloseTextDocument(({ uri }) => this.errors.delete(uri)),
+      vscode.window.onDidChangeActiveTextEditor((editor) => this.follow(editor)),
     ];
   }
 
   dispose(): void {
-    this.form?.answer(undefined);
-    if (this.current) stopExports(this.current);
-    void this.current?.sql.close();
+    for (const run of this.last.values()) {
+      run.form?.answer(undefined);
+      stopExports(run);
+      void run.sql.close();
+    }
     for (const disposable of this.disposables) disposable.dispose();
   }
 
@@ -206,71 +241,118 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
 
   private async runEditor(all: boolean): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    if (!editor || this.isOpening) return;
+    if (!editor) return;
     const { document } = editor;
+    const owner = this.consoles.of(document.uri) ?? FILES;
+    if (this.opening.has(owner)) return;
     const statements = this.statementsOf(editor, all);
     if (typeof statements === 'string') return void vscode.window.showWarningMessage(`SAP HANA: ${statements}`);
     // the text can change while the connection opens
     const source = { document, version: document.version, places: statements.map(({ start }) => document.positionAt(start)) };
-    if (!(await this.endCurrent())) return;
-    this.isOpening = true;
-    let opened: RunSession | undefined;
-    let entry: PickedConnection | undefined;
+    if (!(await this.endLast(owner))) return;
+    this.opening.add(owner);
+    let started: Promise<void>;
     try {
-      entry = await this.connections.toRunOn(document.uri);
-      opened = entry && (await this.connections.sessionToRun(entry));
+      const opened = owner === FILES ? await this.openFor(document.uri) : await this.consoles.sessionFor(owner);
+      if (!opened) return;
+      await this.last.get(owner)?.sql.close();
+      const run = this.prepare(owner, opened, statements, source);
+      this.errors.delete(document.uri);
+      this.show(run);
+      await this.open(true);
+      started = this.start(run);
+      run.over = started.catch(() => undefined);
     } finally {
-      this.isOpening = false;
+      // from here on, another run asks whether to stop this one
+      this.opening.delete(owner);
     }
-    if (!opened) return;
-    await this.current?.sql.close();
-    await this.start(opened, statements, source);
+    await started;
   }
 
-  /** Asks whether to cancel the run or the exports that are under way. `false`: they go on. */
-  private async endCurrent(): Promise<boolean> {
-    const { current } = this;
-    if (current?.exports.size) {
-      const button = 'Stop It and Run';
-      const picked = await vscode.window.showWarningMessage(`A result of ${current.connection.name} is still being exported.`, { modal: true, detail: 'A new run ends the session that the export reads from. No file is written then.' }, button);
-      if (picked !== button) return false;
-      stopExports(current);
-    }
-    if (!current?.sql.running) return true;
+  private async openFor(uri: vscode.Uri): Promise<Opened | undefined> {
+    const entry = await this.connections.toRunOn(uri);
+    return entry && this.connections.sessionToRun(entry);
+  }
+
+  /** Asks whether to cancel the last run or its exports, when they are under way. `false`: they go on. */
+  private async endLast(owner: Owner): Promise<boolean> {
+    const last = this.last.get(owner);
+    if (!last) return true;
     const button = 'Stop It and Run';
-    const picked = await vscode.window.showWarningMessage(`SQL is still running on ${current.connection.name}.`, { modal: true, detail: 'One run is possible at a time. The database rolls back the statement that runs. Earlier ones are committed.' }, button);
-    if (picked !== button) return false;
-    if (this.current === current) await this.cancel();
+    if (last.exports.size) {
+      const picked = await vscode.window.showWarningMessage(`A result of ${runName(last)} is still being exported.`, { modal: true, detail: 'A new run closes the result that the export reads from. No file is written then.' }, button);
+      if (picked !== button) return false;
+      stopExports(last);
+    }
+    if (!last.sql.running) return true;
+    const [text, detail] =
+      owner === FILES
+        ? [`SQL is still running on ${last.connection.name}.`, 'One run of a file is possible at a time. The database rolls back the statement that runs. Earlier ones are committed.']
+        : [`SQL is still running in ${owner.name}.`, `One run is possible at a time in a console. ${owner.sql.hasChanges ? ROLLS_BACK : 'Its session goes on.'}`];
+    if ((await vscode.window.showWarningMessage(text, { modal: true, detail }, button)) !== button) return false;
+    await this.stop(last);
     return true;
+  }
+
+  /** Ends what a run does. */
+  private async stop(run: FileRun | undefined): Promise<void> {
+    if (!run) return;
+    stopExports(run);
+    if (!run.sql.running) return;
+    await this.cancel(run);
+    // the session of a console has to be free for what comes next
+    if (run.owner !== FILES) await run.over;
   }
 
   // ---- a run (§2) -----------------------------------------------------------------------------------------------------
 
-  private async start({ session, connection }: RunSession, statements: readonly RunStatement[], source: Pick<FileRun, 'document' | 'version' | 'places'>): Promise<void> {
-    const id = ++this.runs;
+  private prepare(owner: Owner, { session, connection }: Opened, statements: readonly RunStatement[], source: Pick<FileRun, 'document' | 'version' | 'places'>): FileRun {
     const { document, places } = source;
-    const isCurrent = (): boolean => this.current?.id === id;
     const host: RunHost = {
-      ask: (statement, parameters) => this.ask(statement, parameters, places[statements.indexOf(statement)].line),
+      ask: (statement, parameters) => this.ask(run, statement, parameters, places[statements.indexOf(statement)].line),
       confirm: async (statement) => connection.role !== 'productive' || this.confirm(connection, statement, statements, document),
-      changed: () => {
-        if (isCurrent()) this.sendState();
-      },
+      changed: () => this.changed(run),
     };
-    const run: FileRun = { id, sql: new SqlRun(session, statements, host), connection, ...source, sent: [], asked: new Set(), exports: new Set() };
-    this.current = run;
-    this.errors.delete(document.uri);
-    await vscode.commands.executeCommand('setContext', IS_RUNNING, true);
-    await this.open(true);
-    this.sendRun();
+    const run: FileRun = { id: ++this.runs, owner, sql: new SqlRun(session, statements, host), connection, ...source, sent: [], asked: new Set(), exports: new Set(), over: Promise.resolve() };
+    this.last.set(owner, run);
+    return run;
+  }
+
+  private async start(run: FileRun): Promise<void> {
+    const { owner, sql } = run;
     try {
-      await run.sql.start();
+      await sql.start();
     } finally {
-      if (isCurrent()) {
-        await vscode.commands.executeCommand('setContext', IS_RUNNING, false);
-        this.showError(run);
+      if (this.current === run) await this.showRunning();
+      if (this.last.get(owner) === run) this.showError(run);
+      if (owner !== FILES) {
+        owner.sql.remember(sql.reports);
+        // a CALL can change it as well
+        if (sql.reports.some(({ statement, state }) => statement.kind !== 'read' && state !== 'skipped')) await owner.sql.refresh();
       }
     }
+  }
+
+  private changed(run: FileRun): void {
+    if (this.current === run) this.sendState();
+  }
+
+  /** Lets the view show another run. */
+  private show(run: FileRun): void {
+    this.current = run;
+    void this.showRunning();
+    this.sendRun();
+  }
+
+  private showRunning(): Thenable<unknown> {
+    return vscode.commands.executeCommand('setContext', IS_RUNNING, this.current?.sql.running ?? false);
+  }
+
+  /** The view shows the last run of the active editor, or stays as it is. */
+  private follow(editor: vscode.TextEditor | undefined): void {
+    if (!editor) return;
+    const run = this.last.get(this.consoles.of(editor.document.uri) ?? FILES);
+    if (run && run !== this.current && run.document === editor.document) this.show(run);
   }
 
   /** Shows the view. `preserveFocus`: the editor keeps the focus. */
@@ -287,11 +369,22 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     return picked === button;
   }
 
-  private async cancel(): Promise<void> {
-    const { current, form } = this;
-    if (!current) return;
-    const cancelled = current.sql.cancel();
-    form?.answer(undefined);
+  /** As {@link cancel}, after a question when more is lost than the statement (`sql-console.md` §2.2). */
+  private async cancelByUser(run: FileRun | undefined): Promise<void> {
+    if (!run?.sql.running) return;
+    const { owner } = run;
+    // while the run waits for values, no statement runs
+    if (owner !== FILES && !run.form && owner.sql.hasChanges) {
+      const button = 'Cancel and Roll Back';
+      const text = `${owner.name} has changes that are not committed.`;
+      if ((await vscode.window.showWarningMessage(text, { modal: true, detail: 'The database rolls them back together with a statement that is cancelled.' }, button)) !== button) return;
+    }
+    await this.cancel(run);
+  }
+
+  private async cancel(run: FileRun): Promise<void> {
+    const cancelled = run.sql.cancel();
+    run.form?.answer(undefined);
     await cancelled;
   }
 
@@ -311,23 +404,23 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
 
   // ---- values for `?` (§3) ----------------------------------------------------------------------------------------------
 
-  private async ask(statement: RunStatement, parameters: readonly SqlParameter[], line: number): Promise<readonly unknown[] | undefined> {
+  private async ask(run: FileRun, statement: RunStatement, parameters: readonly SqlParameter[], line: number): Promise<readonly unknown[] | undefined> {
     const known = this.entered.get(statement.text);
     const fields = parameters.map((parameter, i): FieldView => ({ name: nameOf(statement, parameter, i), type: typeName(parameter.type), value: known?.length === parameters.length ? known[i] : '' }));
     try {
       return await new Promise<readonly unknown[] | undefined>((answer) => {
-        this.form = { statement, parameters, answer, view: { statement: statement.text, line: line + 1, fields } };
-        this.sendForm();
+        run.form = { statement, parameters, answer, view: { statement: statement.text, line: line + 1, fields } };
+        if (this.current === run) this.sendForm();
+        else this.show(run);
         void this.open(false);
       });
     } finally {
-      this.form = undefined;
-      this.sendForm();
+      run.form = undefined;
+      if (this.current === run) this.sendForm();
     }
   }
 
-  private takeValues(values: readonly (string | null)[]): void {
-    const { form } = this;
+  private takeValues({ form }: FileRun, values: readonly (string | null)[]): void {
     if (!form || values.length !== form.parameters.length) return;
     const typed = form.parameters.map(({ type }, i) => typedValue(values[i], type));
     if (typed.some((t) => 'problem' in t)) {
@@ -378,7 +471,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
   private async answer(run: FileRun, request: ResultsRequest): Promise<void> {
     switch (request.type) {
       case 'cancel':
-        return this.cancel();
+        return this.cancelByUser(run);
       case 'more': {
         const { result } = request;
         run.asked.add(result);
@@ -387,7 +480,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
         return run.sql.loadMore(result);
       }
       case 'values':
-        return this.takeValues(request.values);
+        return this.takeValues(run, request.values);
       case 'reveal':
         return this.reveal(run, request.statement);
       case 'copy': {
@@ -418,9 +511,9 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     if (!current) return;
     const { id, connection, document } = current;
     current.sent = [];
-    this.post({ type: 'run', run: id, connection: connection.name, role: connection.role, file: vscode.workspace.asRelativePath(document.uri) });
+    this.post({ type: 'run', run: id, connection: runName(current), role: connection.role, file: vscode.workspace.asRelativePath(document.uri) });
     this.sendState();
-    if (this.form) this.sendForm();
+    if (current.form) this.sendForm();
   }
 
   private sendState(): void {
@@ -463,7 +556,8 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
   }
 
   private sendForm(): void {
-    this.post({ type: 'form', ...(this.form ? { form: this.form.view } : {}) });
+    const form = this.current?.form;
+    this.post({ type: 'form', ...(form ? { form: form.view } : {}) });
   }
 
   // ---- what the user does with the results --------------------------------------------------------------------------------
@@ -529,6 +623,9 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     void (missing ? vscode.window.showWarningMessage(`${text} ${missing}`, open) : vscode.window.showInformationMessage(text, open)).then((picked) => (picked === open ? vscode.window.showTextDocument(target) : undefined));
   }
 }
+
+/** What a run belongs to: the name of a console, or the connection of a file. */
+const runName = ({ owner, connection }: FileRun): string => (owner === FILES ? connection.name : owner.name);
 
 function stopExports({ exports }: FileRun): void {
   for (const state of exports) state.abort();

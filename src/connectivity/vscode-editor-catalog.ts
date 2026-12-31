@@ -4,6 +4,7 @@
  */
 import * as vscode from 'vscode';
 import { CatalogCache, FileCatalog } from './editor-catalog';
+import { CONSOLE_SCHEME } from './sql-console';
 import { catalogKey, type CatalogAccess } from './vscode-catalog-access';
 import type { CatalogTree } from './vscode-catalog-tree';
 import type { Connections, PickedConnection } from './vscode-connections';
@@ -15,7 +16,7 @@ export const PATIENCE = 1500;
 export const isDatabaseCatalogEnabled = (): boolean => SETTINGS.every((name) => vscode.workspace.getConfiguration().get<boolean>(name, true));
 
 /** The texts of the features themselves come from a system that may not be the one of the file. */
-const isOwn = ({ scheme }: vscode.Uri): boolean => scheme.startsWith('hanasql-');
+const isOwn = ({ scheme }: vscode.Uri): boolean => scheme.startsWith('hanasql-') && scheme !== CONSOLE_SCHEME;
 
 export class EditorCatalog implements vscode.Disposable {
   private readonly caches = new Map<string, CatalogCache>();

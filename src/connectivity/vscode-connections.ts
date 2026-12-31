@@ -34,7 +34,8 @@ import { readDatabaseInfo } from './database-info';
 import { readContainerStatus } from './hdi-container';
 import { openConnection } from './open-connection';
 import { openRepository, type OpenRepository } from './open-repository';
-import type { SqlConnection, SqlSession } from './sql';
+import { CONSOLE_SCHEME } from './sql-console';
+import type { LastingSession, SqlConnection } from './sql';
 import { askImport, showImported } from './vscode-connection-import';
 import { ConnectionNode } from './vscode-connection-view';
 import { askNewConnection, showConnectionForm, type Draft, type FormActions } from './vscode-connection-form';
@@ -64,7 +65,7 @@ export interface OpenSession {
 
 /** As {@link OpenSession}, for {@link Connections.sessionToRun}. */
 export interface RunSession extends OpenSession {
-  readonly session: SqlSession;
+  readonly session: LastingSession;
 }
 
 /** The user selected a connection for a file. */
@@ -127,6 +128,8 @@ export class Connections implements vscode.Disposable {
   private readonly openings = new Map<string, Promise<OpenRepository | undefined>>();
   /** The choices for unsaved documents, which end with them. */
   private readonly untitled = new Map<string, string>();
+  /** The connections of consoles that got another name since. */
+  private readonly renamedConsoles = new Map<string, string>();
   private readonly files = new BindingFiles(() =>
     (vscode.workspace.workspaceFolders ?? []).filter(({ uri }) => uri.scheme === 'file').map(({ name, uri }) => ({ name, path: uri.fsPath })),
   );
@@ -157,11 +160,7 @@ export class Connections implements vscode.Disposable {
     this.status.command = 'hanasql.selectConnection';
     const refresh = (): void => this.showStatus();
     const command = (name: string, run: () => Promise<void>): vscode.Disposable => vscode.commands.registerCommand(`hanasql.${name}`, () => this.report(run));
-    /** A command for one connection: the one of the node in the view, or the one that the user picks. */
-    const forEntry = (name: string, title: string, run: (entry: PickedConnection) => Promise<void>): vscode.Disposable =>
-      vscode.commands.registerCommand(`hanasql.${name}`, (node?: unknown) =>
-        this.report(() => (node instanceof ConnectionNode ? this.runOrOpenSettings(node.entry, run) : this.withPicked(title, run))),
-      );
+    const forEntry = this.forEntry.bind(this);
     this.disposables = [
       this.status,
       this.changed,
@@ -202,6 +201,13 @@ export class Connections implements vscode.Disposable {
 
   dispose(): void {
     for (const disposable of this.disposables) disposable.dispose();
+  }
+
+  /** Registers a command for one connection: the one of the node in the view, or the one that the user picks. */
+  forEntry(name: string, title: string, run: (entry: PickedConnection) => Promise<void>): vscode.Disposable {
+    return vscode.commands.registerCommand(`hanasql.${name}`, (node?: unknown) =>
+      this.report(() => (node instanceof ConnectionNode ? this.runOrOpenSettings(node.entry, run) : this.withPicked(title, run))),
+    );
   }
 
   // ---- settings and choices ---------------------------------------------------------------------------------------
@@ -256,6 +262,7 @@ export class Connections implements vscode.Disposable {
 
   private choiceOf(uri: vscode.Uri): string | undefined {
     const key = uri.toString();
+    if (uri.scheme === CONSOLE_SCHEME) return this.renamedConsoles.get(key) ?? uri.query;
     return uri.scheme === 'untitled' ? this.untitled.get(key) : this.context.workspaceState.get<Record<string, string>>(CHOICES, {})[key];
   }
 
@@ -269,6 +276,11 @@ export class Connections implements vscode.Disposable {
       await this.context.workspaceState.update(CHOICES, name === undefined ? others : { ...others, [key]: name });
     }
     this.choiceChanged.fire();
+  }
+
+  /** The connection of a new console was picked: the editor can use its catalog. */
+  selectForConsole(uri: vscode.Uri, entry: PickedConnection): void {
+    this.selected.fire({ uri, entry });
   }
 
   /** As {@link choose}, for a command that does only this. */
@@ -384,7 +396,7 @@ export class Connections implements vscode.Disposable {
    * user cancels; every other failure is a `ConnectionError`. The caller closes the session. `quiet`: nothing is asked, and
    * a missing password gives `undefined` as well.
    */
-  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection', quiet = false, exactValues = false): Promise<SqlSession | undefined> {
+  private async login(connection: Connection, source: CredentialSource, by: SqlUser = 'connection', quiet = false, exactValues = false): Promise<LastingSession | undefined> {
     const target = by === 'hdi' ? asHdiUser(connection) : connection;
     const kind = by === 'hdi' && hdiOf(connection)?.ownUser ? 'hdiPassword' : 'password';
     const { user, proxy } = target;
@@ -789,6 +801,7 @@ export class Connections implements vscode.Disposable {
     const follow = ([uri, name]: [string, string]): [string, string] => [uri, name === before ? after : name];
     await this.context.workspaceState.update(CHOICES, Object.fromEntries(Object.entries(this.context.workspaceState.get<Record<string, string>>(CHOICES, {})).map(follow)));
     for (const [uri, name] of this.untitled) if (name === before) this.untitled.set(uri, after);
+    for (const { uri } of vscode.workspace.textDocuments) if (uri.scheme === CONSOLE_SCHEME && this.choiceOf(uri) === before) this.renamedConsoles.set(uri.toString(), after);
     const config = vscode.workspace.getConfiguration(SECTION);
     const byDefault = config.inspect<unknown>(DEFAULT);
     if (byDefault?.globalValue === before) await config.update(DEFAULT, after, vscode.ConfigurationTarget.Global);
@@ -812,7 +825,9 @@ export class Connections implements vscode.Disposable {
   private activeFile(): vscode.Uri | undefined {
     const uri = vscode.window.activeTextEditor?.document.uri;
     if (!uri) void vscode.window.showInformationMessage('SAP HANA: open a file first. A connection is selected for the file in the active editor.');
-    return uri;
+    if (uri?.scheme !== CONSOLE_SCHEME) return uri;
+    void vscode.window.showInformationMessage(`SAP HANA: this console belongs to ${this.choiceOf(uri)}. Open another console for another connection.`);
+    return undefined;
   }
 
   private async useForActiveFile({ connection }: PickedConnection): Promise<void> {

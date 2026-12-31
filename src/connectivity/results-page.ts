@@ -20,7 +20,7 @@ ${pageHead(options, 'SAP HANA Results', RESULTS_STYLES)}
   <div class="group"><span id="connection"></span><span id="role"></span></div>
   <span id="busy" class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" hidden></span>
   <div id="status" role="status" aria-live="polite"></div><span id="clock" aria-hidden="true"></span>
-  ${button('cancel', 'debug-stop', 'Cancel', 'End the session: the statement that runs is rolled back', ' hidden')}
+  ${button('cancel', 'debug-stop', 'Cancel', 'End the statement that runs', ' hidden')}
 </header>
 <p id="empty">Run a statement of a SQL file with Ctrl+Alt+Enter (Cmd+Alt+Enter on macOS). Its results show here.</p>
 <form id="form" aria-labelledby="form-title" hidden>

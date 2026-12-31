@@ -2453,6 +2453,45 @@
         "icon": "$(debug-stop)"
       },
       {
+        "command": "hanasql.openConsole",
+        "title": "Open SQL Console",
+        "category": "SAP HANA",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "hanasql.commitConsole",
+        "title": "Commit",
+        "category": "SAP HANA",
+        "icon": "$(check)"
+      },
+      {
+        "command": "hanasql.rollBackConsole",
+        "title": "Roll Back",
+        "category": "SAP HANA",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "hanasql.toggleAutoCommit",
+        "title": "Turn Auto-Commit On or Off",
+        "category": "SAP HANA"
+      },
+      {
+        "command": "hanasql.showConsoleHistory",
+        "title": "Show Console History",
+        "category": "SAP HANA",
+        "icon": "$(history)"
+      },
+      {
+        "command": "hanasql.renewConsoleSession",
+        "title": "Open New Session for Console",
+        "category": "SAP HANA"
+      },
+      {
+        "command": "hanasql.showConsoleActions",
+        "title": "Show Console Actions",
+        "category": "SAP HANA"
+      },
+      {
         "command": "hanasql.copyCells",
         "title": "Copy",
         "category": "SAP HANA"
@@ -2755,6 +2794,34 @@
           "when": "hanasql.isRunning"
         },
         {
+          "command": "hanasql.openConsole",
+          "when": "config.hanasql.connections =~ /\"name\"/"
+        },
+        {
+          "command": "hanasql.commitConsole",
+          "when": "resourceScheme == hanasql-console && hanasql.consoleManualCommit"
+        },
+        {
+          "command": "hanasql.rollBackConsole",
+          "when": "resourceScheme == hanasql-console && hanasql.consoleManualCommit"
+        },
+        {
+          "command": "hanasql.toggleAutoCommit",
+          "when": "resourceScheme == hanasql-console"
+        },
+        {
+          "command": "hanasql.showConsoleHistory",
+          "when": "resourceScheme == hanasql-console"
+        },
+        {
+          "command": "hanasql.renewConsoleSession",
+          "when": "resourceScheme == hanasql-console"
+        },
+        {
+          "command": "hanasql.showConsoleActions",
+          "when": "resourceScheme == hanasql-console"
+        },
+        {
           "command": "hanasql.copyCells",
           "when": "false"
         },
@@ -2959,12 +3026,12 @@
         },
         {
           "submenu": "hanasql.hdi",
-          "when": "config.hanasql.connections =~ /\"(hdi|binding)\"/ && resourceScheme != untitled",
+          "when": "config.hanasql.connections =~ /\"(hdi|binding)\"/ && resourceScheme != untitled && resourceScheme != hanasql-console",
           "group": "navigation@93"
         },
         {
           "submenu": "hanasql.repository",
-          "when": "config.hanasql.connections =~ /\"xsClassic\"/ && resourceScheme != untitled",
+          "when": "config.hanasql.connections =~ /\"xsClassic\"/ && resourceScheme != untitled && resourceScheme != hanasql-console",
           "group": "navigation@92"
         },
         {
@@ -2984,6 +3051,31 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "hanasql.commitConsole",
+          "when": "resourceScheme == hanasql-console && hanasql.consoleManualCommit",
+          "group": "navigation@3"
+        },
+        {
+          "command": "hanasql.rollBackConsole",
+          "when": "resourceScheme == hanasql-console && hanasql.consoleManualCommit",
+          "group": "navigation@4"
+        },
+        {
+          "command": "hanasql.showConsoleHistory",
+          "when": "resourceScheme == hanasql-console",
+          "group": "navigation@5"
+        },
+        {
+          "command": "hanasql.toggleAutoCommit",
+          "when": "resourceScheme == hanasql-console",
+          "group": "1_console@1"
+        },
+        {
+          "command": "hanasql.renewConsoleSession",
+          "when": "resourceScheme == hanasql-console",
+          "group": "1_console@2"
+        },
         {
           "command": "hanasql.openCalculationViewGraph",
           "when": "resourceLangId =~ /^(calculationview|hdbcalculationview)$/ && !isInDiffEditor",
@@ -3092,24 +3184,34 @@
       ],
       "view/item/context": [
         {
-          "command": "hanasql.testConnection",
+          "command": "hanasql.openConsole",
           "when": "view == hanasql.connections && viewItem == connection",
           "group": "inline@1"
         },
         {
-          "command": "hanasql.editConnection",
-          "when": "view == hanasql.connections && viewItem =~ /^(connection|invalidConnection)$/",
+          "command": "hanasql.testConnection",
+          "when": "view == hanasql.connections && viewItem == connection",
           "group": "inline@2"
         },
         {
-          "command": "hanasql.useConnection",
+          "command": "hanasql.editConnection",
+          "when": "view == hanasql.connections && viewItem =~ /^(connection|invalidConnection)$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "hanasql.openConsole",
           "when": "view == hanasql.connections && viewItem == connection",
           "group": "1_use@1"
         },
         {
-          "command": "hanasql.testConnection",
+          "command": "hanasql.useConnection",
           "when": "view == hanasql.connections && viewItem == connection",
           "group": "1_use@2"
+        },
+        {
+          "command": "hanasql.testConnection",
+          "when": "view == hanasql.connections && viewItem == connection",
+          "group": "1_use@3"
         },
         {
           "command": "hanasql.copyConnectionAddress",
@@ -4475,6 +4577,12 @@
             "default": "",
             "markdownDescription": "Name of the connection for files without one of their own. Empty: you select a connection for each file. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqldefaultconnection)"
           },
+          "hanasql.console.keepText": {
+            "type": "boolean",
+            "scope": "application",
+            "default": false,
+            "markdownDescription": "Keep the text of open SQL consoles after a restart. It is stored unencrypted in the workspace storage of VS Code, and statements can contain passwords. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlconsolekeeptext)"
+          },
           "hanasql.git.askAfterSwitch": {
             "type": "boolean",
             "default": true,
@@ -4637,6 +4745,7 @@
     "onLanguage:halmscenario",
     "onLanguage:hdbviewcache",
     "onLanguage:pvsscenario",
+    "onFileSystem:hanasql-console",
     "workspaceContains:.git/hanasql",
     "workspaceContains:**/.hdiconfig",
     "workspaceContains:**/.xsaccess",

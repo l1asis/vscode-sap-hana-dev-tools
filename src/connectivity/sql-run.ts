@@ -94,6 +94,14 @@ interface Source {
 /** An export was stopped by the user. */
 class Stopped extends Error {}
 
+/** The session of a run. */
+export interface RunAccess extends Pick<SqlSession, 'execute'> {
+  /** Ends what the run has open: the session, or only its results when the session goes on. */
+  close(): Promise<void>;
+  /** Ends the statement that runs, and keeps the session. Without it, a cancelled run closes the session. */
+  cancel?(): Promise<void>;
+}
+
 export interface RunHost {
   /** Asks the user for the values of the parameters. */
   ask(statement: RunStatement, parameters: readonly SqlParameter[]): Promise<readonly unknown[] | undefined>;
@@ -133,7 +141,7 @@ export class SqlRun {
   private isOpen = true;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: RunAccess,
     statements: readonly RunStatement[],
     private readonly host: RunHost,
     private readonly idle = IDLE_MS,
@@ -161,7 +169,7 @@ export class SqlRun {
       this.host.changed();
       const state = await this.run(report, i);
       report.state = state;
-      if (state !== 'done') break;
+      if (state !== 'done' || this.isCancelled) break;
     }
     for (const report of this.reports) if (report.state === 'waiting') report.state = 'skipped';
     this.isRunning = false;
@@ -174,7 +182,7 @@ export class SqlRun {
   /** Runs one statement and gives the state that it ends with. */
   private async run(report: StatementReport, index: number): Promise<StatementState> {
     const { statement } = report;
-    const { text, kind, placeholders } = statement;
+    const { text, kind, verb, placeholders } = statement;
     const left = (): StatementState => (this.isCancelled ? 'cancelled' : 'skipped');
     const isAllowed = async (): Promise<boolean> => (kind !== 'change' || (await this.host.confirm(statement))) && !this.isCancelled;
     let start = performance.now();
@@ -191,6 +199,8 @@ export class SqlRun {
       }
       const execution = await this.session.execute(text, placeholders.length ? bind : undefined);
       if (!execution) return left();
+      // nothing says whether a block has done all of its work, and nobody waits for the rows of a query any more
+      if (this.isCancelled && (kind === 'read' || verb === 'DO' || verb === 'CALL')) return 'cancelled';
       report.time = performance.now() - start;
       if (execution.affected !== undefined && countsRows(statement)) report.affected = execution.affected;
       const { output, results } = execution;
@@ -199,7 +209,7 @@ export class SqlRun {
         ...results.map((set) => this.add(index, undefined, set.columns, () => set.next())),
       ];
       for (const result of added) await this.take(result);
-      return this.isCancelled ? 'cancelled' : 'done';
+      return this.isCancelled && added.length ? 'cancelled' : 'done';
     } catch (error) {
       if (this.isCancelled) return 'cancelled';
       report.error = { message: messageOf(error), ...(error instanceof SqlError ? { code: error.code } : {}) };
@@ -393,7 +403,7 @@ export class SqlRun {
           result.more = !source.isEnded && result.problem === undefined;
           if (!result.more) break;
           if (!this.isOpen) {
-            if (isWhole) throw new Error('the session has ended.');
+            if (isWhole) throw new Error('the result was closed.');
             break;
           }
           const before = result.rows.length;
@@ -425,7 +435,7 @@ export class SqlRun {
   async cancel(): Promise<void> {
     if (!this.isRunning) return;
     this.isCancelled = true;
-    await this.close();
+    await (this.session.cancel ? this.session.cancel() : this.close());
   }
 
   async close(): Promise<void> {

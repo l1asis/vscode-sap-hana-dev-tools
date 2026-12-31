@@ -28,6 +28,7 @@ import {
   type AssignedLists,
   type ComparedFile,
 } from './repository-sync';
+import { CONSOLE_SCHEME } from './sql-console';
 import { hashOf } from './version-store';
 import { checkedWith, confirmChange, uncommittedText, type Checked, type FileChange, type ReadStaged } from './vscode-changes';
 import type { Connections, PickedConnection } from './vscode-connections';
@@ -378,6 +379,7 @@ export class RepositoryCommands implements vscode.Disposable {
 
   /** Activates a document that the user saved, together with others that are saved at the same time. */
   private activateOnSave({ uri, languageId }: vscode.TextDocument): void {
+    if (uri.scheme === CONSOLE_SCHEME) return;
     const connection = this.connections.activeFor(uri)?.connection;
     const access = connection && xsClassicOf(connection);
     if (!access || !connection.xsClassic?.activateOnSave || this.access.isPaused(connection)) return;

@@ -234,7 +234,7 @@ import type { CellRange } from '../sql-run';
         : view.more && view.full
           ? `${known}: the view takes no more. The export gets all rows.`
           : view.more && !open
-            ? `${known}. The session is closed: run the statement again for the rest.`
+            ? `${known}. The result is closed: run the statement again for the rest.`
             : known;
   }
 

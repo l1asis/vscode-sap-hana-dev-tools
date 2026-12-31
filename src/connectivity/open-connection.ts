@@ -6,10 +6,10 @@ import { ConnectionError, toConnectionError } from './connection-error';
 import { portOf, type Connection } from './connection-settings';
 import type { Credentials } from './credential-store';
 import { connectHdb, type HdbOptions, type LoginLimits } from './hdb-driver';
-import type { SqlSession } from './sql';
+import type { LastingSession } from './sql';
 
 /** Opens a session of the driver. Tests pass a stand-in. */
-export type Connect = (options: HdbOptions, limits: LoginLimits) => Promise<SqlSession>;
+export type Connect = (options: HdbOptions, limits: LoginLimits) => Promise<LastingSession>;
 
 export type OpenOptions = LoginLimits & Pick<HdbOptions, 'exactValues'>;
 
@@ -35,7 +35,7 @@ export async function certificateAuthorityOf(connection: Connection): Promise<st
  * Logs in once. Every failure is a `ConnectionError`, except for the reason of `signal`, which
  * is passed on as it is.
  */
-export async function openConnection(connection: Connection, { password = '', proxyPassword }: Credentials, { exactValues, ...limits }: OpenOptions = {}, connect: Connect = connectHdb): Promise<SqlSession> {
+export async function openConnection(connection: Connection, { password = '', proxyPassword }: Credentials, { exactValues, ...limits }: OpenOptions = {}, connect: Connect = connectHdb): Promise<LastingSession> {
   const { host, database, user, schema, tls, proxy } = connection;
   try {
     const ca = tls.enabled ? await certificateAuthorityOf(connection) : undefined;
