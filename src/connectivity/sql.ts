@@ -67,6 +67,8 @@ export interface SqlResultSet {
   readonly columns: readonly SqlColumn[];
   /** The next rows. */
   next(): Promise<SqlPage>;
+  /** Frees the result in the database. Its rows and large values cannot be read any more. */
+  close(): Promise<void>;
 }
 
 export interface SqlExecution {
@@ -84,6 +86,18 @@ export type Bind = (parameters: readonly SqlParameter[]) => Promise<readonly unk
 export interface SqlSession extends SqlConnection {
   /** Runs one statement and leaves its result sets open. With `bind`, it is prepared first. `undefined` when `bind` leaves it. */
   execute(sql: string, bind?: Bind): Promise<SqlExecution | undefined>;
+}
+
+/** A session that goes on after a run, with transactions that the user controls (`sql-console.md`). */
+export interface LastingSession extends SqlSession {
+  /** `false`: changes last until a `COMMIT` or `ROLLBACK`. Applies to the next statement. */
+  setAutoCommit(on: boolean): void;
+  /** The database says that a transaction with changes is open. */
+  readonly hasChanges: boolean;
+  /** A statement or a request for rows waits for its answer. */
+  readonly busy: boolean;
+  /** Calls `listener` when the session ends, also when nobody closed it. */
+  onEnd(listener: () => void): void;
 }
 
 /** The database refused a login or a statement. */

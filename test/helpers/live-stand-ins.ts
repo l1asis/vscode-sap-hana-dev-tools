@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import type { HttpClient, HttpRequest, HttpResponse } from '../../src/connectivity/http';
-import type { SqlCallResult, SqlRow, SqlSession } from '../../src/connectivity/sql';
+import type { LastingSession, SqlCallResult, SqlRow } from '../../src/connectivity/sql';
 
 export interface SqlReply {
   readonly match: RegExp;
@@ -14,7 +14,7 @@ export interface SqlReply {
   readonly error?: Error;
 }
 
-export interface StandInSql extends SqlSession {
+export interface StandInSql extends LastingSession {
   /** Every statement in the order of the calls. */
   readonly statements: readonly string[];
   readonly closed: boolean;
@@ -41,6 +41,10 @@ export function standInSql(replies: readonly SqlReply[]): StandInSql {
     query: (sql) => reply(sql, 'rows'),
     call: (sql) => reply(sql, 'result'),
     execute: async (sql) => assert.fail(`the readers leave no result open: ${sql}`),
+    setAutoCommit: () => assert.fail('the readers change nothing'),
+    hasChanges: false,
+    busy: false,
+    onEnd: () => undefined,
     close: async () => {
       closed = true;
     },

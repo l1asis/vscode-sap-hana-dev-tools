@@ -39,6 +39,7 @@ import { HdiCommands } from './connectivity/vscode-hdi';
 import { PackageCommands } from './connectivity/vscode-repository-packages';
 import { RepositoryTree } from './connectivity/vscode-repository-tree';
 import { SqlRunner } from './connectivity/vscode-run-sql';
+import { SqlConsoles } from './connectivity/vscode-sql-consoles';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -277,6 +278,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const catalog = new CatalogAccess(connections);
   const catalogTree = new CatalogTree(context.extensionUri, catalog, connections);
   const editorCatalog = new EditorCatalog(connections, catalog, catalogTree, log);
+  const consoles = new SqlConsoles(connections, context.workspaceState, log);
   const packageFinder = new PackageFinder(sessionSchemaIndex);
   context.subscriptions.push(
     output,
@@ -316,7 +318,8 @@ export function activate(context: vscode.ExtensionContext): void {
     catalog,
     catalogTree,
     new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
-    new SqlRunner(context.extensionUri, connections, log),
+    consoles,
+    new SqlRunner(context.extensionUri, connections, consoles, log),
     sessionComparison().register(),
     repositoryCommands,
     hdiCommands,

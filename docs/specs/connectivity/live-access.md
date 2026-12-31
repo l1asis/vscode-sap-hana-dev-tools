@@ -18,7 +18,8 @@ The readers (§2 – §4) get their access as a parameter and never open a conne
 | `SqlConnection` | `query(sql, parameters?)` | Runs one statement and returns its rows. A row is an object with the column names as keys. |
 | | `call(sql, parameters?)` | Runs one `CALL`. Returns `output`, the scalar `OUT` parameters by name, and `tables`, the table `OUT` parameters in the order of the signature. |
 | | `close()` | Ends the session. A statement that waits for its answer fails. |
-| `SqlSession`, a `SqlConnection` | `execute(sql, bind?)` | Runs one statement and leaves its result sets open, to read them page by page (`run-sql.md` §2). `bind` gets the parameters of a statement with `?` and gives their values, or nothing to leave the statement. |
+| `SqlSession`, a `SqlConnection` | `execute(sql, bind?)` | Runs one statement and leaves its result sets open, to read them page by page (`run-sql.md` §2). `bind` gets the parameters of a statement with `?` and gives their values, or nothing to leave the statement. A result set has `columns`, `next()` for the next page, and `close()`. |
+| `LastingSession`, a `SqlSession` | `setAutoCommit(on)`, `hasChanges`, `busy`, `onEnd(listener)` | A session that stays open between statements (`sql-console.md` §2, §3): the mode of its transactions, whether changes are not committed, whether a statement waits for its answer, and its end. |
 | `HttpClient` | `request({ method, path, headers?, body?, signal?, timeout? })` | Sends one request to the server of the client and returns `status`, `headers` (names in lower case) and `body` as bytes. Every status is a result, also 4xx and 5xx. Only a request without a response rejects. |
 
 A refused statement rejects with a `SqlError`: the `code` of the database (§5) and its message. A connection problem without such a code rejects with the error of the driver.
@@ -209,6 +210,7 @@ A user of the REST API or of the container counts only together with its passwor
 | Catalog | The queries and the mapping of [catalog.md](catalog.md) on objects of every kind, their definitions, what a user without privileges sees, and the statements of [editor-catalog.md](editor-catalog.md) §3 with the same result |
 | Editor | What names stand for (`editor-catalog.md` §2): the current schema, a synonym, a public synonym, a flexible table |
 | Running SQL | The statements, values and results of [run-sql.md](run-sql.md): values of the main types from placeholders, the rest of a large value, the first page of a million rows, the places of errors, and a cancelled statement that ends in the database |
+| SQL consoles | The sessions and transactions of [sql-console.md](sql-console.md): temporary tables, variables and the schema stay for the next run, two consoles share nothing, the database ends a session, uncommitted changes, and a cancelled statement that leaves the session |
 | Deployment to the HDI container | Files are deployed, and skipped when they did not change. Errors have the positions of `hdi-deployment.md` §5.2, also in a dependent file. The plan of an undeployment has the dependent files and the objects. Skipped without a user of the container |
 | Changed files on the HDI container | A simulated make finds the errors, also of a dependent file, and changes nothing. A removed and a new table with the view between them go in one make. The hashes of the deployed files are those of the bytes (`git-changes.md` §3.1, §4.2, §5.1) |
 | Repository | Packages, names, content, versions, activation with several errors, and an expired session, as in `xsc-repository.md` |

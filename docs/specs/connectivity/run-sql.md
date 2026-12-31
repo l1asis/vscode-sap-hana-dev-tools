@@ -5,7 +5,7 @@
 **Implementation:** `src/connectivity/run-statements.ts` (statements and their class), `src/connectivity/sql-values.ts` (types and values), `src/connectivity/sql-run.ts` (a run), `src/connectivity/finding-position.ts` (places of errors), `src/connectivity/hdb-driver.ts` (`execute`), `src/connectivity/vscode-run-sql.ts` (commands, view, errors), `src/connectivity/results-page.ts`, `src/connectivity/results-protocol.ts` and `src/connectivity/webview/results-view.ts` (page of the view)
 **Tests:** `test/run-statements.test.ts`, `test/sql-values.test.ts`, `test/sql-run.test.ts`, `test/results-view.test.ts`, `test/host/run-sql.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
 
-Runs SQL of an editor on the connection of its file (`connections.md` §5). The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
+Runs SQL of an editor on the connection of its file (`connections.md` §5). An SQL console runs its statements in the same way, in a session that stays: [sql-console.md](sql-console.md) has the differences. The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
 
 ---
 
@@ -34,7 +34,7 @@ The selection can be in a file of any language. The other two need the language 
 | Class | Statements | On a productive connection |
 | :--- | :--- | :--- |
 | `read` | `SELECT` and `WITH`, also in parentheses, without `FOR UPDATE`, `FOR SHARE` and `NEXTVAL` | Runs |
-| `session` | `SET SCHEMA`, `SET TRANSACTION`, `SET '<variable>'`, `UNSET`, `COMMIT`, `ROLLBACK` | Runs: the session ends with the run |
+| `session` | `SET SCHEMA`, `SET TRANSACTION`, `SET '<variable>'`, `UNSET`, `COMMIT`, `ROLLBACK` | Runs: it changes only the session, and commits only what was asked about |
 | `change` | Everything else, also what the extension does not know, `CALL`, `DO` and `EXPLAIN PLAN`, which writes rows | Asks first, for each statement |
 
 The question is modal, names the connection and shows the statement. It is asked right before the statement is sent, after its values were entered. Without a clear yes, the run stops there.
@@ -50,7 +50,7 @@ The question is modal, names the connection and shows the statement. It is asked
 
 - **Each run has a session of its own.** Its statements share it, so a `SET SCHEMA` or a local temporary table of one counts for the next. Every statement is committed on its own.
 - The statements run in order. The run stops at the first error, and the rest is marked as not run.
-- **One run at a time.** A new one during a run asks whether to cancel it, and during an export whether to stop the export. A new run replaces the results of the last one and ends its session.
+- **One run at a time** for all files, and one for each console. A new one during a run asks whether to cancel it, and during an export whether to stop the export. A new run replaces the results of the last one and ends its session.
 - The session stays open only while a result has more rows, or a large value that is not read to its end. After 10 minutes without a request it is closed, but never during an export: an open cursor keeps old versions of rows alive in the database. The rows stay, and the view says that the rest needs another run.
 
 `SqlSession.execute(sql, bind?)` (`live-access.md` §1) runs one statement and leaves its result sets open.
@@ -81,7 +81,7 @@ The time of a statement is the one from sending it to its reply, without the for
 
 ### 2.2 Cancel
 
-**Cancel** closes the session. SAP HANA ends the statement within about one second and rolls it back. This needs no second login. The statement counts as cancelled in the view, and what the earlier ones committed stays.
+**Cancel** closes the session, except in a console (`sql-console.md` §2.2). SAP HANA ends the statement within about one second and rolls it back. This needs no second login. The statement counts as cancelled in the view, and what the earlier ones committed stays.
 
 `destroy()` of the driver without an error forgets the statement that waits, whose callback then never runs. The driver file passes an error.
 
@@ -137,7 +137,8 @@ A statement with a `?` outside of strings and comments is prepared, and the data
 The view **SAP HANA Results** (`hanasql.results`) is in the panel at the bottom. A run opens it and leaves the focus in the editor.
 
 - **Before the first run**, the view is hidden.
-- **Header:** the connection with its role, what the run is doing and for how long, and **Cancel**.
+- **Which run:** the last one of the active editor, when that is a console or the file that ran last. With any other editor, the view stays as it is.
+- **Header:** the connection with its role, or the name of the console, what the run is doing and for how long, and **Cancel**.
 - **Messages:** one row for each statement with its first line, the affected rows or the number of results, its time, or its error. It leads to the statement in the editor.
 - **One tab for each result.** At the end, the run shows the first result, or the messages when there is none or a statement failed.
 - The grid draws only the rows and columns in sight. The arrow keys, `Home`, `End`, `Page Up` and `Page Down` move the active cell, and `Shift` extends the selection.

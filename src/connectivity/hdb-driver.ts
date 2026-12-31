@@ -1,6 +1,6 @@
 /** `SqlConnection` on the driver `hdb` (`docs/specs/connectivity/live-access.md` §1.2, `connections.md` §3). */
 import { LoginTimeoutError } from './connection-error';
-import { delimited, SqlError, type LargeValue, type SqlColumn, type SqlExecution, type SqlResultSet, type SqlRow, type SqlSession, type SqlType } from './sql';
+import { delimited, SqlError, type LargeValue, type LastingSession, type SqlColumn, type SqlExecution, type SqlResultSet, type SqlRow, type SqlType } from './sql';
 
 type Callback<T extends unknown[]> = (error: unknown, ...results: T) => void;
 
@@ -27,6 +27,7 @@ interface HdbResultSet {
   on(event: 'data', listener: (reply: Buffer) => void): unknown;
   /** The most rows of the next replies. */
   setFetchSize(rows: number): unknown;
+  close(callback: Callback<[]>): void;
 }
 
 interface HdbLob {
@@ -49,7 +50,10 @@ interface HdbStatement {
 
 /** The part of the driver's client that this file uses. The package has no types. */
 export interface HdbClient {
-  on(event: 'error', listener: (error: unknown) => void): void;
+  on(event: 'error' | 'close', listener: (error: unknown) => void): void;
+  setAutoCommit(on: boolean): void;
+  /** The driver has no public access to the flags of the transaction. */
+  readonly _connection: { readonly _transaction: { readonly kind: 'none' | 'read' | 'write' } };
   connect(callback: Callback<[]>): void;
   exec(sql: string, callback: Callback<unknown[]>): void;
   /** As `exec`, with open result sets. */
@@ -184,7 +188,7 @@ function driverOptions({ host, port, database, user, password, tls, exactValues,
 }
 
 /** Logs in and runs the first statement: a user who has to change the password can log in, and only statements fail. */
-async function startSession(client: HdbClient, schema: string | undefined): Promise<SqlSession> {
+async function startSession(client: HdbClient, schema: string | undefined): Promise<LastingSession> {
   const connection = await openSession(client);
   client.setClientInfo('APPLICATION', APPLICATION);
   try {
@@ -197,7 +201,7 @@ async function startSession(client: HdbClient, schema: string | undefined): Prom
 }
 
 /** Opens one session. A failed login is not repeated: that would lock the user. */
-export function connectHdb(options: HdbOptions, { signal, timeout = LOGIN_TIMEOUT }: LoginLimits = {}): Promise<SqlSession> {
+export function connectHdb(options: HdbOptions, { signal, timeout = LOGIN_TIMEOUT }: LoginLimits = {}): Promise<LastingSession> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const socket = new AbortController();
@@ -317,7 +321,7 @@ const lengthOf = (value: unknown): number => (typeof value === 'string' ? value.
 
 const closed = (): Error => Object.assign(new Error('Connection closed'), { code: 'EHDBCLOSE' });
 
-export async function openSession(client: HdbClient): Promise<SqlSession> {
+export async function openSession(client: HdbClient): Promise<LastingSession> {
   // without a listener the driver drops the errors of the network; the running statement reports them as well
   client.on('error', () => undefined);
   try {
@@ -327,6 +331,7 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
     throw error;
   }
 
+  let isAutoCommit = true;
   /** The statements that wait for an answer. */
   let running = 0;
   const counted = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -372,7 +377,7 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
     return values;
   };
 
-  const resultSet = (rs: HdbResultSet): SqlResultSet => {
+  const resultSet = (rs: HdbResultSet, closed: () => void): SqlResultSet => {
     fitReplies(rs);
     const stream = rs.createArrayStream(BATCH_ROWS);
     // the iterator reports it to the reader; without a listener, a session that ends would stop the process
@@ -398,21 +403,30 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
           }
           return { rows, more: true };
         }),
+      close: () => promised<[]>((callback) => rs.close(callback)).then(closed),
     };
   };
 
   /** What the driver gives for a statement: a number, the scalar outputs of a call, and the result sets. */
-  const executionOf = async (results: readonly unknown[], outputs: readonly HdbParameter[] = []): Promise<SqlExecution> => {
+  const executionOf = async (results: readonly unknown[], statement?: HdbStatement): Promise<SqlExecution> => {
+    const outputs = (statement?.parameterMetadata ?? []).filter(({ ioType }) => ioType !== 1);
     const isResultSet = (value: unknown): value is HdbResultSet => typeof value === 'object' && value !== null && 'createArrayStream' in value;
     const [first] = results;
     const scalars = !isResultSet(first) && typeof first === 'object' && first !== null ? (first as SqlRow) : {};
     const columns = outputs.flatMap(({ name, ...type }): SqlColumn[] => (name !== undefined && name in scalars ? [{ name, type: typeOf(type) }] : []));
-    return {
-      ...(typeof first === 'number' ? { affected: first } : {}),
-      ...(columns.length ? { output: { columns, row: await withLobs(columns.map(({ name }) => scalars[name]), largeOutput) } } : {}),
-      results: results.filter(isResultSet).map(resultSet),
+    const output = columns.length ? { columns, row: await withLobs(columns.map(({ name }) => scalars[name]), largeOutput) } : undefined;
+    const sets = results.filter(isResultSet);
+    // a dropped statement ends its result sets
+    let open = sets.length;
+    const closed = (): void => {
+      if (statement && --open <= 0) drop(statement);
     };
+    if (!open) closed();
+    return { ...(typeof first === 'number' ? { affected: first } : {}), ...(output ? { output } : {}), results: sets.map((rs) => resultSet(rs, closed)) };
   };
+
+  /** Frees a prepared statement. Nobody waits for it. */
+  const drop = (statement: HdbStatement): void => statement.drop(() => undefined);
 
   /** As {@link answered}. The driver has no result for `EXPLAIN PLAN`, and says so after the statement ran. */
   const executed = (run: (callback: Callback<unknown[]>) => void): Promise<unknown[]> =>
@@ -444,10 +458,28 @@ export async function openSession(client: HdbClient): Promise<SqlSession> {
       if (!bind) return executionOf(await executed((callback) => client.execute(sql, options, callback)));
       const [statement] = await answered<[HdbStatement]>((callback) => client.prepare(sql, callback));
       const parameters = statement.parameterMetadata ?? [];
-      const values = await bind(parameters.filter(({ ioType }) => ioType !== 4).map(({ name, ...type }) => ({ name, type: typeOf(type) })));
-      // a dropped statement would end its result sets; it ends with the session
-      return values && executionOf(await executed((callback) => statement.execute(values, options, callback)), parameters.filter(({ ioType }) => ioType !== 1));
+      try {
+        const values = await bind(parameters.filter(({ ioType }) => ioType !== 4).map(({ name, ...type }) => ({ name, type: typeOf(type) })));
+        if (values) return await executionOf(await executed((callback) => statement.execute(values, options, callback)), statement);
+      } catch (error) {
+        drop(statement);
+        throw error;
+      }
+      drop(statement);
+      return undefined;
     },
+    setAutoCommit: (on) => {
+      isAutoCommit = on;
+      client.setAutoCommit(on);
+    },
+    get hasChanges() {
+      // with auto-commit, the flag can be left from before
+      return !isAutoCommit && client._connection._transaction.kind === 'write';
+    },
+    get busy() {
+      return running > 0;
+    },
+    onEnd: (listener) => client.on('close', listener),
     close: async () => {
       // a statement can wait for a long time, and the driver would wait with it
       if (running) return client.destroy(closed());

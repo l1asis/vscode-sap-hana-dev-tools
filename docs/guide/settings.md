@@ -1305,6 +1305,12 @@ An entry with a mistake is not used. The lists of the commands show it with the 
 
 The name of the connection for files that have [none of their own](connections.md#select-a-connection-for-a-file). When it is empty, you select a connection for each file.
 
+### `hanasql.console.keepText`
+
+**Type:** boolean · **Default:** `false`
+
+With `true`, the text of open [SQL consoles](sql-console.md#what-is-stored) is there again after a restart of VS Code. It is stored **without encryption** in the storage of the workspace, and statements can contain passwords and personal data. Closing a console deletes its text, and turning the setting off deletes all of them. You can set it only in your user settings.
+
 ### `hanasql.git.askAfterSwitch`
 
 **Type:** boolean · **Default:** `true`

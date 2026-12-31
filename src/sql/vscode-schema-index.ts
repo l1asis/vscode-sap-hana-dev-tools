@@ -35,6 +35,7 @@ import {
   type LanguageContribution,
   type LanguageIndex,
 } from '../analyzer/workspace-files';
+import { CONSOLE_SCHEME } from '../connectivity/sql-console';
 import { systemViewReader, type SystemObjectsMode } from './object-intellisense';
 
 export const REBUILD_INDEX_COMMAND = 'hanasql.rebuildWorkspaceIndex';
@@ -108,7 +109,7 @@ export function locate(uri: vscode.Uri): { root: string; path: string } {
 }
 
 /** The schemes of documents that hold a file of their own. Others show a copy of one: a diff, a preview, a chat. */
-const OWN_SCHEMES: ReadonlySet<string> = new Set(['file', 'untitled', 'vscode-notebook-cell']);
+const OWN_SCHEMES: ReadonlySet<string> = new Set(['file', 'untitled', 'vscode-notebook-cell', CONSOLE_SCHEME]);
 
 /** Whether `uri` is a file or an unsaved document, and no copy that the editor shows of one (§4.2). */
 export function isOwnDocument({ scheme }: vscode.Uri): boolean {

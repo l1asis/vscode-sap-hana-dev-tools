@@ -250,7 +250,7 @@ The commands of the repository (`xsc-repository.md` §8, §9) and the nodes with
 | 2 | `hanasql.defaultConnection`, which a folder can set |
 | 3 | None |
 
-A choice whose connection is gone counts as no connection, **not** as the default, which could be another system. Renaming a connection in the form changes the choices of this workspace. The choice of an unsaved document ends when it closes.
+A choice whose connection is gone counts as no connection, **not** as the default, which could be another system. Renaming a connection in the form changes the choices of this workspace. The choice of an unsaved document ends when it closes. An SQL console has the connection that it was opened for, and no other (`sql-console.md` §1).
 
 **Status bar:** shown for an editor with a language of the extension while there is at least one connection.
 
@@ -298,6 +298,7 @@ The order is the one of the settings, with the workspace first. The list follows
 | :--- | :--- | :--- |
 | Add | `hanasql.addConnection` | Title of the view |
 | Add from a service binding | `hanasql.addConnectionFromBinding` | Title of the view |
+| Open an SQL console (`sql-console.md`) | `hanasql.openConsole` | Row and context menu of a connection |
 | Import | `hanasql.importConnections` | Title of the view |
 | Test | `hanasql.testConnection` | Row and context menu |
 | Edit | `hanasql.editConnection` | Row and context menu. For an entry that breaks a rule, also a click or `Enter`: it opens the settings |

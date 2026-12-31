@@ -144,7 +144,9 @@ Press `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) in a `.sql` file to run the st
 
 Placeholders get a form for their values, errors appear on their lines, and a productive system asks before every change.
 
-More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql)
+An SQL console keeps its session for temporary tables, and lets you commit or roll back yourself.
+
+More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console)
 
 ## Working with the XS Classic Repository
 

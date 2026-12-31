@@ -1,0 +1,297 @@
+/** The session of an SQL console, its transactions and its history (`docs/specs/connectivity/sql-console.md` §2 – §4). Pure, no `vscode` import. */
+import type { LastingSession, SqlConnection, SqlResultSet } from './sql';
+import type { RunAccess, StatementReport, StatementState } from './sql-run';
+
+/** The scheme of the documents (§1). The query of a URI is the name of the connection. */
+export const CONSOLE_SCHEME = 'hanasql-console';
+
+/** A session that nobody uses is closed. */
+const IDLE_MS = 8 * 60 * 60_000;
+/** A statement that goes on after a request to cancel it gets another one. */
+const CANCEL_MS = 3000;
+const CANCEL_ATTEMPTS = 5;
+const POLL_MS = 50;
+const MAX_HISTORY = 200;
+const TEXTS = 'hanasql.consoles';
+
+const SESSION = 'SELECT TO_NVARCHAR(CURRENT_CONNECTION) AS "ID", CURRENT_SCHEMA AS "SCHEMA" FROM SYS.DUMMY';
+
+/** `new`: no session yet. `lost`: it ended, and the user did not close the console. */
+export type ConsoleState = 'new' | 'open' | 'lost';
+
+export interface HistoryEntry {
+  readonly text: string;
+  readonly state: StatementState;
+  readonly at: Date;
+  /** In milliseconds. */
+  readonly time?: number;
+}
+
+export interface ConsoleHost {
+  /** Logs in. `undefined` when the user cancels. */
+  open(): Promise<LastingSession | undefined>;
+  /** Opens another session of the same user without a question, to cancel a statement. */
+  openSecond(): Promise<SqlConnection>;
+  /** The statement could not be cancelled alone. Whether to end the session. */
+  mayEnd(reason: unknown): Promise<boolean>;
+  /** The state, the schema or the transaction may be another one. */
+  changed(): void;
+  /** The session ended. `hadChanges`: with changes that were not committed. */
+  lost(hadChanges: boolean): void;
+}
+
+/** The part of the storage of VS Code that {@link KeptTexts} uses. */
+export interface TextStorage {
+  get<T>(key: string, fallback: T): T;
+  update(key: string, value: unknown): PromiseLike<void>;
+}
+
+/** The texts of the open consoles in `hanasql.consoles` of the storage of the workspace, by URI, while the setting is on (§1.1). */
+export class KeptTexts {
+  constructor(
+    private readonly storage: TextStorage,
+    private readonly isOn: () => boolean,
+  ) {}
+
+  private all(): Readonly<Record<string, string>> {
+    return this.storage.get<Record<string, string>>(TEXTS, {});
+  }
+
+  of(uri: string): string | undefined {
+    return this.isOn() ? this.all()[uri] : undefined;
+  }
+
+  set(uri: string, text: string): void {
+    if (this.isOn()) void this.storage.update(TEXTS, { ...this.all(), [uri]: text });
+  }
+
+  drop(uri: string): void {
+    const { [uri]: before, ...others } = this.all();
+    if (before !== undefined) void this.storage.update(TEXTS, others);
+  }
+
+  /** Keeps `texts` alone, or nothing without the setting. */
+  replace(texts: Iterable<readonly [uri: string, text: string]>): void {
+    void this.storage.update(TEXTS, this.isOn() ? Object.fromEntries(texts) : undefined);
+  }
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class SqlConsole {
+  /** The newest first. */
+  readonly history: HistoryEntry[] = [];
+  private session: LastingSession | undefined;
+  private connectionId = '';
+  private opening: Promise<boolean> | undefined;
+  private cancelling: Promise<void> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private isLost = false;
+  private isAutoCommit = true;
+  private currentSchema: string | undefined;
+
+  constructor(
+    private readonly host: ConsoleHost,
+    private readonly limits = { idle: IDLE_MS, cancel: CANCEL_MS },
+  ) {}
+
+  get state(): ConsoleState {
+    return this.session ? 'open' : this.isLost ? 'lost' : 'new';
+  }
+
+  get autoCommit(): boolean {
+    return this.isAutoCommit;
+  }
+
+  /** The current schema, while there is a session. */
+  get schema(): string | undefined {
+    return this.session && this.currentSchema;
+  }
+
+  get hasChanges(): boolean {
+    return this.session?.hasChanges ?? false;
+  }
+
+  /** Opens a session when there is none. `false`: the user cancelled the login. */
+  async connect(): Promise<boolean> {
+    if (this.session) return true;
+    this.opening ??= this.open().finally(() => (this.opening = undefined));
+    return this.opening;
+  }
+
+  private async open(): Promise<boolean> {
+    const session = await this.host.open();
+    if (!session) return false;
+    let isEnded = false;
+    session.onEnd(() => {
+      isEnded = true;
+      if (this.session === session) this.lose();
+    });
+    try {
+      const [row] = await session.query(SESSION);
+      this.connectionId = String(row.ID);
+      this.currentSchema = String(row.SCHEMA);
+    } catch (error) {
+      await session.close();
+      throw error;
+    }
+    if (isEnded) throw new Error('the session has ended.');
+    session.setAutoCommit(this.isAutoCommit);
+    this.session = session;
+    this.isLost = false;
+    this.touch();
+    this.host.changed();
+    return true;
+  }
+
+  private needed(): LastingSession {
+    if (!this.session) throw new Error('the console has no session.');
+    return this.session;
+  }
+
+  /** Starts the time without use again. */
+  private touch(): void {
+    clearTimeout(this.timer);
+    const { session } = this;
+    if (!session) return;
+    this.timer = setTimeout(() => {
+      // only the user decides about a statement that runs and about changes
+      if (session.busy || session.hasChanges) this.touch();
+      else this.end();
+    }, this.limits.idle);
+    this.timer.unref?.();
+  }
+
+  private lose(): void {
+    const { hasChanges } = this;
+    clearTimeout(this.timer);
+    this.session = undefined;
+    this.isLost = true;
+    this.host.changed();
+    this.host.lost(hasChanges);
+  }
+
+  /** Ends the session, and with it a statement that runs. The next run asks for another one. */
+  end(): void {
+    const { session } = this;
+    if (!session) return;
+    this.lose();
+    void session.close().catch(() => undefined);
+  }
+
+  /** Ends the session because the user closed the console, or wants another one. */
+  async close(): Promise<void> {
+    const { session } = this;
+    clearTimeout(this.timer);
+    this.session = undefined;
+    this.isLost = false;
+    this.host.changed();
+    await session?.close();
+  }
+
+  /** The session for one run. Closing it frees the results of the run, and leaves the session open. */
+  forRun(): RunAccess {
+    const results: SqlResultSet[] = [];
+    return {
+      execute: async (sql, bind) => {
+        this.touch();
+        try {
+          await this.settled();
+          const execution = await this.needed().execute(sql, bind);
+          if (!execution) return undefined;
+          results.push(...execution.results);
+          const used = ({ columns, next, close }: SqlResultSet): SqlResultSet => ({ columns, close, next: () => (this.touch(), next()) });
+          return { ...execution, results: execution.results.map(used) };
+        } finally {
+          this.touch();
+          this.host.changed();
+        }
+      },
+      cancel: () => this.cancel(),
+      // without a session, they are gone already
+      close: async () => void (await Promise.all(results.splice(0).map((result) => result.close().catch(() => undefined)))),
+    };
+  }
+
+  /**
+   * Ends the statement that runs from another session (§2.2). A second request waits for the first. So does every
+   * statement: when the one before ended by itself, the request would end the next one.
+   */
+  private cancel(): Promise<void> {
+    this.cancelling ??= this.endStatement().finally(() => (this.cancelling = undefined));
+    return this.cancelling;
+  }
+
+  /** Resolves once no request to cancel is under way, however it ended. */
+  private async settled(): Promise<void> {
+    await this.cancelling?.catch(() => undefined);
+  }
+
+  private async endStatement(): Promise<void> {
+    const { session } = this;
+    if (!session?.busy) return;
+    const isOver = (): boolean => this.session !== session || !session.busy;
+    try {
+      const second = await this.host.openSecond();
+      try {
+        for (let attempt = 0; attempt < CANCEL_ATTEMPTS && !isOver(); attempt++) {
+          await second.query(`ALTER SYSTEM CANCEL SESSION '${this.connectionId}'`);
+          for (const end = Date.now() + this.limits.cancel; !isOver() && Date.now() < end; ) await pause(POLL_MS);
+        }
+      } finally {
+        void second.close().catch(() => undefined);
+      }
+      if (!isOver()) throw new Error('the database did not end it.');
+    } catch (error) {
+      if (isOver() || !(await this.host.mayEnd(error)) || isOver()) return;
+      this.end();
+    }
+  }
+
+  /** Reads the current schema again. */
+  async refresh(): Promise<void> {
+    await this.settled();
+    const { session } = this;
+    if (!session) return;
+    const row = await session.query(SESSION).then(
+      ([first]) => first,
+      (error: unknown) => {
+        // the session has reported its end already
+        if (this.session === session) throw error;
+      },
+    );
+    if (this.session !== session || !row) return;
+    this.currentSchema = String(row.SCHEMA);
+    this.host.changed();
+  }
+
+  /** Commits the changes, or rolls them back. */
+  async endTransaction(how: 'COMMIT' | 'ROLLBACK'): Promise<void> {
+    this.touch();
+    try {
+      await this.settled();
+      await this.needed().query(how);
+    } finally {
+      this.host.changed();
+    }
+  }
+
+  setAutoCommit(on: boolean): void {
+    // the next statement would commit them, also a SELECT
+    if (on && this.hasChanges) throw new Error('commit the changes or roll them back first.');
+    this.isAutoCommit = on;
+    this.session?.setAutoCommit(on);
+    this.host.changed();
+  }
+
+  /** Adds the statements that ran to the history. */
+  remember(reports: readonly StatementReport[], at = new Date()): void {
+    for (const { statement, state, time } of reports) {
+      if (state === 'waiting' || state === 'skipped') continue;
+      const known = this.history.findIndex(({ text }) => text === statement.text);
+      if (known >= 0) this.history.splice(known, 1);
+      this.history.unshift({ text: statement.text, state, at, ...(time === undefined ? {} : { time }) });
+    }
+    this.history.splice(MAX_HISTORY);
+  }
+}
