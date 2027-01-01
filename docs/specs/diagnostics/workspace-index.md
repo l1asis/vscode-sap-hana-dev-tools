@@ -1340,7 +1340,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 | `sql-join-plan.ts` | `sql-joins.ts` (pure) | `analyzeJoinPlans`: `HANA-PERF-025` – `HANA-PERF-027` (`performance-rules.md`) |
 | `implicit-conversion.ts` | `sql-joins.ts`, the SQLScript typer (pure) | `checkImplicitConversions`: `HANA-PERF-024` (`performance-rules.md`) |
 | `column-types.ts` | `column-scope.ts`, the query readers, `sqlscript-queries.ts` (pure) | `columnTypeReader`: the type of a column in a condition of a query, `UPDATE`, `DELETE` or `MERGE INTO`, for `HANA-PERF-013` (`performance-rules.md`) |
-| `sql-cross-product.ts` | `sql-joins.ts` (pure) | `analyzeCrossProducts`: `HANA-PERF-023`, with the columns and keys of §3.9 (`performance-rules.md`) |
+| `sql-cross-product.ts` | `sql-joins.ts` (pure) | `analyzeCrossProducts`: `HANA-PERF-023`, with the columns and keys of §3.9 (`performance-rules.md`). `checkDatabaseCrossProducts`: the same with the catalog of a connection (`../connectivity/editor-catalog.md` §7) |
 | `sql-names.ts`, `column-slots.ts` | the tokenizers, the keyword sets, `query-shape.ts`, `schema-tokens.ts` (pure) | `readSqlNames`: the words of a text that are names, and its references to database objects (`grammars/sql-sqlscript.md` §3.4.6, §3.4.7); `isColumnName`: where an operand is certain to be a column, also for `sql-column-names.ts` |
 | `sql-tokens.ts` | the index, the SQLScript symbol table, `sql-names.ts` (pure) | `sqlSemanticTokens`, and `indexResolver`: the kind of the object that a reference names, for the semantic tokens (`grammars/sql-sqlscript.md` §3.4.5 – §3.4.7) |
 | `semantic-tokens.ts` | `vscode` | registers the semantic tokens provider, which reads the index and asks for new tokens on `onDidChangeSignatures` |

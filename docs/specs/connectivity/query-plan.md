@@ -2,8 +2,8 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/explain-statements.ts` (statements, variables), `src/connectivity/query-plan.ts` (the request, the tree, the text), `src/connectivity/sql-console.ts` (`forPlans`), `src/connectivity/vscode-run-sql.ts` (command), `src/connectivity/webview/plan-view.ts` (tree of the view)
-**Tests:** `test/explain-statements.test.ts`, `test/query-plan.test.ts`, `test/plan-view.test.ts`, `test/sql-console.test.ts`, `test/host/sql-plan.test.ts`, `test/host/sql-console.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
+**Implementation:** `src/connectivity/explain-statements.ts` (statements, variables), `src/connectivity/query-plan.ts` (the request, the tree, the text), `src/connectivity/sql-console.ts` (`forPlans`), `src/connectivity/vscode-run-sql.ts` (command), `src/connectivity/webview/plan-view.ts` (tree of the view), `src/connectivity/plan-check.ts` and `src/connectivity/vscode-plan-checks.ts` (§6)
+**Tests:** `test/explain-statements.test.ts`, `test/query-plan.test.ts`, `test/plan-view.test.ts`, `test/sql-console.test.ts`, `test/plan-check.test.ts`, `test/host/sql-plan.test.ts`, `test/host/sql-plan-check.test.ts`, `test/host/sql-console.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
 
 Shows the plan that SAP HANA has for a statement, with its estimates, and does not run the statement. It is a run of its own kind: connection, session, cancelling, errors and the view are those of [run-sql.md](run-sql.md), and this file has the differences. The answers of a system are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
 
@@ -128,12 +128,12 @@ Both tables, `EXPLAIN_PLAN_TABLE` and `EXPLAIN_CALL_PLANS`, which a table functi
 
 SAP HANA has no name for a cross product. On 2.0 SPS 08 an operator is one when both apply:
 
-1. It joins without a condition:
+1. It joins without a condition that compares its inputs:
 
    | Operator | Details |
    | :--- | :--- |
-   | `JOIN` of the engines `COLUMN` and `OLAP` | A join in `JOIN CONDITION:` has `<table> x <table>` instead of a comparison: `(INNER) T x U` |
-   | `NESTED LOOP JOIN` and `NESTED LOOP JOIN (… OUTER)` of the engines `ROW`, `HEX` and `ESX` | No `CONDITION` at all |
+   | `JOIN` of the engines `COLUMN` and `OLAP` | A join in `JOIN CONDITION:` has `<table> x <table>` instead of a comparison: `(INNER) T x U`. Or an outer join compares only one of them: `(LEFT OUTER) T.A = 3 [T x U]`, and the other joins of the operator are fewer than its inputs need: `n - 1` for `n` inputs |
+   | `NESTED LOOP JOIN` and `NESTED LOOP JOIN (… OUTER)` of the engines `ROW`, `HEX` and `ESX` | No `CONDITION` at all, or a `JOIN CONDITION` with the columns of one table |
 
 2. It multiplies rows: at least two operators below it give more than one row, and it gives more rows than each of them.
 
@@ -164,3 +164,19 @@ Measured plans, which need the statement to run, are not part of this.
 | `hanasql.explainStatement` | SAP HANA: Explain Plan of Statement or Selection | Context menu of the editor below **Run Statement or Selection**, and the menu of the run button for `hanasql`. In the languages with a body (§1) also without a selection |
 
 Its entries need a connection in the settings, and nothing is sent in Restricted Mode.
+
+---
+
+## 6. Check of a finding
+
+> Source: Internal implementation plan
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+A finding `HANA-PERF-023` has the code action **Look for this cross product in the plan of the query**. It explains the statement as the command of §5 does, with the same session, questions and view, so nothing is executed and no row is left (§2.1). Then the finding ends with the answer (`../diagnostics/performance-rules.md` §3), which a message also gives.
+
+- **Offered** when the settings have a connection, outside Restricted Mode, in the languages with statements (§1), for a query: `SELECT` or `WITH`, also in the SQLScript statements of §1.1, whose variables are sent as `?`.
+- **Not offered** in a statement that changes data, such as `INSERT … SELECT`, in the query of a view, and for a query that reads a table variable. The user can select the query of an `INSERT` or a view and explain it.
+- **Every finding in the statement** gets the answer of one plan.
+- **The answer counts** as long as the text of the statement is the same and the file has the same connection, and until the file is closed. It is not stored.
+- A plan that the user asks for with the command of §5 changes no finding.

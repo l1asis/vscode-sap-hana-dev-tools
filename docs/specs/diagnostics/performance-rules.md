@@ -53,7 +53,7 @@
 | `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read; the sorted output of a called procedure (of another file with the workspace index) that only later queries read. |
 | `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
 | `HANA-PERF-022` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` | SQL and SQLScript files | No | `ALTER SYSTEM ALTER CONFIGURATION` turns off the ESX or HEX execution engine. |
-| `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). The workspace index decides unqualified columns and key lookups. |
+| `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). The workspace index and the catalog of a connection decide unqualified columns and key lookups. |
 | `HANA-PERF-024` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | String column compared with a number, a date or a time, so SAP HANA converts the column for every row. Column types come from the workspace index. |
 | `HANA-PERF-025` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Constant or `NULL`-replacing value, or a filter over several tables, in a subquery on the optional side of an outer join. |
 | `HANA-PERF-026` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Outer join that closes a cycle of join conditions. |
@@ -659,7 +659,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>`
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "CREATE TABLE Statement (Data Definition)" § `<unique_specification>`, § `<unique_constraint_definition>`
 
-- **Severity:** `Information`, also with the workspace index: the index says which columns and keys a table has, not how many rows it holds or whether the cross product is meant.
+- **Severity:** `Information`, also with the workspace index or a catalog: they say which columns and keys a table has, not how many rows it holds or whether the cross product is meant. `Warning` only when a plan confirms the finding with many rows (see _Plan_ below).
 - **Facts:** a `,` between `FROM` items is a `CROSS JOIN`: each row of one side is paired with each row of the other. An inner join does not have to reduce rows, so even small inputs multiply, and in the worst case the intermediate result is the whole cross product. The case study of the Platform guide traces an out-of-memory error to such a result; its remedy is more filters and join conditions. A filter that relates two tables but cannot be evaluated on one of them runs as a filter above a `CROSS PRODUCT` operator (`HANA-PERF-012`). `CROSS JOIN` takes a table on each side (the Cloud reference also allows a joined table on the right).
 - **Definitions** (per query level: the `FROM` clause and the `WHERE` clause after one `SELECT`; each operand of a set operation and each subquery is a level of its own):
   - A _source_ is a table expression of the `FROM` clause: a table or view name, a `:<table_variable>`, a function call, or a derived table `( <query> )`, with its alias. A source answers to its alias; without one, to its name and to its last name part.
@@ -725,7 +725,29 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
     SELECT p.parcel_no, l.max_kg FROM parcels p, limits l WHERE l.name = 'LIGHT';                 -- not reported: one row of limits
     ```
 
-- **Live connection (planned):** the columns and keys of tables that no file declares, and the `CROSS PRODUCT` operator of the plan, which can confirm a finding on request.
+- **With the catalog of the connected database** (`../connectivity/editor-catalog.md` §7), in an open file:
+  1. The columns, primary keys, unique constraints and unique indexes of the tables that no file declares count as those of the workspace index above. A table that a file declares is the one of the file, also when the database has it with other keys.
+  2. The result takes the place of the one without the catalog: a column adds a finding or relates two tables, and a key takes a finding away. Everything that the catalog does not know for certain stays as it is.
+  3. The message of a finding that only the catalog gives ends with `The columns come from the database of the connection DEV.`
+
+  ```sql
+  -- No file declares these tables. The catalog: SALES (ID, REGION, AMOUNT), REGIONS (CODE, TITLE), SETTINGS (NAME primary key, VALUE)
+  SELECT title FROM sales, regions WHERE amount > 0;                             -- reported: amount is a column of SALES
+  SELECT title FROM sales, regions WHERE region = code AND amount > 0;           -- related
+  SELECT s.id, t.value FROM sales s, settings t WHERE t.name = 'CURRENCY';       -- not reported: one row of SETTINGS
+  ```
+
+- **Plan:** on request, a plan (`../connectivity/query-plan.md` §6) says whether SAP HANA makes the cross product. The finding then ends with the answer:
+
+  | Plan | End of the message | Severity |
+  | :--- | :--- | :--- |
+  | A cross product (`query-plan.md` §3.1) has a table of the reported group in one input, and a table of another group in another one | `The plan on DEV has this cross product, with about 8,991,000 rows.` | `Warning` from 1,000,000 rows on, else `Information` |
+  | Only other cross products. The plan names the tables of a view, of a `WITH` query and behind a synonym, which the query does not name | `The plan on DEV has a cross product of A and B, with about 8,991,000 rows, which can be this one.` | `Information` |
+  | No cross product | `The plan on DEV has no cross product, by the rows that SAP HANA expects there now.` | `Information` |
+
+  - **The finding stays in every case.** The estimates are those of one system at one time. A development system often has few rows, and an empty table counts as 10,000. Who means the cross product writes `CROSS JOIN` or suppresses the finding.
+  - With several cross products, the one with the most rows counts.
+  - A severity in `hanasql.analyze.rules` wins over the `Warning`.
 
 ---
 
