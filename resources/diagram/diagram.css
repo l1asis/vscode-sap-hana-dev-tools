@@ -62,10 +62,13 @@ body {
   border-bottom: 1px solid var(--vscode-panel-border, transparent);
 }
 
+/* a group wider than the panel wraps, so that no filter or button leaves the panel (§4.8) */
 .toolbar .group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
