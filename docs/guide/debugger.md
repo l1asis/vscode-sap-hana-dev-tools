@@ -1,13 +1,15 @@
 # Debug SQLScript
 
-Stop in a procedure or function while it runs on SAP HANA, go on step by step, and look at its variables and table variables.
+Stop in a procedure, function or library while it runs on SAP HANA, go on step by step, and look at its variables and table variables.
 
-SAP doesn't document the interface for this. It works on SAP HANA 2.0 SPS 08, and has not been tried on other versions, on SAP HANA Cloud or in an HDI container. An update of the database can change it.
+![Debugging a procedure: a breakpoint in its file, the call from an SQL console that waits there, the rows of a table variable, a step to the next line, and the result](../media/debugger.gif)
+
+SAP doesn't document the interface for this. It works on SAP HANA 2.0 SPS 08, for procedures of the XS Classic repository, of an HDI container and of SQL scripts. It has not been tried on other versions or on SAP HANA Cloud. An update of the database can change it.
 
 ## Start
 
 1. [Open an SQL console](sql-console.md#open-a-console) for the connection.
-2. Open the file of the procedure, and click left of a line number to set a breakpoint.
+2. Open the file of the procedure, and click left of a line number to set a breakpoint. It counts for the calls that you start after that.
 3. In the console, choose **Debug SQL Console** in the editor title.
 4. Run the `CALL` in the console. It waits at the breakpoint, and VS Code shows the line.
 
@@ -26,9 +28,9 @@ To end, click **Disconnect**. A call that waits goes on to its end. To stop the 
 | See a value | The view **Variables**, or the mouse over a name in the code |
 | Follow a value | The view **Watch**, with the name of a variable |
 
-- **Table variables** show their number of rows. Expand one to see its first 100 rows. For this, the extension writes the rows into a table in your current schema and drops it right away, so you need the right to create tables there.
+- **Table variables and arrays** show their size. Expand one to see its first 100 rows or elements. For this, the extension writes the rows into a table in your current schema and drops it right away, so you need the right to create tables there.
 - **Variables are those of the procedure that waits.** The database has none for its callers in the **Call Stack**.
-- **You can't change a value.**
+- **You can't change a value**, and variables of a row type (`ROW`) show none.
 
 ## Conditional breakpoints
 
@@ -42,7 +44,8 @@ Move the mouse over it to see the reason.
 | :--- | :--- |
 | The file differs from the database | Activate, deploy or run the file, then start the debugger again |
 | The object is not in the database | Check the schema and the connection |
-| A privilege is missing | You need `EXECUTE` and `DEBUG` for the procedure or its schema. You have both for your own procedures |
+| A privilege is missing | You need `EXECUTE` and `DEBUG` for the procedure or its schema. You have both for your own procedures. For an HDI container, its administrator grants them on the schema of the container |
+| The object is encrypted | The database doesn't debug it |
 
 **Scalar functions** stop only when a procedure or table function assigns their result to a variable and has a breakpoint itself. In a `SELECT`, they never stop.
 

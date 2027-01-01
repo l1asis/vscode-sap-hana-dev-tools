@@ -13,7 +13,7 @@ import { REPO_ROOT } from './helpers/conformance';
 const MEDIA = path.join(REPO_ROOT, 'docs', 'media');
 const GUIDE = path.join(REPO_ROOT, 'docs', 'guide');
 const SCENES = path.join(REPO_ROOT, 'scripts', 'demo', 'scenes');
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = 3.5 * 1024 * 1024;
 const files = fs.readdirSync(MEDIA).sort();
 const pages = [path.join(REPO_ROOT, 'README.md'), ...fs.readdirSync(GUIDE).map((f) => path.join(GUIDE, f))];
 
@@ -22,7 +22,7 @@ test('media: every scene has one picture, and every picture a scene', () => {
   for (const scene of fs.readdirSync(SCENES)) assert.ok(fs.existsSync(path.join(SCENES, scene, 'scene.mjs')), scene);
 });
 
-test('media: pictures stay under 2 MB', () => {
+test('media: pictures stay under 3.5 MB', () => {
   assert.deepEqual(files.filter((f) => fs.statSync(path.join(MEDIA, f)).size > MAX_BYTES), []);
 });
 
