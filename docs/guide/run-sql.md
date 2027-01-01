@@ -55,6 +55,8 @@ In `INSERT` statements, geometries lose their coordinate system (SRID). Add it a
 
 An export that you cancel, or that fails, leaves an old file as it was. On Windows, close the old file in other programs first. If rows or values are missing before it starts, for example because the result is closed, the extension asks first.
 
+The notification shows the share of the rows and the time that is left only if the grid has all rows, or for selected cells. The extension does not run your query again to count them.
+
 Your results are written to disk only when you export them.
 
 ## Statements with placeholders
