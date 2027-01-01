@@ -80,6 +80,7 @@ The tables of an **HDI container** take rows from its application user. Use a [c
 - **Only CSV files** can be imported. Save an Excel sheet as CSV first.
 - **Generated columns** (`GENERATED ALWAYS`), `ARRAY` columns and vectors cannot be filled. The form names them.
 - **There is no limit** for the size of a file. 100,000 rows took about 15 seconds on a test system. Large texts and files in a column take much longer.
+- **Very wide tables:** an import can fill at most 32,767 columns. With more than 10,000, it can take up to a minute before the first row is sent.
 - **Triggers** of the table run for each row.
 - **Masked columns:** if you may not see the real values of a column, an export has masks such as `XXXX` instead. Leave such a column out when you import the file and replace rows. Otherwise the masks overwrite the real values. The extension does not warn you yet.
 
