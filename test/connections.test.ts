@@ -462,3 +462,22 @@ test('view: every action on a row is in the context menu too, and every action i
   const linked = contributes.viewsWelcome.flatMap(({ contents }) => [...contents.matchAll(/\(command:([^)]+)\)/g)].map((m) => m[1]));
   for (const command of [...items, ...menus['view/title']].map((item) => item.command).concat(linked)) assert.ok(commands.some((c) => c.command === command), command);
 });
+
+test('view: every object of the catalog has its commands in the menu', () => {
+  const { contributes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { contributes: { menus: Record<string, { command: string; when: string }[]> } };
+  const items = contributes.menus['view/item/context'];
+  const commandsFor = (context: string): Set<string> => {
+    const fits = ({ when }: { readonly when: string }): boolean => {
+      const pattern = /viewItem =~ \/(.+?)\/(?: |$)/.exec(when)?.[1];
+      return pattern !== undefined ? new RegExp(pattern).test(context) : new RegExp(`viewItem == ${context}(?: |$)`).test(when);
+    };
+    return new Set(items.filter(fits).map(({ command }) => command.replace('hanasql.', '')));
+  };
+  for (const context of ['catalogObject', 'catalogObjectRows', 'catalogObjectTable', 'catalogTrigger']) {
+    const commands = commandsFor(context);
+    for (const command of ['openCatalogDefinition', 'copyCatalogName']) assert.ok(commands.has(command), `${context}: ${command}`);
+    assert.equal(commands.has('generateCatalogStatement'), context !== 'catalogTrigger', context);
+    assert.equal(commands.has('previewCatalogData'), /Rows|Table/.test(context), context);
+    assert.equal(commands.has('importCatalogData'), context === 'catalogObjectTable', context);
+  }
+});

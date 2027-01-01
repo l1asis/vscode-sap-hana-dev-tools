@@ -3492,7 +3492,7 @@
         },
         {
           "command": "hanasql.openCatalogDefinition",
-          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object(Rows)?|Trigger)$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object(Rows|Table)?|Trigger)$/",
           "group": "inline@1"
         },
         {
@@ -3507,7 +3507,7 @@
         },
         {
           "command": "hanasql.openCatalogDefinition",
-          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object(Rows)?|Trigger)$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object(Rows|Table)?|Trigger)$/",
           "group": "1_open@1"
         },
         {
@@ -3532,7 +3532,7 @@
         },
         {
           "command": "hanasql.copyCatalogName",
-          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema(Filtered)?|Object(Rows)?|Trigger|Part)$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema(Filtered)?|Object(Rows|Table)?|Trigger|Part)$/",
           "group": "3_copy@1"
         },
         {
