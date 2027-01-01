@@ -31,6 +31,7 @@ Each object has a tab for its form. The command shows the tab that is there alre
 | :--- | :--- |
 | Header | Connection with its role |
 | Input parameters | Only for a view that has some: the fields of `data-preview.md` §3.1. They start with the values of the last export of the view in this window, or else with the defaults |
+| Masks | Only when the user gets masks (`catalog.md` §6): the user and the columns. The line appears once they are known, and changes nothing that the user typed |
 | Options | The format and, for CSV, its options. They start with those of the last export, in any window, also of a result (`run-sql.md` §4.2) |
 | **Export…** | Asks for the file |
 | **Cancel** | Closes the tab |
@@ -66,7 +67,7 @@ Each object has a tab for its form. The command shows the tab that is there alre
 
 | What happens | Message |
 | :--- | :--- |
-| All rows are written | Their number and the name of the file, with a button that opens or shows it, and with the differences of `run-sql.md` §4.3 and §4.4 |
+| All rows are written | Their number and the name of the file, with a button that opens or shows it, and with the differences of `run-sql.md` §4.3 and §4.4, and with the columns that have masks (`catalog.md` §6) |
 | 258 | The user lacks the `SELECT` privilege on the object, as in `data-preview.md` §4 |
 | An analytic view | The database refuses `*`. The message adds that each measure needs an aggregate function, and names the SQL console |
 | Any other error | The message of the database |

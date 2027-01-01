@@ -192,11 +192,13 @@ Each object has a tab of its own in the editor area, named after it. A second pr
 | **Open Query** | The query in a new SQL console of the connection (`sql-console.md` §1), formatted. Nothing runs |
 | **Change the Limit** | Next to the number of rows, when the limit cut them. It opens the setting |
 | Grid, Copy, Export | `run-sql.md` §4 |
+| Masks | Only when the user gets masks (`catalog.md` §6): a line with the user and the columns above the grid, and a mark in the headers of these columns |
 
 - **Filter:** a new condition starts with the column of the active cell, and fits its row, except for the two cases of §2.1: `equals` with the whole value, `starts with` with the first line or the beginning of a longer text, `is NULL`, and `is not NULL` for a value that neither of the first two can find. That is one that the database does not compare, a long number or `VARBINARY` of which the view has only the beginning, an empty large text, and a text that starts with a line break. **Apply** or `Enter` sends them, **Clear** removes them all, and `Escape` closes the form and drops what was not applied. In the grid, `F` opens it.
 - **Sort:** a click on the arrow in a header sorts ascending, then descending, then not at all. With `Shift`, the column is added to those before it. In the grid, `S` does it for the column of the active cell. A condition that is not applied yet is applied with it.
 - **Focus:** when the rows arrive and nothing in the tab has the focus, the grid gets it, so that its keys work without a click.
 - **The rows stay until the next ones are there**, also when the query fails or is cancelled. The error then stands above them, and says that the rows are those of the query before. The widths of the columns stay, as long as the columns are the same.
+- **Masks** are looked for when the tab opens and with **Refresh**, next to the query. The database compares a condition with the mask, not with the value. The message after an export names the columns with masks that are in the file.
 - **258** is shown as the missing privilege: the user, `SELECT` and the object. A calculation view can also need an analytic privilege, for which the database gives the same code.
 
 ### 4.1 Session
