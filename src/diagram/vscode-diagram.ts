@@ -5,6 +5,8 @@
  */
 import * as vscode from 'vscode';
 import type { IndexedObject } from '../analyzer/schema-index';
+import { decodeFileText } from '../analyzer/workspace-files';
+import { routineColumns, type RoutineColumns } from '../sql/routine-columns';
 import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
 import {
   DEFAULT_MAX_NODES,
@@ -49,6 +51,7 @@ import {
   type ResolvedDiagramFile,
 } from './diagram-file';
 import type { Point } from './layout';
+import { lineColumns } from './line-columns';
 import { CODICONS_PATH, DIAGRAM_ICON, diagramPage, pageNonce } from './page';
 import type { BoxAnchor, DiagramArrangement, DiagramEdit, DiagramStyle, FromWebview, ToWebview } from './protocol';
 
@@ -125,6 +128,18 @@ export function onDiagramMessage(listener: MessageListener): vscode.Disposable {
   return new vscode.Disposable(() => listeners.delete(listener));
 }
 
+/** The text of a file as the index reads it: that of its open document first; `undefined` when it cannot be read. */
+async function textOf(file: string): Promise<string | undefined> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === file);
+  if (open) return open.getText();
+  try {
+    const decoded = decodeFileText(await vscode.workspace.fs.readFile(vscode.Uri.parse(file)));
+    return 'text' in decoded ? decoded.text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The arrangement of a resolved file, as the webview reads it. */
 const arrangementOf = (r: ResolvedDiagramFile): DiagramArrangement => ({
   positions: r.positions,
@@ -142,6 +157,8 @@ const arrangementOf = (r: ResolvedDiagramFile): DiagramArrangement => ({
 abstract class DiagramView {
   protected readonly disposables: vscode.Disposable[] = [];
   private cached: { index: object; version: number; folders: number; graph: SchemaGraph } | undefined;
+  /** The columns that the routines of a graph use, worked out when a line of theirs is looked at (§2.7). */
+  private readonly columns = new WeakMap<SchemaGraph, Map<string, Promise<RoutineColumns | undefined>>>();
   protected resolved: ResolvedDiagramFile | undefined;
   protected nextView: ViewMove = { fit: true };
   protected ready = false;
@@ -218,6 +235,35 @@ abstract class DiagramView {
     const graph = schemaGraph(index, { displayPath });
     this.cached = { index, version: index.version, folders, graph };
     return graph;
+  }
+
+  /** Sends the columns of the lines `ids` (§2.7), each as soon as it is known. */
+  private async sendColumns(ids: readonly string[]): Promise<void> {
+    const at = this.cached;
+    const index = this.host()?.index;
+    // after a change of the index the diagram is drawn again, and the webview asks again
+    const current = (): boolean => at !== undefined && this.cached === at && at.index === index && at.version === index.version;
+    if (!at || !index || !current()) return;
+    let known = this.columns.get(at.graph);
+    if (!known) this.columns.set(at.graph, (known = new Map()));
+    const edges = new Map(this.resolved?.diagram.edges.map((e) => [e.id, e]));
+    const nodes = new Map(this.resolved?.diagram.nodes.map((n) => [n.id, n]));
+    for (const id of ids) {
+      const edge = edges.get(id);
+      const routine = edge && nodes.get(edge.from);
+      if (!edge || !routine?.file) continue;
+      const { file, start = 0, end = 0 } = routine;
+      let columns = known.get(routine.id);
+      if (!columns) {
+        columns = textOf(file).then((text) => (text === undefined || !current() ? undefined : routineColumns(text, start, end, index)));
+        known.set(routine.id, columns);
+      }
+      const used = await columns;
+      if (!current()) return;
+      if (used) this.post({ type: 'columns', id, columns: lineColumns(edge, at.graph, used) });
+      // a table that hundreds of routines use must not hold up the other features
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 
   private indexChanged(): void {
@@ -468,6 +514,9 @@ abstract class DiagramView {
         if (edge?.file) await this.reveal(edge.file, edge.start, edge.end, m.preview);
         break;
       }
+      case 'columns':
+        await this.sendColumns(m.ids);
+        break;
       case 'export':
         await exportDiagram(m, this.resolved, (svg, width, height) => this.drawPng(svg, width, height), exportTo);
         break;

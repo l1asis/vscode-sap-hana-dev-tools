@@ -6,6 +6,7 @@
  */
 import type { Diagram, DiagramEdge, DiagramNodeKind, DiagramRelationKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point, Size } from '../layout';
+import type { LineColumns } from '../line-columns';
 import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
@@ -132,6 +133,15 @@ interface DrawnBox {
   let boxes = new Map<string, Box>();
   /** The boxes of the last drawing: `boxes` is already that of the next one while its layout runs. */
   const drawn = new Map<string, DrawnBox>();
+  /** The lines of the last drawing. */
+  const drawnEdges = new Map<string, SVGGElement>();
+  /** The columns of the lines from a routine, which the extension works out when they are looked at, and the lines asked for (§2.7). */
+  const lineColumns = new Map<string, LineColumns>();
+  const asked = new Set<string>();
+  /** The line under the pointer, or the column row with its box. */
+  let pointed: { readonly edge: string } | { readonly box: string; readonly column: string } | undefined;
+  /** What takes the marks of the columns away again. */
+  let unmark: (() => void)[] = [];
   /** The box under the pointer, which has its rows at every zoom (§4.3). */
   let hovered: string | undefined;
   let matches: string[] = [];
@@ -437,7 +447,8 @@ interface DrawnBox {
 
   function drawEdge(e: DiagramEdge, route: LayoutResult['edges'][string]): void {
     const g = el('g', { class: `edge rel-${e.kind}${e.uncertain ? ' uncertain' : ''}`, 'data-id': e.id, 'data-from': e.from, 'data-to': e.to }, edgeLayer);
-    tooltip(e.title, g);
+    tooltip(lineColumns.get(e.id)?.title ?? e.title, g);
+    drawnEdges.set(e.id, g);
     const { lines, cardinality } = style();
     const draw = (points: readonly Point[]): string => (lines === 'curved' ? pathOf(points) : legsPath(points));
     // the hover area covers the whole route; the line is drawn from where it leaves the trunk of a shared end (§4.4)
@@ -613,23 +624,99 @@ interface DrawnBox {
       const [mx, my] = [panel.width * panels, panel.height * panels];
       return x < panel.width + mx && x + d.box.width * view.k > -mx && y < panel.height + my && y + d.box.height * view.k > -my;
     };
+    let changed = false;
     for (const d of drawn.values()) {
       if (d.box.rows === 0) continue;
       const wanted = d.id === hovered || (readable && near(d, d.rows ? ROWS_KEPT : ROWS_AHEAD));
-      if (wanted) d.rows ??= drawRows(d);
-      else if (d.rows) {
-        d.rows.remove();
-        d.rows = undefined;
-      }
+      if (wanted === !!d.rows) continue;
+      changed = true;
+      d.rows?.remove();
+      d.rows = wanted ? drawRows(d) : undefined;
     }
+    if (changed && pointed) markColumns();
+  }
+
+  /** Marks one row as read, at its right edge, or as written, at its left one, in the color and pattern of the line (§4.4). */
+  function markRow(row: Element, box: Box, kind: 'reads' | 'writes'): void {
+    const x = kind === 'writes' ? 2.5 : box.width - 2.5;
+    const mark = el('line', { class: `use use-${kind}`, x1: x, x2: x, y1: 1, y2: ROW_HEIGHT - 1 }, row);
+    row.classList.add('used');
+    unmark.push(() => {
+      mark.remove();
+      row.classList.remove('used');
+    });
+  }
+
+  /** Marks the lines of the routines that use the column under the pointer, or the rows of the columns that the line under it uses (§4.4). */
+  function markColumns(): void {
+    for (const undo of unmark) undo();
+    unmark = [];
+    if (!pointed || !diagram) return;
+    if ('edge' in pointed) {
+      const id = pointed.edge;
+      const used = lineColumns.get(id);
+      const target = drawn.get(diagram.edges.find((e) => e.id === id)?.to ?? '');
+      if (!used || !target?.rows) return;
+      const { node, choice } = target.box;
+      const shown = new Set(shownColumns(node, choice).map((c) => c.name));
+      const behind = new Set(node.columns.filter((c) => !shown.has(c.name)).map((c) => c.name));
+      for (const kind of ['reads', 'writes'] as const) {
+        const names = new Set(used[kind]);
+        for (const row of target.rows.querySelectorAll('.row')) {
+          const column = row.getAttribute('data-column');
+          // the `▸` row stands for the columns that it hides
+          const hit = column !== null ? names.has(column) : row.classList.contains('more') && used[kind].some((c) => behind.has(c));
+          if (hit) markRow(row, target.box, kind);
+        }
+      }
+      return;
+    }
+    const { box, column } = pointed;
+    for (const e of diagram.edges) {
+      const used = e.to === box ? lineColumns.get(e.id) : undefined;
+      const g = drawnEdges.get(e.id);
+      const writes = used?.writes.includes(column);
+      if (!g || !used || !(writes || used.reads.includes(column))) continue;
+      // a line that writes other columns, and only reads this one, is drawn as one that reads
+      const as = !writes && e.kind === 'writes' ? ['uses', 'as-reads'] : ['uses'];
+      const arrows = as.length > 1 ? [...g.querySelectorAll('.edge-line, .mark-anchor')].filter((p) => p.getAttribute('marker-end')) : [];
+      g.classList.add(...as);
+      for (const p of arrows) p.setAttribute('marker-end', 'url(#end-reads)');
+      unmark.push(() => {
+        g.classList.remove(...as);
+        for (const p of arrows) p.setAttribute('marker-end', arrowOf(e));
+      });
+    }
+  }
+
+  /** The pointer is on `target`: asks for the columns that are not known yet, and marks those that are (§4.4). */
+  function pointAt(target: Element | undefined): void {
+    const edge = target?.closest('.edge')?.getAttribute('data-id') ?? undefined;
+    const column = target?.closest('.row')?.getAttribute('data-column') ?? undefined;
+    const box = target?.closest('.node')?.getAttribute('data-id') ?? undefined;
+    const now = edge !== undefined ? { edge } : box !== undefined && column !== undefined ? { box, column } : undefined;
+    if (JSON.stringify(now) === JSON.stringify(pointed)) return;
+    pointed = now;
+    markColumns();
+    const ids = (diagram?.edges ?? []).filter((e) => (e.kind === 'reads' || e.kind === 'writes') && (edge !== undefined ? e.id === edge : now && e.to === box) && !asked.has(e.id)).map((e) => e.id);
+    if (ids.length === 0) return;
+    for (const id of ids) asked.add(id);
+    post({ type: 'columns', ids });
   }
   const hover = (id: string | undefined): void => {
     if (id === hovered) return;
     hovered = id;
     showRows(panelSize());
   };
-  canvas.addEventListener('pointerover', (e) => hover((e.target as Element).closest('.node')?.getAttribute('data-id') ?? undefined));
-  canvas.addEventListener('pointerleave', () => hover(undefined));
+  canvas.addEventListener('pointerover', (e) => {
+    const target = e.target as Element;
+    hover(target.closest('.node')?.getAttribute('data-id') ?? undefined);
+    pointAt(target);
+  });
+  canvas.addEventListener('pointerleave', () => {
+    pointAt(undefined);
+    hover(undefined);
+  });
   // a larger panel shows more boxes
   new ResizeObserver(() => showRows(panelSize())).observe(canvas);
 
@@ -656,6 +743,9 @@ interface DrawnBox {
     edgeLayer.replaceChildren();
     nodeLayer.replaceChildren();
     drawn.clear();
+    drawnEdges.clear();
+    unmark = [];
+    pointed = undefined;
     svg.classList.remove('dragging');
     for (const [name, frame] of Object.entries(result.groups)) drawGroup(name, frame);
     for (const trunk of result.trunks ?? []) drawTrunk(trunk);
@@ -1333,6 +1423,9 @@ interface DrawnBox {
     const marks = marked.map((m) => [m, m.getAttribute('class')] as const);
     for (const m of marked) m.classList.remove('match', 'selected');
     // every row and every pattern, whatever the zoom and pan; nothing of it is painted
+    const under = pointed;
+    pointed = undefined;
+    markColumns();
     const far = svg.classList.contains('far');
     svg.classList.remove('far');
     const added = [...drawn.values()].filter((d) => !d.rows && d.box.rows > 0).map(drawRows);
@@ -1367,6 +1460,8 @@ interface DrawnBox {
     for (const [m, cls] of marks) if (cls !== null) m.setAttribute('class', cls);
     for (const rows of added) rows.remove();
     svg.classList.toggle('far', far);
+    pointed = under;
+    markColumns();
     for (const c of controls) c.remove();
     copy.querySelector('#viewport')?.removeAttribute('transform');
     copy.removeAttribute('id');
@@ -1456,6 +1551,9 @@ interface DrawnBox {
         edgeLayer.replaceChildren();
         nodeLayer.replaceChildren();
         drawn.clear();
+        drawnEdges.clear();
+        unmark = [];
+        pointed = undefined;
         showTools();
       }
       if (!busy) showStatus(m.text);
@@ -1478,6 +1576,16 @@ interface DrawnBox {
       );
       return;
     }
+    if (m.type === 'columns') {
+      lineColumns.set(m.id, m.columns);
+      const title = drawnEdges.get(m.id)?.querySelector('title');
+      if (title) title.textContent = m.columns.title;
+      if (pointed) markColumns();
+      return;
+    }
+    // another state of the index may have other columns
+    lineColumns.clear();
+    asked.clear();
     diagram = m.diagram;
     arrangement = m.arrangement;
     host = m.mode;

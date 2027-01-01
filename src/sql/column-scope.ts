@@ -17,7 +17,7 @@ import {
   type SystemView,
   type SystemViewReader,
 } from '../analyzer/query-columns';
-import { fromSources, readCtes, readSelect, readSource } from '../analyzer/query-shape';
+import { fromSources, isQuery, readCtes, readSelect, readSource } from '../analyzer/query-shape';
 import { closeOf, findTop, isName, readName, up } from '../analyzer/schema-tokens';
 import type { IndexedObject, ObjectReference, SchemaIndex } from '../analyzer/schema-index';
 import type { TableVariableColumns } from '../analyzer/table-variable-columns';
@@ -219,16 +219,33 @@ function dmlSources(code: readonly Token[], i: number, word: string): { target: 
   }
 }
 
-/** `true` when the `(` at `open` is the column list of the `INSERT INTO`, `UPSERT` or `REPLACE` at `i`. */
-function isColumnList(code: readonly Token[], i: number, open: number): boolean {
+/** The index after the table of the `INSERT INTO`, `UPSERT` or `REPLACE` at `i`: its column list starts there, when it has one. */
+function afterTarget(code: readonly Token[], i: number): number {
   const at = up(code[i + 1]) === 'INTO' ? i + 2 : i + 1;
   // `INSERT INTO :lt (c1, c2)`: a table variable
-  if (code[at]?.type === 'var' || code[at]?.text === ':') return open === at + (code[at].type === 'var' ? 1 : 2);
+  if (code[at]?.type === 'var' || code[at]?.text === ':') return at + (code[at].type === 'var' ? 1 : 2);
   let j = readName(code, at)?.next ?? -1;
   if (up(code[j]) === 'PARTITION') j = code[j + 1]?.text === '(' ? closeOf(code, j + 1) + 1 : j + 2;
   if (up(code[j]) === 'AS') j++;
-  if (j < open && isName(code[j]) && up(code[j]) !== 'VALUES') j++;
-  return j === open;
+  if (isName(code[j]) && !AFTER_TARGET.includes(up(code[j]))) j++;
+  return j;
+}
+
+/**
+ * The table that the word at `i` writes whole rows into, as it starts an `INSERT INTO`, `UPSERT`, `REPLACE` or the
+ * `INSERT` of a `MERGE` without a column list; `undefined` for any other word.
+ */
+export function rowsWithoutList(code: readonly Token[], i: number): QuerySource | undefined {
+  const word = statementWord(code, i);
+  if (word === 'INSERT' || word === 'UPSERT' || word === 'REPLACE') {
+    const open = afterTarget(code, i);
+    // `INSERT INTO t (SELECT ...)`
+    const listed = open >= 0 && code[open]?.text === '(' && !isQuery(code, open, closeOf(code, open) + 1);
+    return listed ? undefined : dmlSources(code, i, word).target;
+  }
+  if (up(code[i]) !== 'INSERT' || up(code[i - 1]) !== 'THEN' || code[i + 1]?.text === '(') return undefined;
+  const { statement } = levelBefore(code, i);
+  return statement >= 0 && statementWord(code, statement) === 'MERGE' ? dmlSources(code, statement, 'MERGE').target : undefined;
 }
 
 /**
@@ -243,10 +260,50 @@ function isAssigned(code: readonly Token[], from: number, crossed: number): bool
 const NO_ALIASES: ReadonlySet<string> = new Set();
 
 /**
- * Where a name that stands between the tokens `k - 1` and `k` reads columns, or `null` when it reads none. `operand`:
- * the name is written without a qualifier, so it must be at the start of an operand.
+ * What {@link columnPlaceAt} reads of the statements of one token list, kept for a caller that asks for many of its
+ * names: a statement with a thousand columns is then read once. The places in one statement share their `sources`.
  */
-export function columnPlaceAt(code: readonly Token[], k: number, operand = true): ColumnPlace | null {
+export class StatementReads {
+  private readonly selects = new Map<number, Scope>();
+  private readonly changes = new Map<number, ReturnType<typeof dmlSources>>();
+  private readonly withs = new Map<number, ReturnType<typeof readCtes>>();
+
+  constructor(private readonly code: readonly Token[]) {}
+
+  /** The query of the `SELECT` at `i`. */
+  select(i: number): Scope {
+    let hit = this.selects.get(i);
+    if (!hit) {
+      const { value } = readSelect(this.code, i);
+      const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
+      this.selects.set(i, (hit = { sources: value.sources, aliases: new Set(names) }));
+    }
+    return hit;
+  }
+
+  /** The tables of the DML statement `word` at `i`. */
+  dml(i: number, word: string): ReturnType<typeof dmlSources> {
+    let hit = this.changes.get(i);
+    if (!hit) this.changes.set(i, (hit = dmlSources(this.code, i, word)));
+    return hit;
+  }
+
+  /** The queries of the `WITH` clause at `i` that end before `end`. */
+  ctes(i: number, end: number): readonly QueryCte[] {
+    const known = this.withs.get(i);
+    if (known && known.next <= end) return known.value.ctes;
+    const read = readCtes(this.code, i, end);
+    // a clause that is complete reads the same from every place behind it
+    if (read.value.closed) this.withs.set(i, read);
+    return read.value.ctes;
+  }
+}
+
+/**
+ * Where a name that stands between the tokens `k - 1` and `k` reads columns, or `null` when it reads none. `operand`:
+ * the name is written without a qualifier, so it must be at the start of an operand. `reads`: those of `code`.
+ */
+export function columnPlaceAt(code: readonly Token[], k: number, operand = true, reads = new StatementReads(code)): ColumnPlace | null {
   if (operand && !startsOperand(code, k)) return null;
   const scopes: Scope[] = [];
   const withs: { at: number; end: number }[] = [];
@@ -268,18 +325,16 @@ export function columnPlaceAt(code: readonly Token[], k: number, operand = true)
       if (on && (here === 'FROM' || here === 'JOIN')) here = 'ON';
       let scope: Scope | undefined;
       if (word === 'SELECT') {
-        const { value } = readSelect(code, statement);
         // `ORDER BY` after a set operator sorts the whole result
         const sorts = here === 'ORDER' && SET_OPERATORS.has(setOperatorBefore(code, statement));
-        const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
-        if (!sorts && (EXPRESSION_CLAUSE.test(here) || !operand)) scope = { sources: value.sources, aliases: new Set(names) };
+        if (!sorts && (EXPRESSION_CLAUSE.test(here) || !operand)) scope = reads.select(statement);
       } else {
-        const { target: changed, sources, merged } = dmlSources(code, statement, word);
+        const { target: changed, sources, merged } = reads.dml(statement, word);
         const merges = word === 'MERGE';
         const writes = merges || word === 'UPDATE';
         const assigned = writes && here === 'SET' && isAssigned(code, from, crossed);
         // a query in the parentheses is no list, `INSERT INTO t (SELECT |)`
-        const listed = crossed === 1 && scopes.length === 0 && (merges ? up(code[from - 1]) === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
+        const listed = crossed === 1 && scopes.length === 0 && (merges ? up(code[from - 1]) === 'INSERT' : !writes && word !== 'DELETE' && afterTarget(code, statement) === from);
         if (listed || assigned) {
           target = true;
           scope = { sources: changed ? [changed] : [], aliases: NO_ALIASES, changed };
@@ -306,7 +361,7 @@ export function columnPlaceAt(code: readonly Token[], k: number, operand = true)
     from = open;
   }
   if (scopes.length === 0 || (typeArguments && !target)) return null;
-  const ctes = withs.reverse().flatMap((w) => readCtes(code, w.at, w.end).value.ctes);
+  const ctes = withs.reverse().flatMap((w) => reads.ctes(w.at, w.end));
   return { scopes, ctes, clause, target };
 }
 

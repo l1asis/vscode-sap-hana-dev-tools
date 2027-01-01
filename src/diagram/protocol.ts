@@ -5,6 +5,7 @@
  */
 import type { Diagram, DiagramNodeKind, DiagramRelationKind } from './database-diagram';
 import type { Point, Routing } from './layout';
+import type { LineColumns } from './line-columns';
 
 /** How the lines are drawn (§4.4): `hanasql.diagram.lines`, `hanasql.diagram.cardinality` and `hanasql.diagram.lineEnds`. */
 export interface DiagramStyle {
@@ -91,6 +92,8 @@ export type ToWebview =
    * as VS Code does not tell whether its document has anything to undo.
    */
   | { readonly type: 'history'; readonly undo: boolean; readonly redo: boolean }
+  /** The columns of a line that `columns` asked for (§2.7). */
+  | { readonly type: 'columns'; readonly id: string; readonly columns: LineColumns }
   /** `clear` takes the drawing away: the file cannot be read, or the index is off. */
   | { readonly type: 'status'; readonly text: string; readonly clear?: true }
   /** Asks for the positions of the boxes, for Save Diagram: the webview answers with `save`. */
@@ -125,6 +128,8 @@ export type FromWebview =
    */
   | { readonly type: 'open'; readonly id: string; readonly column?: string; readonly preview: boolean }
   | { readonly type: 'openEdge'; readonly id: string; readonly preview: boolean }
+  /** Asks for the columns of lines from a routine (§2.7): the extension answers with a `columns` for each. */
+  | { readonly type: 'columns'; readonly ids: readonly string[] }
   /**
    * Export… (§5): the extension asks for the file, whose extension picks the format. The webview sends the SVG along,
    * with its width and height, as only it can draw it; the Mermaid text comes from the diagram the extension holds.

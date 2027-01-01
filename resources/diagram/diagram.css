@@ -381,6 +381,25 @@ body.vscode-high-contrast-light .node:focus .node-body {
   fill: var(--vscode-list-hoverBackground, transparent);
 }
 
+/* the columns that the line under the pointer uses, in the color and pattern of its kind (§4.4) */
+.row.used .hit {
+  fill: var(--vscode-list-hoverBackground, transparent);
+}
+
+.use {
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+.use-reads {
+  stroke: var(--rel-reads);
+  stroke-dasharray: 4 2;
+}
+
+.use-writes {
+  stroke: var(--rel-writes);
+}
+
 .expand rect {
   fill: var(--vscode-badge-background);
 }
@@ -415,6 +434,15 @@ body.vscode-high-contrast-light .node:focus .node-body {
   stroke-width: 4px;
 }
 
+/* the lines of the routines that use the column under the pointer, as if they were hovered (§4.4) */
+.edge.uses .edge-line {
+  stroke-width: 3px;
+}
+
+.edge.rel-writes.uses:not(.as-reads) .edge-line {
+  stroke-width: 4px;
+}
+
 .rel-foreign-key .edge-line {
   stroke: var(--rel-fk);
 }
@@ -444,6 +472,11 @@ body.vscode-high-contrast-light .node:focus .node-body {
 .rel-writes .edge-line {
   stroke: var(--rel-writes);
   stroke-width: var(--writes-width);
+}
+
+.rel-writes.as-reads .edge-line {
+  stroke: var(--rel-reads);
+  stroke-dasharray: 12 4;
 }
 
 .rel-calls .edge-line {
