@@ -8,7 +8,9 @@ import type { Connection } from './connection-settings';
 import { isSortable, operatorsFor } from './data-preview';
 import { readOptions, type ExportOptions } from './export-formats';
 import { resultsPage, type ResultsKind } from './results-page';
-import type { CellView, FromResults, ResultsRequest, ToResults } from './results-protocol';
+import { hasUnknowns } from './explain-statements';
+import { costText, objectName, planSummary, planText, rowsText, shareText, type PlanNode } from './query-plan';
+import type { CellView, FromResults, PlanNodeView, ResultsRequest, ToResults } from './results-protocol';
 import { sourceOf } from './run-statements';
 import { isCut, type Cell, type CellRange, type CopyForm, type Missing, type Result, type SqlRun } from './sql-run';
 import { isNumeric, typeName } from './sql-values';
@@ -38,6 +40,34 @@ function nextRows(rows: readonly Cell[][], from: number): (readonly CellView[])[
   return next;
 }
 
+function planNodeView(node: PlanNode): PlanNodeView {
+  const { depth, name, object = '', engine, objectType = '', tableRows, rows, cost, share, isCrossProduct, isLarge, isIntermediate, details, properties } = node;
+  const facts: [string, string][] = [
+    [isIntermediate ? 'Intermediate result' : 'Object', objectName(node)],
+    ['Type', objectType],
+    ['Rows of the object', rowsText(tableRows)],
+    ['Engine', engine],
+    ['Estimated rows', rowsText(rows)],
+    ['Estimated cost', costText(cost)],
+    ['Own cost', shareText(share)],
+    ['Details', details],
+    ['Properties', properties],
+  ];
+  return {
+    depth,
+    name,
+    object: isIntermediate ? '' : object,
+    engine,
+    rows: rowsText(rows),
+    cost: costText(cost),
+    share: shareText(share),
+    percent: (share ?? 0) * 100,
+    cross: isCrossProduct,
+    large: isLarge,
+    facts: facts.filter(([, value]) => value),
+  };
+}
+
 const cutValues = (count: number): string => (count === 1 ? 'One large value has only its beginning.' : `${count.toLocaleString('en-US')} large values have only their beginning.`);
 
 /** What an export would lack, as sentences. */
@@ -64,6 +94,8 @@ export interface ShownRun {
   readonly source: string;
   /** The line of each statement in its file, from 1. */
   readonly lines: readonly number[];
+  /** It asks for plans. */
+  readonly explains?: true;
   /** The number of rows of each result that the view has. */
   sent: number[];
   /** The results of which the view asked for more rows. */
@@ -81,7 +113,7 @@ export function stopExports({ exports }: Pick<ShownRun, 'exports'>): void {
 }
 
 /** What a view asks for that is not about the results. */
-export type OtherRequest = Exclude<ResultsRequest, { readonly type: 'more' | 'copy' | 'export' | 'open' }>;
+export type OtherRequest = Exclude<ResultsRequest, { readonly type: 'more' | 'copy' | 'copyPlan' | 'export' | 'open' }>;
 
 export interface ResultsHost {
   readonly kind: ResultsKind;
@@ -124,6 +156,8 @@ export class ResultsView {
   /** The page listens. */
   private isReady = false;
   private run: ShownRun | undefined;
+  /** The number of plans that the page has. */
+  private plans = 0;
 
   constructor(private readonly host: ResultsHost) {}
 
@@ -162,6 +196,8 @@ export class ResultsView {
   async answer(request: ResultsRequest): Promise<void> {
     const { run } = this;
     switch (request.type) {
+      case 'copyPlan':
+        return this.copyPlan(request.plan);
       case 'more':
       case 'copy':
       case 'export':
@@ -204,9 +240,10 @@ export class ResultsView {
   private send(): void {
     const { run } = this;
     if (!run) return;
-    const { id, name, source, connection } = run;
+    const { id, name, source, connection, explains } = run;
     run.sent = [];
-    this.post({ type: 'run', run: id, connection: name, role: connection.role, file: source, options: lastOptions(this.host.memory) });
+    this.plans = 0;
+    this.post({ type: 'run', run: id, connection: name, role: connection.role, file: source, options: lastOptions(this.host.memory), ...(explains ? { explains } : {}) });
     this.sendState();
   }
 
@@ -224,6 +261,11 @@ export class ResultsView {
     // before the state, which lets the view ask again
     for (const { id, rows } of sql.results) if (asked.has(id) && rows.length > sent[id]) send(id, rows);
     asked.clear();
+    for (; this.plans < sql.plans.length; this.plans++) {
+      const { statement, nodes } = sql.plans[this.plans];
+      const title = sql.reports.length > 1 ? `Plan ${this.plans + 1}` : 'Plan';
+      this.post({ type: 'plan', title, statement, summary: planSummary(nodes, this.unknownsOf(run, statement)), nodes: nodes.map(planNodeView) });
+    }
     const added = sql.results.filter(({ id }) => sent[id] === undefined);
     this.post({
       type: 'state',
@@ -250,6 +292,12 @@ export class ResultsView {
     for (const { id, rows } of added) send(id, rows);
   }
 
+  /** The plan is one for any value of `?`. */
+  private unknownsOf({ sql }: ShownRun, statement: number): boolean {
+    const { text, sent = text } = sql.reports[statement].statement;
+    return hasUnknowns(sent);
+  }
+
   // ---- what the user does with the results --------------------------------------------------------------------------------
 
   private async copy(run: ShownRun, result: number, range: CellRange, form: CopyForm): Promise<void> {
@@ -259,6 +307,14 @@ export class ResultsView {
     if (!copied) return;
     await vscode.env.clipboard.writeText(copied.text);
     if (copied.cut) void vscode.window.showWarningMessage(`SAP HANA: the cells were copied. ${cutValues(copied.cut)} ${this.host.again} to get all of it.`);
+  }
+
+  private async copyPlan(index: number): Promise<void> {
+    const { run } = this;
+    const plan = run?.sql.plans[index];
+    if (!run || !plan) return;
+    await vscode.env.clipboard.writeText(planText(run.sql.reports[plan.statement].statement.text, plan.nodes, this.unknownsOf(run, plan.statement)));
+    void vscode.window.setStatusBarMessage('SAP HANA: the plan was copied.', 3000);
   }
 
   private async openValue({ id, sql }: ShownRun, { title, rows, columns }: Result, row: number, column: number): Promise<void> {

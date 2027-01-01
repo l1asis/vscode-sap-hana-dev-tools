@@ -42,6 +42,32 @@ export interface ResultView {
   readonly problem?: string;
 }
 
+/** An operator of a plan (docs/specs/connectivity/query-plan.md §3). */
+export interface PlanNodeView {
+  /** 0 for the top. Those below an operator come right after it. */
+  readonly depth: number;
+  readonly name: string;
+  readonly object: string;
+  readonly engine: string;
+  readonly rows: string;
+  readonly cost: string;
+  /** Its own part of the cost, as a text and in percent. */
+  readonly share: string;
+  readonly percent: number;
+  readonly cross: boolean;
+  readonly large: boolean;
+  /** What the details show about it, each with its name. */
+  readonly facts: readonly (readonly [name: string, value: string])[];
+}
+
+export interface PlanView {
+  readonly title: string;
+  /** The index of its statement. */
+  readonly statement: number;
+  readonly summary: string;
+  readonly nodes: readonly PlanNodeView[];
+}
+
 /** A list with one text: the beginning of a longer value. */
 export type CellView = string | null | readonly [string];
 
@@ -112,7 +138,7 @@ export interface ExportView {
 /** From the extension to the view. */
 export type ToResults =
   /** Another run: the view starts afresh. */
-  | { readonly type: 'run'; readonly run: number; readonly connection: string; readonly role: ConnectionRole; readonly file: string; /** The last ones. */ readonly options: ExportOptions }
+  | { readonly type: 'run'; readonly run: number; readonly connection: string; readonly role: ConnectionRole; readonly file: string; /** The last ones. */ readonly options: ExportOptions; /** It asks for plans and runs nothing. */ readonly explains?: true }
   | {
       readonly type: 'state';
       readonly running: boolean;
@@ -123,6 +149,8 @@ export type ToResults =
     }
   /** The rows of a result from the row `from` on. */
   | { readonly type: 'rows'; readonly result: number; readonly from: number; readonly rows: readonly (readonly CellView[])[] }
+  /** The next plan. It comes before the state of its statement. */
+  | ({ readonly type: 'plan' } & PlanView)
   /** The form for the values of `?`, or none. */
   | { readonly type: 'form'; readonly form?: FormView }
   | ({ readonly type: 'preview' } & PreviewView)
@@ -139,6 +167,8 @@ export type ResultsRequest =
   | { readonly type: 'copy'; readonly result: number; readonly range: CellRange; readonly form: CopyForm }
   /** `range`: only these cells. */
   | { readonly type: 'export'; readonly result: number; readonly options: ExportOptions; readonly range?: CellRange }
+  /** Copies a plan as text. */
+  | { readonly type: 'copyPlan'; readonly plan: number }
   /** All rows of a table or view, which the page does not have. */
   | { readonly type: 'exportData'; readonly options: ExportOptions; readonly values: readonly (string | null)[] }
   | { readonly type: 'open'; readonly result: number; readonly row: number; readonly column: number }
