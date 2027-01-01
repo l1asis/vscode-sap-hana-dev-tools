@@ -49,6 +49,7 @@ import {
 import type { VersionRecord } from '../../src/connectivity/version-store';
 import { comparePackages, downloadPlan, localSystem, withLineEnds, type LocalPackages } from '../../src/connectivity/repository-packages';
 import { exportWriter, readOptions, type ExportOptions } from '../../src/connectivity/export-formats';
+import { countIn } from '../../src/connectivity/export-progress';
 import { rangeOfFinding, rangeOfHdiMessage, rangeOfSqlError } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { explainSelected } from '../../src/connectivity/explain-statements';
@@ -690,7 +691,7 @@ test('live: all rows of a view with a parameter go to the export without being k
   }
 });
 
-test('live: a workbook that will be too large ends early, and the rows are counted while they are read', { skip: missing('sql', 'developer') }, async (t) => {
+test('live: a workbook that will be too large ends early, and the rows are counted in another session while they are read', { skip: missing('sql', 'developer') }, async (t) => {
   const connection = await connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true });
   const object = { schema: 'SYS', name: 'SERIES_GENERATE_INTEGER' };
   const values = ['1', '0', '1000000'];
@@ -699,9 +700,16 @@ test('live: a workbook that will be too large ends early, and the rows are count
     await run.start();
     assert.deepEqual(statesOf(run), ['done']);
     const [{ columns }] = run.results;
-    let [total, written] = [0, 0];
-    const count = async (): Promise<number> => (total = Number((await connection.query(countSql(object, values)))[0].N));
-    const writer = new XlsxWriter('R', columns, async () => undefined, count, { size: 2_000_000, large: 200_000 });
+    let written = 0;
+    const going = new AbortController().signal;
+    const open = (): Promise<LastingSession> => connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca } });
+    const total = await countIn(open, countSql(object, values), going);
+    // one that takes too long ends, and the rows still arrive
+    const start = Date.now();
+    const slow = 'SELECT COUNT(*) AS N FROM (SELECT A.GENERATED_PERIOD_START * B.GENERATED_PERIOD_START AS X FROM SERIES_GENERATE_INTEGER(1, 0, 1000000) A, SERIES_GENERATE_INTEGER(1, 0, 1000000) B) WHERE MOD(X, 7) = 3';
+    assert.equal(await countIn(open, slow, going, 3000), undefined);
+    assert.ok(Date.now() - start < 8000, String(Date.now() - start));
+    const writer = new XlsxWriter('R', columns, async () => undefined, () => total, { size: 2_000_000, large: 200_000 });
     await assert.rejects(run.export(0, writer, { progress: (rows) => (written = rows) }), /^Error: a workbook with all 1,000,000 rows would have about/);
     assert.equal(total, 1_000_000);
     assert.ok(written > 0 && written < 200_000, String(written));

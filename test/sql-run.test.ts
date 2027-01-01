@@ -419,6 +419,8 @@ test('export: only the selected cells, which need no session, except for large v
   const run = await withLobs(session({ results: [{ ...rows(5000), columns: [ID, LOB, NAME], next: async () => ({ rows: [[1, inParts([Buffer.from('a'), Buffer.from('b')]), 'x'], [2, null, 'y'], [3, null, null]], more: true }) }] }));
   const selected = (top: number, bottom: number, left: number, right: number): ExportRequest => ({ range: { top, bottom, left, right } });
   assert.deepEqual((await exported(run, selected(0, 1, 0, 1), { mark: false })).text, 'ID,LOB\r\n1,"ab"\r\n2,\r\n');
+  // the database has more rows than the grid
+  assert.deepEqual([run.exportedRows(0), run.exportedRows(0, selected(1, 2, 0, 0).range)], [undefined, 2]);
   await run.close();
   assert.deepEqual([run.missing(0), run.missing(0, selected(1, 2, 0, 2).range), run.missing(0, selected(0, 0, 1, 1).range)], [{ rows: true, values: 1, output: false }, { rows: false, values: 0, output: false }, { rows: false, values: 1, output: false }]);
   const { written, text } = await exported(run, selected(1, 2, 2, 2), { mark: false, header: false });

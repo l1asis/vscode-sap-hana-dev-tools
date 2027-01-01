@@ -162,10 +162,10 @@ test('Excel: more rows than a sheet has go on in the next one', async () => {
 });
 
 test('Excel: a workbook that will be too large ends early, when somebody knows the number of its rows', async () => {
-  /** The number of rows that were written, and how often their number was asked for. The file takes about 15,000 bytes for 1,000 rows. */
-  const writing = async (rows: number, total: number | undefined): Promise<{ readonly done: number; readonly asked: number; readonly problem?: string }> => {
-    let [done, asked] = [0, 0];
-    const writer = new XlsxWriter('R', [TEXT], async () => undefined, async () => (asked++, total), { size: 1_000_000, large: 20_000 });
+  /** The number of rows that were written. The file takes about 15,000 bytes for 1,000 rows. */
+  const writing = async (rows: number, total: number | undefined): Promise<{ readonly done: number; readonly problem?: string }> => {
+    let done = 0;
+    const writer = new XlsxWriter('R', [TEXT], async () => undefined, () => total, { size: 1_000_000, large: 20_000 });
     try {
       for (; done < rows; done++) {
         writer.startRow();
@@ -174,24 +174,23 @@ test('Excel: a workbook that will be too large ends early, when somebody knows t
         if (done % 100 === 99) await writer.flush();
       }
       await writer.end();
-      return { done, asked };
+      return { done };
     } catch (error) {
-      return { done, asked, problem: (error as Error).message };
+      return { done, problem: (error as Error).message };
     }
   };
   const far = await writing(1_000_000, 1_000_000);
   assert.match(far.problem!, /^a workbook with all 1,000,000 rows would have about [\d.]+ GB, and 4 GB is the most for this format\. Export them as CSV instead\.$/);
   assert.ok(far.done < 5_000, String(far.done));
-  assert.equal(far.asked, 1);
-  // a small file costs no question, and one that fits goes on
-  assert.deepEqual(await writing(500, 500), { done: 500, asked: 0 });
-  assert.deepEqual(await writing(30_000, 30_000), { done: 30_000, asked: 1 });
+  // one that fits goes on
+  assert.deepEqual(await writing(500, 500), { done: 500 });
+  assert.deepEqual(await writing(30_000, 30_000), { done: 30_000 });
   // a little too large: it ends before the limit
   const near = await writing(1_000_000, 100_000);
   assert.match(near.problem!, /^a workbook with all/);
   assert.ok(near.done > far.done && near.done < 90_000, String(near.done));
   // nobody knows the number
-  assert.deepEqual(await writing(30_000, undefined), { done: 30_000, asked: 1 });
+  assert.deepEqual(await writing(30_000, undefined), { done: 30_000 });
 });
 
 test('Excel: the names of the columns go on after Z', async () => {

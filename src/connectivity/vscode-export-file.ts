@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { exportWriter, FORMATS, isTableName, readOptions, type ExportedResult, type ExportOptions, type ExportWriter, type Format } from './export-formats';
+import { COUNT_AFTER, ExportProgress } from './export-progress';
 import type { ExportRequest } from './sql-run';
 import type { Sink } from './zip';
 
@@ -114,8 +115,24 @@ export interface Written {
   readonly notes: readonly string[];
 }
 
+/** The rows of an export. */
+export interface ExportedRows extends Pick<ExportedResult, 'title' | 'columns'> {
+  /** Their number, or what finds it out. Only a long export asks for it. */
+  readonly rows?: number | ((signal: AbortSignal) => Promise<number | undefined>);
+}
+
 /** Writes the rows with the writer that `begin` starts. Gives their number, or `undefined` when it is stopped. */
-export type WriteRows = (begin: (exported: Omit<ExportedResult, 'table'>) => ExportWriter, request: Required<Pick<ExportRequest, 'signal' | 'progress'>>) => Promise<number | undefined>;
+export type WriteRows = (begin: (exported: ExportedRows) => ExportWriter, request: Required<Pick<ExportRequest, 'signal' | 'progress'>>) => Promise<number | undefined>;
+
+/** The free bytes on the disk of `file`. Not every file system tells them. */
+async function freeSpace(file: string): Promise<number | undefined> {
+  try {
+    const { blocks, bavail, bsize } = await fs.promises.statfs(path.dirname(file));
+    return blocks > 0 ? bavail * bsize : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Writes the file while a notification shows the progress, which can also stop `state`. `undefined` when it is stopped. */
 export async function writeTarget({ uri, table }: ExportTarget, options: ExportOptions, title: string, state: AbortController, write: WriteRows): Promise<Written | undefined> {
@@ -124,8 +141,29 @@ export async function writeTarget({ uri, table }: ExportTarget, options: ExportO
       const signal = stopWith(token, state);
       return replaceFile(uri.fsPath, signal, async (sink) => {
         let writer: ExportWriter | undefined;
-        const rows = await write((exported) => (writer = exportWriter(options, { ...exported, table }, sink)), { signal, progress: (count) => progress.report({ message: `${count.toLocaleString('en-US')} rows` }) });
-        return rows === undefined ? undefined : { rows, notes: writer?.notes() ?? [] };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let size = 0;
+        const counting = new AbortController();
+        let steps = new ExportProgress();
+        const checked: Sink = async (data) => {
+          await sink(data);
+          size += Buffer.byteLength(data);
+          await steps.checkSpace(size, () => freeSpace(uri.fsPath));
+        };
+        const begin = ({ title, columns, rows }: ExportedRows): ExportWriter => {
+          // the time until the first row says nothing about the others
+          steps = new ExportProgress();
+          if (typeof rows === 'function') timer = setTimeout(() => void rows(counting.signal).then((count) => (steps.total = count)), COUNT_AFTER);
+          else steps.total = rows;
+          return (writer = exportWriter(options, { title, columns, table, total: () => steps.total }, checked));
+        };
+        try {
+          const rows = await write(begin, { signal, progress: (count) => progress.report(steps.step(count)) });
+          return rows === undefined ? undefined : { rows, notes: writer?.notes() ?? [] };
+        } finally {
+          clearTimeout(timer);
+          counting.abort();
+        }
       });
     });
   } catch (error) {
