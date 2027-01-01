@@ -47,6 +47,7 @@ import { RepositoryTree } from './connectivity/vscode-repository-tree';
 import { PlanChecks } from './connectivity/vscode-plan-checks';
 import { SqlRunner } from './connectivity/vscode-run-sql';
 import { savesItself, SqlConsoles } from './connectivity/vscode-sql-consoles';
+import { SqlScriptDebugger } from './connectivity/vscode-debugger';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -334,6 +335,7 @@ export function activate(context: vscode.ExtensionContext): void {
     values,
     runner,
     planChecks,
+    new SqlScriptDebugger(connections, consoles, sessionSchemaIndex, log),
     previews,
     new DataExports(context.extensionUri, connections, dataObjects, context.globalState, log),
     new DataImports(context.extensionUri, connections, dataObjects, (found) => previews.show(found), log),
