@@ -1,10 +1,11 @@
 /** The session of an SQL console against a stand-in for the driver. Spec: docs/specs/connectivity/sql-console.md §2 – §4. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { explainSelected } from '../src/connectivity/explain-statements';
 import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
-import { selectedStatements } from '../src/connectivity/run-statements';
+import { selectedStatements, type RunStatement } from '../src/connectivity/run-statements';
 import { gapAfter, KeptTexts, SqlConsole, type ConsoleHost } from '../src/connectivity/sql-console';
-import { SqlRun, type RunHost } from '../src/connectivity/sql-run';
+import { SqlRun, type RunAccess, type RunHost } from '../src/connectivity/sql-run';
 import { fakeResult, hdbClient, type RunStandIn, type SessionStandIn } from './helpers/hdb-client';
 
 const RUN: RunHost = { ask: async () => assert.fail('asked for values'), confirm: async () => true, changed: () => undefined };
@@ -20,10 +21,10 @@ interface Own {
   readonly run: (text: string) => Promise<SqlRun>;
 }
 
-function consoleWith(execute: RunStandIn['execute'] = async () => [1], own: Partial<ConsoleHost> = {}, limits = { idle: 60_000, cancel: 100, offer: 60_000 }): Own {
+function consoleWith(execute: RunStandIn['execute'] = async () => [1], own: Partial<ConsoleHost> = {}, limits = { idle: 60_000, cancel: 100, offer: 60_000 }, plan?: RunStandIn['plan']): Own {
   const sessions: SessionStandIn[] = [];
   const told: string[] = [];
-  const createClient = hdbClient({ runs: { execute }, sessions });
+  const createClient = hdbClient({ runs: { execute, plan }, sessions });
   const open = async () => openSession(createClient({ user: 'TESTER', password: 'x', host: 'unit.test', port: 30015 }) as HdbClient);
   const sql = new SqlConsole({ open, openSecond: open, mayEnd: async (reason) => assert.fail(`could not cancel: ${String(reason)}`), offerEnd: async () => assert.fail('offered to end the session'), changed: () => undefined, lost: (hadChanges) => void told.push(hadChanges ? 'lost with changes' : 'lost'), ...own }, limits);
   const run = async (text: string): Promise<SqlRun> => {
@@ -369,22 +370,31 @@ test('console: no order of runs, requests to cancel, commits and ends breaks its
         },
         { mayEnd: async () => random() < 0.5, offerEnd: async () => (await wait(), random() < 0.5) },
         { idle: 60_000, cancel: 20, offer: 2 },
+        async (text) => (await wait(), text.includes('NOPE') ? Promise.reject(Object.assign(new Error('invalid table name'), { code: 259 })) : SCAN),
       );
+      let isPlan = false;
       let isCancelled = false;
       let current: SqlRun | undefined;
       let over: Promise<void> = Promise.resolve();
+      const start = (session: RunAccess, statements: readonly RunStatement[]): void => {
+        isCancelled = false;
+        const run = (current = new SqlRun(session, statements, RUN));
+        over = run.start().then(() => {
+          if (!isCancelled && run.reports.some(({ error }) => error?.code === 139)) cancelledByNobody.push(run.reports[0].statement.text);
+        });
+      };
+      const next = async (plans: boolean): Promise<void> => {
+        // as the editor does: the last run ends first
+        await over;
+        await current?.close();
+        if (!(await sql.connect())) return;
+        isPlan = plans;
+        if (plans) start(sql.forPlans(), explainSelected(pick(['SELECT 1 FROM T', 'DELETE FROM T; SELECT 2 FROM T', 'SELECT 1 FROM NOPE'])).statements);
+        else start(sql.forRun(), selectedStatements(pick(texts)));
+      };
       const steps = {
-        run: async () => {
-          // as the editor does: the last run ends first
-          await over;
-          await current?.close();
-          if (!(await sql.connect())) return;
-          isCancelled = false;
-          const run = (current = new SqlRun(sql.forRun(), selectedStatements(pick(texts)), RUN));
-          over = run.start().then(() => {
-            if (!isCancelled && run.reports.some(({ error }) => error?.code === 139)) cancelledByNobody.push(run.reports[0].statement.text);
-          });
-        },
+        run: () => next(false),
+        plan: () => next(true),
         cancel: async () => {
           isCancelled = current?.running ?? false;
           void current?.cancel();
@@ -393,22 +403,127 @@ test('console: no order of runs, requests to cancel, commits and ends breaks its
         lose: async () => sessions.filter(({ isClosed }) => !isClosed).forEach((session) => void (random() < 0.3 && session.end())),
         commit: async () => void sql.endTransaction(pick(['COMMIT', 'ROLLBACK'] as const)).catch(() => undefined),
         mode: async () => {
-          if (!current?.running && !sql.hasChanges) sql.setAutoCommit(!sql.autoCommit);
+          if ((isPlan || !current?.running) && !sql.hasChanges) sql.setAutoCommit(!sql.autoCommit);
         },
         close: async () => void sql.close(),
         wait,
       };
       for (let i = 0; i < 25; i++) {
-        await steps[pick(['run', 'run', 'run', 'cancel', 'more', 'lose', 'commit', 'mode', 'close', 'wait', 'wait'] as const)]();
+        await steps[pick(['run', 'run', 'run', 'plan', 'plan', 'cancel', 'more', 'lose', 'commit', 'mode', 'close', 'wait', 'wait'] as const)]();
         if (sql.state !== 'open') assert.deepEqual([sql.hasChanges, sql.schema], [false, undefined]);
       }
       // everything comes to an end
       await over;
       await sql.close();
       await pause(30);
-      assert.deepEqual([current?.running ?? false, sessions.filter(({ isClosed }) => !isClosed).length, cancelledByNobody, sql.state], [false, 0, [], 'new'], `seed ${seed}`);
+      assert.deepEqual([current?.running ?? false, sessions.filter(({ isClosed }) => !isClosed).length, cancelledByNobody, sql.state, sessions.flatMap(({ plans }) => plans.committed)], [false, 0, [], 'new', []], `seed ${seed}`);
     }),
   );
+});
+
+/** A plan with one operator. */
+const SCAN = [{ OPERATOR_ID: 1, PARENT_OPERATOR_ID: null, POSITION: 1, OPERATOR_NAME: 'TABLE SCAN', EXECUTION_ENGINE: 'HEX', TABLE_NAME: 'T', OUTPUT_SIZE: 5, SUBTREE_COST: 1 }];
+const planned = (plan: RunStandIn['plan'] = async () => SCAN, own: Partial<ConsoleHost> = {}): Own => consoleWith(undefined, own, undefined, plan);
+async function explain({ sql }: Own, text: string): Promise<SqlRun> {
+  const run = new SqlRun(sql.forPlans(), explainSelected(text).statements, RUN);
+  await run.start();
+  return run;
+}
+/** What a session got, with the names of the plans as `…`. */
+const sentTo = (session: SessionStandIn): string[] => session.sent.map((text) => text.replace(/'hanasql-[\da-f-]{36}'/, '\u2026'));
+const EXPLAIN = 'EXPLAIN PLAN SET STATEMENT_NAME = \u2026 FOR\n';
+const DELETES = ['DELETE FROM SYS.EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = \u2026', 'DELETE FROM SYS.EXPLAIN_CALL_PLANS WHERE STATEMENT_NAME = \u2026'];
+
+test('plans: with auto-commit, they are rolled back and never committed', async () => {
+  const seen: boolean[] = [];
+  const own: Own = planned(async () => (seen.push(own.sql.hasChanges), SCAN), { changed: () => void seen.push(own.sql.hasChanges) });
+  await own.sql.connect();
+  const run = await explain(own, 'SELECT * FROM T; SELECT * FROM U');
+  assert.deepEqual([states(run), run.plans.map(({ statement, nodes }) => [statement, nodes.map(({ name }) => name)])], [['done', 'done'], [[0, ['TABLE SCAN']], [1, ['TABLE SCAN']]]]);
+  assert.deepEqual(sentTo(own.sessions[0]), [`${EXPLAIN}SELECT * FROM T`, 'ROLLBACK', `${EXPLAIN}SELECT * FROM U`, 'ROLLBACK']);
+  assert.deepEqual(own.sessions[0].plans, { open: [], committed: [] });
+  // the next statement is committed again, and nobody was told about changes
+  await own.run('INSERT INTO T SELECT 1 FROM U');
+  assert.deepEqual([own.sql.autoCommit, own.sql.hasChanges, seen.includes(true)], [true, false, false]);
+  await own.sql.close();
+});
+
+test('plans: without auto-commit, changes stay open, and only the rows of the plan go', async () => {
+  const own = planned();
+  await own.sql.connect();
+  own.sql.setAutoCommit(false);
+  await explain(own, 'SELECT * FROM T');
+  assert.deepEqual([own.sessions[0].sent.pop(), own.sql.hasChanges], ['ROLLBACK', false]);
+  await own.run('INSERT INTO T SELECT 1 FROM U');
+  own.sessions[0].sent.length = 0;
+  await explain(own, 'SELECT * FROM T');
+  assert.deepEqual(sentTo(own.sessions[0]), [`${EXPLAIN}SELECT * FROM T`, ...DELETES]);
+  assert.deepEqual([own.sql.hasChanges, own.sql.autoCommit], [true, false]);
+  await own.sql.endTransaction('COMMIT');
+  assert.deepEqual(own.sessions[0].plans, { open: [], committed: [] });
+  await own.sql.close();
+});
+
+test('plans: after an error, nothing is left and the changes stay', async () => {
+  const own = planned(async () => Promise.reject(Object.assign(new Error('invalid column name: X: line 2 col 8 (at pos 70)'), { code: 260 })));
+  await own.sql.connect();
+  const run = await explain(own, 'SELECT X FROM T; SELECT * FROM T');
+  assert.deepEqual([states(run), run.reports[0].error, run.plans.length], [['failed', 'skipped'], { message: 'invalid column name: X: line 1 col 8', code: 260 }, 0]);
+  assert.deepEqual([sentTo(own.sessions[0]).slice(1), own.sql.autoCommit], [['ROLLBACK'], true]);
+  own.sql.setAutoCommit(false);
+  await own.run('INSERT INTO T SELECT 1 FROM U');
+  await explain(own, 'SELECT X FROM T');
+  assert.deepEqual([sentTo(own.sessions[0]).slice(-2), own.sql.hasChanges], [DELETES, true]);
+  // a plan without rows is an error as well
+  const empty = planned(async () => []);
+  await empty.sql.connect();
+  const none = await explain(empty, 'SELECT * FROM T');
+  assert.deepEqual([none.reports[0].error?.message, empty.sessions[0].plans.open], ['SAP HANA gave no plan for the statement.', []]);
+  await Promise.all([own.sql.close(), empty.sql.close()]);
+});
+
+test('plans: a commit and another mode wait until the rows are gone', async () => {
+  const own = planned(async () => (await pause(10), SCAN));
+  await own.sql.connect();
+  own.sql.setAutoCommit(false);
+  await own.run('INSERT INTO T SELECT 1 FROM U');
+  own.sessions[0].sent.length = 0;
+  const first = explain(own, 'SELECT * FROM T');
+  await pause(2);
+  await Promise.all([first, own.sql.endTransaction('COMMIT')]);
+  assert.deepEqual(sentTo(own.sessions[0]), [`${EXPLAIN}SELECT * FROM T`, ...DELETES, 'COMMIT']);
+  const second = explain(own, 'SELECT * FROM T');
+  await pause(2);
+  own.sql.setAutoCommit(true);
+  await second;
+  assert.deepEqual([own.sessions[0].sent.at(-1), own.sessions[0].plans.committed], ['ROLLBACK', []]);
+  // the mode that was chosen meanwhile
+  await own.run('INSERT INTO T SELECT 1 FROM U');
+  assert.deepEqual([own.sql.autoCommit, own.sql.hasChanges], [true, false]);
+  await own.sql.close();
+});
+
+test('plans: cancelled, they leave the session as it was', async () => {
+  const own = planned(never);
+  await own.sql.connect();
+  const run = new SqlRun(own.sql.forPlans(), explainSelected('SELECT * FROM T; SELECT * FROM U').statements, RUN);
+  const over = run.start();
+  await pause(5);
+  assert.equal(own.sql.hasChanges, false);
+  await run.cancel();
+  await over;
+  assert.deepEqual([states(run), own.sql.state, own.sql.autoCommit, own.sessions[0].plans.open], [['cancelled', 'skipped'], 'open', true, []]);
+  assert.deepEqual(states(await own.run('DELETE FROM T')), ['done']);
+  await own.sql.close();
+});
+
+test('plans: a session that ends meanwhile is lost, without changes to warn about', async () => {
+  const own = planned(never);
+  await own.sql.connect();
+  const over = explain(own, 'SELECT * FROM T');
+  await pause(5);
+  own.sessions[0].end();
+  assert.deepEqual([states(await over), own.sql.state, own.told], [['failed'], 'lost', ['lost']]);
 });
 
 test('schema: read again after a run', async () => {

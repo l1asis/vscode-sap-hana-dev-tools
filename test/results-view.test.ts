@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import { resultsPage, RESULTS_STYLES, RESULTS_VIEW_PATH, type ResultsKind } from '../src/connectivity/results-page';
+import { PLAN_VIEW_PATH, resultsPage, RESULTS_STYLES, RESULTS_VIEW_PATH, type ResultsKind } from '../src/connectivity/results-page';
 import { readOptions } from '../src/connectivity/export-formats';
-import type { CellView, ExportView, FilterView, FromResults, PreviewView, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
+import type { CellView, ExportView, FilterView, FromResults, PlanView, PreviewView, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
 import { REPO_ROOT } from './helpers/conformance';
 import { FakeElement } from './helpers/fake-page';
 
@@ -59,7 +59,7 @@ function openPage(kind: ResultsKind = 'results'): Page {
   Object.assign(byId('grid'), { clientWidth: 400, clientHeight: ROW * 5 });
   const posted: FromResults[] = [];
   const window = new FakeElement();
-  vm.runInNewContext(fs.readFileSync(path.join(REPO_ROOT, RESULTS_VIEW_PATH), 'utf8'), {
+  const context = vm.createContext({
     exports: {},
     acquireVsCodeApi: () => ({ postMessage: (m: FromResults) => posted.push(JSON.parse(JSON.stringify(m)) as FromResults) }),
     addEventListener: (type: string, listener: () => void) => window.addEventListener(type, listener),
@@ -74,6 +74,7 @@ function openPage(kind: ResultsKind = 'results'): Page {
       },
     },
   });
+  for (const script of [PLAN_VIEW_PATH, RESULTS_VIEW_PATH]) vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, script), 'utf8'), context);
   const grid = byId('grid');
   return {
     byId,
@@ -118,10 +119,12 @@ test('results page: only local scripts and styles, and every file is there', () 
   assert.match(PAGE, /default-src 'none'; style-src https:\/\/csp\.test;/);
   assert.match(PAGE, /script-src 'nonce-N0NCE'/);
   assert.doesNotMatch(PAGE, /style="|\son\w+="/);
-  for (const file of [RESULTS_VIEW_PATH, ...RESULTS_STYLES]) {
+  for (const file of [PLAN_VIEW_PATH, RESULTS_VIEW_PATH, ...RESULTS_STYLES]) {
     assert.ok(PAGE.includes(`https://res.test/${file}`), file);
     assert.ok(fs.existsSync(path.join(REPO_ROOT, file)), file);
   }
+  // the view uses the tree of a plan as soon as it starts
+  assert.ok(PAGE.indexOf(PLAN_VIEW_PATH) < PAGE.indexOf(RESULTS_VIEW_PATH));
 });
 
 test('results view: asks for the run, and shows its state and messages', () => {
@@ -358,6 +361,44 @@ function previewed(own: Partial<PreviewView> = {}): Page {
 /** The texts of the conditions in the form, as `<column> <operator> <value>`. */
 const conditionsOf = (page: Page): string[] => page.byId('conditions').children.map((row) => row.children.slice(0, 3).filter(({ hidden }) => !hidden).map(({ value }) => value).join(' '));
 const headers = (page: Page): (string | null)[] => page.byId('columns').children.slice(1).map((header) => header.getAttribute('aria-sort'));
+
+const plan = (own: Partial<PlanView> = {}): ToResults => ({
+  type: 'plan', title: 'Plan', statement: 0, summary: 'Estimated cost 1',
+  nodes: [{ depth: 0, name: 'PROJECT', object: '', engine: 'HEX', rows: '1', cost: '1', share: '100%', percent: 100, cross: false, large: false, facts: [] }], ...own,
+});
+
+test('plan: has a tab instead of a grid, and the messages say what was explained', () => {
+  const page = openPage();
+  page.send({ ...RUN, explains: true });
+  page.send(state({ running: true, open: true, statements: [statement({ state: 'running', time: undefined }), statement({ state: 'waiting', time: undefined })], results: [] }));
+  assert.equal(page.byId('status').textContent, 'Explaining statement 1 of 2');
+  assert.equal(page.byId('statements').children[0].children[2].textContent, 'Explaining');
+  page.send(plan({ title: 'Plan 1' }));
+  page.send(plan({ title: 'Plan 2', statement: 1, summary: 'Estimated cost 2' }));
+  page.send(state({ statements: [statement(), statement()], results: [] }));
+  assert.deepEqual(page.byId('tabs').children.map(({ textContent }) => textContent), ['Messages', 'Plan 1', 'Plan 2']);
+  assert.deepEqual(page.byId('statements').children.map((row) => row.children[2].textContent), ['Plan with 1 operator', 'Plan with 1 operator']);
+  assert.deepEqual(['plan', 'result', 'messages'].map((id) => page.byId(id).hidden), [false, true, true]);
+  page.byId('tabs').send('keydown', { key: 'ArrowRight' });
+  assert.equal(page.byId('plan-summary').textContent, 'Estimated cost 2');
+  page.byId('copy-plan').send('click');
+  assert.deepEqual(requests(page), [{ type: 'copyPlan', run: 4, plan: 1 }]);
+  // the next run has results again
+  page.send({ ...RUN, run: 5 });
+  page.send(state());
+  assert.deepEqual([page.byId('tabs').children.map(({ textContent }) => textContent), page.byId('plan').hidden, page.byId('result').hidden], [['Messages', 'Result 1'], true, false]);
+});
+
+test('plan: an error comes first, and the plans before it stay', () => {
+  const page = openPage();
+  page.send({ ...RUN, explains: true });
+  page.send(plan({ title: 'Plan 1' }));
+  page.send(state({ statements: [statement(), statement({ state: 'failed', line: 5, error: { message: 'wrong', code: 260 } }), statement({ state: 'skipped', time: undefined })], results: [] }));
+  assert.deepEqual([page.byId('messages').hidden, page.byId('plan').hidden, page.byId('status').textContent], [false, true, 'Error in line 5']);
+  assert.deepEqual(page.byId('statements').children.map((row) => row.children[2].textContent), ['Plan with 1 operator', 'wrong (260)', 'Not explained']);
+  page.byId('tab-0').send('click');
+  assert.equal(page.byId('plan').hidden, false);
+});
 
 test('data preview: its page has the parts of the results, and words of its own', () => {
   const page = resultsPage(OPTIONS, 'preview');

@@ -376,7 +376,7 @@ export class SqlConsoles implements vscode.Disposable {
   // ---- session (§2) -------------------------------------------------------------------------------------------------
 
   /** The session for a run. Asks before it replaces one that was lost. `undefined`: nothing runs, also when the console was closed meanwhile. */
-  async sessionFor(entry: OpenConsole): Promise<{ readonly session: RunAccess; readonly connection: Connection } | undefined> {
+  async sessionFor(entry: OpenConsole, forPlans = false): Promise<{ readonly session: RunAccess; readonly connection: Connection } | undefined> {
     const { sql, name } = entry;
     if (sql.state === 'lost') {
       const button = 'Open New Session and Run';
@@ -384,7 +384,7 @@ export class SqlConsoles implements vscode.Disposable {
       if ((await vscode.window.showWarningMessage(`The session of ${name} has ended.`, { modal: true, detail }, button)) !== button) return undefined;
     }
     if (this.isGone(entry.uri) || !(await sql.connect()) || this.isGone(entry.uri)) return undefined;
-    return { session: sql.forRun(), connection: this.asSetNow(entry) };
+    return { session: forPlans ? sql.forPlans() : sql.forRun(), connection: this.asSetNow(entry) };
   }
 
   /** The connection of the session, with the role that the settings have now. */

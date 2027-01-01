@@ -1,0 +1,7 @@
+-- sales of each customer, compared with the targets
+SELECT c.NAME, c.COUNTRY, SUM(o.AMOUNT) AS SALES, MAX(t.TARGET) AS TARGET
+  FROM ORDERS o
+ INNER JOIN CUSTOMERS c ON c.ID = o.CUSTOMER_ID,
+       TARGETS t
+ WHERE o.STATUS = 'CLOSED'
+ GROUP BY c.NAME, c.COUNTRY;

@@ -64,6 +64,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | [Export data](export-data.md) | Write all rows of a table or view to a CSV, Excel, JSON or SQL file |
 | [Import data](import-data.md) | Write the rows of a CSV file into a table, after a check of all values |
 | [Run SQL](run-sql.md) | Run a statement, a selection or a file, read, copy and export the results, enter values for placeholders, cancel |
+| [Explain a query](query-plan.md) | See the plan of a statement as a tree with estimated rows and costs, find cross products, copy it as text |
 | [SQL Console](sql-console.md) | Keep one session for temporary tables and variables, commit and roll back, run earlier statements again |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |
 | [From an XS Classic system to Git](from-system-to-git.md) | The way from an empty folder to the first commit, and what replaces the views of SAP HANA studio |

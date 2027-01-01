@@ -5,12 +5,13 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ConnectionError } from './connection-error';
+import { explainAt, explainSelected, hasStatements } from './explain-statements';
 import type { Connection } from './connection-settings';
 import { rangeOfSqlError } from './finding-position';
 import type { FieldView, FormView, ResultsRequest, ToResults } from './results-protocol';
 import { findStatements, selectedStatements, statementAt, type RunStatement } from './run-statements';
 import type { SqlParameter } from './sql';
-import { SqlRun, type RunAccess, type RunHost } from './sql-run';
+import { planAccess, SqlRun, type RunAccess, type RunHost } from './sql-run';
 import { typedValue, typeName } from './sql-values';
 import type { Connections } from './vscode-connections';
 import type { RepositoryDocuments } from './vscode-repository-documents';
@@ -64,6 +65,9 @@ interface Form {
   /** `undefined`: the run is cancelled. */
   readonly answer: (values: readonly unknown[] | undefined) => void;
 }
+
+/** What a command does: runs the statement at the cursor or the selection, runs the file, or asks for the plan of the former. */
+type Wanted = 'statement' | 'file' | 'plan';
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -140,8 +144,9 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     });
     this.disposables = [
       this.errors,
-      command('runStatement', () => this.runEditor(false)),
-      command('runFile', () => this.runEditor(true)),
+      command('runStatement', () => this.runEditor('statement')),
+      command('runFile', () => this.runEditor('file')),
+      command('explainStatement', () => this.runEditor('plan')),
       command('cancelRun', () => this.cancelByUser(this.current)),
       vscode.window.registerWebviewViewProvider(RESULTS_VIEW, this, { webviewOptions: { retainContextWhenHidden: true } }),
       vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
@@ -195,13 +200,33 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     return at ? [at] : 'there is no statement at the cursor.';
   }
 
-  private async runEditor(all: boolean): Promise<void> {
+  /** The statements whose plan is asked for, or why there is none (`query-plan.md` §1). */
+  private toExplain({ document, selection, selections }: vscode.TextEditor): readonly RunStatement[] | string {
+    const text = document.getText();
+    const selected = selections.filter(({ isEmpty }) => !isEmpty).sort((a, b) => a.start.compareTo(b.start));
+    if (!selected.length && !hasStatements(document.languageId)) return 'select the SQL to explain. Without a selection, only files of the language SAP HANA SQL and those of procedures, functions and libraries have a statement at the cursor.';
+    const found = selected.length
+      ? selected.map((range) => {
+          const offset = document.offsetAt(range.start);
+          const { statements, problems } = explainSelected(document.getText(range));
+          return { statements: statements.map((s) => ({ ...s, start: s.start + offset, end: s.end + offset })), problems };
+        })
+      : [explainAt(text, document.offsetAt(selection.active), document.languageId)];
+    const statements = found.flatMap((one) => one.statements);
+    const problems = found.flatMap((one) => one.problems);
+    if (!statements.length) return problems[0];
+    if (problems.length) void vscode.window.showWarningMessage(`SAP HANA: ${problems.length === 1 ? 'one statement of the selection was' : `${problems.length} statements of the selection were`} left out: ${problems[0]}`);
+    return statements;
+  }
+
+  private async runEditor(what: Wanted): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
     const { document } = editor;
     const owner = this.consoles.of(document.uri) ?? FILES;
     if (this.opening.has(owner)) return;
-    const statements = this.statementsOf(editor, all);
+    const explains = what === 'plan';
+    const statements = explains ? this.toExplain(editor) : this.statementsOf(editor, what === 'file');
     if (typeof statements === 'string') return void vscode.window.showWarningMessage(`SAP HANA: ${statements}`);
     // the text can change while the connection opens
     const source = { document, version: document.version, places: statements.map(({ start }) => document.positionAt(start)) };
@@ -210,10 +235,10 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     let started: Promise<void>;
     try {
       if (!(await this.endLast(owner))) return;
-      const opened = owner === FILES ? await this.openFor(document.uri) : await this.consoles.sessionFor(owner);
+      const opened = owner === FILES ? await this.openFor(document.uri, explains) : await this.consoles.sessionFor(owner, explains);
       if (!opened) return;
       await this.last.get(owner)?.sql.close();
-      const run = this.prepare(owner, opened, statements, source);
+      const run = this.prepare(owner, opened, statements, source, explains);
       this.errors.delete(document.uri);
       this.show(run);
       await this.open(true);
@@ -226,9 +251,10 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     await started;
   }
 
-  private async openFor(uri: vscode.Uri): Promise<Opened | undefined> {
+  private async openFor(uri: vscode.Uri, explains: boolean): Promise<Opened | undefined> {
     const entry = await this.connections.toRunOn(uri);
-    return entry && this.connections.sessionToRun(entry);
+    const opened = entry && (await this.connections.sessionToRun(entry));
+    return opened && explains ? { ...opened, session: planAccess(opened.session) } : opened;
   }
 
   /** Asks whether to cancel the last run or its exports, when they are under way. `false`: they go on. */
@@ -263,7 +289,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
 
   // ---- a run (§2) -----------------------------------------------------------------------------------------------------
 
-  private prepare(owner: Owner, { session, connection }: Opened, statements: readonly RunStatement[], source: Pick<FileRun, 'document' | 'version' | 'places'>): FileRun {
+  private prepare(owner: Owner, { session, connection }: Opened, statements: readonly RunStatement[], source: Pick<FileRun, 'document' | 'version' | 'places'>, explains: boolean): FileRun {
     const { document, places } = source;
     const host: RunHost = {
       ask: (statement, parameters) => this.ask(run, statement, parameters, places[statements.indexOf(statement)].line),
@@ -281,6 +307,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
       lines: places.map(({ line }) => line + 1),
       sent: [],
       asked: new Set(),
+      ...(explains ? { explains } : {}),
       exports: new Set(),
       folder: vscode.workspace.getWorkspaceFolder(document.uri)?.uri,
       fileName: ({ title }) => `${path.posix.basename(document.uri.path).replace(/\.\w+$/, '')} ${title}`,
@@ -297,7 +324,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     } finally {
       if (this.current === run) await this.showRunning();
       if (this.last.get(owner) === run) this.showError(run);
-      if (owner !== FILES) {
+      if (owner !== FILES && !run.explains) {
         owner.sql.remember(sql.reports);
         // a CALL can change it as well
         if (sql.reports.some(({ statement, state }) => statement.kind !== 'read' && state !== 'skipped')) await owner.sql.refresh();

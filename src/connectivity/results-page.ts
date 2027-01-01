@@ -1,12 +1,15 @@
 /**
  * The page of the view SAP HANA Results (docs/specs/connectivity/run-sql.md §4), of a data preview
  * (docs/specs/connectivity/data-preview.md §4) and of the form for an export (docs/specs/connectivity/data-export.md §2),
- * with the head and the toolbar styles of the database diagram. Pure: the view passes the webview's URIs.
+ * with the tree of a plan (docs/specs/connectivity/query-plan.md §4), and with the head and the toolbar styles of the
+ * database diagram. Pure: the view passes the webview's URIs.
  */
 import { icon, iconButton, pageHead, type PageOptions } from '../diagram/page';
 import { FORMATS } from './export-formats';
 
 export const RESULTS_VIEW_PATH = 'out/src/connectivity/webview/results-view.js';
+/** The tree of a plan. The script of the view uses it. */
+export const PLAN_VIEW_PATH = 'out/src/connectivity/webview/plan-view.js';
 export const RESULTS_STYLES = ['resources/diagram/diagram.css', 'resources/results/results.css'] as const;
 
 /** What shows the page: the view for the runs of SQL, the tab of a preview, or the tab for an export. */
@@ -99,8 +102,25 @@ ${kind === 'export' ? exportForm(kind) : ''}
     <div id="space" role="presentation"><div id="columns" role="row" aria-rowindex="1"></div><div id="rows" role="presentation"></div></div>
   </div>
 </section>
+<section id="plan" role="tabpanel" aria-label="Plan" hidden>
+  <div class="toolbar">
+    ${button('copy-plan', 'copy', 'Copy Plan', 'Copy the statement, the tree and the details as text (Ctrl+C)')}
+    <span id="plan-summary"></span>
+  </div>
+  <div id="plan-body">
+    <div id="plan-scroll">
+      <table id="plan-tree" role="treegrid" tabindex="0" aria-describedby="plan-help">
+        <thead><tr role="row"><th scope="col">Operator</th><th scope="col">Object</th><th scope="col" class="number" title="The estimated rows that the operator gives">Rows</th><th scope="col" class="number" title="The estimated cost of the operator with everything below it, without a unit">Cost</th><th scope="col" title="The part of the whole cost that the operator has itself">Own cost</th><th scope="col">Engine</th></tr></thead>
+        <tbody id="plan-rows"></tbody>
+      </table>
+    </div>
+    <dl id="plan-details" aria-label="Details of the operator" tabindex="0"></dl>
+  </div>
+</section>
+<p id="plan-help" class="visually-hidden">Up, Down, Home and End select an operator, and its details are after the tree. Left and Right close and open it. Control C copies the plan.</p>
 <p id="help" class="visually-hidden">Arrow keys, Home, End, Page Up and Page Down move between the cells, with Control to the first or last cell, and with Shift to select more of them. Control A selects all cells. Enter opens the value in an editor.${kind === 'preview' ? ' S sorts by the column of the cell, with Shift in addition to other columns. F filters by the value of the cell.' : ''}</p>
 <script nonce="${n}">var exports = {};</script>
+<script nonce="${n}" src="${resource(PLAN_VIEW_PATH)}"></script>
 <script nonce="${n}" src="${resource(RESULTS_VIEW_PATH)}"></script>
 </body>
 </html>`;

@@ -16,6 +16,8 @@ export interface RunStatement {
   readonly verb: string;
   /** For each `?` in the order of the text, the name that its place gives it. */
   readonly placeholders: readonly (string | undefined)[];
+  /** What is sent instead of `text`, with the same length: a statement whose plan is asked for (`query-plan.md` §1.1). */
+  readonly sent?: string;
 }
 
 export interface FoundStatements {
@@ -128,12 +130,18 @@ export function selectedStatements(text: string): readonly RunStatement[] {
   return trimmed ? [{ ...statementOf(text, code), text: trimmed, start, end: start + trimmed.length, kind: 'change' }] : [];
 }
 
-/** The statement for a cursor at `offset`, `'unclear'` when its ends are not certain. */
-export function statementAt(text: string, offset: number): RunStatement | 'unclear' | undefined {
-  const { statements, unclearFrom } = findStatements(text);
-  const within = statements.find(({ start, end }) => start <= offset && offset <= end + 1 && (offset <= end || text[end] === ';'));
+interface TextRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** The cursor at `offset` is in the statement or at its end, also behind its `;`. */
+const isWithin = ({ start, end }: TextRange, text: string, offset: number): boolean => start <= offset && offset <= end + 1 && (offset <= end || text[end] === ';');
+
+/** The statement for a cursor at `offset` (§1), of `statements` in the order of the text. */
+export function nearest<T extends TextRange>(statements: readonly T[], text: string, offset: number): T | undefined {
+  const within = statements.find((statement) => isWithin(statement, text, offset));
   if (within) return within;
-  if (unclearFrom !== undefined && offset >= unclearFrom) return 'unclear';
   const hasBreak = (from: number, to: number): boolean => /[\r\n]/.test(text.slice(from, to));
   const before = statements.filter(({ end }) => end <= offset).pop();
   if (before && !hasBreak(before.end, offset)) return before;
@@ -142,4 +150,11 @@ export function statementAt(text: string, offset: number): RunStatement | 'uncle
   // the lines from the one of the cursor to the one of the statement: an empty one ends the comment above it
   const lines = text.slice(text.lastIndexOf('\n', offset - 1) + 1, next.start).split(/\r?\n/);
   return lines.slice(0, -1).every((line) => line.trim()) ? next : undefined;
+}
+
+/** The statement for a cursor at `offset`, `'unclear'` when its ends are not certain. */
+export function statementAt(text: string, offset: number): RunStatement | 'unclear' | undefined {
+  const { statements, unclearFrom } = findStatements(text);
+  const found = nearest(statements, text, offset);
+  return unclearFrom !== undefined && offset >= unclearFrom && !(found && isWithin(found, text, offset)) ? 'unclear' : found;
 }

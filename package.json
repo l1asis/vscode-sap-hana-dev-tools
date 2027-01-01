@@ -2475,6 +2475,12 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "hanasql.explainStatement",
+        "title": "Explain Plan of Statement or Selection",
+        "category": "SAP HANA",
+        "icon": "$(list-tree)"
+      },
+      {
         "command": "hanasql.cancelRun",
         "title": "Cancel Running SQL",
         "category": "SAP HANA",
@@ -2823,6 +2829,10 @@
           "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId == hanasql"
         },
         {
+          "command": "hanasql.explainStatement",
+          "when": "config.hanasql.connections =~ /\"name\"/"
+        },
+        {
           "command": "hanasql.cancelRun",
           "when": "hanasql.isRunning"
         },
@@ -3065,6 +3075,11 @@
           "command": "hanasql.runFile",
           "when": "config.hanasql.connections =~ /\"name\"/ && resourceLangId == hanasql && !isInDiffEditor",
           "group": "navigation@2"
+        },
+        {
+          "command": "hanasql.explainStatement",
+          "when": "config.hanasql.connections =~ /\"name\"/ && resourceLangId == hanasql && !isInDiffEditor",
+          "group": "navigation@3"
         }
       ],
       "webview/context": [
@@ -3089,6 +3104,11 @@
           "command": "hanasql.runStatement",
           "when": "config.hanasql.connections =~ /\"name\"/ && (editorLangId == hanasql || editorHasSelection && editorLangId =~ /^hdb/)",
           "group": "navigation@89"
+        },
+        {
+          "command": "hanasql.explainStatement",
+          "when": "config.hanasql.connections =~ /\"name\"/ && (editorLangId =~ /^(hanasql|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/ || editorHasSelection && editorLangId =~ /^hdb/)",
+          "group": "navigation@90"
         },
         {
           "submenu": "hanasql.hdi",

@@ -486,6 +486,222 @@ body.vscode-high-contrast-light .cell.active {
   outline-style: solid;
 }
 
+/* plan (docs/specs/connectivity/query-plan.md §4) */
+
+#plan {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#plan .toolbar {
+  gap: 4px 12px;
+  padding: 4px 10px;
+}
+
+#plan-summary {
+  color: var(--vscode-descriptionForeground);
+  user-select: text;
+}
+
+#plan-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#plan-scroll {
+  flex: 1 1 70%;
+  overflow: auto;
+}
+
+#plan-tree {
+  width: 100%;
+  border-collapse: collapse;
+  outline: none;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size, 12px);
+  user-select: none;
+}
+
+#plan-tree th,
+#plan-tree td {
+  height: var(--row);
+  box-sizing: border-box;
+  padding: 0 10px 0 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+#plan-tree th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--vscode-editorWidget-background, var(--surface));
+  font-weight: 600;
+}
+
+#plan-tree .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#plan-tree tbody tr {
+  cursor: default;
+}
+
+#plan-tree tbody tr:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+#plan-tree tbody tr.selected {
+  color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
+
+#plan-tree:focus tbody tr.selected {
+  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground);
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+body.vscode-high-contrast #plan-tree tbody tr.selected,
+body.vscode-high-contrast-light #plan-tree tbody tr.selected {
+  outline: 1px dashed var(--vscode-contrastActiveBorder, currentColor);
+  outline-offset: -1px;
+}
+
+body.vscode-high-contrast #plan-tree:focus tbody tr.selected,
+body.vscode-high-contrast-light #plan-tree:focus tbody tr.selected {
+  outline-style: solid;
+}
+
+#plan-tree .object {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#plan-tree .twisty {
+  display: inline-block;
+  width: 16px;
+  font-size: 14px;
+  vertical-align: middle;
+}
+
+/* what should stand out; a selected row has colors of its own */
+#plan-tree tbody tr:not(.selected) .large,
+#plan-tree .sign {
+  color: var(--vscode-editorWarning-foreground, #bf8803);
+}
+
+#plan-tree .large {
+  font-weight: 700;
+}
+
+#plan-tree .sign {
+  margin-left: 8px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--vscode-font-family);
+  font-size: 11px;
+}
+
+#plan-tree:focus tbody tr.selected .sign {
+  color: inherit;
+}
+
+#plan-tree .share {
+  width: 116px;
+}
+
+#plan-tree .percent {
+  display: inline-block;
+  width: 4.5ch;
+  margin-right: 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#plan-tree .track {
+  display: inline-block;
+  width: 60px;
+  height: 8px;
+  background: var(--vscode-scrollbarSlider-background, rgba(130, 130, 130, 0.25));
+  vertical-align: middle;
+}
+
+#plan-tree .bar {
+  display: block;
+  height: 100%;
+  background: var(--vscode-progressBar-background, #0e70c0);
+}
+
+#plan-details {
+  flex: 1 1 30%;
+  min-width: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 4px 10px 8px;
+  border-left: 1px solid var(--line);
+  user-select: text;
+}
+
+#plan-details:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+#plan-details h3 {
+  margin: 2px 0 6px;
+  font-size: 1em;
+}
+
+#plan-details .fact {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  gap: 0 8px;
+  padding: 1px 0;
+}
+
+#plan-details .fact.long {
+  display: block;
+  margin-top: 6px;
+}
+
+#plan-details dt {
+  color: var(--vscode-descriptionForeground);
+}
+
+#plan-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+/* a side bar, or a narrow window */
+@media (max-width: 700px) {
+  /* both scroll together, so that a low panel still shows the tree */
+  #plan-body {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  #plan-scroll,
+  #plan-details {
+    flex: none;
+  }
+
+  #plan-details {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
 /* form */
 
 #form {

@@ -45,12 +45,13 @@ import { comparePackages, downloadPlan, localSystem, withLineEnds, type LocalPac
 import { exportWriter, readOptions, type ExportOptions } from '../../src/connectivity/export-formats';
 import { rangeOfFinding, rangeOfHdiMessage, rangeOfSqlError } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
+import { explainSelected } from '../../src/connectivity/explain-statements';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { findStatements } from '../../src/connectivity/run-statements';
 import { delimited, SqlError, type SqlConnection, type SqlSession } from '../../src/connectivity/sql';
 import { SqlConsole } from '../../src/connectivity/sql-console';
-import { isCut, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
+import { isCut, planAccess, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
 import { allRowsSql, isSortable, operatorsFor, PreviewSession, previewSql, queryStatement } from '../../src/connectivity/data-preview';
 import type { FilterOperator, FilterView, SortView } from '../../src/connectivity/results-protocol';
@@ -1463,6 +1464,83 @@ test('live: the files of an open change list stay in it', { skip: missing('xscUr
       const lists = (await assignedLists(repository, [a.file, b.file]))!;
       for (const file of [a, b]) if (lists.has(fileKey(file.file))) assert.deepEqual(await remove(file, { change: changeChoice(lists, undefined) }), OK);
     }
+  });
+});
+
+// ---- plans (query-plan.md) ------------------------------------------------------------------------------------------
+
+const PLAN_HOST: RunHost = { ask: async () => assert.fail('asked for values'), confirm: async () => assert.fail('asked for a confirmation'), changed: () => undefined };
+/** The rows of plans of this extension that are committed, seen by another session of the same user. */
+const plansLeft = async (): Promise<number> =>
+  Number((await (await session(settings.developer!)).query("SELECT (SELECT COUNT(*) FROM SYS.EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME LIKE 'hanasql-%') + (SELECT COUNT(*) FROM SYS.EXPLAIN_CALL_PLANS WHERE STATEMENT_NAME LIKE 'hanasql-%') AS N FROM DUMMY"))[0].N);
+
+/** Runs `body` with the name of a table with 2,000 rows, and deletes it. */
+async function withPlanTable(body: (table: string, developer: SqlConnection) => Promise<void>): Promise<void> {
+  const table = `PLAN${randomBytes(4).toString('hex').toUpperCase()}`;
+  const developer = await session(settings.developer!);
+  await developer.query(`CREATE COLUMN TABLE ${table} (ID INTEGER PRIMARY KEY, G INTEGER)`);
+  try {
+    await developer.query(`INSERT INTO ${table} SELECT ELEMENT_NUMBER, MOD(ELEMENT_NUMBER, 7) FROM SERIES_GENERATE_INTEGER(1, 0, 2000)`);
+    await body(table, developer);
+  } finally {
+    await developer.query(`DROP TABLE ${table}`);
+  }
+}
+
+test('live: statements are explained with their variables, executed by nobody, and no rows are left', { skip: missing('sql', 'developer') }, async () => {
+  await withPlanTable(async (table, developer) => {
+    const explain = async (text: string): Promise<SqlRun> => {
+      const { statements, problems } = explainSelected(text);
+      assert.deepEqual(problems, []);
+      const run = new SqlRun(planAccess(await connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true })), statements, PLAN_HOST);
+      await run.start();
+      return run;
+    };
+    const [done, crossing, failed] = await Promise.all([
+      explain(`lt = SELECT G FROM ${table} WHERE ID = :x;\nSELECT COUNT(*) INTO n FROM ${table} WHERE ID > :row.id;\nINSERT INTO ${table} SELECT ID + 5000, G FROM ${table};\nDELETE FROM ${table} WHERE ID = ?`),
+      explain(`SELECT A.G FROM ${table} A, ${table} B WITH HINT (USE_HEX_PLAN);\nSELECT A.G FROM ${table} A, ${table} B WITH HINT (NO_USE_HEX_PLAN);\nSELECT A.G FROM ${table} A JOIN ${table} B ON A.ID = B.ID WITH HINT (NO_USE_HEX_PLAN)`),
+      explain(`SELECT ID,\n    NOPE FROM ${table} WHERE ID = :x`),
+    ]);
+    assert.deepEqual(statesOf(done), Array(4).fill('done'));
+    for (const { nodes } of done.plans) {
+      assert.ok(nodes.length);
+      // its level is in the tree, and the own database in no name
+      for (const { name, database } of nodes) assert.deepEqual([name.trim(), database], [name, undefined]);
+      assert.ok(nodes.some(({ schema, object }) => schema === settings.developer!.user && object === table));
+    }
+    // the operators that write have no estimates
+    for (const { nodes } of done.plans.slice(0, 2)) assert.ok(nodes[0].cost! > 0 && nodes.some(({ tableRows }) => tableRows === 2000));
+    assert.deepEqual(crossing.plans.map(({ nodes }) => [nodes.filter((n) => n.isCrossProduct).length, nodes[0].isLarge]), [[1, true], [1, true], [0, false]]);
+    assert.deepEqual(statesOf(failed), ['failed 260']);
+    const { error, statement } = failed.reports[0];
+    const { line, start, end } = rangeOfSqlError(error!.message, statement.text);
+    assert.equal(statement.text.split('\n')[line].slice(start, end), 'NOPE');
+    const [{ N }] = await developer.query(`SELECT COUNT(*) AS N FROM ${table}`);
+    assert.deepEqual([Number(N), await plansLeft()], [2000, 0]);
+  });
+});
+
+test('live: a console explains without committing, and keeps its changes', { skip: missing('sql', 'developer') }, async () => {
+  await withPlanTable(async (table) => {
+    await withConsoles(async (open) => {
+      const { sql, run } = await open();
+      const explain = async (text: string): Promise<string[]> => {
+        const started = new SqlRun(sql.forPlans(), explainSelected(text).statements, PLAN_HOST);
+        await started.start();
+        return statesOf(started);
+      };
+      await run('CREATE LOCAL TEMPORARY TABLE #T (A INTEGER); INSERT INTO #T VALUES (1)');
+      assert.deepEqual([await explain(`SELECT * FROM #T, ${table}`), sql.hasChanges, await plansLeft()], [['done'], false, 0]);
+      sql.setAutoCommit(false);
+      await run(`INSERT INTO ${table} VALUES (9000, 1)`);
+      assert.deepEqual([await explain(`SELECT * FROM ${table}; DELETE FROM ${table}`), sql.hasChanges], [['done', 'done'], true]);
+      assert.deepEqual([await explain('SELECT * FROM NO_SUCH_TABLE'), sql.hasChanges], [['failed 259'], true]);
+      // also when the changes are committed after that
+      await sql.endTransaction('COMMIT');
+      const { results } = await run(`SELECT COUNT(*) AS N, (SELECT COUNT(*) FROM #T) AS T FROM ${table}`);
+      assert.deepEqual([results[0].rows, await plansLeft()], [[['2001', '1']], 0]);
+      await sql.endTransaction('ROLLBACK');
+    });
   });
 });
 

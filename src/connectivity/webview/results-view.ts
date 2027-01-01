@@ -4,9 +4,10 @@
  * only the cells in sight. An export of a table or view has only its form (docs/specs/connectivity/data-export.md §2).
  * Runs in the webview, not in Node.js: it imports types only, and the page defines `exports` for the module marker that the compiler writes.
  */
-import type { CellView, ExportView, FieldView, FilterOperator, FilterView, FormView, FromResults, PreviewView, ResultsRequest, ResultView, SortView, StatementView, ToResults } from '../results-protocol';
+import type { CellView, ExportView, FieldView, FilterOperator, FilterView, FormView, FromResults, PlanView, PreviewView, ResultsRequest, ResultView, SortView, StatementView, ToResults } from '../results-protocol';
 import type { ExportOptions } from '../export-formats';
 import type { CellRange, CopyForm } from '../sql-run';
+import type { PlanPage } from './plan-view';
 
 (() => {
   type VsCode = { postMessage(message: FromResults): void };
@@ -26,6 +27,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     top: number;
     left: number;
   }
+  /** A number is the one of a result, or of a plan: a run has either. */
   type Tab = 'messages' | number;
 
   const ROW = 22;
@@ -64,6 +66,9 @@ import type { CellRange, CopyForm } from '../sql-run';
   let open = false;
   let statements: readonly StatementView[] = [];
   let results: Shown[] = [];
+  let plans: PlanView[] = [];
+  /** The run asks for plans. */
+  let explains = false;
   let tab: Tab = isPreview ? 0 : 'messages';
   let preview: PreviewView | undefined;
   /** The rows before, whose columns can be the same. */
@@ -93,6 +98,8 @@ import type { CellRange, CopyForm } from '../sql-run';
     return seconds < 60 ? `${seconds.toFixed(seconds < 10 ? 2 : 1)} s` : `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
   };
   const shown = (): Shown | undefined => (typeof tab === 'number' ? results[tab] : undefined);
+  const shownPlan = (): PlanView | undefined => (typeof tab === 'number' ? plans[tab] : undefined);
+  const planPage = (globalThis as unknown as { openPlan(copy: () => void): PlanPage }).openPlan(() => post({ type: 'copyPlan', plan: tab as number }));
 
   // ---- header and messages ------------------------------------------------------------------------------------------
 
@@ -113,7 +120,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     status.textContent = running
       ? asksValues
         ? `Waiting for the values of ${which}`
-        : `Running ${which}`
+        : `${explains ? 'Explaining' : 'Running'} ${which}`
       : failed
         ? `Error in line ${failed.line}`
         : cancelled
@@ -131,9 +138,11 @@ import type { CellRange, CopyForm } from '../sql-run';
     const own = results.filter(({ view }) => view.statement === index);
     if (error) return error.code === undefined ? error.message : `${error.message} (${error.code})`;
     if (state === 'waiting') return 'Waiting';
-    if (state === 'running') return 'Running';
+    if (state === 'running') return explains ? 'Explaining' : 'Running';
     if (state === 'cancelled') return 'Cancelled';
-    if (state === 'skipped') return 'Not run';
+    if (state === 'skipped') return explains ? 'Not explained' : 'Not run';
+    const plan = plans.find((one) => one.statement === index);
+    if (plan) return `Plan with ${count(plan.nodes.length, 'operator')}`;
     if (affected !== undefined) return `${count(affected, 'row')} affected`;
     if (own.length === 1) return `${own[0].view.more || own[0].view.waiting ? 'First ' : ''}${count(own[0].rows.length, 'row')}`;
     return own.length ? count(own.length, 'result') : 'Done';
@@ -162,13 +171,13 @@ import type { CellRange, CopyForm } from '../sql-run';
   const tabId = (which: Tab): string => (which === 'messages' ? 'tab-messages' : `tab-${which}`);
 
   function showTabs(): void {
-    const all: [Tab, string][] = [['messages', 'Messages'], ...results.map(({ view }, i): [Tab, string] => [i, view.title])];
+    const all: [Tab, string][] = [['messages', 'Messages'], ...[...results.map(({ view }) => view), ...plans].map(({ title }, i): [Tab, string] => [i, title])];
     tabs.replaceChildren(
       ...all.map(([which, title]) => {
         const element = create('button', 'tab', title);
         element.setAttribute('id', tabId(which));
         element.setAttribute('role', 'tab');
-        element.setAttribute('aria-controls', which === 'messages' ? 'messages' : 'result');
+        element.setAttribute('aria-controls', which === 'messages' ? 'messages' : plans.length ? 'plan' : 'result');
         element.setAttribute('aria-selected', String(which === tab));
         element.setAttribute('tabindex', which === tab ? '0' : '-1');
         element.addEventListener('click', () => choose(which));
@@ -186,9 +195,12 @@ import type { CellRange, CopyForm } from '../sql-run';
   function show(which: Tab): void {
     tab = which;
     const result = shown();
-    $('messages').hidden = isPreview || result !== undefined;
+    const plan = shownPlan();
+    $('messages').hidden = isPreview || result !== undefined || plan !== undefined;
     $('result').hidden = result === undefined;
+    $('plan').hidden = plan === undefined;
     showTabs();
+    if (plan) return planPage.show(plan);
     if (!result) return;
     grid.setAttribute('aria-label', preview?.object ?? result.view.title);
     layOut();
@@ -201,7 +213,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
     event.preventDefault();
-    const all: Tab[] = ['messages', ...results.keys()];
+    const all: Tab[] = ['messages', ...results.keys(), ...plans.keys()];
     choose(all[(all.indexOf(tab) + step + all.length) % all.length]);
   });
 
@@ -577,7 +589,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     // the time to fill in the form is not the one of the statement
     since = Date.now();
     form.hidden = !asksValues;
-    for (const id of ['tabs', 'messages', 'result']) $(id).hidden = asksValues;
+    for (const id of ['tabs', 'messages', 'result', 'plan']) $(id).hidden = asksValues;
     if (!view) {
       show(tab);
       tabs.hidden = isPreview;
@@ -959,7 +971,7 @@ import type { CellRange, CopyForm } from '../sql-run';
       takeOptions(message.options);
       return;
     }
-    [running, open, chosen, asksValues, statements, results, tab] = [true, true, false, false, [], [], 'messages'];
+    [running, open, chosen, asksValues, statements, results, plans, explains, tab] = [true, true, false, false, [], [], [], message.explains === true, 'messages'];
     showConnection(message);
     $('connection').title = message.file;
     $('empty').hidden = true;
@@ -994,7 +1006,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     showMessages();
     if (asksValues) return;
     const failed = statements.some(({ state }) => state === 'failed');
-    if (ended && !chosen) show(results.length && !failed ? 0 : 'messages');
+    if (ended && !chosen) show((results.length || plans.length) && !failed ? 0 : 'messages');
     else show(tab);
     if (ended && focusNext) (shown() ? grid : $(tabId(tab))).focus();
     if (ended) focusNext = false;
@@ -1026,6 +1038,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     if (data.type === 'run') startRun(data);
     else if (data.type === 'state') takeState(data);
     else if (data.type === 'rows') takeRows(data);
+    else if (data.type === 'plan') plans.push(data);
     else if (data.type === 'copy') copy(data.form);
     else if (data.type === 'preview') takePreview(data);
     else if (data.type === 'export') takeExport(data);

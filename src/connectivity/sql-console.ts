@@ -1,5 +1,6 @@
 /** The session of an SQL console, its transactions and its history (`docs/specs/connectivity/sql-console.md` §2 – §4). Pure, no `vscode` import. */
 import { readStructure } from '../sql/sql-structure';
+import { explain, planName, removePlan, type PlanOperator } from './query-plan';
 import type { LastingSession, SqlConnection, SqlResultSet } from './sql';
 import type { RunAccess, StatementReport, StatementState } from './sql-run';
 
@@ -106,6 +107,10 @@ export class SqlConsole {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private isLost = false;
   private isAutoCommit = true;
+  /** What the open transaction has is only a plan, which is rolled back. */
+  private isOnlyPlan = false;
+  /** The request for a plan that is under way. Nothing may commit its rows. */
+  private planning: Promise<unknown> | undefined;
   private currentSchema: string | undefined;
 
   constructor(
@@ -127,7 +132,7 @@ export class SqlConsole {
   }
 
   get hasChanges(): boolean {
-    return this.session?.hasChanges ?? false;
+    return !this.isOnlyPlan && (this.session?.hasChanges ?? false);
   }
 
   /** Opens a session when there is none. `false`: the user cancelled the login, or closed the console meanwhile. */
@@ -250,6 +255,63 @@ export class SqlConsole {
     };
   }
 
+  /** As {@link forRun}, for a run that asks for plans. They leave nothing behind, and keep what the session has (`query-plan.md` §2.1). */
+  forPlans(): RunAccess {
+    let isCancelled = false;
+    return {
+      execute: async (sql) => {
+        this.touch();
+        try {
+          await this.settled();
+          if (isCancelled) return undefined;
+          const planning = this.plan(sql);
+          this.planning = planning;
+          try {
+            return { results: [], plan: await planning };
+          } finally {
+            if (this.planning === planning) this.planning = undefined;
+          }
+        } finally {
+          this.touch();
+          this.host.changed();
+        }
+      },
+      cancel: () => {
+        isCancelled = true;
+        return this.cancel();
+      },
+      close: async () => undefined,
+    };
+  }
+
+  private async plan(sql: string): Promise<readonly PlanOperator[]> {
+    const session = this.needed();
+    const name = planName();
+    const isAlone = !session.hasChanges;
+    /** Takes the plan away again, unless the session has ended, which does the same. */
+    const clean = async (): Promise<void> => {
+      // the request to cancel would end the next statement
+      await this.settled();
+      if (this.session !== session) return;
+      if (isAlone) await session.query('ROLLBACK');
+      // a statement that was cancelled took all changes with it
+      else if (session.hasChanges) await removePlan(session, name);
+    };
+    this.isOnlyPlan = isAlone;
+    if (isAlone) session.setAutoCommit(false);
+    try {
+      const plan = await explain(session, sql, name).catch(async (error: unknown) => {
+        await clean().catch(() => undefined);
+        throw error;
+      });
+      await clean();
+      return plan;
+    } finally {
+      this.isOnlyPlan = false;
+      if (this.session === session) session.setAutoCommit(this.isAutoCommit);
+    }
+  }
+
   /**
    * Ends the statement that runs from another session (§2.2). A second request waits for the first. So does every
    * statement: when the one before ended by itself, the request would end the next one.
@@ -334,6 +396,7 @@ export class SqlConsole {
     this.touch();
     try {
       await this.settled();
+      while (this.planning) await this.planning.catch(() => undefined);
       await this.needed().query(how);
     } finally {
       this.host.changed();
@@ -344,7 +407,8 @@ export class SqlConsole {
     // the next statement would commit them, also a SELECT
     if (on && this.hasChanges) throw new Error('commit the changes or roll them back first.');
     this.isAutoCommit = on;
-    this.session?.setAutoCommit(on);
+    // after a plan, its session gets the mode
+    if (!this.planning) this.session?.setAutoCommit(on);
     this.host.changed();
   }
 

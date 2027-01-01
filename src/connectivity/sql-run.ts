@@ -1,7 +1,8 @@
 /** A run of statements with its results (`docs/specs/connectivity/run-sql.md` §2, §4). Pure, no `vscode` import. */
 import type { ExportWriter } from './export-formats';
+import { explain, planName, planTree, type PlanNode, type PlanOperator } from './query-plan';
 import { countsRows, type RunStatement } from './run-statements';
-import { isLargeValue, SqlError, type LargeValue, type SqlColumn, type SqlPage, type SqlParameter, type SqlSession } from './sql';
+import { isLargeValue, SqlError, type Bind, type LargeValue, type LastingSession, type SqlColumn, type SqlExecution, type SqlPage, type SqlParameter } from './sql';
 import { bytesFor, enoughBytes, lobReader, lobText, markdownTable, tabbed, valueText } from './sql-values';
 
 /** The most rows, values and characters that the grid keeps. */
@@ -108,8 +109,21 @@ interface Source {
 /** An export was stopped by the user. */
 class Stopped extends Error {}
 
+/** What a statement of a run gives: results, or the plan that was asked for instead of them. */
+export interface RunExecution extends SqlExecution {
+  readonly plan?: readonly PlanOperator[];
+}
+
+/** The plan of a statement (`query-plan.md`). */
+export interface RunPlan {
+  /** The index of its statement. */
+  readonly statement: number;
+  readonly nodes: readonly PlanNode[];
+}
+
 /** The session of a run. */
-export interface RunAccess extends Pick<SqlSession, 'execute'> {
+export interface RunAccess {
+  execute(sql: string, bind?: Bind): Promise<RunExecution | undefined>;
   /** Ends what the run has open: the session, or only its results when the session goes on. */
   close(): Promise<void>;
   /** Ends the statement that runs, and keeps the session. Without it, a cancelled run closes the session. */
@@ -123,6 +137,20 @@ export interface RunHost {
   confirm(statement: RunStatement): Promise<boolean>;
   /** The state of a statement, a result or the session is another one. */
   changed(): void;
+}
+
+/** Lets a run ask for plans in a session of its own. What they write is never committed (`query-plan.md` §2.1). */
+export function planAccess(session: LastingSession): RunAccess {
+  session.setAutoCommit(false);
+  return {
+    execute: async (sql) => {
+      // after an error the run ends, and the session with it
+      const plan = await explain(session, sql, planName());
+      await session.query('ROLLBACK');
+      return { results: [], plan };
+    },
+    close: () => session.close(),
+  };
 }
 
 /** What `work` gives, or `undefined` as soon as `signal` stops it. The work itself goes on: nobody can take a request back. */
@@ -146,6 +174,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export class SqlRun {
   readonly reports: readonly StatementReport[];
   readonly results: Result[] = [];
+  readonly plans: RunPlan[] = [];
   private readonly sources = new Map<Result, Source>();
   /** The reading of each result: one page after the other. */
   private readonly reading = new Map<Result, Promise<unknown>>();
@@ -200,7 +229,7 @@ export class SqlRun {
   /** Runs one statement and gives the state that it ends with. */
   private async run(report: StatementReport, index: number): Promise<StatementState> {
     const { statement } = report;
-    const { text, kind, verb, placeholders } = statement;
+    const { text, kind, verb, placeholders, sent = text } = statement;
     const left = (): StatementState => (this.isCancelled ? 'cancelled' : 'skipped');
     const isAllowed = async (): Promise<boolean> => (kind !== 'change' || (await this.host.confirm(statement))) && !this.isCancelled;
     let start = performance.now();
@@ -215,13 +244,14 @@ export class SqlRun {
         if (!(await isAllowed())) return left();
         start = performance.now();
       }
-      const execution = await this.session.execute(text, placeholders.length ? bind : undefined);
+      const execution = await this.session.execute(sent, placeholders.length ? bind : undefined);
       if (!execution) return left();
       // nothing says whether a block has done all of its work, and nobody waits for the rows of a query any more
       if (this.isCancelled && (kind === 'read' || verb === 'DO' || verb === 'CALL')) return 'cancelled';
       report.time = performance.now() - start;
       if (execution.affected !== undefined && countsRows(statement)) report.affected = execution.affected;
-      const { output, results } = execution;
+      const { output, results, plan } = execution;
+      if (plan) this.plans.push({ statement: index, nodes: planTree(plan) });
       const added = [
         ...(output ? [this.add(index, 'Output', output.columns, async () => ({ rows: [output.row], more: false }))] : []),
         ...results.map((set) => this.add(index, undefined, set.columns, () => set.next())),

@@ -26,6 +26,8 @@ export interface RunStandIn {
   readonly parameters?: (sql: string) => readonly TypeStandIn[];
   /** Takes the rows of a batch (`docs/specs/connectivity/data-import.md` §4). Without an answer, it runs until the session ends. */
   readonly batch?: (sql: string, rows: readonly (readonly unknown[])[]) => Promise<void>;
+  /** Gives the rows of `EXPLAIN_PLAN_TABLE` for a statement (`docs/specs/connectivity/query-plan.md` §2). */
+  readonly plan?: (sql: string) => Promise<readonly Readonly<Record<string, unknown>>[]>;
   /** A login waits for it. */
   readonly login?: () => Promise<void>;
 }
@@ -60,6 +62,8 @@ export interface SessionStandIn {
   /** The statements that the user runs, with commits, rollbacks and cancellations. */
   readonly sent: string[];
   schema: string;
+  /** The names of the plans that are in the table, and of those that a commit left there. */
+  readonly plans: { readonly open: readonly string[]; readonly committed: readonly string[] };
   /** A commit or a rollback fails with this message. */
   refuse?: string;
   /** The database ends the session. */
@@ -101,6 +105,13 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
     const waiting = new Set<Done>();
     const closed: (() => void)[] = [];
     const transaction = { kind: 'none' };
+    const plans = new Map<string, readonly unknown[]>();
+    const committed: string[] = [];
+    const endTransaction = (isKept: boolean): void => {
+      if (isKept) committed.push(...plans.keys());
+      plans.clear();
+      transaction.kind = 'none';
+    };
     let isAutoCommit = true;
     let isClosed = false;
     const id = String(++connections);
@@ -108,6 +119,7 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
     const ended = (): void => {
       if (isClosed) return;
       isClosed = true;
+      plans.clear();
       open.delete(id);
       closed.forEach((listener) => listener());
     };
@@ -115,6 +127,9 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       id,
       sent: [],
       schema: options.user,
+      get plans() {
+        return { open: [...plans.keys()], committed };
+      },
       end: () => {
         fail(Object.assign(new Error('Connection closed by server'), { code: 'EHDBCLOSE' }));
         ended();
@@ -127,7 +142,18 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       session.sent.push(sql);
       waiting.add(done);
       const settle: Done = (...reply) => void (waiting.delete(done) && done(...reply));
-      if (/^\s*(?:COMMIT|ROLLBACK)\b/i.test(sql)) transaction.kind = 'none';
+      const [, name, explained] = /^EXPLAIN PLAN SET STATEMENT_NAME = '(.+?)' FOR\n(.*)$/s.exec(sql) ?? [];
+      if (name && runs!.plan) {
+        const take = (rows: readonly unknown[]): void => {
+          if (!waiting.has(done)) return;
+          plans.set(name, rows);
+          if (isAutoCommit) endTransaction(true);
+          else transaction.kind = 'write';
+          settle(null);
+        };
+        return void runs!.plan(explained).then(take, settle);
+      }
+      if (/^\s*(?:COMMIT|ROLLBACK)\b/i.test(sql)) endTransaction(/COMMIT/i.test(sql));
       else if (!isAutoCommit && WRITES.test(sql)) transaction.kind = 'write';
       runs!.execute(sql, values).then((results) => settle(null, ...results), settle);
     };
@@ -144,12 +170,17 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       else if (/^(?:COMMIT|ROLLBACK)$/.test(sql)) {
         session.sent.push(sql);
         if (session.refuse !== undefined) return callback(Object.assign(new Error(session.refuse), { code: 1 })), true;
-        transaction.kind = 'none';
+        endTransaction(sql === 'COMMIT');
         callback(null);
       } else if (sql.startsWith('ALTER SYSTEM CANCEL SESSION')) {
         session.sent.push(sql);
         open.get(sql.split("'")[1])?.cancel();
         callback(null);
+      } else if (/^SELECT .* FROM SYS\.EXPLAIN_PLAN_TABLE /.test(sql)) callback(null, plans.get(sql.split("WHERE STATEMENT_NAME = '")[1].split("'")[0]) ?? []);
+      else if (sql.startsWith('DELETE FROM SYS.EXPLAIN_')) {
+        session.sent.push(sql);
+        if (sql.includes('EXPLAIN_PLAN_TABLE')) plans.delete(sql.split("'")[1]);
+        callback(null, 0);
       } else return false;
       return true;
     };
@@ -161,7 +192,7 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
         await runs?.login?.();
         const code = login?.(options);
         if (code === undefined) {
-          open.set(id, { cancel: () => (transaction.kind = 'none', fail(Object.assign(new Error('transaction rolled back by an internal error: canceled'), { code: 139 }))) });
+          open.set(id, { cancel: () => (endTransaction(false), fail(Object.assign(new Error('transaction rolled back by an internal error: canceled'), { code: 139 }))) });
           sessions?.push(session);
         }
         callback(code === undefined ? null : Object.assign(new Error('refused by the test'), { code }));
