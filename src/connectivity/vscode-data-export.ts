@@ -11,7 +11,7 @@ import { catalogKey } from './vscode-catalog-access';
 import { iconOf, labelOf } from './vscode-catalog-tree';
 import type { Connections } from './vscode-connections';
 import { fileNameOf, reporting, type DataObject, type DataObjects } from './vscode-data-object';
-import { chooseTarget, keepOptions, lastOptions, showWritten, writeTarget, type ExportTarget } from './vscode-export-file';
+import { chooseTarget, keepOptions, lastOptions, maskNote, showWritten, writeTarget, type ExportTarget } from './vscode-export-file';
 import { openPage } from './vscode-results';
 
 const EXPORT_VIEW = 'hanasql.export';
@@ -27,6 +27,8 @@ interface Wanted {
   readonly count: string;
   readonly options: ExportOptions;
   readonly target: ExportTarget;
+  /** The columns that show the user masks. */
+  readonly masks: Promise<readonly string[]>;
 }
 
 /** The values for the parameters of a view. */
@@ -45,6 +47,7 @@ interface FormHost {
   report(run: () => Promise<void>): Promise<void>;
   posted(message: ToResults): void;
   closed(): void;
+  masks(): Promise<readonly string[]>;
   start(wanted: Wanted, entered: Entered): Promise<void>;
 }
 
@@ -58,6 +61,9 @@ class ExportForm {
   private isReady = false;
   /** What the form shows, for a page that listens only later. */
   private shown: ToResults | undefined;
+  private masks: Promise<readonly string[]> = Promise.resolve([]);
+  /** What the page shows of them. */
+  private shownMasks: ToResults | undefined;
   private isClosed = false;
   /** A dialog for the file is open. */
   private isAsking = false;
@@ -85,11 +91,23 @@ class ExportForm {
   /** `parameters`: those that the view has now. What was typed stays when it fits them. */
   show(parameters: readonly ViewParameter[]): void {
     this.panel.reveal();
+    void this.readMasks();
     if (this.parameters && isSameForm(this.parameters, parameters)) return;
     this.parameters = parameters;
     const entered = this.host.entered();
     this.fields = parameterFields(parameters, entered && isSameForm(entered.parameters, parameters) ? entered.values : undefined);
     this.send();
+  }
+
+  /** The form does not wait for them. */
+  private async readMasks(): Promise<void> {
+    const masks = (this.masks = this.host.masks());
+    const columns = await masks;
+    // the form was opened again in the meantime
+    if (this.masks !== masks || this.isClosed || (!columns.length && !this.shownMasks)) return;
+    this.shownMasks = { type: 'masks', user: this.data.entry.connection.user, columns };
+    this.host.posted(this.shownMasks);
+    if (this.isReady) void this.panel.webview.postMessage(this.shownMasks);
   }
 
   private send(): void {
@@ -103,7 +121,7 @@ class ExportForm {
   private async receive(message: FromResults): Promise<void> {
     if (message.type !== 'ready') return this.answer(message);
     this.isReady = true;
-    if (this.shown) void this.panel.webview.postMessage(this.shown);
+    for (const shown of [this.shown, this.shownMasks]) if (shown) void this.panel.webview.postMessage(shown);
   }
 
   async answer(request: ResultsRequest): Promise<void> {
@@ -131,7 +149,7 @@ class ExportForm {
     }
     if (!target || this.isClosed) return;
     this.dispose();
-    await host.start({ sql: allRowsSql(object, passed.arguments), count: countSql(object, passed.arguments), options: this.options, target }, { parameters, values });
+    await host.start({ sql: allRowsSql(object, passed.arguments), count: countSql(object, passed.arguments), options: this.options, target, masks: this.masks }, { parameters, values });
   }
 }
 
@@ -195,6 +213,7 @@ export class DataExports implements vscode.Disposable {
           this.forms.delete(key);
           if (this.shownLast === form) this.shownLast = undefined;
         },
+        masks: () => this.objects.masksOf(data, this.log),
         start: (wanted, entered) => {
           this.entered.set(key, entered);
           return this.write(data, wanted);
@@ -207,7 +226,7 @@ export class DataExports implements vscode.Disposable {
   }
 
   /** Reads the rows in a session of their own, straight into the file (§3). */
-  private async write({ entry, object }: DataObject, { sql, count, options, target }: Wanted): Promise<void> {
+  private async write({ entry, object }: DataObject, { sql, count, options, target, masks }: Wanted): Promise<void> {
     const opened = await this.connections.sessionToRun(entry);
     // the user left the login
     if (!opened) return;
@@ -225,7 +244,7 @@ export class DataExports implements vscode.Disposable {
         const [{ id, columns }] = run.results;
         return run.export(id, begin({ title: labelOf(object).label, columns, rows }), request);
       });
-      if (written) showWritten(target, options, written);
+      if (written) showWritten(target, options, written, maskNote(await masks));
     } finally {
       this.running.delete(state);
       void session.close();

@@ -77,6 +77,7 @@ export class DataPreviews implements vscode.Disposable {
           values: this.values,
           report: (run) => reporting('Preview Data', this.log, run),
           posted: (message) => messageListeners.forEach((listener) => listener(message)),
+          masks: () => this.objects.masksOf({ entry, object }, this.log),
           closed: () => {
             this.tabs.delete(key);
             if (this.shownLast === tab) this.shownLast = undefined;

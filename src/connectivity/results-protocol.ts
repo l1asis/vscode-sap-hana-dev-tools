@@ -155,6 +155,8 @@ export type ToResults =
   | { readonly type: 'form'; readonly form?: FormView }
   | ({ readonly type: 'preview' } & PreviewView)
   | ({ readonly type: 'export' } & ExportView)
+  /** In a preview and for an export: the columns that show the user masks instead of values (docs/specs/connectivity/catalog.md §6). */
+  | { readonly type: 'masks'; readonly user: string; readonly columns: readonly string[] }
   /** What is wrong with the conditions that the view sent, in their order. */
   | { readonly type: 'problems'; readonly problems: readonly (string | null)[] }
   /** Asks for the selected cells: the menu of the grid was used. */

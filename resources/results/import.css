@@ -111,6 +111,7 @@ body:has([data-kind='import']) {
   margin: 6px 0;
 }
 
+#import-form #masked,
 #import-form #problem {
   margin: 6px 0;
   padding: 0;

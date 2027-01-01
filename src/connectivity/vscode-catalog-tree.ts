@@ -427,8 +427,9 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
     return [found ? this.objectNode(node.entry, node, found, ':target') : this.noteNode(node, 'You may not see its target')];
   }
 
-  private partNodes(node: CatalogNode, { object, indexes, triggers, returns }: CatalogDetails): ViewNode[] {
+  private partNodes(node: CatalogNode, { object, indexes, triggers, returns, masked }: CatalogDetails): ViewNode[] {
     const { entry } = node;
+    const masks = new Set(masked);
     interface Part extends NodeText {
       readonly name?: string;
     }
@@ -450,7 +451,7 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
         'Columns',
         (object.columns ?? []).map((column) => ({
           label: column.name,
-          description: listed([column.type, column.key && 'primary key', column.notNull && !column.key && 'not null', column.hidden && 'hidden', column.generated && 'generated', column.comment]),
+          description: listed([column.type, column.key && 'primary key', column.notNull && !column.key && 'not null', column.hidden && 'hidden', column.generated && 'generated', masks.has(column.name) && 'masked', column.comment]),
           spoken: `column ${column.name}`,
           icon: column.key ? 'key' : 'symbol-field',
           name: column.name,

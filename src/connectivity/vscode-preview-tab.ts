@@ -31,6 +31,8 @@ export interface PreviewHost {
   report(run: () => Promise<void>): Promise<void>;
   posted(message: ToResults): void;
   closed(): void;
+  /** The columns that show the user masks instead of values. */
+  masks(): Promise<readonly string[]>;
 }
 
 const rowLimit = (): number => {
@@ -60,6 +62,9 @@ export class PreviewTab {
   private last: Pick<StatementReport, 'state' | 'time'> & { readonly problem?: string } = { state: 'waiting' };
   private isClosed = false;
   private runs = 0;
+  private masks: readonly string[] = [];
+  /** The question for them that counts. */
+  private asking: Promise<readonly string[]> | undefined;
 
   constructor(
     private readonly host: PreviewHost,
@@ -80,6 +85,7 @@ export class PreviewTab {
       ready: () => this.sendAll(),
       request: (request) => this.answer(request),
       exported: () => this.isClosed && this.endSession(),
+      masks: () => this.masks,
       posted: (message) => host.posted(message),
     });
     const { webview } = this.panel;
@@ -118,6 +124,7 @@ export class PreviewTab {
     const isSame = isSameForm(parameters, this.parameters);
     this.parameters = parameters;
     if (!isSame) [this.entered, this.arguments] = [undefined, undefined];
+    void this.readMasks();
     if (parameters.length && !this.arguments) this.openForm();
     else await this.query(this.filters, this.order);
   }
@@ -127,6 +134,8 @@ export class PreviewTab {
   private async answer(request: OtherRequest): Promise<void> {
     switch (request.type) {
       case 'query':
+        // a refresh
+        if (JSON.stringify([request.filters, request.order]) === JSON.stringify([this.filters, this.order])) void this.readMasks();
         return this.query(request.filters, request.order);
       case 'parameters':
         return this.isBusy ? undefined : this.openForm();
@@ -247,10 +256,26 @@ export class PreviewTab {
     return true;
   }
 
+  // ---- masks (`catalog.md` §6) ------------------------------------------------------------------------------------------------
+
+  /** The rows do not wait for them. */
+  private async readMasks(): Promise<void> {
+    const asking = (this.asking = this.host.masks());
+    const columns = await asking;
+    if (this.asking !== asking || this.isClosed || (!columns.length && !this.masks.length)) return;
+    this.masks = columns;
+    this.sendMasks();
+  }
+
+  private sendMasks(): void {
+    this.view.post({ type: 'masks', user: this.entry.connection.user, columns: this.masks });
+  }
+
   // ---- what the page gets ---------------------------------------------------------------------------------------------------
 
   private sendAll(): void {
     this.sendState();
+    if (this.masks.length) this.sendMasks();
     if (this.form) this.sendForm();
   }
 

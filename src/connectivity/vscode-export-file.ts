@@ -171,6 +171,15 @@ export async function writeTarget({ uri, table }: ExportTarget, options: ExportO
   }
 }
 
+/** The most columns that a message names. */
+const MOST_NAMED = 10;
+
+/** The first names, and the number of the others. */
+export const firstNames = (names: readonly string[]): string => `${names.slice(0, MOST_NAMED).join(', ')}${names.length > MOST_NAMED ? ` and ${names.length - MOST_NAMED} more` : ''}`;
+
+/** Says that a file has masks (`catalog.md` §6). Empty without columns that have them. */
+export const maskNote = (columns: readonly string[]): string => (columns.length ? `Masks instead of the real values: ${firstNames(columns)}.` : '');
+
 /** Says what was written. `missing`: what the file lacks. */
 export function showWritten({ uri }: ExportTarget, { format }: ExportOptions, { rows, notes }: Written, missing = ''): void {
   const isText = format !== 'xlsx' && format !== 'csv.gz';

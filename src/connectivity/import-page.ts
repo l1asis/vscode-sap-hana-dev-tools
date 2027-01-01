@@ -37,6 +37,7 @@ ${pageHead(options, 'Import Data', IMPORT_STYLES)}
   </div>
   <p id="unused" class="hint"></p>
   <p id="others" class="hint"></p>
+  <p id="masked" role="status" hidden></p>
   <p id="problem" role="alert" hidden></p>
   <div class="toolbar buttons">
     <button id="submit" type="submit">Import</button><button id="cancel" type="button">Cancel</button>

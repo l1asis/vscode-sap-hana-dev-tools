@@ -11,11 +11,14 @@ export interface ImportColumnView {
   readonly key: boolean;
   /** The database refuses a row without a value. */
   readonly needed: boolean;
+  /** The user gets masks instead of its values. */
+  readonly masked: boolean;
 }
 
 export interface ImportView {
   readonly object: string;
   readonly connection: string;
+  readonly user: string;
   readonly role: ConnectionRole;
   readonly file: string;
   readonly options: ImportOptions;

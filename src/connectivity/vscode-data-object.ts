@@ -4,7 +4,7 @@ import { fullNameOf, PUBLIC_SCHEMA, SCRIPT_LANGUAGE, type IndexedObject, type Ob
 import { statementObjectAt } from '../sql/statement-generator';
 import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
 import { nameAround } from '../sql/workspace-intellisense';
-import type { Catalog } from './catalog';
+import { catalogName, type Catalog } from './catalog';
 import { canPreview, type CatalogKind, type CatalogObject } from './catalog-objects';
 import { ConnectionError } from './connection-error';
 import { noPrivilege } from './data-preview';
@@ -60,7 +60,7 @@ export async function reporting(what: string, log: (line: string) => void, run: 
 export class DataObjects {
   constructor(
     private readonly connections: Pick<Connections, 'anyFor'>,
-    private readonly access: Pick<CatalogAccess, 'use'>,
+    private readonly access: Pick<CatalogAccess, 'use' | 'useQuietly'>,
     private readonly consoles: Pick<SqlConsoles, 'of'>,
     private readonly workspaceIndex: () => WorkspaceSchemaIndex | undefined,
   ) {}
@@ -68,6 +68,16 @@ export class DataObjects {
   /** `undefined` when the user cancels the login. */
   ask<T>(entry: PickedConnection, run: (catalog: Catalog) => Promise<T>): Thenable<T | undefined> {
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Reading the catalog of ${entry.connection.name}\u2026` }, () => this.access.use(entry, run));
+  }
+
+  /** The columns that show the user masks instead of values (`catalog.md` §6). Asks for nothing, and never fails: nothing waits for the answer. */
+  async masksOf({ entry, object }: DataObject, log: (line: string) => void): Promise<readonly string[]> {
+    try {
+      return (await this.access.useQuietly(entry, (catalog) => catalog.masksFor(object))) ?? [];
+    } catch (error) {
+      log(`Masks of ${catalogName(object)}: ${messageOf(error)}`);
+      return [];
+    }
   }
 
   /** Registers the commands for a file or a place in it, and for a node of the catalog. `title` names them in a list. */

@@ -52,6 +52,8 @@ export interface ImportColumn {
   readonly notNull: boolean;
   /** The database has a value when a row has none. */
   readonly hasDefault: boolean;
+  /** The user gets masks instead of its values (`catalog.md` §6). */
+  readonly masked: boolean;
 }
 
 /** A table that takes rows. */
@@ -83,6 +85,8 @@ export interface CatalogDetails {
   readonly triggers: readonly CatalogObject[];
   /** The values that a scalar function returns. */
   readonly returns: readonly CatalogReturn[];
+  /** The columns with a mask. */
+  readonly masked: readonly string[];
 }
 
 /** The rows for one object. The views without rows for its kind are missing. */
@@ -269,7 +273,7 @@ export function listedObject(listed: CatalogObject & { readonly kind: IndexedObj
 }
 
 /** An object of the catalog with its parts, as the workspace index has it. */
-export function detailsOf(listed: CatalogObject & { readonly kind: IndexedObjectKind }, rows: CatalogRows, triggers: readonly CatalogObject[] = [], target?: CatalogDetails): CatalogDetails {
+export function detailsOf(listed: CatalogObject & { readonly kind: IndexedObjectKind }, rows: CatalogRows, triggers: readonly CatalogObject[] = [], target?: CatalogDetails, masked: readonly string[] = []): CatalogDetails {
   const { kind, schema, name } = listed;
   const indexes = indexesOf(rows.indexColumns ?? []);
   const primary = indexes.find((index) => index.kind === 'primary');
@@ -288,7 +292,7 @@ export function detailsOf(listed: CatalogObject & { readonly kind: IndexedObject
     ...(isRoutine || signature.parameters?.length ? signature : {}),
     ...(rows.members ? membersOf(rows.members) : {}),
   });
-  return { object, others: [...types, ...(target ? [target.object, ...target.others] : [])], indexes, triggers, returns: returned };
+  return { object, others: [...types, ...(target ? [target.object, ...target.others] : [])], indexes, triggers, returns: returned, masked };
 }
 
 const withoutType = ({ object, schema, database }: SynonymTarget): SynonymTarget => ({ object, schema, ...(database ? { database } : {}) });
