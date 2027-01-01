@@ -76,9 +76,11 @@ export function parameterFields(parameters: readonly ViewParameter[], entered?: 
 
 /** What was typed in the form of the database, or what is wrong with it. */
 export function checkedText(typed: string, type: SqlType): { readonly text: string } | { readonly problem: string } {
+  const text = typed.trim();
+  // a literal can have the end of the day, which the driver refuses for a `?`
+  if (kindOf(type) === 'time' && text === '24:00:00') return { text };
   const checked = typedValue(typed, type);
   if ('problem' in checked) return checked;
-  const text = typed.trim();
   switch (kindOf(type)) {
     case 'integer':
     case 'date':
