@@ -74,8 +74,8 @@ function openPage(): Page {
 
 const OPTIONS: ImportView['options'] = { encoding: 'utf-8', delimiter: ';', nullText: '', header: true, mode: 'insert' };
 const VIEW: ImportView = {
-  object: 'SHOP.ORDERS', connection: 'DEV', role: 'productive', file: 'orders.csv', options: OPTIONS, others: ['TOTAL'], canReplace: true,
-  columns: [{ name: 'ID', type: 'INTEGER', key: true, needed: true }, { name: 'NAME', type: 'NVARCHAR(20)', key: false, needed: false }],
+  object: 'SHOP.ORDERS', connection: 'DEV', user: 'ANNA', role: 'productive', file: 'orders.csv', options: OPTIONS, others: ['TOTAL'], canReplace: true,
+  columns: [{ name: 'ID', type: 'INTEGER', key: true, needed: true, masked: false }, { name: 'NAME', type: 'NVARCHAR(20)', key: false, needed: false, masked: false }],
   sources: ['ID', 'NAME', 'NOTE'], rows: [['1', null, 'x'], ['2', 'two\nlines', 'y']], matches: [0, 1], state: 'ready', problems: [],
 };
 const view = (own: Partial<ImportView> = {}): ToImport => ({ type: 'import', ...VIEW, ...own });
@@ -124,6 +124,23 @@ test('import form: another match shows its values, and a column that needs one s
   assert.deepEqual([note.hidden, page.table()[0].slice(2)], [true, ['x', 'y', '']]);
   page.byId('import-form').send('submit');
   assert.deepEqual(page.requests(), [{ type: 'submit', options: OPTIONS, matches: [2, 1] }]);
+});
+
+test('import form: a masked column has a mark, and a warning while it gets values', () => {
+  const page = openPage();
+  page.send(view());
+  assert.equal(page.byId('masked').hidden, true);
+  page.send(view({ columns: VIEW.columns.map((column) => ({ ...column, masked: column.name === 'NAME' })) }));
+  const marks = (): string[][] => page.byId('matches').children.map(({ children }) => children[0].children.slice(1).map(({ textContent }) => textContent));
+  assert.deepEqual(marks(), [['key'], ['masked']]);
+  assert.deepEqual([page.byId('masked').hidden, page.byId('masked').textContent], [false, 'The user ANNA gets masks instead of the real values: NAME. If the file has masks too, leave these columns out.']);
+  const list = page.byId('match-1');
+  list.value = '';
+  list.send('change');
+  assert.equal(page.byId('masked').hidden, true);
+  list.value = '2';
+  list.send('change');
+  assert.equal(page.byId('masked').hidden, false);
 });
 
 test('import form: an option reads the file again, and Enter and Escape end the form', () => {

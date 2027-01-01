@@ -951,6 +951,58 @@ test('live: an import that waits too long for a lock is not sent again', { skip:
     }
   }));
 
+test('live: masks are known to the user who gets them, and to nobody else', { skip: missing('sql', 'developer', 'unprivileged') }, async () => {
+  const [owner, reader] = await Promise.all([session(settings.developer!), session(settings.unprivileged!)]);
+  const [{ S: schema }] = await owner.query('SELECT CURRENT_SCHEMA AS S FROM SYS.DUMMY');
+  const [{ U: user }] = await reader.query('SELECT CURRENT_USER AS U FROM SYS.DUMMY');
+  const prefix = `MASK_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const objects = { PEOPLE: 'table', STRICT: 'table', V_OWN: 'view', V_BELOW: 'view', V_STRICT: 'view', STAFF: 'synonym' } as const;
+  type Name = keyof typeof objects;
+  const named = (name: Name): string => `${delimited(String(schema))}.${prefix}${name}`;
+  const masksOf = async (connection: SqlConnection, name: Name): Promise<readonly string[]> => {
+    const catalog = new Catalog(connection);
+    const [object] = await catalog.find(objects[name], `${prefix}${name}`, String(schema));
+    return catalog.masksFor(object);
+  };
+  /** The columns of the only row that are not what the owner gets. */
+  const differences = async (name: Name): Promise<string[]> => {
+    const [[seen], [real]] = await Promise.all([reader.query(`SELECT * FROM ${named(name)}`), owner.query(`SELECT * FROM ${named(name)}`)]);
+    return Object.keys(real).filter((column) => seen[column] !== real[column]);
+  };
+  try {
+    await owner.query(`CREATE COLUMN TABLE ${named('PEOPLE')} (ID INTEGER PRIMARY KEY, NAME NVARCHAR(20), TAX_NO NVARCHAR(20)) WITH MASK (TAX_NO USING 'XXXX')`);
+    await owner.query(`CREATE COLUMN TABLE ${named('STRICT')} (ID INTEGER PRIMARY KEY, TAX_NO NVARCHAR(20)) WITH SESSION USER MASK (TAX_NO USING 'XXXX')`);
+    await owner.query(`INSERT INTO ${named('PEOPLE')} VALUES (1, 'Ada', '123-45')`);
+    await owner.query(`INSERT INTO ${named('STRICT')} VALUES (1, '123-45')`);
+    await owner.query(`CREATE VIEW ${named('V_OWN')} AS SELECT ID, NAME FROM ${named('PEOPLE')} WITH MASK (NAME USING '-')`);
+    await owner.query(`CREATE VIEW ${named('V_BELOW')} AS SELECT ID, TAX_NO AS NO FROM ${named('PEOPLE')}`);
+    await owner.query(`CREATE VIEW ${named('V_STRICT')} AS SELECT ID, TAX_NO AS NO FROM ${named('STRICT')}`);
+    await owner.query(`CREATE SYNONYM ${named('STAFF')} FOR ${named('PEOPLE')}`);
+    for (const name of Object.keys(objects) as Name[]) await owner.query(`GRANT SELECT ON ${named(name)} TO ${delimited(String(user))}`);
+    for (const [name, columns] of [['PEOPLE', ['TAX_NO']], ['STRICT', ['TAX_NO']], ['STAFF', ['TAX_NO']], ['V_OWN', ['NAME']], ['V_BELOW', []]] as const) {
+      assert.deepEqual([await differences(name), await masksOf(reader, name), await masksOf(owner, name)], [columns, columns, []], name);
+    }
+    // without CATALOG READ, nothing tells that the view gives masks
+    assert.deepEqual([await differences('V_STRICT'), await masksOf(reader, 'V_STRICT')], [['NO'], []]);
+    const details = await new Catalog(owner).read({ kind: 'table', schema: String(schema), name: `${prefix}PEOPLE` });
+    assert.deepEqual(details.masked, ['TAX_NO']);
+
+    await owner.query(`GRANT INSERT, UPDATE ON ${named('PEOPLE')} TO ${delimited(String(user))}`);
+    const masked = async (): Promise<(boolean | undefined)[]> => (await new Catalog(reader).importTable({ kind: 'table', schema: String(schema), name: `${prefix}PEOPLE` }))!.columns.map((column) => column.masked);
+    assert.deepEqual(await masked(), [false, false, true]);
+    // a column that is left out keeps its value, and a mask replaces it
+    await reader.query(`UPSERT ${named('PEOPLE')} (ID, NAME) VALUES (1, 'Eve') WITH PRIMARY KEY`);
+    assert.deepEqual((await owner.query(`SELECT NAME, TAX_NO FROM ${named('PEOPLE')}`)).map((row) => ({ ...row })), [{ NAME: 'Eve', TAX_NO: '123-45' }]);
+    await owner.query(`GRANT UNMASKED ON ${named('PEOPLE')} TO ${delimited(String(user))}`);
+    assert.deepEqual([await differences('PEOPLE'), await masksOf(reader, 'PEOPLE'), await masked()], [[], [], [false, false, false]]);
+    await owner.query(`REVOKE UNMASKED ON ${named('PEOPLE')} FROM ${delimited(String(user))}`);
+    await reader.query(`UPSERT ${named('PEOPLE')} (ID, NAME, TAX_NO) SELECT ID, NAME, TAX_NO FROM ${named('PEOPLE')}`);
+    assert.equal((await owner.query(`SELECT TAX_NO FROM ${named('PEOPLE')}`))[0].TAX_NO, 'XXXX');
+  } finally {
+    for (const [name, kind] of Object.entries(objects).reverse()) await owner.query(`DROP ${kind} ${named(name as Name)}`).catch(() => undefined);
+  }
+});
+
 test('live: an error ends a run, and its position is the one of the statement', { skip: missing('sql', 'developer') }, async () => {
   const cases: [string, string, string][] = [
     ["SELECT '\u{1f600}' AS A,\n  NOPE\nFROM DUMMY", 'NOPE', 'failed 260'],

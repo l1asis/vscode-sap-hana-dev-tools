@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Catalog, catalogName, PAGE_SIZE, patternOf } from '../src/connectivity/catalog';
-import { describeCatalogObject, typeOf, type CatalogDetails, type CatalogKind } from '../src/connectivity/catalog-objects';
-import { SqlError } from '../src/connectivity/sql';
+import { describeCatalogObject, typeOf, type CatalogDetails, type CatalogKind, type CatalogObject } from '../src/connectivity/catalog-objects';
+import { SqlError, type SqlRow } from '../src/connectivity/sql';
 import { resolveOptions } from '../src/formatter/options';
 import { generateStatements } from '../src/sql/statement-generator';
-import { BIG_TABLES, catalogStandIn, SHOP } from './helpers/catalog-stand-in';
+import { BIG_TABLES, catalogStandIn, column, placed, SHOP, table, type CatalogContent } from './helpers/catalog-stand-in';
 
 const shop = (container?: string): Catalog => new Catalog(catalogStandIn(SHOP), container);
 
@@ -167,4 +167,82 @@ test('catalog: names are quoted where SQL needs it', () => {
 test('catalog: types as SQL writes them', () => {
   const type = (DATA_TYPE_NAME: string, LENGTH: number, SCALE: number | null): string => typeOf({ DATA_TYPE_NAME, LENGTH, SCALE });
   assert.deepEqual([type('INTEGER', 10, 0), type('VARBINARY', 5, null), type('DECIMAL', 5, 0), type('DECIMAL', 34, null), type('DECIMAL', 65535, 0), type('TIMESTAMP', 27, 7)], ['INTEGER', 'VARBINARY(5)', 'DECIMAL(5,0)', 'DECIMAL', 'DECIMAL', 'TIMESTAMP']);
+});
+
+// ---- masks (§6) ----------------------------------------------------------------------------------------------------------
+
+const people = { SCHEMA_NAME: 'HR', TABLE_NAME: 'PEOPLE' };
+const masked = { IS_MASKED: 'TRUE' };
+const privilege = (more: SqlRow): SqlRow => ({ USER_NAME: 'TESTER', GRANTEE: 'TESTER', PRIVILEGE: 'UNMASKED', IS_VALID: 'TRUE', SCHEMA_NAME: 'HR', OBJECT_NAME: 'PEOPLE', OBJECT_TYPE: 'TABLE', ...more });
+const hr = (views: CatalogContent['views'] = {}, more: Partial<CatalogContent> = {}) =>
+  catalogStandIn({
+    currentSchema: 'TESTER',
+    ...more,
+    views: {
+      SCHEMAS: [{ SCHEMA_NAME: 'HR', SCHEMA_OWNER: 'BOSS' }],
+      TABLES: [table('HR', 'PEOPLE', { HAS_MASKED_COLUMNS: 'TRUE' })],
+      TABLE_COLUMNS: placed([column(people, 'ID', 'INTEGER'), column(people, 'TAX_NO', 'NVARCHAR(20)', masked), column(people, 'OLD_NO', 'NVARCHAR(20)', { ...masked, IS_HIDDEN: 'TRUE' }), column(people, 'IBAN', 'NVARCHAR(40)', masked)]),
+      OWNERSHIP: [{ SCHEMA_NAME: 'HR', OBJECT_NAME: 'PEOPLE', OWNER_NAME: 'BOSS' }],
+      SYNONYMS: [{ SCHEMA_NAME: 'HR', SYNONYM_NAME: 'STAFF', OBJECT_DATABASE: 'UNIT', OBJECT_SCHEMA: 'HR', OBJECT_NAME: 'PEOPLE', OBJECT_TYPE: 'TABLE' }],
+      ...views,
+    },
+  });
+const PEOPLE: CatalogObject = { kind: 'table', schema: 'HR', name: 'PEOPLE' };
+
+test('catalog: a user gets the masks of a table, except for its owner, the one of the schema, and with UNMASKED', async () => {
+  const masksOf = (views?: CatalogContent['views'], more?: Partial<CatalogContent>): Promise<readonly string[]> => new Catalog(hr(views, more)).masksFor(PEOPLE);
+  // hidden columns are in no result
+  assert.deepEqual(await masksOf(), ['TAX_NO', 'IBAN']);
+  assert.deepEqual(await masksOf({}, { user: 'BOSS' }), []);
+  assert.deepEqual(await masksOf({ OWNERSHIP: [] }, { user: 'BOSS' }), [], 'the schema');
+  for (const more of [{}, { GRANTEE: 'PUBLIC' }, { OBJECT_TYPE: 'SCHEMA', OBJECT_NAME: null }]) assert.deepEqual(await masksOf({ EFFECTIVE_PRIVILEGES: [privilege(more)] }), [], JSON.stringify(more));
+  for (const more of [{ PRIVILEGE: 'SELECT' }, { IS_VALID: 'FALSE' }, { OBJECT_NAME: 'OTHER' }, { SCHEMA_NAME: 'SHOP', OBJECT_TYPE: 'SCHEMA', OBJECT_NAME: null }, { USER_NAME: 'ANNA' }]) {
+    assert.deepEqual(await masksOf({ EFFECTIVE_PRIVILEGES: [privilege(more)] }), ['TAX_NO', 'IBAN'], JSON.stringify(more));
+  }
+  const catalog = new Catalog(hr());
+  const [synonym] = await catalog.find('synonym', 'STAFF', 'HR');
+  assert.deepEqual(await catalog.masksFor(synonym), ['TAX_NO', 'IBAN']);
+  assert.deepEqual((await catalog.importTable(synonym))?.columns.map(({ name, masked }) => [name, masked]), [['ID', false], ['TAX_NO', true], ['IBAN', true]]);
+  assert.deepEqual(await catalog.masksFor({ kind: 'procedure', schema: 'HR', name: 'P' }), []);
+});
+
+test('catalog: the columns with a mask are marked for every user', async () => {
+  const catalog = new Catalog(hr({}, { user: 'BOSS' }));
+  assert.deepEqual((await catalog.read(PEOPLE)).masked, ['TAX_NO', 'OLD_NO', 'IBAN']);
+  assert.deepEqual((await details('table', 'ORDERS')).masked, []);
+});
+
+test('catalog: a release without masks, and a database that refuses the queries for them, change nothing else', async () => {
+  const old = new Catalog(hr({}, { unknownColumns: ['IS_MASKED'] }));
+  assert.deepEqual(await old.masksFor(PEOPLE), []);
+  const read = await old.read(PEOPLE);
+  assert.deepEqual([read.object.columns?.length, read.masked], [4, []]);
+  assert.deepEqual((await old.importTable(PEOPLE))?.columns.map(({ masked }) => masked), [false, false, false]);
+  // a lost connection is no answer
+  const lost = hr();
+  lost.failure = Object.assign(new Error('closed'), { code: 'EHDBCLOSE' });
+  await assert.rejects(new Catalog(lost).masksFor(PEOPLE), /closed/);
+});
+
+test('catalog: the masks below a view are known as far as the database tells them', async () => {
+  const list = { SCHEMA_NAME: 'HR', VIEW_NAME: 'V_LIST' };
+  const names = Array.from({ length: 45 }, (_, i) => `C${i}`);
+  const status = (name: string, value: string | null): SqlRow => ({ USER_NAME: 'TESTER', ROOT_SCHEMA_NAME: 'HR', ROOT_OBJECT_NAME: 'V_LIST', ROOT_COLUMN_NAME: name, MASK_EXPRESSION_STATUS: value });
+  const base = { DEPENDENT_SCHEMA_NAME: 'HR', DEPENDENT_OBJECT_NAME: 'V_LIST', BASE_SCHEMA_NAME: 'HR', BASE_OBJECT_NAME: 'PEOPLE' };
+  const views = {
+    VIEWS: [{ ...list, VIEW_TYPE: 'ROW' }],
+    VIEW_COLUMNS: placed(names.map((name) => column(list, name, 'NVARCHAR(9)', name === 'C3' ? masked : {}))),
+    OBJECT_DEPENDENCIES: [base],
+    EFFECTIVE_MASK_EXPRESSIONS: [...names.map((name) => status(name, null)), status('C1', 'APPLIED'), status('C2', 'NOT APPLIED'), status('C4', 'SESSION USER NOT APPLIED'), status('C44', 'SESSION USER APPLIED')],
+  };
+  const ask = async (more: CatalogContent['views'] = {}): Promise<[readonly string[], number]> => {
+    const database = hr({ ...views, ...more });
+    const found = await new Catalog(database).masksFor({ kind: 'view', schema: 'HR', name: 'V_LIST' });
+    return [found, database.statements.filter(({ sql }) => sql.includes('EFFECTIVE_MASK_EXPRESSIONS')).length];
+  };
+  assert.deepEqual(await ask(), [['C1', 'C3', 'C44'], 3]);
+  // a user without CATALOG READ
+  assert.deepEqual(await ask({ EFFECTIVE_MASK_EXPRESSIONS: [] }), [['C3'], 1]);
+  // nothing below has a mask
+  assert.deepEqual(await ask({ OBJECT_DEPENDENCIES: [{ ...base, BASE_OBJECT_NAME: 'OTHER' }] }), [['C3'], 0]);
 });

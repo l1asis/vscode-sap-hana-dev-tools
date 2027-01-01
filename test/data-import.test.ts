@@ -11,7 +11,7 @@ import { checkFile, fitted, hasHeader, importSql, matchColumns, planProblem, sen
 import { BatchError, SqlError } from '../src/connectivity/sql';
 import { catalogStandIn, column, placed, table } from './helpers/catalog-stand-in';
 
-const col = (name: string, type: string, more: Partial<ImportColumn> = {}): ImportColumn => ({ name, type, key: false, notNull: false, hasDefault: false, ...more });
+const col = (name: string, type: string, more: Partial<ImportColumn> = {}): ImportColumn => ({ name, type, key: false, notNull: false, hasDefault: false, masked: false, ...more });
 const ORDERS: ImportTable = {
   object: { kind: 'table', schema: 'SHOP', name: 'ORDERS' },
   columns: [col('ID', 'INTEGER', { key: true, notNull: true }), col('CUSTOMER_NAME', 'NVARCHAR(5)'), col('PRICE', 'DECIMAL(5,2)'), col('STATE', 'NVARCHAR(2)', { notNull: true, hasDefault: true })],
