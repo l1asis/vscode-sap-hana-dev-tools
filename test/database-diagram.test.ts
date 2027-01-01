@@ -29,6 +29,8 @@ import {
   type DiagramNode,
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
+import { lineColumns, type LineColumns } from '../src/diagram/line-columns';
+import { routineColumns } from '../src/sql/routine-columns';
 import * as vm from 'node:vm';
 import { ANCHOR_MARGIN, anchoredView, columnPort, computeLayout, type BoxRows, type EngineGraph, type EngineMetrics, type Frame, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type MarkPlace, type Point, type Routing } from '../src/diagram/layout';
 import { CODICONS_PATH, DIAGRAM_ICON, LAYOUT_PATH, diagramPage } from '../src/diagram/page';
@@ -391,7 +393,7 @@ test('graph: relations through a synonym, to one of several different tables, an
   // two tables of one name in two files are two nodes
   assert.deepEqual(names(g).filter((n) => n === 'p::T').length, 2);
 
-  assert.deepEqual(schemaGraph(new SchemaIndex()), { nodes: [], edges: [] });
+  assert.deepEqual(schemaGraph(new SchemaIndex()), { nodes: [], edges: [], usedNames: new Map() });
 });
 
 test('graph: the cardinality at both ends of each kind of relation, and identifying relations', () => {
@@ -1716,6 +1718,70 @@ test('code: one line for all that a routine does with an object', () => {
   assert.deepEqual(line(['writes']).map((e) => `${e.kind} ${e.label}`), ['writes writes']);
   // a table function after FROM is read and called
   assert.deepEqual(line(undefined, 'OLD_ORDERS').map((e) => `${e.kind} ${e.label}`), ['reads reads, calls']);
+});
+
+/** The columns of the line from the procedure `P` with the statements `body` to `to`; its label stands before its tooltip. */
+function columnsOfLine(body: string, to: string, relations?: readonly ('reads' | 'writes')[]): LineColumns & { readonly label?: string } {
+  const text = `PROCEDURE P () AS BEGIN\n${body}\nEND`;
+  const wide = Array.from({ length: 14 }, (_, i) => `C${i + 1} INTEGER`);
+  const index = indexOf({
+    'ORDERS.hdbtable': ['hdbtable', 'COLUMN TABLE ORDERS (ID INTEGER, STATUS INTEGER, AMOUNT INTEGER)'],
+    'WIDE.hdbtable': ['hdbtable', `COLUMN TABLE WIDE (${wide.join(', ')})`],
+    'S_ORDERS.hdbsynonym': ['hdbsynonym', '{ "S_ORDERS": { "target": { "object": "ORDERS" } } }'],
+    'P.hdbprocedure': ['hdbprocedure', text],
+  });
+  const graph = schemaGraph(index);
+  const d = selectDiagram(graph, { ...ALL_CODE, ...(relations ? { relations } : {}) });
+  const routine = node(d, 'P');
+  const edge = d.edges.find((e) => e.from === routine.id && e.to === node(d, to).id);
+  assert.ok(edge, `a line to ${to}`);
+  return { ...lineColumns(edge, graph, routineColumns(text, routine.start!, routine.end!, index)), label: edge.label };
+}
+
+test('code: the tooltip of a line names the columns that the routine reads and writes', () => {
+  const columns = (body: string, to = 'ORDERS', relations?: readonly ('reads' | 'writes')[]): string[] => columnsOfLine(body, to, relations).title.split('\n');
+  assert.deepEqual(columns('SELECT ID INTO a FROM ORDERS;'), ['P reads ORDERS', 'Reads the column ID']);
+  assert.deepEqual(columns('SELECT ID INTO a FROM ORDERS WHERE STATUS = 1;'), ['P reads ORDERS', 'Reads the columns ID, STATUS']);
+  assert.deepEqual(columns('SELECT * INTO a FROM ORDERS;'), ['P reads ORDERS', 'Reads every column (*)']);
+  assert.deepEqual(columns('SELECT COUNT(*) INTO a FROM ORDERS;'), ['P reads ORDERS', 'Reads rows, and no column by its name']);
+  // the names of a synonym belong to its table
+  assert.deepEqual(columns('SELECT ID INTO a FROM ORDERS; SELECT STATUS INTO a FROM S_ORDERS;'), ['P reads ORDERS', 'Reads the columns ID, STATUS']);
+
+  // a line that only writes names what its WHERE reads
+  assert.deepEqual(columns('UPDATE ORDERS SET STATUS = 1;'), ['P writes ORDERS', 'Writes the column STATUS']);
+  assert.deepEqual(columns('UPDATE ORDERS SET STATUS = 1 WHERE ID = 2;'), ['P writes ORDERS', 'Reads the column ID', 'Writes the column STATUS']);
+  assert.deepEqual(columns('INSERT INTO ORDERS VALUES (1, 2, 3);'), ['P writes ORDERS', 'Writes every column (rows without a column list)']);
+  assert.deepEqual(columns('DELETE FROM ORDERS;'), ['P writes ORDERS', 'Deletes rows, and writes no column by its name']);
+  const both = 'SELECT AMOUNT INTO a FROM ORDERS; INSERT INTO ORDERS (ID, STATUS) VALUES (1, 2);';
+  assert.deepEqual(columns(both), ['P reads ORDERS', 'P writes ORDERS', 'Reads the column AMOUNT', 'Writes the columns ID, STATUS']);
+  assert.equal(columnsOfLine(both, 'ORDERS').label, 'reads, writes');
+  // with Writes unchecked the line says what is read alone
+  const reading = columnsOfLine(both, 'ORDERS', ['reads']);
+  assert.deepEqual([reading.title, reading.reads, reading.writes], ['P reads ORDERS\nReads the column AMOUNT', ['AMOUNT'], []]);
+});
+
+test('code: the tooltip of a line cuts a long list of columns, and the marks have them all', () => {
+  const select = (n: number): LineColumns => columnsOfLine(`SELECT ${Array.from({ length: n }, (_, i) => `C${i + 1}`).join(', ')} INTO a FROM WIDE;`, 'WIDE');
+  const names = 'C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12';
+  assert.equal(select(13).title, `P reads WIDE\nReads the columns ${names}, C13`);
+  const long = select(14);
+  assert.equal(long.title, `P reads WIDE\nReads the columns ${names} and 2 more`);
+  assert.equal(long.reads.length, 14);
+});
+
+test('code: the tooltip of a line says that columns may be missing', () => {
+  const unmatched = 'Columns may be missing: some names could not be matched to an object.';
+  // the workspace does not define ELSEWHERE, which alone may have WHAT
+  const join = 'SELECT ID, WHAT INTO a, b FROM ORDERS JOIN ELSEWHERE AS e ON e.X = 1;';
+  assert.deepEqual(columnsOfLine(join, 'ORDERS').title.split('\n'), ['P reads ORDERS', 'Reads the column ID']);
+  assert.deepEqual(columnsOfLine(join, 'ELSEWHERE').title.split('\n'), ['P reads ELSEWHERE', 'Reads the column X', unmatched]);
+  // no column is known, so the line does not say that there is none
+  assert.deepEqual(columnsOfLine('SELECT ID INTO a FROM ORDERS JOIN ORDERS AS o ON 1 = 1;', 'ORDERS').title.split('\n'), ['P reads ORDERS', unmatched]);
+  assert.deepEqual(columnsOfLine("SELECT ID INTO a FROM ORDERS; EXEC 'DROP TABLE X' || a;", 'ORDERS').title.split('\n'), [
+    'P reads ORDERS',
+    'Reads the column ID',
+    'Columns may be missing: the routine also builds SQL at run time.',
+  ]);
 });
 
 test('code: routines count in the limit, and Show in Database Diagram on one checks its kind', () => {

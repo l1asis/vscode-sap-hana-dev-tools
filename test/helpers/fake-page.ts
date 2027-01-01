@@ -10,7 +10,7 @@ export interface FakeEvent {
 }
 export type Listener = (e: FakeEvent) => void;
 
-/** The part of an element that the scripts use. Selectors: `*`, `#id`, `.class`, `[attribute="value"]` and lists of them. */
+/** The part of an element that the scripts use. Selectors: `*`, a tag name, `#id`, `.class`, `[attribute="value"]` and lists of them. */
 export class FakeElement {
   readonly attributes = new Map<string, string>();
   readonly listeners = new Map<string, Listener[]>();
@@ -81,7 +81,7 @@ export class FakeElement {
   matches(selector: string): boolean {
     return selector.split(',').some((part) => {
       const s = part.trim();
-      if (s === '*') return true;
+      if (s === '*' || s === this.tagName) return true;
       if (s.startsWith('#')) return this.getAttribute('id') === s.slice(1);
       const attribute = /^\[([\w-]+)="(.*)"\]$/.exec(s);
       if (attribute) return this.getAttribute(attribute[1]) === attribute[2];

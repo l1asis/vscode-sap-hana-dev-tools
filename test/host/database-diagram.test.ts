@@ -468,6 +468,41 @@ test('database diagram: Show in Database Diagram on a procedure shows it with th
   }
 });
 
+test('database diagram: the panel answers with the columns that a procedure uses, also in a file that is not saved', async () => {
+  const procedure = fileUri('db/src/P_LOAD.hdbprocedure');
+  const titles: string[] = [];
+  let drawings = 0;
+  const heard = onDiagramMessage((m) => {
+    if (m.type === 'columns') titles.push(m.columns.title);
+    if (m.type === 'diagram') drawings++;
+  });
+  const show = (): Thenable<Diagram | undefined> => vscode.commands.executeCommand<Diagram | undefined>('hanasql.showInDatabaseDiagram', procedure);
+  /** Asks for the columns of the line from P_LOAD, as the webview does when the pointer comes to it. */
+  const ask = async (d: Diagram | undefined): Promise<void> => {
+    const edge = d?.edges.find((e) => e.kind === 'reads');
+    assert.ok(edge, 'the line from P_LOAD');
+    assert.ok(await panelMessage({ type: 'columns', ids: [edge.id, 'no such line'] }), 'the panel takes the message');
+  };
+  try {
+    const d = await show();
+    await eventually(() => assert.ok(drawings > 0, 'the webview has the diagram'));
+    await ask(d);
+    await eventually(() => assert.deepEqual(titles, ['P_LOAD reads ORDERS\nReads the columns STATUS, ORDER_ID']));
+
+    const document = await vscode.workspace.openTextDocument(procedure);
+    const editor = await vscode.window.showTextDocument(document);
+    await editor.edit((e) => e.insert(document.positionAt(document.getText().indexOf(' WHERE')), ' AS o JOIN ORDERS AS p ON p.CUSTOMER_ID = 1'));
+    titles.length = 0;
+    await ask(await show());
+    await eventually(() => assert.match(titles.at(-1) ?? '', /\nReads the column[^\n]* CUSTOMER_ID/));
+  } finally {
+    heard.dispose();
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(procedure));
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
 test('database diagram: no diagram while the workspace index is off', async () => {
   const config = vscode.workspace.getConfiguration('hanasql');
   await config.update('sql.workspaceIndex', false, vscode.ConfigurationTarget.Workspace);
