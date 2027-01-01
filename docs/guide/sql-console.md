@@ -34,7 +34,9 @@ If you close a console with uncommitted changes, it asks whether to commit them 
 
 **Cancel** stops the statement and keeps the session with its temporary tables. With auto-commit off, the database also rolls back your earlier uncommitted changes, so the console asks first.
 
-For this, the extension opens a second session for a moment. If that isn't possible, for example because the password isn't stored, it offers to end the session of the console instead. On a system that is fully busy, opening it can take a while, and the statement goes on until then.
+For this, the extension opens a second session for a moment. If that isn't possible, for example because the password isn't stored, it offers to end the session of the console instead.
+
+A system that is fully busy can take a while to react, and the statement goes on until then. After 5 seconds, a message offers **End Session**, so that you can go on in a new session. Temporary tables and uncommitted changes are lost then. Check whether a change was done before you repeat it.
 
 ## Run a statement again
 
