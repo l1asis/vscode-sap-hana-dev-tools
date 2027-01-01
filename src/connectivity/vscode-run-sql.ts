@@ -159,7 +159,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
   private current: FileRun | undefined;
   /** The last run of each console and of the files. */
   private readonly last = new Map<Owner, FileRun>();
-  /** Those whose login for a run is under way. */
+  /** Those that get ready for a run: the last one ends, or a login is under way. */
   private readonly opening = new Set<Owner>();
   private runs = 0;
 
@@ -255,10 +255,11 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     if (typeof statements === 'string') return void vscode.window.showWarningMessage(`SAP HANA: ${statements}`);
     // the text can change while the connection opens
     const source = { document, version: document.version, places: statements.map(({ start }) => document.positionAt(start)) };
-    if (!(await this.endLast(owner))) return;
+    // from the question about the last run on: a second request would end in two runs at the same time
     this.opening.add(owner);
     let started: Promise<void>;
     try {
+      if (!(await this.endLast(owner))) return;
       const opened = owner === FILES ? await this.openFor(document.uri) : await this.consoles.sessionFor(owner);
       if (!opened) return;
       await this.last.get(owner)?.sql.close();

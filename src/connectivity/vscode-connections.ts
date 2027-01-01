@@ -130,6 +130,7 @@ export class Connections implements vscode.Disposable {
   private readonly untitled = new Map<string, string>();
   /** The connections of consoles that got another name since. */
   private readonly renamedConsoles = new Map<string, string>();
+  private readonly knownConsoles = new Map<string, vscode.Uri>();
   private readonly files = new BindingFiles(() =>
     (vscode.workspace.workspaceFolders ?? []).filter(({ uri }) => uri.scheme === 'file').map(({ name, uri }) => ({ name, path: uri.fsPath })),
   );
@@ -276,6 +277,11 @@ export class Connections implements vscode.Disposable {
       await this.context.workspaceState.update(CHOICES, name === undefined ? others : { ...others, [key]: name });
     }
     this.choiceChanged.fire();
+  }
+
+  /** A console keeps its connection when that gets a new name, also while no editor has it. */
+  followName(uri: vscode.Uri): void {
+    this.knownConsoles.set(uri.toString(), uri);
   }
 
   /** The connection of a new console was picked: the editor can use its catalog. */
@@ -801,7 +807,7 @@ export class Connections implements vscode.Disposable {
     const follow = ([uri, name]: [string, string]): [string, string] => [uri, name === before ? after : name];
     await this.context.workspaceState.update(CHOICES, Object.fromEntries(Object.entries(this.context.workspaceState.get<Record<string, string>>(CHOICES, {})).map(follow)));
     for (const [uri, name] of this.untitled) if (name === before) this.untitled.set(uri, after);
-    for (const { uri } of vscode.workspace.textDocuments) if (uri.scheme === CONSOLE_SCHEME && this.choiceOf(uri) === before) this.renamedConsoles.set(uri.toString(), after);
+    for (const [key, uri] of this.knownConsoles) if (this.choiceOf(uri) === before) this.renamedConsoles.set(key, after);
     const config = vscode.workspace.getConfiguration(SECTION);
     const byDefault = config.inspect<unknown>(DEFAULT);
     if (byDefault?.globalValue === before) await config.update(DEFAULT, after, vscode.ConfigurationTarget.Global);

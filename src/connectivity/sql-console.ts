@@ -1,4 +1,5 @@
 /** The session of an SQL console, its transactions and its history (`docs/specs/connectivity/sql-console.md` §2 – §4). Pure, no `vscode` import. */
+import { readStructure } from '../sql/sql-structure';
 import type { LastingSession, SqlConnection, SqlResultSet } from './sql';
 import type { RunAccess, StatementReport, StatementState } from './sql-run';
 
@@ -76,6 +77,15 @@ export class KeptTexts {
   }
 }
 
+/** What separates a statement at the end of `text` from the ones before it (§4). */
+export function gapAfter(text: string): string {
+  if (!text.trim()) return '';
+  const last = readStructure(text, 'hanasql').code.at(-1);
+  if (!last || last.text === ';') return '\n\n';
+  // a `;` in the line of a comment would belong to it
+  return text.slice(last.end).trim() ? '\n;\n\n' : ';\n\n';
+}
+
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class SqlConsole {
@@ -112,14 +122,20 @@ export class SqlConsole {
     return this.session?.hasChanges ?? false;
   }
 
-  /** Opens a session when there is none. `false`: the user cancelled the login. */
+  /** Opens a session when there is none. `false`: the user cancelled the login, or closed the console meanwhile. */
   async connect(): Promise<boolean> {
     if (this.session) return true;
-    this.opening ??= this.open().finally(() => (this.opening = undefined));
-    return this.opening;
+    if (this.opening) return this.opening;
+    // after a `close`, the login that is under way is not the one of the next session
+    const isWanted = (): boolean => this.opening === opening;
+    const opening: Promise<boolean> = this.open(isWanted).finally(() => {
+      if (isWanted()) this.opening = undefined;
+    });
+    this.opening = opening;
+    return opening;
   }
 
-  private async open(): Promise<boolean> {
+  private async open(isWanted: () => boolean): Promise<boolean> {
     const session = await this.host.open();
     if (!session) return false;
     let isEnded = false;
@@ -134,6 +150,10 @@ export class SqlConsole {
     } catch (error) {
       await session.close();
       throw error;
+    }
+    if (!isWanted()) {
+      await session.close();
+      return false;
     }
     if (isEnded) throw new Error('the session has ended.');
     session.setAutoCommit(this.isAutoCommit);
@@ -179,10 +199,11 @@ export class SqlConsole {
     void session.close().catch(() => undefined);
   }
 
-  /** Ends the session because the user closed the console, or wants another one. */
+  /** Ends the session, also one whose login is under way, because the user closed the console or wants another one. */
   async close(): Promise<void> {
     const { session } = this;
     clearTimeout(this.timer);
+    this.opening = undefined;
     this.session = undefined;
     this.isLost = false;
     this.host.changed();
@@ -192,11 +213,14 @@ export class SqlConsole {
   /** The session for one run. Closing it frees the results of the run, and leaves the session open. */
   forRun(): RunAccess {
     const results: SqlResultSet[] = [];
+    let isCancelled = false;
     return {
       execute: async (sql, bind) => {
         this.touch();
         try {
           await this.settled();
+          // nobody can end a statement that was not sent yet
+          if (isCancelled) return undefined;
           const execution = await this.needed().execute(sql, bind);
           if (!execution) return undefined;
           results.push(...execution.results);
@@ -207,9 +231,12 @@ export class SqlConsole {
           this.host.changed();
         }
       },
-      cancel: () => this.cancel(),
-      // without a session, they are gone already
-      close: async () => void (await Promise.all(results.splice(0).map((result) => result.close().catch(() => undefined)))),
+      cancel: () => {
+        isCancelled = true;
+        return this.cancel();
+      },
+      // without a session, they are gone already; when the network does not answer, the next statement can still be cancelled
+      close: async () => results.splice(0).forEach((result) => void result.close().catch(() => undefined)),
     };
   }
 
