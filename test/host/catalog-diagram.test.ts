@@ -142,6 +142,13 @@ test('catalog diagram: the definition of a box, a column and a line, at their pl
 
 test('catalog diagram: an object that the workspace defines has a mark, and a click opens its file', async () => {
   const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, 'db', 'live', 'PARTNERS.hdbtable');
+  /** Through VS Code, which closes the document of the file, too: later cases expect none. */
+  const deleteFile = async (): Promise<void> => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.deleteFile(file, { ignoreIfNotExists: true });
+    await vscode.workspace.applyEdit(edit);
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some(({ uri }) => uri.toString() === file.toString()), 'the file is closed'));
+  };
   await vscode.workspace.fs.writeFile(file, new TextEncoder().encode('COLUMN TABLE PARTNERS (ID INTEGER PRIMARY KEY)\n'));
   await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
   try {
@@ -158,13 +165,14 @@ test('catalog diagram: an object that the workspace defines has a mark, and a cl
       // the mark goes with the file, and nothing is read for it
       const { length } = own.database.statements;
       await own.after(async () => {
-        remove(file.fsPath);
+        await deleteFile();
         await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
       });
       assert.equal(own.drawn().diagram.nodes.find((n) => n.fullName === 'PARTNERS')?.workspace, undefined);
       assert.equal(own.database.statements.length, length);
     });
   } finally {
+    await deleteFile();
     remove(vscode.Uri.joinPath(file, '..').fsPath, { force: true });
   }
 });
