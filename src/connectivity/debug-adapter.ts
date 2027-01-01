@@ -2,13 +2,17 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeNamePart } from '../analyzer/schema-index';
 import type { AttachFilter, BreakpointRequest, BreakpointState, DebugClient, DebugEvent, DebugFrame, DebugObject, DebugVariable, StepAction } from './debug-client';
-import { Definitions, linesOf, offsetOf, routineAt, routinesOf, type Definition } from './debug-sources';
-import { delimited, type SqlRow } from './sql';
+import { Definitions, isSameLine, linesOf, offsetOf, routineAt, routinesOf, type Definition } from './debug-sources';
+import { delimited, isLargeValue, type SqlColumn } from './sql';
+import { isNumeric, kindOf, lobText, valueText } from './sql-values';
 
 /** The most rows of a table variable. */
 const MAX_ROWS = 100;
-/** The values of these types are shown in quotes. */
-const TEXT_TYPE = /^(?:N?VARCHAR|N?CHAR|ALPHANUM|SHORTTEXT|N?CLOB|TEXT|DATE|TIME|SECONDDATE|TIMESTAMP)\b/i;
+/** The most characters of a value, as in the variables of the database. */
+const MAX_LENGTH = 1024;
+/** The values of these types are shown in quotes, by the names of the debugger. */
+const TEXT_TYPE = /^(?:N?VARCHAR|N?CHAR|ALPHANUM|SHORTTEXT|N?CLOB|TEXT|(?:DAY|SECOND|LONG)?DATE|(?:SECOND)?TIME|TIMESTAMP)\b/i;
+const BINARY_TYPE = /^(?:(?:VAR)?BINARY|BLOB)\b/i;
 
 /** What the adapter debugs. */
 export interface DebugTarget {
@@ -68,6 +72,7 @@ interface Breakpoint {
 /** Where a file has the lines of an object. */
 interface Place {
   readonly path: string;
+  readonly text: string;
   readonly offset: number;
   readonly lines: readonly string[];
 }
@@ -86,15 +91,30 @@ type Children = () => Promise<readonly Variable[]> | readonly Variable[];
 const FRAMES_PER_THREAD = 10_000;
 const keyOf = ({ namespace, name }: DebugObject): string => JSON.stringify([namespace, name]);
 const shownName = ({ namespace, name }: DebugObject): string => `${namespace}.${name}`;
+/** The path of a definition. The suffix gives the colors of SQL. */
+const pathOf = (object: DebugObject): string => `${shownName(object)}.sql`;
 /** The user answered a question before the start with no. */
 class Declined extends Error {}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-function shown(value: unknown, isText = typeof value === 'string'): string {
-  if (value === null || value === undefined) return 'NULL';
-  if (Buffer.isBuffer(value)) return `X'${value.toString('hex').toUpperCase()}'`;
-  return isText ? `'${String(value).replace(/'/g, "''")}'` : String(value);
+/** `value` as SQL writes it. `isCut`: there is more. */
+function shown(value: string | null, form: 'text' | 'binary' | 'other', isCut = false): string {
+  if (value === null) return 'NULL';
+  // the cut can be inside of a character
+  const text = isCut ? value.replace(/[\ud800-\udbff]$/, '') : value;
+  const inForm = form === 'text' ? `'${text.replace(/'/g, "''")}'` : form === 'binary' ? `X'${text}'` : text;
+  return isCut ? `${inForm}…` : inForm;
+}
+
+const counted = (count: number, kind: 'table' | 'array', more = ''): string => `${count} ${more}${kind === 'table' ? 'row' : 'element'}${count === 1 ? '' : 's'}`;
+
+/** A cell of a table variable. */
+function shownCell(value: unknown, { type }: SqlColumn): string {
+  const all = isLargeValue(value) ? lobText(value.start, type, !value.complete) : valueText(value, type);
+  const isCut = all !== null && (all.length > MAX_LENGTH || (isLargeValue(value) && !value.complete));
+  const kind = kindOf(type);
+  return shown(isCut ? all.slice(0, MAX_LENGTH) : all, kind === 'binary' ? 'binary' : isNumeric(type) || kind === 'boolean' || kind === 'vector' ? 'other' : 'text', isCut);
 }
 
 /** A condition as the debugger reads it: its variables have no colon. Texts and quoted names stay as they are. */
@@ -129,8 +149,9 @@ export class DebugAdapter {
     this.send({ type: 'event', seq: ++this.seq, event, body });
   }
 
-  private say(output: string, category: 'console' | 'important' | 'stderr' = 'console'): void {
-    this.event('output', { category, output: `${output}\n` });
+  /** Shows a notification. */
+  private say(output: string): void {
+    this.event('output', { category: 'important', output: `${output}\n` });
   }
 
   /** Answers one message of VS Code. */
@@ -262,6 +283,13 @@ export class DebugAdapter {
         this.threads.delete(event.contextId);
         return this.event('thread', { reason: 'exited', threadId: thread.id });
       }
+      case 'finished': {
+        const thread = this.threads.get(event.contextId);
+        // cancelled while it waited: nobody let it go on
+        if (!thread?.frames) return;
+        this.forget(thread);
+        return this.event('continued', { threadId: thread.id, allThreadsContinued: false });
+      }
       case 'stopped': {
         const thread = this.threadOf(event.contextId);
         this.forget(thread);
@@ -276,9 +304,9 @@ export class DebugAdapter {
         });
       }
       case 'warning':
-        return this.say(event.message, 'important');
+        return this.say(event.message);
       case 'ended':
-        if (event.error) this.say(event.error.message, 'stderr');
+        if (event.error) this.say(event.error.message);
         return this.over();
     }
   }
@@ -308,7 +336,7 @@ export class DebugAdapter {
 
   private async setBreakpoints(source: Source, wanted: readonly SourceBreakpoint[]): Promise<object> {
     const { client } = this.needed();
-    const key = source.sourceReference ? `#${source.sourceReference}` : (source.path ?? '');
+    const key = `${source.sourceReference ?? ''}#${source.path ?? ''}`;
     const before = this.ofSource.get(key) ?? [];
     await client.deleteBreakpoints(before);
     before.forEach((handle) => this.breakpoints.delete(handle));
@@ -340,11 +368,24 @@ export class DebugAdapter {
     };
   }
 
+  /** The object of a definition that VS Code shows. Another debug session had other references, so the path counts. */
+  private async objectOf({ sourceReference = 0, path = '' }: Source): Promise<DebugObject | undefined> {
+    const own = this.shownObjects[sourceReference - 1];
+    if (own && pathOf(own) === path) return own;
+    const name = path.replace(/\.sql$/, '');
+    // a name can have dots as well
+    for (let at = name.indexOf('.'); at >= 0; at = name.indexOf('.', at + 1)) {
+      const definition = await this.definitions!.ofObject({ namespace: name.slice(0, at), name: name.slice(at + 1) });
+      if (definition) return definition.object;
+    }
+    return undefined;
+  }
+
   /** Finds the object and the line in the database for the lines of a source. */
   private async placing(source: Source): Promise<(line: number) => Promise<{ readonly problem: string } | { readonly object: DebugObject; readonly offset: number; readonly note?: string }>> {
     if (source.sourceReference) {
-      const object = this.shownObjects[source.sourceReference - 1];
-      return async () => (object ? { object, offset: 0 } : { problem: 'This definition is from a debug session that has ended.' });
+      const object = await this.objectOf(source);
+      return async () => (object ? { object, offset: 0 } : { problem: `The database has no ${source.path?.replace(/\.sql$/, '') ?? 'such object'} that you can see.` });
     }
     const path = source.path ?? '';
     const text = await this.host.textOf(path);
@@ -352,16 +393,18 @@ export class DebugAdapter {
     const routines = routinesOf(text);
     return async (line) => {
       const routine = routineAt(routines, line);
-      if (!routine) return { problem: 'The file has no procedure or function.' };
+      if (!routine) return { problem: 'The file has no procedure, function or library.' };
       const definition = await this.definitions!.of(routine);
       const name = routine.schema === undefined ? routine.name : `${routine.schema}.${routine.name}`;
       if (!definition) return { problem: `The database has no ${routine.kind} ${name} that you can see.` };
-      const { object, lines: known } = definition;
+      const { object, lines: known, isEncrypted } = definition;
+      if (isEncrypted) return { problem: `${name} is encrypted, and the database does not debug it.` };
+      if (!known) this.places.set(keyOf(object), { path, text, offset: 0, lines });
       if (!known) return { object, offset: 0, note: `You may not read the definition of ${name}. The line is the one of the file.` };
       const next = routines[routines.indexOf(routine) + 1];
       const offset = offsetOf(lines, known, routine.line, next ? next.line - 1 : lines.length);
-      if (offset === undefined || known[line - 1 + offset]?.trim() !== lines[line - 1]?.trim()) return { problem: `The line differs from ${name} in the database. Deploy or activate the file first.` };
-      this.places.set(keyOf(object), { path, offset, lines });
+      if (offset === undefined || !isSameLine(known[line - 1 + offset], lines[line - 1])) return { problem: `The line differs from ${name} in the database. Deploy or activate the file first.` };
+      this.places.set(keyOf(object), { path, text, offset, lines });
       return { object, offset };
     };
   }
@@ -396,47 +439,47 @@ export class DebugAdapter {
   private async stackTrace(threadId: number, start: number, levels?: number): Promise<object> {
     const frames = await this.waiting(threadId).frames;
     const stackFrames = await Promise.all(
-      frames.map(async ({ location: { object, line } }, i) => {
-        const common = { id: threadId * FRAMES_PER_THREAD + i, name: object.name, column: 1 };
-        if (line === undefined) return { ...common, line: 0, presentationHint: 'subtle' };
-        return { ...common, ...(await this.sourceOf(object, line)) };
+      frames.map(async ({ location: { object, line }, member }, i) => {
+        const common = { id: threadId * FRAMES_PER_THREAD + i, name: member ? `${object.name}:${member}` : object.name, column: 1 };
+        const found = line === undefined ? undefined : await this.sourceOf(object, line);
+        return { ...common, ...(found ?? { line: 0, presentationHint: 'subtle' }) };
       }),
     );
     return { stackFrames: stackFrames.slice(start, levels ? start + levels : undefined), totalFrames: frames.length };
   }
 
-  /** The file of an object, when it has the line, else its definition in the database. */
-  private async sourceOf(object: DebugObject, line: number): Promise<{ readonly source: Source; readonly line: number }> {
+  /** The file of an object, when it has the line, else its definition in the database. `undefined`: the user may see neither. */
+  private async sourceOf(object: DebugObject, line: number): Promise<{ readonly source: Source; readonly line: number } | undefined> {
     const definition = await this.definitions!.ofObject(object).catch(() => undefined);
-    const place = this.places.get(keyOf(object)) ?? (await this.findPlace(object, definition));
-    const isSame = place && (!definition?.lines || place.lines[line - 1 - place.offset]?.trim() === definition.lines[line - 1]?.trim());
-    if (place && isSame) return { source: { name: place.path.split(/[\\/]/).pop(), path: place.path }, line: line - place.offset };
-    return { source: this.shownSource(object), line };
+    const known = this.places.get(keyOf(object));
+    for (const path of new Set([...(known ? [known.path] : []), ...this.host.filesOf(object)])) {
+      const place = await this.placeIn(path, object, definition);
+      if (!place || (definition?.lines && !isSameLine(place.lines[line - 1 - place.offset], definition.lines[line - 1]))) continue;
+      this.places.set(keyOf(object), place);
+      return { source: { name: path.split(/[\\/]/).pop(), path }, line: line - place.offset };
+    }
+    return definition?.lines && { source: this.shownSource(object), line };
   }
 
-  private async findPlace(object: DebugObject, definition: Definition | undefined): Promise<Place | undefined> {
+  /** Where a file has the lines of an object now: the user can change it while a call waits. */
+  private async placeIn(path: string, object: DebugObject, definition: Definition | undefined): Promise<Place | undefined> {
+    const text = await this.host.textOf(path).catch(() => undefined);
+    if (text === undefined) return undefined;
+    const known = this.places.get(keyOf(object));
+    if (known?.path === path && known.text === text) return known;
     if (!definition?.lines) return undefined;
-    for (const path of this.host.filesOf(object)) {
-      const text = await this.host.textOf(path).catch(() => undefined);
-      if (text === undefined) continue;
-      const lines = linesOf(text);
-      const routines = routinesOf(text);
-      const at = routines.findIndex(({ schema, name }) => name === object.name && (schema ?? object.namespace) === object.namespace);
-      if (at < 0) continue;
-      const offset = offsetOf(lines, definition.lines, routines[at].line, routines[at + 1] ? routines[at + 1].line - 1 : lines.length);
-      if (offset === undefined) continue;
-      const place = { path, offset, lines };
-      this.places.set(keyOf(object), place);
-      return place;
-    }
-    return undefined;
+    const routines = routinesOf(text);
+    const at = routines.findIndex(({ schema, name }) => name === object.name && (schema ?? object.namespace) === object.namespace);
+    if (at < 0) return undefined;
+    const lines = linesOf(text);
+    const offset = offsetOf(lines, definition.lines, routines[at].line, routines[at + 1] ? routines[at + 1].line - 1 : lines.length);
+    return offset === undefined ? undefined : { path, text, offset, lines };
   }
 
   private shownSource(object: DebugObject): Source {
     let at = this.shownObjects.findIndex((other) => keyOf(other) === keyOf(object));
     if (at < 0) at = this.shownObjects.push(object) - 1;
-    // the suffix gives the colors of SQL
-    return { name: `${shownName(object)}.sql`, path: `${shownName(object)}.sql`, sourceReference: at + 1 };
+    return { name: pathOf(object), path: pathOf(object), sourceReference: at + 1 };
   }
 
   private async source(reference: number): Promise<object> {
@@ -470,34 +513,38 @@ export class DebugAdapter {
 
   private shownVariable(thread: Thread, variable: DebugVariable): Variable {
     const name = variable.name.replace(/^::/, '');
-    if (variable.kind === 'table') {
-      const { handle, rows } = variable;
-      return { name, value: rows === 1 ? '1 row' : `${rows} rows`, type: 'TABLE', variablesReference: rows ? this.refer(thread, () => this.rowsOf(thread, handle, rows)) : 0 };
+    if (variable.kind === 'row') return { name, value: '(not shown by the database)', type: 'ROW', variablesReference: 0 };
+    if (variable.kind !== 'scalar') {
+      const { kind, rows } = variable;
+      return { name, value: counted(rows, kind), type: kind.toUpperCase(), variablesReference: rows ? this.refer(thread, () => this.rowsOf(thread, variable)) : 0 };
     }
     const { value, type, isCut } = variable;
-    return { name, value: `${shown(value, TEXT_TYPE.test(type))}${isCut ? '…' : ''}`, type, variablesReference: 0 };
+    const form = TEXT_TYPE.test(type) ? 'text' : BINARY_TYPE.test(type) ? 'binary' : 'other';
+    return { name, value: shown(type === 'BOOLEAN' && value !== null ? value.toUpperCase() : value, form, isCut), type, variablesReference: 0 };
   }
 
-  private async rowsOf(thread: Thread, handle: number, all: number): Promise<Variable[]> {
+  private async rowsOf(thread: Thread, { kind, handle, rows: all }: Extract<DebugVariable, { readonly rows: number }>): Promise<Variable[]> {
     const { client, schema } = this.needed();
     const table = `VSCODE_DEBUG_${randomBytes(8).toString('hex').toUpperCase()}`;
     const name = `${delimited(schema)}.${delimited(table)}`;
     await client.saveTable(handle, schema, table);
-    let rows: readonly SqlRow[];
+    let columns: readonly SqlColumn[] = [];
+    let rows: readonly (readonly unknown[])[] = [];
     try {
-      rows = await client.connection.query(`SELECT TOP ${MAX_ROWS} * FROM ${name}`);
+      const [result] = (await client.connection.execute(`SELECT TOP ${MAX_ROWS} * FROM ${name}`))?.results ?? [];
+      columns = result?.columns ?? [];
+      rows = (await result?.next())?.rows ?? [];
+      await result?.close();
     } finally {
-      await client.connection.query(`DROP TABLE ${name}`).catch((error: unknown) => this.say(`The table ${name} could not be dropped: ${messageOf(error)}`, 'important'));
+      await client.connection.query(`DROP TABLE ${name}`).catch((error: unknown) => this.say(`The table ${name} could not be dropped: ${messageOf(error)}`));
     }
     const shownRows = rows.map((row, i): Variable => {
-      const cells = Object.entries(row);
-      return {
-        name: `[${i + 1}]`,
-        value: cells.map(([column, value]) => `${column}: ${shown(value)}`).join(', '),
-        variablesReference: this.refer(thread, () => cells.map(([column, value]) => ({ name: column, value: shown(value), variablesReference: 0 }))),
-      };
+      const cells = row.map((value, k): Variable => ({ name: columns[k].name, value: shownCell(value, columns[k]), variablesReference: 0 }));
+      if (kind === 'array') return { ...cells[0], name: `[${i + 1}]` };
+      return { name: `[${i + 1}]`, value: cells.map(({ name: column, value }) => `${column}: ${value}`).join(', '), variablesReference: this.refer(thread, () => cells) };
     });
-    return all > rows.length ? [...shownRows, { name: '…', value: `${all - rows.length} more rows`, variablesReference: 0 }] : shownRows;
+    const left = all - rows.length;
+    return left > 0 ? [...shownRows, { name: '…', value: counted(left, kind, 'more '), variablesReference: 0 }] : shownRows;
   }
 
   private async evaluate(expression: string, frameId?: number): Promise<object> {

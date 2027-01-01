@@ -49,6 +49,7 @@ test('reads the events', async () => {
   server.tell('onAttach', { connectionId: '400002' }, 'c2');
   server.stop('P', 4, 'breakpoint', 1);
   server.tell('onWarning', { value: { code: 220, message: 'changed' } });
+  server.tell('onExecutionEnd', { location: server.at('P') }, CONTEXT);
   server.tell('onDetach', {}, 'c2');
   await turn();
   assert.deepEqual(events, [
@@ -56,6 +57,7 @@ test('reads the events', async () => {
     { type: 'attached', context: { id: 'c2', connectionId: '400002' } },
     { type: 'stopped', contextId: CONTEXT, cause: 'breakpoint', handle: 1 },
     { type: 'warning', message: 'changed' },
+    { type: 'finished', contextId: CONTEXT },
     { type: 'detached', contextId: 'c2' },
   ]);
   await client.end();

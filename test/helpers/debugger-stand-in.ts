@@ -1,5 +1,5 @@
 /** Stands in for the debugger of the database (`docs/specs/connectivity/sqlscript-debugger.md` §1). */
-import type { SqlConnection, SqlRow } from '../../src/connectivity/sql';
+import type { SqlConnection, SqlRow, SqlSession } from '../../src/connectivity/sql';
 import { decodeText } from '../../src/connectivity/sql-values';
 
 export interface DebugRequest {
@@ -23,6 +23,8 @@ interface Options {
   readonly routines?: Readonly<Record<string, string | null>>;
   /** Answers the other statements. */
   readonly query?: (sql: string) => readonly SqlRow[];
+  /** The saved rows of a table variable or an array, with the codes of the types of the columns. */
+  readonly saved?: () => { readonly columns: Readonly<Record<string, number>>; readonly rows: readonly (readonly unknown[])[] };
   /** The newest version of the client that the server takes. */
   readonly newest?: number;
 }
@@ -85,8 +87,8 @@ export class DebuggerStandIn {
     return { body: {} };
   }
 
-  connection(): SqlConnection {
-    return {
+  connection(): SqlSession {
+    const connection: SqlConnection = {
       query: async (sql, parameters = []) => {
         if (/FROM SYS\.(?:PROCEDURES|FUNCTIONS)/.test(sql)) {
           const name = String(parameters[0]);
@@ -112,6 +114,16 @@ export class DebuggerStandIn {
       close: async () => {
         this.closed++;
         this.lose();
+      },
+    };
+    return {
+      ...connection,
+      execute: async (sql) => {
+        this.statements.push(sql);
+        const { columns, rows } = this.options.saved?.() ?? { columns: {}, rows: [] };
+        return {
+          results: [{ columns: Object.entries(columns).map(([name, code]) => ({ name, type: { code, length: 10, fraction: 0 } })), next: async () => ({ rows, more: false }), close: async () => undefined }],
+        };
       },
     };
   }
