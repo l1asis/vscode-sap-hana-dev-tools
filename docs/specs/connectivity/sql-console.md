@@ -36,7 +36,7 @@ Statements can contain passwords and personal data.
 - VS Code writes a backup of an editor with unsaved changes one second after the last change (`files.hotExit`). A console is therefore saved to its file in memory 300 ms after the last change. Closing it asks nothing about unsaved text.
 - **Saving a console must not save another file, and must not change its text while the user types.** VS Code has no way to save a given file without the actions on save: `TextDocument.save` runs them, and the command `saveWithoutFormatting` saves the active editor, whatever that is when the command arrives. So:
   - The console is saved with `TextDocument.save`. Meanwhile, the formatter of the extension gives no edits, so `editor.formatOnSave` changes nothing. `files.insertFinalNewline` can add a line at the end, which does not move the cursor. A formatter of another extension is not held back.
-  - Only `files.trimTrailingWhitespace` and `files.trimFinalNewlines` would take away what the user types. While such a setting is on and the text has something to trim, the console in the active editor is saved with the command. A switch to another editor within a few milliseconds of it can then still save that one.
+  - `files.trimTrailingWhitespace` and `files.trimFinalNewlines` apply as in every file, except when they would take away spaces or empty lines in front of the cursor. Then the console is saved 700 ms after the last change, when most users have typed on, and with the command. A switch to another editor within a few milliseconds of it can still save that one.
 - An editor that VS Code restores without a text is closed.
 - A console that was closed can be opened again in the same window (**Reopen Closed Editor**). It has its text, and no session. With the setting, its text is kept again from then on.
 
@@ -86,11 +86,13 @@ Statements can contain passwords and personal data.
 ALTER SYSTEM CANCEL SESSION '<connection_id>'
 ```
 
-- It is sent in a second session with the stored password. This needs a login, which a system that is fully busy can delay. Without one after 30 seconds, the question below comes. A user needs no privilege for an own session, and gets error 258 for one of another user. Temporary tables, session variables and the current schema stay.
+- It is sent in a second session with the stored password. A user needs no privilege for an own session, and gets error 258 for one of another user. Temporary tables, session variables and the current schema stay.
 - With another host, port, database or user in the settings, it is not sent: the number of the session would mean another one there.
 - A statement that still waits for an earlier request is not sent any more.
 - It has no effect on a session that does nothing. When the statement still runs 3 seconds later, it is sent again, up to 5 times.
-- When this fails, for example without a stored password, a question offers to end the session instead.
+- **A system that is fully busy can answer nobody for a while**, neither a login nor a session that is open already. The statement then goes on. When it is not cancelled after 5 seconds, a message offers **End Session**, and so does each further **Cancel**. The requests go on meanwhile.
+- When the requests fail, for example without a stored password, a question offers to end the session instead.
+- Ending the session frees the console at once. The database rolls back a statement that it finds without a session. Without its reply, this is not certain: a change can have ended just before.
 
 What the statement replies, and what happens to earlier changes, differs with auto-commit:
 
