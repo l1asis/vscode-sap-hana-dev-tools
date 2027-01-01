@@ -20,12 +20,12 @@ interface Own {
   readonly run: (text: string) => Promise<SqlRun>;
 }
 
-function consoleWith(execute: RunStandIn['execute'] = async () => [1], own: Partial<ConsoleHost> = {}, limits = { idle: 60_000, cancel: 100 }): Own {
+function consoleWith(execute: RunStandIn['execute'] = async () => [1], own: Partial<ConsoleHost> = {}, limits = { idle: 60_000, cancel: 100, offer: 60_000 }): Own {
   const sessions: SessionStandIn[] = [];
   const told: string[] = [];
   const createClient = hdbClient({ runs: { execute }, sessions });
   const open = async () => openSession(createClient({ user: 'TESTER', password: 'x', host: 'unit.test', port: 30015 }) as HdbClient);
-  const sql = new SqlConsole({ open, openSecond: open, mayEnd: async (reason) => assert.fail(`could not cancel: ${String(reason)}`), changed: () => undefined, lost: (hadChanges) => void told.push(hadChanges ? 'lost with changes' : 'lost'), ...own }, limits);
+  const sql = new SqlConsole({ open, openSecond: open, mayEnd: async (reason) => assert.fail(`could not cancel: ${String(reason)}`), offerEnd: async () => assert.fail('offered to end the session'), changed: () => undefined, lost: (hadChanges) => void told.push(hadChanges ? 'lost with changes' : 'lost'), ...own }, limits);
   const run = async (text: string): Promise<SqlRun> => {
     const started = new SqlRun(sql.forRun(), selectedStatements(text), RUN);
     await started.start();
@@ -255,7 +255,7 @@ test('cancel: it is sent again, and then the user decides about the session', as
       openSecond: async () => ({ query: async () => (sent++, []), call: never, close: async () => undefined }),
       mayEnd: async (reason) => (reasons.push((reason as Error).message), mayEnd),
     },
-    { idle: 60_000, cancel: 10 },
+    { idle: 60_000, cancel: 10, offer: 60_000 },
   );
   await sql.connect();
   const run = new SqlRun(sql.forRun(), selectedStatements('CALL SLOW()'), RUN);
@@ -269,8 +269,56 @@ test('cancel: it is sent again, and then the user decides about the session', as
   assert.deepEqual([states(run), sql.state, told], [['cancelled'], 'lost', ['lost']]);
 });
 
+test('cancel: while the database answers nobody, the user can end the session, and is asked again on request', async () => {
+  let offers = 0;
+  let isWanted = false;
+  const { sql, told, run } = consoleWith((text) => (text.startsWith('CALL') ? never() : Promise.resolve([1])), { openSecond: never, offerEnd: async () => (offers++, isWanted) }, { idle: 60_000, cancel: 10, offer: 20 });
+  await sql.connect();
+  const slow = new SqlRun(sql.forRun(), selectedStatements('CALL SLOW()'), RUN);
+  const over = slow.start();
+  await pause(5);
+  const cancelled = slow.cancel();
+  void slow.cancel();
+  assert.equal(offers, 0);
+  await pause(60);
+  // the user goes on waiting
+  assert.deepEqual([offers, sql.state, slow.running], [1, 'open', true]);
+  isWanted = true;
+  void slow.cancel();
+  await Promise.all([cancelled, over]);
+  assert.deepEqual([offers, states(slow), sql.state, told], [2, ['cancelled'], 'lost', ['lost']]);
+  // the request that still waits for its login holds nothing up
+  await sql.connect();
+  assert.deepEqual(states(await run('DELETE FROM T')), ['done']);
+  await sql.close();
+});
+
+test('cancel: a late answer does not end the session under the next statement', async () => {
+  let answer: (isWanted: boolean) => void = () => undefined;
+  let end: (result: unknown[]) => void = () => undefined;
+  const { sql, told } = consoleWith(() => new Promise((resolve) => (end = resolve)), { openSecond: async () => ({ query: async () => [], call: never, close: async () => undefined }), offerEnd: () => new Promise((resolve) => (answer = resolve)) }, { idle: 60_000, cancel: 1000, offer: 10 });
+  await sql.connect();
+  const first = new SqlRun(sql.forRun(), selectedStatements('DELETE FROM T'), RUN);
+  const firstOver = first.start();
+  await pause(5);
+  const cancelled = first.cancel();
+  await pause(30);
+  end([1]);
+  await Promise.all([firstOver, cancelled]);
+  const second = new SqlRun(sql.forRun(), selectedStatements('DELETE FROM U'), RUN);
+  const secondOver = second.start();
+  await pause(5);
+  answer(true);
+  await pause(5);
+  assert.deepEqual([sql.state, second.running, told], ['open', true, []]);
+  end([1]);
+  await secondOver;
+  assert.deepEqual(states(second), ['done']);
+  await sql.close();
+});
+
 test('idle: a session that nobody uses is closed, but not one that runs or has changes', async () => {
-  const limits = { idle: 30, cancel: 10 };
+  const limits = { idle: 30, cancel: 10, offer: 60_000 };
   const alive = setInterval(() => undefined, 1000);
   try {
     const unused = consoleWith(undefined, {}, limits);
@@ -319,8 +367,8 @@ test('console: no order of runs, requests to cancel, commits and ends breaks its
           if (text.startsWith('DROP')) throw Object.assign(new Error('invalid table name'), { code: 259 });
           return text.startsWith('SELECT') ? [fakeResult(['A'], 2500, () => ['1'])] : [1];
         },
-        { mayEnd: async () => random() < 0.5 },
-        { idle: 60_000, cancel: 20 },
+        { mayEnd: async () => random() < 0.5, offerEnd: async () => (await wait(), random() < 0.5) },
+        { idle: 60_000, cancel: 20, offer: 2 },
       );
       let isCancelled = false;
       let current: SqlRun | undefined;

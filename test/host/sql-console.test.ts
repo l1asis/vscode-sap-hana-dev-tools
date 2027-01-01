@@ -404,27 +404,71 @@ test('SQL console: saving its text never saves another file', async () => {
   }
 });
 
-test('SQL console: its spaces and lines stay when VS Code trims the files that it saves', async () => {
-  const keys = ['trimTrailingWhitespace', 'trimFinalNewlines'];
+test('SQL console: what VS Code trims on save stays at the cursor, and goes elsewhere', async () => {
   const trim = async (on: boolean | undefined): Promise<void> => {
-    for (const key of keys) await vscode.workspace.getConfiguration('files').update(key, on, vscode.ConfigurationTarget.Global);
+    for (const key of ['trimTrailingWhitespace', 'trimFinalNewlines']) await vscode.workspace.getConfiguration('files').update(key, on, vscode.ConfigurationTarget.Global);
   };
+  const { executeCommand } = vscode.commands;
+  const commands = vscode.commands as { executeCommand: unknown };
+  let used = 0;
+  commands.executeCommand = (id: string, ...args: unknown[]) => (id.includes('files.save') && used++, executeCommand(id, ...args));
   await trim(true);
-  const other = await unsavedFile('console-trim.txt');
   try {
     await withConsoles([], CHANGES, async () => {
       const editor = await openConsole();
-      const typed = ['SELECT A   ', '', ''];
-      for (const text of typed) {
-        await type(editor, text);
-        await eventually(() => assert.equal(editor.document.isDirty, false));
+      const { document } = editor;
+      // the text, the cursor, and the text after it was saved
+      const cases: [string, number, number, string][] = [
+        ['SELECT A   ', 0, 11, 'SELECT A   '],
+        ['SELECT A   \nFROM T', 1, 6, 'SELECT A\nFROM T'],
+        ['SELECT A   ', 0, 8, 'SELECT A'],
+        ['SELECT A\n\n\n', 3, 0, 'SELECT A\n\n\n'],
+        ['SELECT A;\n\n\n', 0, 3, 'SELECT A;\n'],
+      ];
+      for (const [text, line, character, after] of cases) {
+        await editor.edit((edit) => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), text));
+        editor.selection = new vscode.Selection(line, character, line, character);
+        const before = used;
+        const start = Date.now();
+        const saved = await new Promise<number>((resolve) => {
+          const listener = vscode.workspace.onDidSaveTextDocument((d) => d === document && (listener.dispose(), resolve(Date.now() - start)));
+        });
+        // VS Code writes a backup after one second
+        assert.ok(saved < 1000, `${saved} ms`);
+        await eventually(() => assert.equal(document.isDirty, false));
+        assert.deepEqual([textOf(editor), used - before], [after, text === after ? 1 : 0], JSON.stringify(text));
       }
-      assert.deepEqual([textOf(editor), other.isDirty], [typed.map((text) => `${text}\n`).join(''), true]);
     });
   } finally {
+    commands.executeCommand = executeCommand;
     await trim(undefined);
-    await dropFile(other);
   }
+});
+
+test('SQL console: while the database does not answer a request to cancel, the session can be ended', async () => {
+  const slow: RunStandIn = { execute: (sql) => (sql.startsWith('CALL') ? never() : CHANGES.execute(sql)) };
+  const login = slowLogin();
+  await withConsoles(['End Session', RENEW], { ...slow, login: login.login }, async ({ sessions, state, prompts }) => {
+    const editor = await openConsole();
+    await type(editor, 'CALL SLOW();');
+    const running = command('runStatement');
+    await eventually(() => assert.deepEqual(states(state()), ['running']));
+    login.waits = true;
+    const start = Date.now();
+    await command('cancelRun');
+    await running;
+    assert.ok(Date.now() - start < 8000, `${Date.now() - start} ms`);
+    assert.match(prompts.messages[0], /^SAP HANA: the database has not cancelled the statement in CON \d+ yet\./);
+    assert.deepEqual([states(state()), sessions[0].isClosed], [['cancelled'], true]);
+    const late = login.go;
+    login.waits = false;
+    await type(editor, 'DELETE FROM T;');
+    await command('runStatement');
+    assert.deepEqual([states(state()), sessions[1].sent], [['done'], ['DELETE FROM T']]);
+    late();
+    await eventually(() => assert.equal(sessions[2].isClosed, true));
+    assert.deepEqual([sessions[2].sent, sessions[1].isClosed], [[], false]);
+  });
 });
 
 test('SQL console: nothing runs in a console that is closed during the login', async () => {

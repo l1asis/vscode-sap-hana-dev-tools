@@ -641,7 +641,7 @@ async function withConsoles(body: (open: () => Promise<{ readonly sql: SqlConsol
   try {
     await body(async () => {
       const lost: boolean[] = [];
-      const sql = new SqlConsole({ open: connect, openSecond: connect, mayEnd: async (reason) => assert.fail(`not cancelled: ${String(reason)}`), changed: () => undefined, lost: (hadChanges) => void lost.push(hadChanges) });
+      const sql = new SqlConsole({ open: connect, openSecond: connect, mayEnd: async (reason) => assert.fail(`not cancelled: ${String(reason)}`), offerEnd: async () => false, changed: () => undefined, lost: (hadChanges) => void lost.push(hadChanges) });
       consoles.push(sql);
       await sql.connect();
       const run = async (text: string, cancelAfter?: number): Promise<SqlRun> => {
