@@ -72,6 +72,9 @@ export interface PreviewQuery {
 /** The query for all rows. `values`: the arguments for the parameters, as SQL writes them. */
 export const allRowsSql = (object: Pick<CatalogObject, 'schema' | 'name'>, values: readonly string[]): string => `SELECT * FROM ${catalogName(object)}${values.length ? `(${values.join(', ')})` : ''}`;
 
+/** The number of these rows, as `N`. */
+export const countSql = (object: Pick<CatalogObject, 'schema' | 'name'>, values: readonly string[]): string => allRowsSql(object, values).replace('*', 'COUNT(*) AS N');
+
 /** A query of the extension, for a run. */
 export const queryStatement = (text: string): RunStatement => ({ text, start: 0, end: text.length, kind: 'read', verb: 'SELECT', placeholders: [] });
 

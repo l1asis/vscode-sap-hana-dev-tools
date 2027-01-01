@@ -46,6 +46,7 @@ The view **SAP HANA Results** opens in the panel at the bottom. **Messages** lis
 Excel has limits, and the message after the export says when a result goes beyond them:
 
 - A sheet has at most 1,048,576 rows. More rows go on in the next sheet.
+- A workbook has at most 4 GB, and the export fails beyond that. For very large results, choose CSV.
 - A cell has at most 32,767 characters. Longer values are cut. Every other format has all of them.
 - A number has at most 15 digits. A `BIGINT` or `DECIMAL` with more becomes text, so that no digit is lost. `SUM` leaves it out.
 - Times have milliseconds. Dates before March 1900 are text.

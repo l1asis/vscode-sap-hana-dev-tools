@@ -50,6 +50,7 @@ The message names the object, the file and the reason.
 | :--- | :--- |
 | **has no SELECT privilege** | Ask the owner of the object or an administrator for `SELECT` on it. A calculation view can also need an analytic privilege |
 | **the file cannot be replaced** | Another program has it open, or it is read-only. Close it there, or choose another name |
+| **4 GB is the most for this format** | The table is too large for an Excel workbook. The export usually says so soon after its start. Choose CSV, which has no limit |
 | **no space left on device** | The disk is full. Free some space, or choose another disk |
 | An analytic view | It gives rows only when its measures are added up. Write a query with `SUM` and `GROUP BY` in an [SQL console](sql-console.md), and export its result |
 

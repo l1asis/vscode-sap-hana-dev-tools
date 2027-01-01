@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Catalog } from '../src/connectivity/catalog';
 import type { CatalogObject } from '../src/connectivity/catalog-objects';
-import { allRowsSql, isSortable, operatorsFor, previewProblem, PreviewSession, previewSql, type PreviewQuery } from '../src/connectivity/data-preview';
+import { allRowsSql, countSql, isSortable, operatorsFor, previewProblem, PreviewSession, previewSql, type PreviewQuery } from '../src/connectivity/data-preview';
 import type { FilterOperator, FilterView } from '../src/connectivity/results-protocol';
 import { SqlError, type SqlColumn, type SqlExecution, type SqlRow, type SqlSession } from '../src/connectivity/sql';
 import { typeNamed } from '../src/connectivity/sql-values';
@@ -56,6 +56,10 @@ test('data preview: a text condition on a table has the hint that makes it fast,
   const [plain, hinted] = ['LIMIT 100', 'LIMIT 100 WITH HINT(NO_USE_HEX_PLAN)'];
   assert.deepEqual([ending({}, contains), ending({}, starts), ending({}, equal, contains), ending({ kind: 'synonym', target: target('TABLE') }, contains)], Array(4).fill(hinted));
   assert.deepEqual([ending({}), ending({}, equal), ending({ kind: 'view' }, contains), ending({ kind: 'synonym', target: target('VIEW') }, contains)], Array(4).fill(plain));
+});
+
+test('data export: the count has the same rows', () => {
+  assert.equal(countSql({ schema: 'SHOP', name: 'a*b' }, ['P => 1']), 'SELECT COUNT(*) AS N FROM SHOP."a*b"(P => 1)');
 });
 
 test('data export: all rows, without a limit, with the quotes and the parameters', () => {

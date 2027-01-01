@@ -269,10 +269,12 @@ export interface ExportedResult {
   readonly columns: readonly SqlColumn[];
   /** The table of the `INSERT` statements, as SQL writes it. */
   readonly table?: string;
+  /** Gives the number of rows, if the database tells it. Only a large workbook asks. */
+  readonly countRows?: () => Promise<number | undefined>;
 }
 
 /** Starts a file of `options.format`. */
-export function exportWriter(options: ExportOptions, { title, columns, table = '"TABLE"' }: ExportedResult, sink: Sink): ExportWriter {
+export function exportWriter(options: ExportOptions, { title, columns, table = '"TABLE"', countRows }: ExportedResult, sink: Sink): ExportWriter {
   switch (options.format) {
     case 'csv':
       return new TextWriter(csvForm(columns, options), sink);
@@ -286,6 +288,6 @@ export function exportWriter(options: ExportOptions, { title, columns, table = '
     case 'sql':
       return new TextWriter(sqlForm(columns, table), sink);
     case 'xlsx':
-      return new XlsxWriter(title, columns, sink);
+      return new XlsxWriter(title, columns, sink, countRows);
   }
 }

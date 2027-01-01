@@ -60,7 +60,8 @@ import { delimited, SqlError, type LastingSession, type SqlConnection, type SqlS
 import { SqlConsole } from '../../src/connectivity/sql-console';
 import { isCut, planAccess, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
-import { allRowsSql, isSortable, operatorsFor, PreviewSession, previewSql, queryStatement } from '../../src/connectivity/data-preview';
+import { XlsxWriter } from '../../src/connectivity/xlsx';
+import { allRowsSql, countSql, isSortable, operatorsFor, PreviewSession, previewSql, queryStatement } from '../../src/connectivity/data-preview';
 import type { FilterOperator, FilterView, SortView } from '../../src/connectivity/results-protocol';
 import { parameterArguments, parameterFields } from '../../src/connectivity/view-parameters';
 import { REPO_ROOT } from '../helpers/conformance';
@@ -686,6 +687,29 @@ test('live: all rows of a view with a parameter go to the export without being k
   } finally {
     await own.close();
     await connection.query(`DROP VIEW ${delimited(name)}`);
+  }
+});
+
+test('live: a workbook that will be too large ends early, and the rows are counted while they are read', { skip: missing('sql', 'developer') }, async (t) => {
+  const connection = await connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true });
+  const object = { schema: 'SYS', name: 'SERIES_GENERATE_INTEGER' };
+  const values = ['1', '0', '1000000'];
+  const run = new SqlRun(connection, [queryStatement(allRowsSql(object, values))], { ask: async () => undefined, confirm: async () => false, changed: () => undefined }, undefined, 0);
+  try {
+    await run.start();
+    assert.deepEqual(statesOf(run), ['done']);
+    const [{ columns }] = run.results;
+    let [total, written] = [0, 0];
+    const count = async (): Promise<number> => (total = Number((await connection.query(countSql(object, values)))[0].N));
+    const writer = new XlsxWriter('R', columns, async () => undefined, count, { size: 2_000_000, large: 200_000 });
+    await assert.rejects(run.export(0, writer, { progress: (rows) => (written = rows) }), /^Error: a workbook with all 1,000,000 rows would have about/);
+    assert.equal(total, 1_000_000);
+    assert.ok(written > 0 && written < 200_000, String(written));
+    t.diagnostic(`ended after ${written} rows`);
+    // the session is still good
+    assert.equal((await connection.query('SELECT 1 AS N FROM DUMMY')).length, 1);
+  } finally {
+    await run.close();
   }
 });
 
