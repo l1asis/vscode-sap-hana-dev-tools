@@ -17,6 +17,7 @@ import {
 import { describeObject, type StatementObject } from '../sql/statement-generator';
 import type { DatabaseObject } from '../sql/workspace-intellisense';
 import { delimited, type SqlRow } from './sql';
+import { typeNamed } from './sql-values';
 
 /** The index has no triggers. */
 export type CatalogKind = IndexedObjectKind | 'trigger';
@@ -38,6 +39,28 @@ export interface CatalogObject {
 
 /** Whether a query can read rows from the object, as far as the catalog says. */
 export const canPreview = ({ kind, target }: Pick<CatalogObject, 'kind' | 'target'>): boolean => kind === 'table' || kind === 'view' || (kind === 'synonym' && target !== undefined && ['TABLE', 'VIEW', 'SYNONYM'].includes(target.type));
+
+/** Whether rows can be written to the object, as far as the catalog says (`data-import.md` §1). */
+export const canImport = ({ kind, target }: Pick<CatalogObject, 'kind' | 'target'>): boolean => kind === 'table' || (kind === 'synonym' && target !== undefined && ['TABLE', 'SYNONYM'].includes(target.type));
+
+/** A column of a table that takes values from a file. */
+export interface ImportColumn {
+  readonly name: string;
+  /** As SQL writes it. */
+  readonly type: string;
+  readonly key: boolean;
+  readonly notNull: boolean;
+  /** The database has a value when a row has none. */
+  readonly hasDefault: boolean;
+}
+
+/** A table that takes rows. */
+export interface ImportTable {
+  readonly object: CatalogObject;
+  readonly columns: readonly ImportColumn[];
+  /** The columns that no file can fill. */
+  readonly others: readonly string[];
+}
 
 /** A key or an index of a table. */
 export interface CatalogIndex {
@@ -88,6 +111,9 @@ export function typeOf({ DATA_TYPE_NAME, LENGTH, SCALE }: SqlRow): string {
   if (name === 'DECIMAL' && SCALE !== null && Number(LENGTH) <= MOST_DIGITS) return `${name}(${Number(LENGTH)},${Number(SCALE)})`;
   return name;
 }
+
+/** `GENERATED ALWAYS` refuses every value, and the driver cannot send the other types. */
+export const canFill = (type: string, generation: string): boolean => !generation.startsWith('ALWAYS') && !/\bARRAY\b|^(?:BINTEXT|REAL_VECTOR|HALF_VECTOR)\b/.test(type) && (typeNamed(type).code !== 0 || type === 'SMALLDECIMAL');
 
 function columnOf(row: SqlRow, key: ReadonlySet<string>): IndexedColumn {
   const name = textOf(row.COLUMN_NAME);

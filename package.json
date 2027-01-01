@@ -2390,6 +2390,15 @@
         "category": "SAP HANA Catalog"
       },
       {
+        "command": "hanasql.importData",
+        "title": "SAP HANA: Import Data…"
+      },
+      {
+        "command": "hanasql.importCatalogData",
+        "title": "Import Data…",
+        "category": "SAP HANA Catalog"
+      },
+      {
         "command": "hanasql.openCalculationViewGraph",
         "title": "SAP HANA: Open Calculation View Graph",
         "icon": "$(type-hierarchy)"
@@ -3006,6 +3015,10 @@
           "when": "false"
         },
         {
+          "command": "hanasql.importCatalogData",
+          "when": "false"
+        },
+        {
           "command": "hanasql.filterCatalog",
           "when": "false"
         },
@@ -3036,6 +3049,10 @@
         {
           "command": "hanasql.exportData",
           "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbcds|hdbdd|hdbsynonym)$/"
+        },
+        {
+          "command": "hanasql.importData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbcds|hdbdd|hdbsynonym)$/"
         }
       ],
       "editor/title/run": [
@@ -3206,6 +3223,11 @@
           "command": "hanasql.exportData",
           "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbcds|hdbdd|hdbsynonym)$/",
           "group": "7_modification@97"
+        },
+        {
+          "command": "hanasql.importData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "7_modification@98"
         }
       ],
       "file/newFile": [
@@ -3429,7 +3451,7 @@
         },
         {
           "command": "hanasql.previewCatalogData",
-          "when": "view == hanasql.connections && viewItem == catalogObjectRows",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)$/",
           "group": "inline@0"
         },
         {
@@ -3439,12 +3461,12 @@
         },
         {
           "command": "hanasql.openCatalogSource",
-          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)?$/",
           "group": "inline@2"
         },
         {
           "command": "hanasql.previewCatalogData",
-          "when": "view == hanasql.connections && viewItem == catalogObjectRows",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)$/",
           "group": "1_open@0"
         },
         {
@@ -3454,17 +3476,22 @@
         },
         {
           "command": "hanasql.openCatalogSource",
-          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)?$/",
           "group": "1_open@2"
         },
         {
           "command": "hanasql.exportCatalogData",
-          "when": "view == hanasql.connections && viewItem == catalogObjectRows",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)$/",
           "group": "2_data@1"
         },
         {
+          "command": "hanasql.importCatalogData",
+          "when": "view == hanasql.connections && viewItem == catalogObjectTable",
+          "group": "2_data@2"
+        },
+        {
           "command": "hanasql.generateCatalogStatement",
-          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)?$/",
           "group": "2_generate@1"
         },
         {
@@ -3479,7 +3506,7 @@
         },
         {
           "command": "hanasql.refreshCatalog",
-          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows|Table)?$/",
           "group": "4_view@1"
         }
       ]

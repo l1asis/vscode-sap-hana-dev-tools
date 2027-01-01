@@ -52,6 +52,11 @@ export class DataPreviews implements vscode.Disposable {
     return [...this.tabs.values()].find(({ isActive }) => isActive)?.view;
   }
 
+  /** Shows the rows of an object that another feature has. */
+  show(found: DataObject): Promise<void> {
+    return reporting('Preview Data', this.log, () => this.open(found));
+  }
+
   private async open({ entry, object }: DataObject): Promise<void> {
     const key = `${catalogKey(entry)} ${keyOf(object)}`;
     if (this.opening.has(key)) return;

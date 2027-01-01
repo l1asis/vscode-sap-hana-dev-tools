@@ -192,6 +192,15 @@ export type Typed = { readonly value: unknown } | { readonly problem: string };
 const DATE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
 
+/** The calendar has the day of `text`, which has the form of a date. */
+const isDay = (text: string): boolean => {
+  const [year, month, day] = text.split('-').map(Number);
+  // the year 0 of every 400 years has the same days, and Date reads 0 to 99 as 19xx
+  return year > 0 && day <= new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate();
+};
+
+const noDay = (date: string): Typed => ({ problem: `There is no day ${date}.` });
+
 /** What the user typed for a parameter, as the driver takes it. `null` stands for `NULL`. */
 export function typedValue(typed: string | null, type: SqlType): Typed {
   if (typed === null) return { value: null };
@@ -211,14 +220,16 @@ export function typedValue(typed: string | null, type: SqlType): Typed {
     case 'boolean':
       return /^(?:true|false|1|0)$/i.test(text) ? { value: String(/^(?:true|1)$/i.test(text)) } : { problem: 'Enter true or false.' };
     case 'date':
-      return DATE.test(text) ? { value: text } : { problem: 'Enter a date as YYYY-MM-DD.' };
+      if (!DATE.test(text)) return { problem: 'Enter a date as YYYY-MM-DD.' };
+      return isDay(text) ? { value: text } : noDay(text);
     case 'time':
       return TIME.test(text) ? { value: text } : { problem: 'Enter a time as HH:MM:SS.' };
     case 'timestamp': {
       const [date, time = '00:00:00', ...others] = text.split(/[T ]/);
       const [seconds, fraction] = time.split('.');
       const fits = !others.length && DATE.test(date) && TIME.test(seconds) && (fraction === undefined || (name === 'TIMESTAMP' && /^\d{1,7}$/.test(fraction)));
-      return fits ? { value: `${date} ${time}` } : { problem: `Enter the time as YYYY-MM-DD HH:MM:SS${name === 'TIMESTAMP' ? ', with up to 7 digits after a point' : ''}.` };
+      if (fits) return isDay(date) ? { value: `${date} ${time}` } : noDay(date);
+      return { problem: `Enter the time as YYYY-MM-DD HH:MM:SS${name === 'TIMESTAMP' ? ', with up to 7 digits after a point' : ''}.` };
     }
     case 'binary':
       return /^(?:[\da-f]{2})*$/i.test(text) ? { value: Buffer.from(text, 'hex') } : { problem: `Enter pairs of hexadecimal digits for ${name}.` };

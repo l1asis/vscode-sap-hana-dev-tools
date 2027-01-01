@@ -1,0 +1,123 @@
+/* The form for an import (docs/specs/connectivity/data-import.md §5), on top of the styles of the results. */
+
+body:has([data-kind='import']) {
+  --surface: var(--vscode-editor-background);
+  overflow: auto;
+}
+
+#import-form {
+  flex: none;
+  padding: 8px 10px;
+}
+
+#import-form h2 {
+  margin: 0 0 6px;
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}
+
+#import-form .toolbar {
+  padding: 4px 0;
+  border-bottom: 0;
+}
+
+#import-form #null {
+  width: 6em;
+}
+
+#import-form #submit {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+#import-form #submit:hover:enabled {
+  background: var(--vscode-button-hoverBackground);
+}
+
+#import-form button:disabled,
+#import-form select:disabled,
+#import-form input:disabled {
+  opacity: 0.5;
+}
+
+#match-box {
+  overflow-x: auto;
+}
+
+#import-form table {
+  border-collapse: collapse;
+  user-select: text;
+}
+
+#import-form th,
+#import-form td {
+  padding: 2px 14px 2px 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+#import-form th {
+  color: var(--vscode-descriptionForeground);
+  font-weight: normal;
+}
+
+#import-form td {
+  border-top: 1px solid var(--line);
+}
+
+#import-form td select {
+  min-width: 12em;
+  max-width: 24em;
+  padding: 1px 4px;
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  font: inherit;
+}
+
+#import-form td select:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+#import-form .mark {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+#import-form .type {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+#import-form .value {
+  max-width: 16em;
+  overflow: hidden;
+  font-family: var(--vscode-editor-font-family, monospace);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+#import-form .null {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+#import-form .hint {
+  margin: 6px 0;
+}
+
+#import-form #problem {
+  margin: 6px 0;
+  padding: 0;
+  border-bottom: 0;
+}
+
+#import-form .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -88,8 +88,17 @@ export interface SqlSession extends SqlConnection {
   execute(sql: string, bind?: Bind): Promise<SqlExecution | undefined>;
 }
 
+/** A prepared statement that runs for many rows of values at once (`data-import.md` §4). */
+export interface SqlBatch {
+  /** Runs the statement for each row, in one request. Rejects with a {@link BatchError} when the database refuses a row: the others are changed then, until a `ROLLBACK`. */
+  run(rows: readonly (readonly unknown[])[]): Promise<void>;
+  /** Frees the statement. Nobody waits for it. */
+  close(): void;
+}
+
 /** A session that goes on after a run, with transactions that the user controls (`sql-console.md`). */
 export interface LastingSession extends SqlSession {
+  prepare(sql: string): Promise<SqlBatch>;
   /** `false`: changes last until a `COMMIT` or `ROLLBACK`. Applies to the next statement. */
   setAutoCommit(on: boolean): void;
   /** The database says that a transaction with changes is open. */
@@ -109,6 +118,18 @@ export class SqlError extends Error {
   ) {
     super(message);
     this.name = 'SqlError';
+  }
+}
+
+/** The database refused rows of a batch. */
+export class BatchError extends SqlError {
+  constructor(
+    code: number,
+    message: string,
+    /** The places of the refused rows in the batch. Missing when the database does not tell them. */
+    readonly rows?: readonly number[],
+  ) {
+    super(code, message);
   }
 }
 
