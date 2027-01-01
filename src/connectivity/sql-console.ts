@@ -12,6 +12,8 @@ const IDLE_MS = 8 * 60 * 60_000;
 const CANCEL_MS = 3000;
 const CANCEL_ATTEMPTS = 5;
 const POLL_MS = 50;
+/** A system that is fully busy can answer nobody. After this time, the user can end the session instead of waiting. */
+const OFFER_MS = 5000;
 const MAX_HISTORY = 200;
 const TEXTS = 'hanasql.consoles';
 
@@ -35,6 +37,8 @@ export interface ConsoleHost {
   openSecond(): Promise<SqlConnection>;
   /** The statement could not be cancelled alone. Whether to end the session. */
   mayEnd(reason: unknown): Promise<boolean>;
+  /** The statement is not cancelled yet, and the requests go on. Whether to end the session now. */
+  offerEnd(): Promise<boolean>;
   /** The state, the schema or the transaction may be another one. */
   changed(): void;
   /** The session ended. `hadChanges`: with changes that were not committed. */
@@ -95,6 +99,10 @@ export class SqlConsole {
   private connectionId = '';
   private opening: Promise<boolean> | undefined;
   private cancelling: Promise<void> | undefined;
+  /** Nobody waits for the request to cancel any more: its session has ended. */
+  private release: () => void = () => undefined;
+  /** Offers to end the session again, once the request takes long. */
+  private offer: (() => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private isLost = false;
   private isAutoCommit = true;
@@ -102,7 +110,7 @@ export class SqlConsole {
 
   constructor(
     private readonly host: ConsoleHost,
-    private readonly limits = { idle: IDLE_MS, cancel: CANCEL_MS },
+    private readonly limits = { idle: IDLE_MS, cancel: CANCEL_MS, offer: OFFER_MS },
   ) {}
 
   get state(): ConsoleState {
@@ -186,6 +194,7 @@ export class SqlConsole {
     const { hasChanges } = this;
     clearTimeout(this.timer);
     this.session = undefined;
+    this.release();
     this.isLost = true;
     this.host.changed();
     this.host.lost(hasChanges);
@@ -205,6 +214,7 @@ export class SqlConsole {
     clearTimeout(this.timer);
     this.opening = undefined;
     this.session = undefined;
+    this.release();
     this.isLost = false;
     this.host.changed();
     await session?.close();
@@ -245,8 +255,16 @@ export class SqlConsole {
    * statement: when the one before ended by itself, the request would end the next one.
    */
   private cancel(): Promise<void> {
-    this.cancelling ??= this.endStatement().finally(() => (this.cancelling = undefined));
-    return this.cancelling;
+    if (this.cancelling) {
+      this.offer?.();
+      return this.cancelling;
+    }
+    const released = new Promise<void>((resolve) => (this.release = resolve));
+    const cancelling: Promise<void> = Promise.race([this.endStatement(), released]).finally(() => {
+      if (this.cancelling === cancelling) this.cancelling = undefined;
+    });
+    this.cancelling = cancelling;
+    return cancelling;
   }
 
   /** Resolves once no request to cancel is under way, however it ended. */
@@ -257,7 +275,22 @@ export class SqlConsole {
   private async endStatement(): Promise<void> {
     const { session } = this;
     if (!session?.busy) return;
-    const isOver = (): boolean => this.session !== session || !session.busy;
+    let isAnswered = false;
+    const isOver = (): boolean => isAnswered || this.session !== session || !session.busy;
+    let isOffered = false;
+    const offer = (): void => {
+      if (isOffered || isOver()) return;
+      isOffered = true;
+      // the answer can come when another statement runs already
+      void this.host.offerEnd().then((isWanted) => {
+        isOffered = false;
+        if (isWanted && !isOver()) this.end();
+      });
+    };
+    const timer = setTimeout(() => {
+      this.offer = offer;
+      offer();
+    }, this.limits.offer);
     try {
       const second = await this.host.openSecond();
       try {
@@ -272,6 +305,10 @@ export class SqlConsole {
     } catch (error) {
       if (isOver() || !(await this.host.mayEnd(error)) || isOver()) return;
       this.end();
+    } finally {
+      isAnswered = true;
+      clearTimeout(timer);
+      if (this.offer === offer) this.offer = undefined;
     }
   }
 

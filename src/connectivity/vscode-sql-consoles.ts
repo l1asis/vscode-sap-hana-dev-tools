@@ -13,6 +13,8 @@ const KEEP_TEXT = 'console.keepText';
 const MANUAL_COMMIT = 'hanasql.consoleManualCommit';
 /** VS Code writes a backup to the disk 1000 ms after a change that is not saved. */
 const SAVE_MS = 300;
+/** The same for a text that VS Code would trim at the cursor: most users type on before that. */
+const SAVE_TRIMMED_MS = 700;
 /** An editor that moves to another group or window is there again before this time. */
 const MOVE_MS = 100;
 /** The most characters of a statement in the history. */
@@ -21,6 +23,8 @@ const OUTCOMES = { done: 'check', failed: 'error', cancelled: 'circle-slash', ru
 
 /** The end of a statement ends its transaction (§2.2). */
 export const ROLLS_BACK = 'The database also rolls back the earlier changes that are not committed.';
+
+const END_SESSION = 'End Session';
 
 /** What the runs of a console do. */
 export interface ConsoleRuns {
@@ -56,12 +60,15 @@ const beingSaved = new Set<string>();
 /** Whether the formatter has to leave the text alone: a console saves itself while the user types (§1.1). */
 export const savesItself = ({ uri }: vscode.TextDocument): boolean => beingSaved.has(uri.toString());
 
-/** VS Code would take spaces or lines from the end when it saves the text, also in front of the cursor. */
-function isTrimmedOnSave(document: vscode.TextDocument): boolean {
+/** VS Code would take away the spaces or empty lines in front of a cursor when it saves the text. */
+function isTrimmedAtCursor({ document, selections }: vscode.TextEditor): boolean {
   const settings = vscode.workspace.getConfiguration('files', document);
+  const [spaces, lines] = [settings.get<boolean>('trimTrailingWhitespace'), settings.get<boolean>('trimFinalNewlines')];
+  if (!spaces && !lines) return false;
   const text = document.getText();
-  if (settings.get<boolean>('trimTrailingWhitespace') && /[ \t]$/m.test(text)) return true;
-  return settings.get<boolean>('trimFinalNewlines') === true && text.slice(text.trimEnd().length).split('\n').length > 2;
+  // one empty line stays at the end
+  const last = document.positionAt(text.trimEnd().length).line + 1;
+  return selections.some(({ active }) => (spaces && active.character > document.lineAt(active).text.trimEnd().length) || (lines && active.line > last));
 }
 
 /** The files of the consoles, which are nowhere but in memory (§1.1). */
@@ -239,6 +246,7 @@ export class SqlConsoles implements vscode.Disposable {
         },
         openSecond: () => this.openSecond(entry),
         mayEnd: (reason) => this.mayEnd(entry, reason),
+        offerEnd: () => this.offerEnd(entry),
         changed: () => this.show(),
         lost: (hadChanges) => {
           this.runs.release(entry);
@@ -307,22 +315,31 @@ export class SqlConsoles implements vscode.Disposable {
 
   private saveSoon(document: vscode.TextDocument): void {
     const key = document.uri.toString();
-    clearTimeout(this.saving.get(key));
-    this.saving.set(key, setTimeout(() => {
-      this.saving.delete(key);
-      if (document.isDirty && !document.isClosed) void this.save(document);
-    }, SAVE_MS));
+    const start = (ms: number, run: () => void): void => {
+      clearTimeout(this.saving.get(key));
+      this.saving.set(key, setTimeout(() => {
+        this.saving.delete(key);
+        if (document.isDirty && !document.isClosed) run();
+      }, ms));
+    };
+    const save = (): void => void this.save(document);
+    start(SAVE_MS, () => (this.isTrimmed(document) ? start(SAVE_TRIMMED_MS - SAVE_MS, save) : save()));
   }
 
-  /** Saves the text as it is, also when VS Code changes a text that it saves. */
+  /** The user is in the document, and saving it would change what was just typed. */
+  private isTrimmed(document: vscode.TextDocument): boolean {
+    const editor = vscode.window.activeTextEditor;
+    return editor?.document === document && isTrimmedAtCursor(editor);
+  }
+
+  /** Saves the text, and leaves what the user is typing as it is. */
   private async save(document: vscode.TextDocument): Promise<void> {
     const key = document.uri.toString();
-    const isActive = (): boolean => vscode.window.activeTextEditor?.document === document;
     // The command leaves out all actions on save. It has no parameter for the file and saves the active one, whatever that
     // is when it arrives: it is only used when nothing else keeps the text.
-    if (isTrimmedOnSave(document) && isActive()) {
+    if (this.isTrimmed(document)) {
       await vscode.commands.executeCommand('workbench.action.files.saveWithoutFormatting');
-      if (isActive()) return;
+      if (vscode.window.activeTextEditor?.document === document) return;
     }
     if (!document.isDirty || document.isClosed || this.saving.has(key)) return;
     beingSaved.add(key);
@@ -385,11 +402,21 @@ export class SqlConsoles implements vscode.Disposable {
     return opened.session;
   }
 
-  private async mayEnd({ name, sql }: OpenConsole, reason: unknown): Promise<boolean> {
-    const button = 'End Session';
-    const detail = `It needs a second session of the same user: ${messageOf(reason)}\n\nEnding the session of the console stops the statement as well. Temporary tables, session variables${sql.hasChanges ? ' and the changes that are not committed' : ''} are lost then.`;
-    const picked = await vscode.window.showWarningMessage(`The statement in ${name} could not be cancelled alone.`, { modal: true, detail }, button);
-    if (picked !== button) throw new vscode.CancellationError();
+  /** What the end of the session takes away. */
+  private lossOf({ sql }: OpenConsole): string {
+    return `Temporary tables, session variables${sql.hasChanges ? ' and the changes that are not committed' : ''} are lost then.`;
+  }
+
+  private async offerEnd(entry: OpenConsole): Promise<boolean> {
+    // not modal: the statement can end at any moment
+    const text = `SAP HANA: the database has not cancelled the statement in ${entry.name} yet. You can wait, or end the session of the console. ${this.lossOf(entry)}`;
+    return (await vscode.window.showWarningMessage(text, END_SESSION)) === END_SESSION;
+  }
+
+  private async mayEnd(entry: OpenConsole, reason: unknown): Promise<boolean> {
+    const detail = `It needs a second session of the same user: ${messageOf(reason)}\n\nEnding the session of the console stops the statement as well. ${this.lossOf(entry)}`;
+    const picked = await vscode.window.showWarningMessage(`The statement in ${entry.name} could not be cancelled alone.`, { modal: true, detail }, END_SESSION);
+    if (picked !== END_SESSION) throw new vscode.CancellationError();
     return true;
   }
 
