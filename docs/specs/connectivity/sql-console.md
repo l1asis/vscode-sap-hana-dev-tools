@@ -176,6 +176,7 @@ Choosing one does not run it: it is selected in the console, or added at its end
 | `hanasql.toggleAutoCommit` | SAP HANA: Turn Auto-Commit On or Off | Menu of the title |
 | `hanasql.showConsoleHistory` | SAP HANA: Show Console History | Title of the editor |
 | `hanasql.renewConsoleSession` | SAP HANA: Open New Session for Console | Menu of the title. An open session ends as in §3.2 |
+| `hanasql.debugConsole` | SAP HANA: Debug SQL Console | Title of the editor. Attaches the debugger to the session, and logs in first when there is none (`sqlscript-debugger.md` §2). The debugger ends with the session |
 | `hanasql.showConsoleActions` | SAP HANA: Show Console Actions | Status bar |
 
 All but the first work on the console in the active editor, and the Command Palette lists them only there. Commit, roll back and the mode need a console without a statement that runs.

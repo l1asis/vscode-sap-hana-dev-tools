@@ -155,6 +155,9 @@ export class SqlConsoles implements vscode.Disposable {
   private readonly kept: KeptTexts;
   private readonly saving = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly disposables: vscode.Disposable[];
+  private readonly sessionEnded = new vscode.EventEmitter<OpenConsole>();
+  /** The session of a console is gone. */
+  readonly onDidEndSession = this.sessionEnded.event;
   private runs: ConsoleRuns = { activityOf: () => undefined, stop: async () => undefined, release: () => undefined };
   /** The questions about closed consoles come one after the other. */
   private closing: Promise<void> = Promise.resolve();
@@ -209,6 +212,7 @@ export class SqlConsoles implements vscode.Disposable {
     for (const timer of this.saving.values()) clearTimeout(timer);
     for (const { sql } of this.consoles.values()) void sql.close().catch(() => undefined);
     for (const disposable of this.disposables) disposable.dispose();
+    this.sessionEnded.dispose();
   }
 
   /** Tells what the runs of the consoles do. */
@@ -249,6 +253,7 @@ export class SqlConsoles implements vscode.Disposable {
         offerEnd: () => this.offerEnd(entry),
         changed: () => this.show(),
         lost: (hadChanges) => {
+          this.sessionEnded.fire(entry);
           this.runs.release(entry);
           if (hadChanges) void vscode.window.showWarningMessage(`SAP HANA: the session of ${name} has ended. The database rolls back the changes that were not committed.`);
         },
@@ -439,7 +444,29 @@ export class SqlConsoles implements vscode.Disposable {
     if (sql.hasChanges && !(await this.settleChanges(entry, 'The session ends after that.'))) return false;
     this.runs.release(entry);
     await sql.close();
+    this.sessionEnded.fire(entry);
     return true;
+  }
+
+  // ---- debugger (`sqlscript-debugger.md` §2) -------------------------------------------------------------------------
+
+  /** The console with this name, or the active one without a name. */
+  find(name?: string): OpenConsole | undefined {
+    return name === undefined ? this.active() : this.opened().find((entry) => entry.name === name);
+  }
+
+  /** The consoles that have an editor. */
+  opened(): OpenConsole[] {
+    return consoleTabs().flatMap(({ uri }) => this.of(uri) ?? []);
+  }
+
+  /** The session of a console for the debugger, which needs sessions of the same user next to it. `undefined`: the user cancelled. */
+  async toDebug(entry: OpenConsole): Promise<{ readonly id: string; readonly connection: PickedConnection } | undefined> {
+    if (!(await this.sessionFor(entry))) return undefined;
+    const connection = this.connectionOf(entry);
+    if (loginOf(connection.connection) !== loginOf(entry.connection!)) throw new Error('the settings of the connection are other ones now. Open a new session for the console first.');
+    const { id } = entry.sql;
+    return id === undefined ? undefined : { id, connection };
   }
 
   // ---- transactions (§3) --------------------------------------------------------------------------------------------
@@ -496,6 +523,7 @@ export class SqlConsoles implements vscode.Disposable {
     const actions = [
       ...(manual ? [{ label: '$(check) Commit', command: 'commitConsole' }, { label: '$(discard) Roll Back', command: 'rollBackConsole' }] : []),
       { label: sql.autoCommit ? '$(unlock) Turn Auto-Commit Off' : '$(lock) Turn Auto-Commit On', command: 'toggleAutoCommit' },
+      { label: '$(debug-alt) Debug', command: 'debugConsole' },
       { label: '$(history) Show History\u2026', command: 'showConsoleHistory' },
       { label: '$(debug-disconnect) Open New Session', command: 'renewConsoleSession' },
     ];

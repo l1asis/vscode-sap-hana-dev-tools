@@ -21,6 +21,8 @@ import { BindingFiles } from '../../src/connectivity/binding-files';
 import { asHdiUser, parseConnection } from '../../src/connectivity/connection-settings';
 import { readDatabaseInfo } from '../../src/connectivity/database-info';
 import { HdiContainer, readContainerStatus } from '../../src/connectivity/hdi-container';
+import { DebugAdapter, type ProtocolMessage } from '../../src/connectivity/debug-adapter';
+import { DebugClient } from '../../src/connectivity/debug-client';
 import { deployedContent, deployedFiles, deployFiles, planUndeploy, undeployFiles } from '../../src/connectivity/hdi-deployment';
 import { findingsOf, reasonOf } from '../../src/connectivity/hdi-findings';
 import { connectHdb } from '../../src/connectivity/hdb-driver';
@@ -102,6 +104,12 @@ const session = (login: Login): Promise<SqlConnection> => {
   let open = sessions.get(login.user);
   if (!open) sessions.set(login.user, (open = connectHdb({ ...settings.sql!, ...login, tls: settings.sql!.tls && { ca } })));
   return open;
+};
+
+/** A session that only the caller uses, once the login is known to work. */
+const ownSession = async (login: Login): Promise<SqlConnection> => {
+  await session(login);
+  return connectHdb({ ...settings.sql!, ...login, tls: settings.sql!.tls && { ca } });
 };
 
 after(async () => {
@@ -1625,6 +1633,82 @@ async function dropProbeObjects(connection: SqlConnection, prefix: string): Prom
     for (const { SCHEMA_NAME, NAME } of rows) await connection.query(`DROP ${kind} ${delimited(String(SCHEMA_NAME))}.${delimited(String(NAME))}`);
   }
 }
+
+test('live: the debugger stops in a procedure, steps, and shows its variables', { skip: missing('sql', 'developer') }, async () => {
+  const own = await session(settings.developer!);
+  const [main, events] = await Promise.all([ownSession(settings.developer!), ownSession(settings.developer!)]);
+  const prefix = `DBG_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const inner = `CREATE PROCEDURE ${prefix}B (IN k INTEGER, OUT x INTEGER) LANGUAGE SQLSCRIPT READS SQL DATA AS\nBEGIN\n  x = :k * 2;\nEND`;
+  const outer = `CREATE PROCEDURE ${prefix}A (OUT r INTEGER) LANGUAGE SQLSCRIPT READS SQL DATA AS\nBEGIN\n  DECLARE s NVARCHAR(20) = 'é''s';\n  t = SELECT 7 AS N FROM DUMMY;\n  r = 1;\n  CALL ${prefix}B (:r, r);\n  r = :r + 1;\nEND`;
+  const file = `-- a script\n${inner};\n${outer};\n`;
+  const messages: ProtocolMessage[] = [];
+  const [{ ID, S }] = await own.query("SELECT SESSION_CONTEXT('CONN_ID') AS ID, CURRENT_SCHEMA AS S FROM DUMMY");
+  const made: string[] = [];
+  const adapter = new DebugAdapter(
+    {
+      open: async () => ({ client: await DebugClient.start(main, events), filter: { type: 'CONNECTION_ID', value: String(ID) }, most: 1, schemas: [String(S)], schema: String(S) }),
+      textOf: async () => file,
+      filesOf: () => ['/script.sql'],
+    },
+    (message) => messages.push(message),
+  );
+  let seq = 0;
+  const ask = async (command: string, args: object = {}): Promise<Record<string, any>> => {
+    await adapter.handle({ type: 'request', seq: ++seq, command, arguments: args });
+    const { success, body, message } = messages.find(({ request_seq }) => request_seq === seq)!;
+    assert.ok(success, `${command}: ${String(message)}`);
+    return body as Record<string, any>;
+  };
+  /** Waits for the next stop, and gives its lines. */
+  let stops = 0;
+  const stopped = async (): Promise<unknown[]> => {
+    stops++;
+    for (const end = Date.now() + 20_000; messages.filter(({ event }) => event === 'stopped').length < stops; ) {
+      assert.ok(Date.now() < end, 'the debugger did not stop');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return (await ask('stackTrace', { threadId: 1 })).stackFrames.map(({ name, line }: { name: string; line: number }) => [name.replace(prefix, ''), line]);
+  };
+  const valueOf = async (expression: string): Promise<string> => (await ask('evaluate', { expression, frameId: (await ask('stackTrace', { threadId: 1 })).stackFrames[0].id })).result as string;
+  try {
+    for (const [name, text] of [['B', inner], ['A', outer]]) {
+      await own.query(text);
+      made.unshift(name);
+    }
+    await ask('attach');
+    const { breakpoints } = await ask('setBreakpoints', { source: { path: '/script.sql' }, breakpoints: [{ line: 11 }, { line: 12, condition: ':r = 2' }, { line: 12, condition: ':r = 9' }, { line: 1, condition: '' }] });
+    assert.equal(breakpoints.length, 4);
+    await ask('configurationDone');
+    const call = own.call(`CALL ${prefix}A (?)`);
+    assert.deepEqual(await stopped(), [['A', 11]]);
+    assert.deepEqual([await valueOf('r'), await valueOf('s'), await valueOf('t')], ['1', "'é''s'", '1 row']);
+    const frameId = (await ask('stackTrace', { threadId: 1 })).stackFrames[0].id;
+    const { variablesReference } = await ask('evaluate', { expression: 't', frameId });
+    assert.equal((await ask('variables', { variablesReference })).variables[0].value, 'N: 7');
+    await ask('stepIn', { threadId: 1 });
+    assert.deepEqual(await stopped(), [['B', 4], ['A', 11]]);
+    await ask('continue', { threadId: 1 });
+    assert.deepEqual(await stopped(), [['A', 12]]);
+    assert.equal(await valueOf('r'), '2');
+    // the call goes on when the debugger leaves
+    await ask('disconnect');
+    assert.deepEqual((await call).output, { R: 3 });
+    assert.deepEqual(await own.query("SELECT TABLE_NAME FROM SYS.TABLES WHERE SCHEMA_NAME = CURRENT_SCHEMA AND TABLE_NAME LIKE 'VSCODE_DEBUG%'"), []);
+  } finally {
+    await adapter.end();
+    for (const name of made) await own.query(`DROP PROCEDURE ${prefix}${name}`);
+  }
+});
+
+test('live: the debugger says which right is missing', { skip: missing('sql', 'developer', 'unprivileged') }, async () => {
+  const [main, events] = await Promise.all([ownSession(settings.unprivileged!), ownSession(settings.unprivileged!)]);
+  const client = await DebugClient.start(main, events);
+  try {
+    await assert.rejects(client.attach({ type: 'USER_NAME', value: settings.developer!.user.toUpperCase() }, 1), { name: 'DebugError', code: 55 });
+  } finally {
+    await client.end();
+  }
+});
 
 for (const { name, spec, statements } of SQL_PROBES) {
   test(`live: probe: ${name}`, { skip: missing('sql', 'developer', 'probes') }, async () => {

@@ -150,7 +150,9 @@ To see the rows of a table or view without writing SQL, right-click its name and
 
 **Explain Plan** shows how SAP HANA would run a query, as a tree with the estimated rows and costs. Cross products stand out.
 
-More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview), [Export data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data), [Import data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data), [Explain a query](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/query-plan), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console)
+**Debug SQL Console** stops in the procedures that a console calls. Set breakpoints in the files, step through the code, and see the variables and table variables.
+
+More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview), [Export data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data), [Import data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data), [Explain a query](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/query-plan), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console), [Debug SQLScript](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/debugger)
 
 ## Working with the XS Classic Repository
 

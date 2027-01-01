@@ -19,6 +19,7 @@
   },
   "categories": [
     "Programming Languages",
+    "Debuggers",
     "Formatters",
     "Linters",
     "Snippets"
@@ -2526,6 +2527,12 @@
         "category": "SAP HANA"
       },
       {
+        "command": "hanasql.debugConsole",
+        "title": "Debug SQL Console",
+        "category": "SAP HANA",
+        "icon": "$(debug-alt)"
+      },
+      {
         "command": "hanasql.copyCells",
         "title": "Copy",
         "category": "SAP HANA"
@@ -2865,6 +2872,10 @@
           "when": "resourceScheme == hanasql-console"
         },
         {
+          "command": "hanasql.debugConsole",
+          "when": "resourceScheme == hanasql-console"
+        },
+        {
           "command": "hanasql.copyCells",
           "when": "false"
         },
@@ -3156,6 +3167,11 @@
           "command": "hanasql.showConsoleHistory",
           "when": "resourceScheme == hanasql-console",
           "group": "navigation@5"
+        },
+        {
+          "command": "hanasql.debugConsole",
+          "when": "resourceScheme == hanasql-console",
+          "group": "navigation@6"
         },
         {
           "command": "hanasql.toggleAutoCommit",
@@ -3539,6 +3555,99 @@
         "when": "config.hanasql.connections =~ /\"name\"/ && editorTextFocus && (editorLangId == hanasql || editorHasSelection && editorLangId =~ /^hdb/)"
       }
     ],
+    "breakpoints": [
+      {
+        "language": "hanasql"
+      },
+      {
+        "language": "hdbprocedure"
+      },
+      {
+        "language": "hdbfunction"
+      },
+      {
+        "language": "hdbtablefunction"
+      },
+      {
+        "language": "hdbscalarfunction"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "hanasql",
+        "label": "SAP HANA SQLScript",
+        "languages": [
+          "hanasql",
+          "hdbprocedure",
+          "hdbfunction",
+          "hdbtablefunction",
+          "hdbscalarfunction"
+        ],
+        "configurationAttributes": {
+          "attach": {
+            "properties": {
+              "console": {
+                "type": "string",
+                "description": "The name of the SQL console whose calls are debugged, such as `DEV 1`. Without it, the active console."
+              },
+              "connection": {
+                "type": "string",
+                "description": "The name of the connection, for `connectionId`, `debugToken`, `user` and `applicationUser`. A console has its own."
+              },
+              "connectionId": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "The ID of the session to debug."
+              },
+              "debugToken": {
+                "type": "string",
+                "description": "Debugs the sessions that set the session variable `DEBUG_TOKEN` to this text.",
+                "maxLength": 32
+              },
+              "user": {
+                "type": "string",
+                "description": "Debugs every session of this database user, also those of other programs."
+              },
+              "applicationUser": {
+                "type": "string",
+                "description": "Debugs every session of this application user."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "hanasql",
+            "request": "attach",
+            "name": "Debug SQL Console"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "SAP HANA: Debug SQL Console",
+            "description": "Stops in the procedures that an SQL console calls",
+            "body": {
+              "type": "hanasql",
+              "request": "attach",
+              "name": "Debug SQL Console"
+            }
+          },
+          {
+            "label": "SAP HANA: Attach by Debug Token",
+            "description": "Stops in the sessions that set a debug token",
+            "body": {
+              "type": "hanasql",
+              "request": "attach",
+              "name": "Attach by Debug Token",
+              "connection": "${1:DEV}",
+              "debugToken": "${2:my-token}"
+            }
+          }
+        ]
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -3585,19 +3694,24 @@
     ],
     "configurationDefaults": {
       "[hanasql]": {
-        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+        "debug.saveBeforeStart": "nonUntitledEditorsInActiveGroup"
       },
       "[hdbprocedure]": {
-        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+        "debug.saveBeforeStart": "nonUntitledEditorsInActiveGroup"
       },
       "[hdbfunction]": {
-        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+        "debug.saveBeforeStart": "nonUntitledEditorsInActiveGroup"
       },
       "[hdbtablefunction]": {
-        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+        "debug.saveBeforeStart": "nonUntitledEditorsInActiveGroup"
       },
       "[hdbscalarfunction]": {
-        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+        "debug.saveBeforeStart": "nonUntitledEditorsInActiveGroup"
       },
       "[hdbtrigger]": {
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
@@ -4882,7 +4996,8 @@
     "workspaceContains:.git/hanasql",
     "workspaceContains:**/.hdiconfig",
     "workspaceContains:**/.xsaccess",
-    "workspaceContains:**/.xsapp"
+    "workspaceContains:**/.xsapp",
+    "onDebugResolve:hanasql"
   ],
   "scripts": {
     "vscode:prepublish": "npm run compile",

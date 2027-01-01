@@ -126,6 +126,11 @@ export class SqlConsole {
     return this.isAutoCommit;
   }
 
+  /** The number of the session in the database, while there is one. */
+  get id(): string | undefined {
+    return this.session && this.connectionId;
+  }
+
   /** The current schema, while there is a session. */
   get schema(): string | undefined {
     return this.session && this.currentSchema;
