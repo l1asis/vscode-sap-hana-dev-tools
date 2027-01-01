@@ -70,7 +70,7 @@ Debugs procedures and functions that a session of the database runs. The answers
 | `onAttach`, `onDetach` | `connectionId` | A session that fits the filter runs something, or has ended |
 | `onBreak` | `cause`, `handle`, `location` | The context waits |
 | `onExecutionStart`, `onExecutionEnd` | `location` | The outermost procedure. `(DO statement)` for a block |
-| `onWarning` | `value`: `code`, `message` | 220: the procedure changed after the debug session began, and is not debugged. 9: a scalar function stops only when a procedure with a breakpoint assigns its result |
+| `onWarning` | `value`: `code`, `message` | 220: the procedure changed after the debug session began, and is not debugged. 9: a scalar function stops only when a procedure or table function that has a breakpoint itself assigns its result to a variable. In a `SELECT`, it does not stop |
 | `onCompileForDebugStart`, `onCompileForDebugEnd` | | Not used |
 | `onTerm`, `onSessionEnd` | | The debug session is over |
 

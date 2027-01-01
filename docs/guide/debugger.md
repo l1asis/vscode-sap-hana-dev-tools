@@ -44,6 +44,8 @@ Move the mouse over it to see the reason.
 | The object is not in the database | Check the schema and the connection |
 | A privilege is missing | You need `EXECUTE` and `DEBUG` for the procedure or its schema. You have both for your own procedures |
 
+**Scalar functions** stop only when a procedure or table function assigns their result to a variable and has a breakpoint itself. In a `SELECT`, they never stop.
+
 If you change a procedure while you debug, start the debugger again.
 
 ## Debug another program
