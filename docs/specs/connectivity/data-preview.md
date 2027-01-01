@@ -93,11 +93,14 @@ SAP HANA refuses the other combinations:
 | `TEXT`, `BINTEXT` | 266 | 266 | 264 |
 | `BLOB`, `ST_GEOMETRY`, `ST_POINT` | 266 | | 264 |
 
-`REAL_VECTOR` counts as the last row. The type of a column is the one that the result has.
+`REAL_VECTOR` counts as the last row. The type of a column is the one that the result has. Two things are lost in it:
+
+- **`ARRAY`** comes as `VARBINARY` with the bytes of the protocol, and nothing tells it from a real one. So the comparisons are offered, and the database refuses them. `IS NULL` and `ORDER BY` work.
+- **An empty date or time**, which the database makes of `''`, comes as `NULL`. `IS NULL` does not find it, and `= ''` does.
 
 ### 2.2 Values
 
-A value is checked as the one for a `?` (`run-sql.md` §3) before anything is sent. A wrong one is marked in its row.
+A value is checked as the one for a `?` (`run-sql.md` §3) before anything is sent. A wrong one is marked in its row. A `TIME` can also be `24:00:00`: the database has this value and takes it in a literal, and only the driver refuses it for a `?`.
 
 | Type | Literal |
 | :--- | :--- |
@@ -168,7 +171,7 @@ Each object has a tab of its own in the editor area, named after it. A second pr
 | **Change the Limit** | Next to the number of rows, when the limit cut them. It opens the setting |
 | Grid, Copy, Export | `run-sql.md` §4 |
 
-- **Filter:** a new condition starts with the column and the value of the active cell: `equals` with the whole value, `starts with` with the beginning of a longer one, `is NULL`. **Apply** or `Enter` sends them, **Clear** removes them all, and `Escape` closes the form and drops what was not applied. In the grid, `F` opens it.
+- **Filter:** a new condition starts with the column of the active cell, and fits its row, except for the two cases of §2.1: `equals` with the whole value, `starts with` with the first line or the beginning of a longer text, `is NULL`, and `is not NULL` for a value that neither of the first two can find. That is one that the database does not compare, a long number or `VARBINARY` of which the view has only the beginning, an empty large text, and a text that starts with a line break. **Apply** or `Enter` sends them, **Clear** removes them all, and `Escape` closes the form and drops what was not applied. In the grid, `F` opens it.
 - **Sort:** a click on the arrow in a header sorts ascending, then descending, then not at all. With `Shift`, the column is added to those before it. In the grid, `S` does it for the column of the active cell. A condition that is not applied yet is applied with it.
 - **Focus:** when the rows arrive and nothing in the tab has the focus, the grid gets it, so that its keys work without a click.
 - **The rows stay until the next ones are there**, also when the query fails or is cancelled. The error then stands above them, and says that the rows are those of the query before. The widths of the columns stay, as long as the columns are the same.
