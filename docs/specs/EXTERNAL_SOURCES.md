@@ -82,6 +82,7 @@ Add a row in the PR that adds the citation. `test/external-sources.test.ts` fail
 | X71 | https://git-scm.com/docs: git-diff, git-ls-files, git-cat-file, git-log, git-config, githooks | Git 2.56 | 2 (not SAP) | GPL-2.0 (the manual pages of Git) | Which files changed, the content of a commit and of the index, the reflog, and when the hook `pre-commit` runs | [git-changes.md](connectivity/git-changes.md) §2, §5.2 |
 | X72 | https://help.sap.com/doc/sap-api-policy/latest/en-US/API_Policy_latest.pdf § 1.1 Published APIs, § 1.2 Non-Published APIs | v.4.2026a (all SAP products) | 2 | SAP documentation (© SAP) | Which interfaces of SAP other tools may use, and for what | [xsc-repository.md](connectivity/xsc-repository.md) §6.1 |
 | X73 | https://d.dam.sap.com/x/UL9AiqH/SAP_API_Policy_FAQ_v1.3_June.pdf questions 23, 24, 48 | Version 1.3 (June 2026) | 2 | SAP documentation (© SAP) | How SAP reads its API policy for interfaces that are not documented. Informational, not part of a contract | [xsc-repository.md](connectivity/xsc-repository.md) §6.1 |
+| X74 | https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3 § Worksheet and workbook specifications and limits, § Calculation specifications and limits | Excel for Microsoft 365, Excel 2016 to 2024 | 2 (other product, not SAP) | Microsoft documentation (© Microsoft) | The most rows, columns and characters of a cell, the 15 digits of a number, and the largest and smallest number | [run-sql.md](connectivity/run-sql.md) §4.4 |
 
 ## 2. Searched without a hit
 

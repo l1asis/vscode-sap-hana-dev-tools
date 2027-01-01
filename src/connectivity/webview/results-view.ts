@@ -4,7 +4,8 @@
  * only, and the page defines `exports` for the module marker that the compiler writes.
  */
 import type { CellView, FormView, FromResults, ResultsRequest, ResultView, StatementView, ToResults } from '../results-protocol';
-import type { CellRange } from '../sql-run';
+import type { ExportOptions } from '../export-formats';
+import type { CellRange, CopyForm } from '../sql-run';
 
 (() => {
   type VsCode = { postMessage(message: FromResults): void };
@@ -48,6 +49,7 @@ import type { CellRange } from '../sql-run';
   const status = $('status');
   const clock = $('clock');
   const form = $<HTMLFormElement>('form');
+  const exportForm = $<HTMLFormElement>('export-form');
 
   let run = 0;
   let running = false;
@@ -215,6 +217,15 @@ import type { CellRange } from '../sql-run';
     right: Math.max(anchor.column, active.column),
   });
 
+  /** Names the selection in the form of the export. */
+  function showSelection(result: Shown): void {
+    const { top, bottom, left, right } = rangeOf(result);
+    const text = `Selected cells (${count(bottom - top + 1, 'row')}, ${count(right - left + 1, 'column')})`;
+    const selected = $<HTMLOptionElement>('export-selected');
+    if (selected.textContent !== text) selected.textContent = text;
+    selected.disabled = !result.rows.length;
+  }
+
   /** The size of the whole result, for the scroll bars. */
   function layOut(): void {
     const result = shown();
@@ -261,6 +272,7 @@ import type { CellRange } from '../sql-run';
     if (!result) return;
     const { rows, view, widths, active } = result;
     const range = rangeOf(result);
+    showSelection(result);
     const columns = columnsInSight(result);
     const number = (text: string, role: string): HTMLElement => {
       const element = create('div', 'row-number', text);
@@ -359,9 +371,9 @@ import type { CellRange } from '../sql-run';
     draw();
   }
 
-  const copy = (headers: boolean): void => {
+  const copy = (as: CopyForm): void => {
     const result = shown();
-    if (result?.rows.length) post({ type: 'copy', result: tab as number, range: rangeOf(result), headers });
+    if (result?.rows.length) post({ type: 'copy', result: tab as number, range: rangeOf(result), form: as });
   };
   const openValue = ({ active, rows }: Shown): void => {
     if (rows.length) post({ type: 'open', result: tab as number, ...active });
@@ -387,7 +399,7 @@ import type { CellRange } from '../sql-run';
     };
     if (moves[key]) goTo(result, moves[key], shiftKey);
     else if (control && key.toLowerCase() === 'a') select(result, { row: 0, column: 0 }, { row: lastRow, column: lastColumn });
-    else if (control && key.toLowerCase() === 'c') copy(false);
+    else if (control && key.toLowerCase() === 'c') copy('cells');
     else if (key === 'Enter' && !control) openValue(result);
     else return;
     event.preventDefault();
@@ -467,12 +479,58 @@ import type { CellRange } from '../sql-run';
     if (row >= 0 && column >= 0 && row < result.rows.length && column < result.widths.length) openValue(result);
   });
 
-  $('copy').addEventListener('click', () => copy(false));
-  $('copy-headers').addEventListener('click', () => copy(true));
-  $('export').addEventListener('click', () => {
-    if (typeof tab === 'number') post({ type: 'export', result: tab });
-  });
+  $('copy').addEventListener('click', () => copy('cells'));
+  $('copy-headers').addEventListener('click', () => copy('headers'));
   for (const id of ['cancel', 'dismiss']) $(id).addEventListener('click', () => post({ type: 'cancel' }));
+
+  // ---- form of the export (§4.3) ----------------------------------------------------------------------------------------
+
+  const choice = (id: string): HTMLSelectElement => $<HTMLSelectElement>(`export-${id}`);
+  const box = (id: string): HTMLInputElement => $<HTMLInputElement>(`export-${id}`);
+
+  function showExport(isOpen: boolean): void {
+    exportForm.hidden = !isOpen;
+    $('export').setAttribute('aria-expanded', String(isOpen));
+    // the grid has another height
+    draw();
+  }
+  const showCsvOptions = (): void => void ($('export-csv').hidden = !choice('format').value.startsWith('csv'));
+
+  function takeOptions({ format, delimiter, nullText, header, mark }: ExportOptions): void {
+    choice('format').value = format;
+    choice('delimiter').value = delimiter;
+    box('null').value = nullText;
+    box('header').checked = header;
+    box('mark').checked = mark;
+    showCsvOptions();
+  }
+
+  $('export').addEventListener('click', () => {
+    if (!exportForm.hidden) return showExport(false);
+    // a selection that was forgotten must not leave rows out
+    choice('cells').value = 'all';
+    showExport(true);
+    choice('format').focus();
+  });
+  choice('format').addEventListener('change', showCsvOptions);
+  const leaveExport = (): void => {
+    showExport(false);
+    grid.focus();
+  };
+  $('export-dismiss').addEventListener('click', leaveExport);
+  exportForm.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    leaveExport();
+  });
+  exportForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const result = shown();
+    if (!result) return;
+    const options = { format: choice('format').value, delimiter: choice('delimiter').value, nullText: box('null').value, header: box('header').checked, mark: box('mark').checked } as ExportOptions;
+    post({ type: 'export', result: tab as number, options, ...(choice('cells').value === 'selected' ? { range: rangeOf(result) } : {}) });
+    leaveExport();
+  });
 
   // ---- form for the values of `?` (§3) --------------------------------------------------------------------------------
 
@@ -567,6 +625,8 @@ import type { CellRange } from '../sql-run';
     $('role').setAttribute('class', `role-${message.role}`);
     $('head').hidden = false;
     $('empty').hidden = true;
+    takeOptions(message.options);
+    showExport(false);
     showForm(undefined);
     showMessages();
   }
@@ -606,7 +666,7 @@ import type { CellRange } from '../sql-run';
     if (data.type === 'run') startRun(data);
     else if (data.type === 'state') takeState(data);
     else if (data.type === 'rows') takeRows(data);
-    else if (data.type === 'copy') copy(data.headers);
+    else if (data.type === 'copy') copy(data.form);
     else {
       showForm(data.form);
       showStatus();

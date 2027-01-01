@@ -2502,6 +2502,11 @@
         "category": "SAP HANA"
       },
       {
+        "command": "hanasql.copyCellsAsMarkdown",
+        "title": "Copy as Markdown",
+        "category": "SAP HANA"
+      },
+      {
         "command": "hanasql.activateInRepository",
         "title": "Activate",
         "category": "SAP HANA Repository",
@@ -2830,6 +2835,10 @@
           "when": "false"
         },
         {
+          "command": "hanasql.copyCellsAsMarkdown",
+          "when": "false"
+        },
+        {
           "command": "hanasql.deployChangedFiles",
           "when": "config.hanasql.connections =~ /\"(xsClassic|hdi|binding)\"/"
         },
@@ -3016,6 +3025,11 @@
           "command": "hanasql.copyCellsWithHeaders",
           "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
           "group": "9_cutcopypaste@2"
+        },
+        {
+          "command": "hanasql.copyCellsAsMarkdown",
+          "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
+          "group": "9_cutcopypaste@3"
         }
       ],
       "editor/context": [

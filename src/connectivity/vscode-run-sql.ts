@@ -10,16 +10,18 @@ import * as vscode from 'vscode';
 import { CODICONS_PATH, pageNonce } from '../diagram/page';
 import { ConnectionError } from './connection-error';
 import type { Connection } from './connection-settings';
+import { exportWriter, FORMATS, isTableName, readOptions, type ExportOptions, type ExportWriter } from './export-formats';
 import { rangeOfSqlError } from './finding-position';
 import { resultsPage } from './results-page';
 import type { CellView, FieldView, FormView, FromResults, ResultsRequest, ToResults } from './results-protocol';
-import { findStatements, selectedStatements, statementAt, type RunStatement } from './run-statements';
+import { findStatements, selectedStatements, sourceOf, statementAt, type RunStatement } from './run-statements';
 import type { SqlParameter } from './sql';
-import { isCut, SqlRun, type Cell, type Missing, type Result, type RunAccess, type RunHost } from './sql-run';
+import { isCut, SqlRun, type Cell, type CellRange, type ExportRequest, type Missing, type Result, type RunAccess, type RunHost } from './sql-run';
 import { isNumeric, typedValue, typeName } from './sql-values';
 import type { Connections } from './vscode-connections';
 import { RepositoryDocuments } from './vscode-repository-documents';
 import { ROLLS_BACK, type OpenConsole, type SqlConsoles } from './vscode-sql-consoles';
+import type { Sink } from './zip';
 
 export const RESULTS_VIEW = 'hanasql.results';
 /** The language whose files hold statements to run. The other SQL files hold definitions for a deployment. */
@@ -35,6 +37,8 @@ const MESSAGE_LENGTH = 8_000_000;
 /** The most lines and characters of a statement in a question. */
 const QUESTION_LINES = 20;
 const QUESTION_LENGTH = 1500;
+/** The key of the last options of an export. */
+const EXPORT_OPTIONS = 'results.export';
 /** The most statements whose values are remembered. */
 const REMEMBERED = 50;
 
@@ -163,6 +167,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     private readonly extensionUri: vscode.Uri,
     private readonly connections: RunConnections,
     private readonly consoles: SqlConsoles,
+    private readonly memory: vscode.Memento,
     private readonly log: (line: string) => void,
   ) {
     const command = (name: string, run: (...args: unknown[]) => unknown): vscode.Disposable => vscode.commands.registerCommand(`hanasql.${name}`, (...args: unknown[]) => this.report(async () => void (await run(...args))));
@@ -185,8 +190,9 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
       command('runStatement', () => this.runEditor(false)),
       command('runFile', () => this.runEditor(true)),
       command('cancelRun', () => this.cancelByUser(this.current)),
-      command('copyCells', () => this.post({ type: 'copy', headers: false })),
-      command('copyCellsWithHeaders', () => this.post({ type: 'copy', headers: true })),
+      command('copyCells', () => this.post({ type: 'copy', form: 'cells' })),
+      command('copyCellsWithHeaders', () => this.post({ type: 'copy', form: 'headers' })),
+      command('copyCellsAsMarkdown', () => this.post({ type: 'copy', form: 'markdown' })),
       vscode.window.registerWebviewViewProvider(RESULTS_VIEW, this, { webviewOptions: { retainContextWhenHidden: true } }),
       vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
         if (contentChanges.length) this.errors.delete(document.uri);
@@ -484,17 +490,17 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
       case 'reveal':
         return this.reveal(run, request.statement);
       case 'copy': {
-        const { result, range, headers } = request;
+        const { result, range, form } = request;
         const isLong = run.sql.results[result].rows.slice(range.top, range.bottom + 1).some((row) => row.slice(range.left, range.right + 1).some(isCut));
         const options = isLong ? { location: vscode.ProgressLocation.Notification, title: 'Copying large values\u2026', cancellable: true } : { location: { viewId: RESULTS_VIEW } };
-        const copied = await vscode.window.withProgress(options, (_, token) => run.sql.copy(result, range, headers, stopWith(token, new AbortController())));
+        const copied = await vscode.window.withProgress(options, (_, token) => run.sql.copy(result, range, form, stopWith(token, new AbortController())));
         if (!copied) return;
         await vscode.env.clipboard.writeText(copied.text);
         if (copied.cut) void vscode.window.showWarningMessage(`SAP HANA: the cells were copied. ${cutValues(copied.cut)} Run the statement again to get all of it.`);
         return;
       }
       case 'export':
-        return this.exportResult(run, run.sql.results[request.result]);
+        return this.exportResult(run, run.sql.results[request.result], request.options, request.range);
       case 'open':
         return this.openValue(run, run.sql.results[request.result], request.row, request.column);
     }
@@ -511,7 +517,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     if (!current) return;
     const { id, connection, document } = current;
     current.sent = [];
-    this.post({ type: 'run', run: id, connection: runName(current), role: connection.role, file: vscode.workspace.asRelativePath(document.uri) });
+    this.post({ type: 'run', run: id, connection: runName(current), role: connection.role, file: vscode.workspace.asRelativePath(document.uri), options: readOptions(this.memory.get(EXPORT_OPTIONS)) });
     this.sendState();
     if (current.form) this.sendForm();
   }
@@ -586,17 +592,35 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     if (missing) void vscode.window.showWarningMessage(`SAP HANA: only the beginning of the value is shown. ${WHY_CUT[missing]}`);
   }
 
-  private async exportResult(run: FileRun, result: Result): Promise<void> {
+  /** Asks for the table of `INSERT` statements, and starts with the one that the query reads. */
+  private async tableFor({ sql }: FileRun, { statement }: Result): Promise<string | undefined> {
+    const source = sourceOf(sql.reports[statement].statement);
+    const table = await vscode.window.showInputBox({
+      title: 'SAP HANA: Export as INSERT Statements',
+      prompt: 'The table to insert into, as SQL writes it',
+      placeHolder: 'MY_TABLE or "MY_SCHEMA"."MyTable"',
+      ...(source === undefined ? {} : { value: source }),
+      validateInput: (text) => (isTableName(text.trim()) ? undefined : 'Enter the name of a table, such as MY_TABLE or "MY_SCHEMA"."MyTable".'),
+    });
+    return table?.trim();
+  }
+
+  private async exportResult(run: FileRun, result: Result, chosen: ExportOptions, range: CellRange | undefined): Promise<void> {
     const { title } = result;
-    const lost = run.sql.missing(result.id);
+    const options = readOptions(chosen);
+    const { format } = options;
+    await this.memory.update(EXPORT_OPTIONS, options);
+    const lost = run.sql.missing(result.id, range);
     const missing = missingIn(lost);
     const anyway = 'Export Anyway';
     if (missing && (await vscode.window.showWarningMessage(`${title} is not complete.`, { modal: true, detail: `${missing}${lost.rows || lost.values ? ' To export all of it, run the statement again.' : ''}` }, anyway)) !== anyway) return;
+    const table = format === 'sql' ? await this.tableFor(run, result) : undefined;
+    if (format === 'sql' && table === undefined) return;
     const folder = vscode.workspace.getWorkspaceFolder(run.document.uri)?.uri ?? vscode.workspace.workspaceFolders?.[0]?.uri;
-    const suggested = `${path.posix.basename(run.document.uri.path).replace(/\.\w+$/, '')} ${result.title}.csv`;
+    const suggested = `${path.posix.basename(run.document.uri.path).replace(/\.\w+$/, '')} ${title}.${format}`;
     const target = await vscode.window.showSaveDialog({
-      title: 'SAP HANA: Export to CSV',
-      filters: { CSV: ['csv'] },
+      title: `SAP HANA: Export as ${FORMATS[format]}`,
+      filters: { [FORMATS[format]]: [format] },
       ...(folder?.scheme === 'file' ? { defaultUri: vscode.Uri.joinPath(folder, suggested) } : {}),
     });
     if (!target) return;
@@ -605,11 +629,13 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     // before the progress starts: another run has to know of it
     const state = new AbortController();
     run.exports.add(state);
-    let written: number | undefined;
+    let written: Written | undefined;
     try {
       written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${title}\u2026`, cancellable: true }, (progress, token) => {
         stopWith(token, state);
-        return writeResult(run.sql, result, target.fsPath, (rows) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }), state.signal, lost);
+        const columns = range ? result.columns.slice(range.left, range.right + 1) : result.columns;
+        const request = { range, accepted: lost, signal: state.signal, progress: (rows: number) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }) };
+        return writeResult(run.sql, result, target.fsPath, (sink) => exportWriter(options, { title, columns, table }, sink), request);
       });
     } catch (error) {
       throw new Error(`the export of ${title} failed, and ${name} was not written: ${messageOf(error)}`, { cause: error });
@@ -617,10 +643,14 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
       run.exports.delete(state);
     }
     if (written === undefined) return;
-    const open = 'Open File';
-    const text = `SAP HANA: ${written.toLocaleString('en-US')} ${written === 1 ? 'row was' : 'rows were'} exported to ${name}.`;
+    const { rows, notes } = written;
+    const isText = format !== 'xlsx' && format !== 'csv.gz';
+    const open = isText ? 'Open File' : 'Show in Folder';
+    const text = [`SAP HANA: ${rows.toLocaleString('en-US')} ${rows === 1 ? 'row was' : 'rows were'} exported to ${name}.`, missing, ...notes].filter((part) => part).join(' ');
     // not awaited: the message can stay for a long time
-    void (missing ? vscode.window.showWarningMessage(`${text} ${missing}`, open) : vscode.window.showInformationMessage(text, open)).then((picked) => (picked === open ? vscode.window.showTextDocument(target) : undefined));
+    void (missing || notes.length ? vscode.window.showWarningMessage(text, open) : vscode.window.showInformationMessage(text, open)).then((picked) =>
+      picked !== open ? undefined : isText ? vscode.window.showTextDocument(target) : vscode.commands.executeCommand('revealFileInOS', target),
+    );
   }
 }
 
@@ -658,20 +688,33 @@ async function checkReplaceable(file: string): Promise<void> {
   });
 }
 
-/** Writes all rows to `file`, which stays as it was until the last one is there. Gives their number, or `undefined` when the export is stopped. */
-async function writeResult(run: SqlRun, result: Result, file: string, progress: (rows: number) => void, signal: AbortSignal, accepted: Missing): Promise<number | undefined> {
+interface Written {
+  readonly rows: number;
+  /** How the file differs from the result. */
+  readonly notes: readonly string[];
+}
+
+/** Writes an export to `file`, which stays as it was until the last row is there. `undefined` when it is stopped. */
+async function writeResult(run: SqlRun, { id }: Result, file: string, start: (sink: Sink) => ExportWriter, request: ExportRequest & { readonly signal: AbortSignal }): Promise<Written | undefined> {
+  const { signal } = request;
   await checkReplaceable(file);
   const part = `${file}.${randomUUID()}.part`;
   const output = await fs.promises.open(part, 'wx');
   let isDone = false;
   try {
-    let written: number | undefined;
+    let written: Written | undefined;
     try {
-      written = await run.exportCsv(result.id, (text) => output.appendFile(text), signal, progress, accepted);
+      const writer = start(async (data) => {
+        // the file is closed then
+        signal.throwIfAborted();
+        await output.appendFile(data);
+      });
+      const rows = await run.export(id, writer, request);
+      if (rows !== undefined) written = { rows, notes: writer.notes() };
     } finally {
       await output.close();
     }
-    if (written === undefined || signal.aborted) return undefined;
+    if (!written || signal.aborted) return undefined;
     await replacing(() => fs.promises.rename(part, file));
     isDone = true;
     return written;

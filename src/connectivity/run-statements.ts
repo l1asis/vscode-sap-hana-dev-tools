@@ -101,6 +101,23 @@ export function findStatements(text: string): FoundStatements {
   return { statements };
 }
 
+/** The first name after the `FROM` of a query, as the text has it. `undefined` for a subquery or a function. */
+export function sourceOf({ text, kind }: Pick<RunStatement, 'text' | 'kind'>): string | undefined {
+  if (kind !== 'read') return undefined;
+  const { code } = readStructure(text, 'hanasql');
+  let depth = 0;
+  const from = code.findIndex((t) => {
+    if (t.text === '(') depth++;
+    else if (t.text === ')') depth--;
+    return depth === 0 && isWord(t, 'FROM');
+  });
+  const isName = (t: Token | undefined): boolean => t?.type === 'word' || t?.type === 'qident';
+  if (from < 0 || !isName(code[from + 1])) return undefined;
+  let last = from + 1;
+  while (code[last + 1]?.text === '.' && isName(code[last + 2])) last += 2;
+  return code[last + 1]?.text === '(' ? undefined : text.slice(code[from + 1].start, code[last].end);
+}
+
 /** The statements of a selected text. When their ends are not certain, the whole of it is one, and the database reads it. */
 export function selectedStatements(text: string): readonly RunStatement[] {
   const { statements, unclearFrom } = findStatements(text);

@@ -1,10 +1,11 @@
 /** A run of statements against a stand-in for the session. Spec: docs/specs/connectivity/run-sql.md §2, §4. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { exportWriter, readOptions, type ExportOptions } from '../src/connectivity/export-formats';
 import { rangeOfSqlError } from '../src/connectivity/finding-position';
 import { selectedStatements } from '../src/connectivity/run-statements';
 import { SqlError, type Bind, type LargeValue, type SqlColumn, type SqlExecution, type SqlParameter, type SqlResultSet, type SqlSession } from '../src/connectivity/sql';
-import { isCut, MAX_LENGTH, MAX_ROWS, SqlRun, type RunHost } from '../src/connectivity/sql-run';
+import { isCut, MAX_LENGTH, MAX_ROWS, SqlRun, type ExportRequest, type RunHost } from '../src/connectivity/sql-run';
 import { encodeText } from '../src/connectivity/sql-values';
 
 const ID: SqlColumn = { name: 'ID', type: { code: 3, length: 10, fraction: 0 } };
@@ -51,6 +52,12 @@ function session(...answers: Answer[]): SqlSession & { readonly sent: string[]; 
   };
 }
 const host = (own: Partial<RunHost> = {}): RunHost => ({ ask: async () => assert.fail('asked for values'), confirm: async () => true, changed: () => undefined, ...own });
+/** Exports a result, as CSV unless `options` say something else. */
+function exporting(run: SqlRun, write: (part: string | Buffer) => Promise<void>, request: ExportRequest = {}, options: Partial<ExportOptions> = {}, id = 0): Promise<number | undefined> {
+  const { title, columns } = run.results[id];
+  const { range } = request;
+  return run.export(id, exportWriter({ ...readOptions(undefined), ...options }, { title, columns: range ? columns.slice(range.left, range.right + 1) : columns }, write), request);
+}
 const states = (run: SqlRun): string[] => run.reports.map(({ state }) => state);
 
 test('run: statements in order, with their affected rows, results and times', async () => {
@@ -107,20 +114,20 @@ test('rows: the grid stops at its limit, and the export still gets all', async (
   assert.deepEqual([big.rows.length, big.full, big.more], [MAX_ROWS, true, true]);
   let lines = 0;
   let last = '';
-  const written = await run.exportCsv(0, async (text) => {
-    lines += text.split('\r\n').length - 1;
-    last = text;
+  const written = await exporting(run, async (text) => {
+    lines += String(text).split('\r\n').length - 1;
+    last = String(text);
   });
   assert.deepEqual([written, lines, last.endsWith(`${total}\r\n`)], [total, total + 1, true]);
   // those rows are gone now
-  assert.deepEqual([run.missing(0), await run.exportCsv(0, async () => undefined)], [{ rows: true, values: 0, output: false }, MAX_ROWS]);
+  assert.deepEqual([run.missing(0), await exporting(run, async () => undefined)], [{ rows: true, values: 0, output: false }, MAX_ROWS]);
   await run.close();
 });
 
 /** What an export of the first result writes. */
-async function exported(run: SqlRun): Promise<{ readonly written: number | undefined; readonly text: string; readonly longest: number }> {
+async function exported(run: SqlRun, request: ExportRequest = {}, options: Partial<ExportOptions> = {}): Promise<{ readonly written: number | undefined; readonly text: string; readonly longest: number }> {
   const parts: string[] = [];
-  const written = await run.exportCsv(0, async (part) => void parts.push(part));
+  const written = await exporting(run, async (part) => void parts.push(String(part)), request, options);
   return { written, text: parts.join(''), longest: Math.max(...parts.map(({ length }) => length)) };
 }
 
@@ -184,7 +191,7 @@ test('session: an export keeps it open', async () => {
   const sql = session({ results: [rows(3000)] });
   const run = new SqlRun(sql, selectedStatements('SELECT * FROM T'), host(), 5);
   await run.start();
-  assert.equal(await run.exportCsv(0, () => (assert.ok(run.exporting), new Promise((resolve) => setTimeout(resolve, 40)))), 3000);
+  assert.equal(await exporting(run, () => (assert.ok(run.exporting), new Promise((resolve) => setTimeout(resolve, 40)))), 3000);
   assert.deepEqual([run.exporting, sql.closed], [false, 0]);
   await run.close();
 });
@@ -244,10 +251,10 @@ test('large values: only the beginning is there until one is needed', async () =
   assert.ok(isCut(first[1]) && first[1].text.length === 1000);
   assert.deepEqual([second[1], reads, run.open], ['small', 0, true]);
   const range = { top: 0, bottom: 1, left: 0, right: 1 };
-  assert.deepEqual(await run.copy(0, range, true), { text: `ID\tLOB\n1\t${text}\n2\tsmall`, cut: 0 });
+  assert.deepEqual(await run.copy(0, range, 'headers'), { text: `ID\tLOB\n1\t${text}\n2\tsmall`, cut: 0 });
   await run.close();
   assert.deepEqual(await run.whole(first[1], LOB), { text: text.slice(0, 1000), missing: 'session' });
-  assert.equal((await run.copy(0, range, false))!.cut, 1);
+  assert.equal((await run.copy(0, range, 'cells'))!.cut, 1);
   assert.equal(reads, 1);
 });
 
@@ -290,7 +297,7 @@ test('export: fails when the session ends meanwhile, and can be stopped inside a
   const parts = Array<Buffer>(50).fill(Buffer.from('part'));
   const stop = new AbortController();
   const stopped = await withLobs(session({ results: [result([LOB], [inParts(parts, (i) => (assert.ok(i < 6), i === 5 && stop.abort()))])] }));
-  assert.equal(await stopped.exportCsv(0, async () => undefined, stop.signal), undefined);
+  assert.equal(await exporting(stopped, async () => undefined, { signal: stop.signal }), undefined);
   await stopped.close();
 
   const gone = await withLobs(session({ results: [result([LOB], [inParts(parts, (i) => i === 5 && assert.fail('Connection closed'))])] }));
@@ -315,8 +322,8 @@ test('export and copy: end at once when they are stopped, also when the database
   };
   const large: LargeValue = { start: Buffer.from('begin'), complete: false, read: () => silent, stream: async (write) => (await write(Buffer.from('begin')), silent) };
   const inValue = await withLobs(session({ results: [result([LOB], [large])] }));
-  await stopping((signal) => inValue.exportCsv(0, async () => assert.fail('nothing is written'), signal));
-  await stopping((signal) => inValue.copy(0, { top: 0, bottom: 0, left: 0, right: 0 }, false, signal));
+  await stopping((signal) => exporting(inValue, async () => assert.fail('nothing is written'), { signal }));
+  await stopping((signal) => inValue.copy(0, { top: 0, bottom: 0, left: 0, right: 0 }, 'cells', signal));
   assert.equal(inValue.exporting, false);
   await inValue.close();
 
@@ -325,7 +332,7 @@ test('export and copy: end at once when they are stopped, also when the database
   let [read, answer] = [0, (): void => undefined];
   const between = await withLobs(session({ results: [{ ...pages, next: async () => (++read === 3 && (await new Promise<void>((resolve) => (answer = resolve))), pages.next()) }] }));
   let isOver = false;
-  await stopping((signal) => between.exportCsv(0, async () => assert.equal(isOver, false), signal));
+  await stopping((signal) => exporting(between, async () => assert.equal(isOver, false), { signal }));
   isOver = true;
   const next = exported(between);
   answer();
@@ -346,7 +353,7 @@ test('export: fails when something was lost before it starts, which nobody accep
   const idle = await withLobs(session({ results: [rows(3000)] }));
   const accepted = idle.missing(0);
   await idle.close();
-  await assert.rejects(idle.exportCsv(0, async () => assert.fail('nothing is written'), undefined, undefined, accepted), /was lost before it started/);
+  await assert.rejects(exporting(idle, async () => assert.fail('nothing is written'), { accepted }), /was lost before it started/);
 });
 
 test('export: without the session, it has the beginning of large values', async () => {
@@ -368,18 +375,18 @@ test('large values: an editor and the clipboard have a limit, and an output para
   assert.equal((await run.whole(output.rows[0][0], LOB)).missing, 'output');
   assert.deepEqual([run.missing(0), run.missing(1)], [{ rows: false, values: 0, output: true }, { rows: false, values: 0, output: false }]);
   const cell = { top: 0, bottom: 0, left: 0, right: 0 };
-  await assert.rejects(run.copy(1, cell, false), /too large for the clipboard/);
-  assert.equal(await run.copy(1, cell, false, AbortSignal.abort()), undefined);
+  await assert.rejects(run.copy(1, cell, 'cells'), /too large for the clipboard/);
+  assert.equal(await run.copy(1, cell, 'cells', AbortSignal.abort()), undefined);
   await run.close();
 
   const many = await withLobs(session({ results: [result([NAME], ...Array<unknown[]>(4000).fill(['x'.repeat(13_000)]))] }));
-  await assert.rejects(many.copy(0, { ...cell, bottom: 3999 }, false), /too large for the clipboard/);
+  await assert.rejects(many.copy(0, { ...cell, bottom: 3999 }, 'cells'), /too large for the clipboard/);
 });
 
 test('copy: one cell goes as it is', async () => {
   const run = new SqlRun(session({ results: [result([NAME, NAME], ['two\n"lines"', null])] }), selectedStatements('SELECT * FROM T'), host());
   await run.start();
-  const cell = (column: number) => run.copy(0, { top: 0, bottom: 0, left: column, right: column }, false).then((copied) => copied!.text);
+  const cell = (column: number) => run.copy(0, { top: 0, bottom: 0, left: column, right: column }, 'cells').then((copied) => copied!.text);
   assert.deepEqual([await cell(0), await cell(1)], ['two\n"lines"', '']);
 });
 
@@ -387,9 +394,46 @@ test('export: UTF-8 with a mark, a header and CRLF, and it can be stopped', asyn
   const run = new SqlRun(session({ results: [result([ID, NAME], [1, null], [2, ''], [3, 'a,b'])] }), selectedStatements('SELECT * FROM T'), host());
   await run.start();
   let text = '';
-  assert.equal(await run.exportCsv(0, async (part) => void (text += part)), 3);
+  assert.equal(await exporting(run, async (part) => void (text += part)), 3);
   assert.equal(text, '\ufeffID,NAME\r\n1,\r\n2,""\r\n3,"a,b"\r\n');
-  assert.equal(await run.exportCsv(0, async () => assert.fail('is stopped'), AbortSignal.abort()), undefined);
+  assert.equal(await exporting(run, async () => assert.fail('is stopped'), { signal: AbortSignal.abort() }), undefined);
+});
+
+test('export: only the selected cells, which need no session, except for large values', async () => {
+  const run = await withLobs(session({ results: [{ ...rows(5000), columns: [ID, LOB, NAME], next: async () => ({ rows: [[1, inParts([Buffer.from('a'), Buffer.from('b')]), 'x'], [2, null, 'y'], [3, null, null]], more: true }) }] }));
+  const selected = (top: number, bottom: number, left: number, right: number): ExportRequest => ({ range: { top, bottom, left, right } });
+  assert.deepEqual((await exported(run, selected(0, 1, 0, 1), { mark: false })).text, 'ID,LOB\r\n1,"ab"\r\n2,\r\n');
+  await run.close();
+  assert.deepEqual([run.missing(0), run.missing(0, selected(1, 2, 0, 2).range), run.missing(0, selected(0, 0, 1, 1).range)], [{ rows: true, values: 1, output: false }, { rows: false, values: 0, output: false }, { rows: false, values: 1, output: false }]);
+  const { written, text } = await exported(run, selected(1, 2, 2, 2), { mark: false, header: false });
+  assert.deepEqual([written, text], [2, 'y\r\n\r\n']);
+});
+
+test('export: large values in JSON and SQL part by part, and only the first characters for Excel', async () => {
+  const text = 'it\'s "\u{1f600}"\n\\';
+  const bytes = encodeText(text);
+  const single = (): LargeValue => inParts(Array.from(bytes, (_, i) => bytes.subarray(i, i + 1)));
+  const run = await withLobs(session({ results: [result([ID, LOB, BLOB], [1, single(), inParts([Buffer.from([0]), Buffer.from([255])])])] }));
+  assert.deepEqual(JSON.parse((await exported(run, {}, { format: 'json' })).text), [{ ID: 1, LOB: text, BLOB: '00FF' }]);
+  assert.equal((await exported(run, {}, { format: 'sql' })).text, `INSERT INTO "TABLE" ("ID", "LOB", "BLOB") VALUES (1, '${text.replace("'", "''")}', X'00FF');\n`);
+  await run.close();
+
+  const limits: number[] = [];
+  const huge: LargeValue = { start: Buffer.from('z'), complete: false, read: async (limit) => (limits.push(limit), { bytes: Buffer.alloc(limit, 'z'), complete: false }), stream: async () => assert.fail('reads all of it') };
+  const wide = await withLobs(session({ results: [result([LOB, BLOB], [huge, huge])] }));
+  const { columns } = wide.results[0];
+  const writer = exportWriter({ ...readOptions(undefined), format: 'xlsx' }, { title: 'Result 1', columns }, async () => undefined);
+  assert.equal(await wide.export(0, writer), 1);
+  assert.ok(limits.length === 2 && limits.every((limit) => limit < 100_000));
+  assert.match(writer.notes().join(), /^2 values were cut after 32,767 characters/);
+  await wide.close();
+});
+
+test('copy: as a Markdown table, also of one cell', async () => {
+  const run = await withLobs(session({ results: [result([ID, { ...NAME, name: 'A|B' }], [1, 'a|b\n_c_ d_e <x>'], [2, null], [3, ''])] }));
+  const copied = (right: number, bottom: number) => run.copy(0, { top: 0, bottom, left: 0, right }, 'markdown').then((c) => c!.text);
+  assert.equal(await copied(1, 2), '| ID | A\\|B |\n| ---: | :--- |\n| 1 | a\\|b<br>\\_c\\_ d_e \\<x> |\n| 2 | NULL |\n| 3 |  |');
+  assert.equal(await copied(0, 0), '| ID |\n| ---: |\n| 1 |');
 });
 
 test('error positions: the name at the line and column of the statement', () => {

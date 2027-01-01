@@ -1,7 +1,7 @@
 /** Types and values of the driver as text, and text as values (`docs/specs/connectivity/run-sql.md` §3, §4). Pure, no `vscode` import. */
 import type { SqlColumn, SqlType } from './sql';
 
-type Kind = 'integer' | 'number' | 'real' | 'boolean' | 'date' | 'time' | 'timestamp' | 'binary' | 'text';
+export type Kind = 'integer' | 'decimal' | 'real' | 'double' | 'boolean' | 'date' | 'time' | 'timestamp' | 'binary' | 'vector' | 'text';
 
 interface TypeInfo {
   readonly name: string;
@@ -18,7 +18,7 @@ const whole = (name: string, min: bigint, max: bigint): TypeInfo => ({ name, kin
 const VARCHAR: TypeInfo = { name: 'VARCHAR', kind: 'text', sized: true };
 const NVARCHAR: TypeInfo = { name: 'NVARCHAR', kind: 'text', sized: true };
 const VARBINARY: TypeInfo = { name: 'VARBINARY', kind: 'binary', sized: true };
-const DECIMAL: TypeInfo = { name: 'DECIMAL', kind: 'number' };
+const DECIMAL: TypeInfo = { name: 'DECIMAL', kind: 'decimal' };
 const TEXT: TypeInfo = { name: 'TEXT', kind: 'text', lob: 'text' };
 
 /** By the code of the type in the protocol. */
@@ -29,7 +29,7 @@ const TYPES: Readonly<Record<number, TypeInfo>> = {
   4: whole('BIGINT', -(2n ** 63n), 2n ** 63n - 1n),
   5: DECIMAL,
   6: { name: 'REAL', kind: 'real' },
-  7: { name: 'DOUBLE', kind: 'number' },
+  7: { name: 'DOUBLE', kind: 'double' },
   8: { name: 'CHAR', kind: 'text', sized: true },
   9: VARCHAR,
   10: { name: 'NCHAR', kind: 'text', sized: true },
@@ -62,7 +62,7 @@ const TYPES: Readonly<Record<number, TypeInfo>> = {
   76: DECIMAL,
   81: DECIMAL,
   82: DECIMAL,
-  96: { name: 'REAL_VECTOR', kind: 'text' },
+  96: { name: 'REAL_VECTOR', kind: 'vector' },
 };
 const UNKNOWN: TypeInfo = { name: 'unknown type', kind: 'text' };
 /** A `DECIMAL` without a scale has a larger number there. */
@@ -77,8 +77,9 @@ export function typeName(type: SqlType): string {
   return sized && type.length > 0 ? `${name}(${type.length})` : name;
 }
 
-/** The values stand at the right of their cells. */
-export const isNumeric = (type: SqlType): boolean => ['integer', 'number', 'real'].includes(infoOf(type).kind);
+export const kindOf = (type: SqlType): Kind => infoOf(type).kind;
+
+export const isNumeric = (type: SqlType): boolean => ['integer', 'decimal', 'real', 'double'].includes(kindOf(type));
 
 // ---- values as text ------------------------------------------------------------------------------------------------
 
@@ -161,6 +162,9 @@ export function lobReader(type: SqlType): (part?: Buffer) => string {
 /** The most bytes of a LOB whose text is no longer than `length` bytes. */
 export const bytesFor = (length: number, type: SqlType): number => (infoOf(type).lob === 'text' ? length : Math.floor(length / 2));
 
+/** The bytes of a LOB that have at least `length` characters of its text, if it has so many: one takes at most three, and the last ones can be cut. */
+export const enoughBytes = (length: number): number => (length + 2) * 3;
+
 /** A value that is no LOB as the grid shows it; `null` for `NULL`. */
 export function valueText(value: unknown, type: SqlType): string | null {
   if (value === null || value === undefined) return null;
@@ -169,7 +173,7 @@ export function valueText(value: unknown, type: SqlType): string | null {
   if (typeof value === 'number') return plainNumber(infoOf(type).kind === 'real' ? shortReal(value) : String(value));
   const text = typeof value === 'string' ? value : typeof value === 'object' ? JSON.stringify(value) : String(value);
   const { kind } = infoOf(type);
-  if (kind === 'number') return plainNumber(text);
+  if (kind === 'decimal' || kind === 'double') return plainNumber(text);
   // the driver writes nine digits, and the type has seven
   return kind === 'timestamp' ? text.replace('T', ' ').replace(/(\.\d{7})\d+$/, '$1') : text;
 }
@@ -193,8 +197,9 @@ export function typedValue(typed: string | null, type: SqlType): Typed {
       const number = BigInt(text.replace('+', ''));
       return range && (number < range[0] || number > range[1]) ? { problem: `${name} goes from ${range[0]} to ${range[1]}.` } : { value: String(number) };
     }
-    case 'number':
+    case 'decimal':
     case 'real':
+    case 'double':
       return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? { value: text } : { problem: `Enter a number for ${name}, with a point for the decimals.` };
     case 'boolean':
       return /^(?:true|false|1|0)$/i.test(text) ? { value: String(/^(?:true|1)$/i.test(text)) } : { problem: 'Enter true or false.' };
@@ -222,13 +227,20 @@ export function typedValue(typed: string | null, type: SqlType): Typed {
 export const inQuotes = (text: string): string => text.replace(/"/g, '""');
 const quoted = (text: string): string => `"${inQuotes(text)}"`;
 
-/** A value of a CSV file. An empty string differs from `NULL` by its quotes. */
-export const csvValue = (value: string | null): string => (value === null ? '' : value === '' || /[",\r\n]|^\s|\s$/.test(value) ? quoted(value) : value);
-/** A line of a CSV file without its end. */
-export const csvLine = (values: readonly (string | null)[]): string => values.map(csvValue).join(',');
-
-export const csvHeader = (columns: readonly SqlColumn[]): string => csvLine(columns.map(({ name }) => name));
+/**
+ * A value of a CSV file. A text that could be read as something else is in quotes: an empty one, and the one that stands
+ * for `NULL`.
+ */
+export const csvValue = (value: string, delimiter: string, nullText = ''): string =>
+  value === '' || value === nullText || value.includes(delimiter) || /["\r\n]|^\s|\s$/.test(value) ? quoted(value) : value;
 
 /** Rows for the clipboard, as spreadsheets take them. */
 export const tabbed = (rows: readonly (readonly (string | null)[])[]): string =>
   rows.map((row) => row.map((value) => (value === null ? '' : /["\t\r\n]/.test(value) ? quoted(value) : value)).join('\t')).join('\n');
+
+/** Rows for the clipboard as a Markdown table, with the names of the columns above them. */
+export function markdownTable(columns: readonly SqlColumn[], rows: readonly (readonly (string | null)[])[]): string {
+  const cell = (text: string): string => text.replace(/[\\|<&`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\$&').replace(/\r\n|\r|\n/g, '<br>');
+  const line = (cells: readonly string[]): string => `| ${cells.join(' | ')} |`;
+  return [line(columns.map(({ name }) => cell(name))), line(columns.map(({ type }) => (isNumeric(type) ? '---:' : ':---'))), ...rows.map((row) => line(row.map((value) => (value === null ? 'NULL' : cell(value)))))].join('\n');
+}
