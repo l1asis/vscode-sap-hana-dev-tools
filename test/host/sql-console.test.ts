@@ -682,6 +682,34 @@ test('SQL console: the name of a connection can have every character', async () 
   }, connection);
 });
 
+test('SQL console: a plan leaves the changes, the history and the database as they were', async () => {
+  const row = { OPERATOR_ID: 1, PARENT_OPERATOR_ID: null, POSITION: 1, OPERATOR_NAME: 'TABLE SCAN', EXECUTION_ENGINE: 'HEX', OUTPUT_SIZE: 1, SUBTREE_COST: 1 };
+  await withConsoles(['UPDATE T', 'Roll Back'], { ...CHANGES, plan: async () => [row] }, async ({ sessions, state, messages, prompts }) => {
+    const editor = await openConsole();
+    const explain = async (text: string): Promise<void> => {
+      await type(editor, text);
+      await command('explainStatement');
+      assert.deepEqual([states(state()), messages.filter((m) => m.type === 'plan').length > 0], [['done'], true]);
+    };
+    await explain('SELECT B FROM T;');
+    // in the same session, which commits the next statement again
+    assert.deepEqual([sessions.length, sessions[0].sent.length, sessions[0].sent[1]], [1, 2, 'ROLLBACK']);
+    await runs(editor, 'SELECT A FROM T;');
+    await command('toggleAutoCommit');
+    await runs(editor, 'UPDATE T SET A = 1;');
+    await explain('SELECT C FROM T;');
+    assert.equal(sessions[0].sent.filter((sql) => sql === 'ROLLBACK').length, 1);
+    await command('showConsoleHistory');
+    const listed = prompts.picks.at(-1)!.join();
+    assert.ok(listed.includes('UPDATE T SET A = 1') && !listed.includes('SELECT B') && !listed.includes('SELECT C'), listed);
+    // the change is still open, so closing asks
+    await close(editor.document.uri);
+    await eventually(() => assert.equal(sessions[0].isClosed, true));
+    assert.ok(prompts.messages.some((text) => /has changes/.test(text)));
+    assert.deepEqual(sessions[0].plans, { open: [], committed: [] });
+  });
+});
+
 test('SQL console: the history takes no part of a longer statement', async () => {
   await withConsoles(['DELETE FROM T', 'DELETE FROM T'], CHANGES, async () => {
     const editor = await openConsole();
