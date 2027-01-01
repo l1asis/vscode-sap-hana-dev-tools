@@ -109,6 +109,9 @@ test('completion: subqueries read the queries around them, and never the other w
   assert.deepEqual(at('SELECT * FROM customers c, (SELECT | FROM "shop::Orders") d'), ORDERS);
   assert.deepEqual(at('INSERT INTO customers (id) SELECT | FROM "shop::Orders"'), ORDERS);
   assert.deepEqual(at('SELECT id FROM customers UNION ALL SELECT | FROM "shop::Orders"'), ORDERS);
+  // the query in parentheses is no column list: a name of two tables needs its qualifier
+  assert.deepEqual(at(`INSERT INTO customers (SELECT | ${JOIN})`), JOINED);
+  assert.deepEqual(at(`INSERT INTO customers (id) (SELECT | ${JOIN})`), JOINED);
 });
 
 test('completion: WITH queries and derived tables have the columns of their queries', () => {

@@ -278,7 +278,8 @@ export function columnPlaceAt(code: readonly Token[], k: number, operand = true)
         const merges = word === 'MERGE';
         const writes = merges || word === 'UPDATE';
         const assigned = writes && here === 'SET' && isAssigned(code, from, crossed);
-        const listed = crossed === 1 && (merges ? up(code[from - 1]) === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
+        // a query in the parentheses is no list, `INSERT INTO t (SELECT |)`
+        const listed = crossed === 1 && scopes.length === 0 && (merges ? up(code[from - 1]) === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
         if (listed || assigned) {
           target = true;
           scope = { sources: changed ? [changed] : [], aliases: NO_ALIASES, changed };
