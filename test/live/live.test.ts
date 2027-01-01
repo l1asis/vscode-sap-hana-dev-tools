@@ -50,7 +50,7 @@ import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/
 import { SqlConsole } from '../../src/connectivity/sql-console';
 import { isCut, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
-import { isSortable, operatorsFor, PreviewSession, previewSql } from '../../src/connectivity/data-preview';
+import { allRowsSql, isSortable, operatorsFor, PreviewSession, previewSql, queryStatement } from '../../src/connectivity/data-preview';
 import type { FilterOperator, FilterView, SortView } from '../../src/connectivity/results-protocol';
 import { parameterArguments, parameterFields } from '../../src/connectivity/view-parameters';
 import { REPO_ROOT } from '../helpers/conformance';
@@ -627,6 +627,49 @@ test('live: an export has every row, also when the grid is full, and wide rows c
     assert.ok(longest < 1_200_000, String(longest));
   } finally {
     await wide.close();
+  }
+});
+
+test('live: all rows of a view with a parameter go to the export without being kept, and a missing privilege is known', { skip: missing('sql', 'developer') }, async (t) => {
+  const connection = await session(settings.developer!);
+  const name = `EXP_${randomBytes(4).toString('hex').toUpperCase()} "V"`;
+  const total = 120_000;
+  const open = (login: NonNullable<typeof settings.developer>): PreviewSession => new PreviewSession(() => connectHdb({ ...settings.sql!, ...login, tls: settings.sql!.tls && { ca }, exactValues: true }));
+  const runOf = (from: PreviewSession, sql: string): SqlRun => new SqlRun(from.forQuery(), [queryStatement(sql)], { ask: async () => undefined, confirm: async () => false, changed: () => undefined }, undefined, 0);
+  const own = open(settings.developer!);
+  try {
+    const schema = (await new Catalog(connection).ownSchemas())[0].name;
+    await connection.query(`CREATE VIEW ${delimited(name)} (IN P_LAST INTEGER) AS SELECT GENERATED_PERIOD_START AS N, CASE WHEN MOD(GENERATED_PERIOD_START, 40000) = 0 THEN TO_NCLOB(RPAD('x', 3000, 'y')) END AS "l o" FROM SERIES_GENERATE_INTEGER(1, 1, :P_LAST)`);
+    const sql = allRowsSql({ schema, name }, [`P_LAST => ${total + 1}`]);
+    const run = runOf(own, sql);
+    await run.start();
+    assert.deepEqual(statesOf(run), ['done'], run.reports[0].error?.message);
+    const [count, seen, long] = [new Set<string>(), { lines: 0 }, { found: 0 }];
+    let rest = '';
+    const rows = await exporting(run, async (part) => {
+      const lines = (rest + part).split('\r\n');
+      rest = lines.pop()!;
+      for (const line of lines.slice(seen.lines ? 0 : 1)) {
+        const [, n, value] = /^(\d+),(.*)$/.exec(line)!;
+        count.add(n);
+        if (value === `"${'x'.padEnd(3000, 'y')}"`) long.found++;
+        else assert.equal(value, '', line.slice(0, 50));
+      }
+      seen.lines += lines.length;
+    });
+    assert.deepEqual([rows, count.size, seen.lines, rest, long.found, run.results[0].rows.length], [total, total, total + 1, '', total / 40_000, 0]);
+    if (!settings.unprivileged) return t.diagnostic(`not checked without ${NAMES.unprivileged}`);
+    const other = open(settings.unprivileged);
+    try {
+      const denied = runOf(other, sql);
+      await denied.start();
+      assert.equal(denied.reports[0].error?.code, 258);
+    } finally {
+      await other.close();
+    }
+  } finally {
+    await own.close();
+    await connection.query(`DROP VIEW ${delimited(name)}`);
   }
 });
 

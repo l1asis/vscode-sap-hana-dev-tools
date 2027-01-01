@@ -131,6 +131,22 @@ async function exported(run: SqlRun, request: ExportRequest = {}, options: Parti
   return { written, text: parts.join(''), longest: Math.max(...parts.map(({ length }) => length)) };
 }
 
+test('rows: a run that keeps none gives each of them to the export, and waits for it', async () => {
+  for (const [total, pages] of [[5000, 5], [3, 1], [0, 1]]) {
+    const read: number[] = [];
+    const sql = session({ results: [rows(total, 1000, read)] });
+    const run = new SqlRun(sql, selectedStatements('SELECT * FROM BIG'), host(), undefined, 0);
+    await run.start();
+    assert.deepEqual([read.length, run.results[0].rows.length], [1, 0]);
+    let text = '';
+    assert.equal(await exporting(run, async (part) => void (text += part)), total);
+    assert.deepEqual(text.split('\r\n').slice(1, -1), Array.from({ length: total }, (_, i) => String(i + 1)));
+    assert.deepEqual([read.length, run.results[0].rows.length], [pages, 0]);
+    await run.close();
+    assert.equal(sql.closed, 1);
+  }
+});
+
 test('rows: long texts fill the grid earlier, and the rest of a page is still exported', async () => {
   const long = 'x'.repeat(12_000);
   const total = 6500;
