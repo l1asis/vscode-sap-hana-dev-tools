@@ -322,6 +322,7 @@ async function withClient(reply: (sql: string) => unknown, run: (log: string[]) 
     log.push(`trace ${options.dynatrace} ${options.openTelemetry}, first answer within ${options.initializationTimeout}`);
     return {
       on: () => undefined,
+      _connection: { _transaction: { kind: 'none' } },
       connect: done,
       setClientInfo: (key: string) => log.push(key),
       exec: (sql: string, callback: (error: unknown, rows?: unknown) => void) => {

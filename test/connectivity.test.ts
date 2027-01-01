@@ -229,7 +229,7 @@ test('hdb: runs statements directly, with parameters and as calls', async () => 
   assert.deepEqual(await connection.query('p', [5]), [{ A: 2 }]);
   assert.deepEqual(await connection.call('c'), { output: { R: 0 }, tables: [[{ B: 1 }], []] });
   await connection.close();
-  assert.deepEqual(log, ['on error', 'connect', 'exec', 'prepare', 'run [5]', 'drop', 'prepare', 'run []', 'drop', 'disconnect', 'end']);
+  assert.deepEqual(log, ['on error', 'connect', 'on close', 'exec', 'prepare', 'run [5]', 'drop', 'prepare', 'run []', 'drop', 'disconnect', 'end']);
 });
 
 test('hdb: a batch names the rows that the database refused, and the driver gets its own function back', async () => {
@@ -272,7 +272,37 @@ test('hdb: a session with a statement that waits is closed at once', async () =>
   const connection = await openSession(client);
   void connection.query('waits');
   await connection.close();
-  assert.deepEqual(log, ['on error', 'connect', 'destroy Connection closed']);
+  assert.deepEqual(log, ['on error', 'connect', 'on close', 'destroy Connection closed']);
+});
+
+test('hdb: what waits for an answer fails when the session ends, also when the driver forgets it', async () => {
+  const { client } = fakeClient({});
+  let end = (): void => undefined;
+  client.on = (event, listener) => void (event === 'close' && (end = () => listener(false)));
+  client.exec = () => undefined;
+  const connection = await openSession(client);
+  const waiting = [connection.query('one'), connection.query('two')];
+  assert.equal(connection.busy, true);
+  end();
+  for (const one of waiting) await assert.rejects(one, (e: Error & { code?: string }) => e.message === 'Connection closed' && e.code === 'EHDBCLOSE');
+  assert.equal(connection.busy, false);
+});
+
+test('hdb: the driver sends nothing in a session that ended, and says so instead of throwing', async () => {
+  // it packs the rows of a batch in several steps, and nobody can catch what it throws between them. Its parts are private: an update that moves them has to fail here
+  const { createClient } = require('hdb') as { createClient(options: object): HdbClient };
+  const client = createClient({ host: 'unit.test', port: 30015 });
+  client.connect = (callback) => callback(null);
+  const connection = client._connection as HdbClient['_connection'] & { _cleanup(): void };
+  const before = connection.send;
+  assert.equal(typeof before, 'function');
+  await openSession(client);
+  assert.notEqual(connection.send, before);
+  connection._cleanup();
+  assert.equal(connection.readyState, 'closed');
+  const errors: unknown[] = [];
+  connection.send!({}, (error) => errors.push(error));
+  assert.deepEqual(errors.map(String), ['Error: Connection closed']);
 });
 
 /** A LOB of the driver with `parts`, of which the first came with the row. */
