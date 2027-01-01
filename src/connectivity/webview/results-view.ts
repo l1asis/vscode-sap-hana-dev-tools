@@ -856,10 +856,12 @@ import type { CellRange, CopyForm } from '../sql-run';
     const operators = operatorsOf(column);
     const cell = result?.rows[result.active.row]?.[index];
     if (cell === null) return { column, operator: 'null', value: '' };
-    const [whole] = (typeof cell === 'string' ? cell : cell?.[0] ?? '').split(/\r\n|\r|\n/);
-    const wanted: FilterOperator = typeof cell === 'string' && whole === cell ? '=' : cell === undefined ? operators[0] : 'starts';
-    const operator = operators.includes(wanted) ? wanted : operators.includes('starts') ? 'starts' : operators[0] ?? '=';
-    return { column, operator, value: needsValue(operator) ? whole : '' };
+    if (cell === undefined) return { column, operator: operators[0], value: '' };
+    const [line] = (typeof cell === 'string' ? cell : cell[0]).split(/\r\n|\r|\n/);
+    if (line === cell && operators.includes('=')) return { column, operator: '=', value: line };
+    if (line && operators.includes('starts')) return { column, operator: 'starts', value: line };
+    // a part of a number or of bytes would find other rows, or none
+    return { column, operator: 'notNull', value: '' };
   }
 
   function openFilter(): void {

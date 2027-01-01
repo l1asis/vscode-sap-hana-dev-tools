@@ -55,6 +55,7 @@ test('data preview: each type has its literal', () => {
     ['NAME', '=', '', "NAME = ''"],
     ['CREATED', '=', '2026-02-28', "CREATED = DATE'2026-02-28'"],
     ['CLOSED', '>', '08:15:00', "CLOSED > TIME'08:15:00'"],
+    ['CLOSED', '=', ' 24:00:00 ', "CLOSED = TIME'24:00:00'"],
     ['CHANGED', '>', '2026-02-28 08:15:00.5', "CHANGED > TIMESTAMP'2026-02-28 08:15:00.5"],
     ['DAY', '=', '2026-02-28', "DAY = TIMESTAMP'2026-02-28"],
     ['OPEN', '=', 'true', 'OPEN = TRUE'],
@@ -73,10 +74,11 @@ test('data preview: a wrong value is refused before anything is sent, and each c
   const filters: FilterView[] = [
     { column: 'ID', operator: '=', value: '1' }, { column: 'ID', operator: '=', value: '1 OR 1=1' }, { column: 'CREATED', operator: '<', value: '2026-02-32' },
     { column: 'OPEN', operator: '=', value: 'x' }, { column: 'HASH', operator: '=', value: "0a'" }, { column: 'RATIO', operator: '=', value: '1e999' }, { column: 'NOTE', operator: 'notNull', value: '' },
+    { column: 'CLOSED', operator: '=', value: '24:00:01' }, { column: 'CHANGED', operator: '=', value: '2026-02-28 24:00:00' },
   ];
   const query = built({ filters });
   assert.ok('problems' in query);
-  assert.deepEqual(query.problems.map((problem) => problem !== null), [false, true, true, true, true, true, false]);
+  assert.deepEqual(query.problems.map((problem) => problem !== null), [false, true, true, true, true, true, false, true, true]);
 });
 
 test('data preview: a column offers only what the database can do with its type', () => {

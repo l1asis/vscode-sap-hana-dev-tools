@@ -475,6 +475,37 @@ test('data preview: a condition starts with the active cell, and applies with En
   assert.deepEqual(requests(page).at(-1), { type: 'query', filters: [], order: [], run: 2 });
 });
 
+test('data preview: a condition fits the row of the active cell, also when its value cannot be compared', () => {
+  const ordered = ['=', '<>', '<', '<=', '>', '>=', 'null', 'notNull'] as const;
+  const column = (name: string, type: string, operators: ResultView['columns'][number]['operators']): ResultView['columns'][number] => ({ name, type, numeric: false, operators, sortable: true });
+  const columns = [
+    column('X', 'DOUBLE', ordered),
+    column('BYTES', 'VARBINARY(5000)', ordered),
+    column('PICTURE', 'BLOB', ['null', 'notNull']),
+    column('NOTE', 'NCLOB', ['contains', 'starts', 'null', 'notNull']),
+    column('NAME', 'NVARCHAR(5000)', [...ordered, 'contains', 'starts']),
+  ];
+  const digits = '1'.padEnd(300, '0');
+  const rows: CellView[][] = [
+    // the view has only the beginning of a list
+    [[digits], ['AB'.repeat(150)], '00FF', '', '\nafter'],
+    ['1.5', '', null, 'text', ['x'.repeat(300)]],
+  ];
+  const startsIn = (of: CellView[][], row: number): (string | undefined)[] =>
+    columns.map((_, i) => {
+      const page = openPage('preview');
+      page.send(preview({ state: 'waiting', time: undefined }));
+      reads(page, 1, {}, of, view({ columns }));
+      for (let n = 0; n < i; n++) page.key('ArrowRight');
+      for (let n = 0; n < row; n++) page.key('ArrowDown');
+      page.key('f');
+      return conditionsOf(page)[0];
+    });
+  assert.deepEqual(startsIn(rows, 0), ['X notNull', 'BYTES notNull', 'PICTURE notNull', 'NOTE notNull', 'NAME notNull']);
+  assert.deepEqual(startsIn(rows, 1), ['X = 1.5', 'BYTES = ', 'PICTURE null', 'NOTE starts text', `NAME starts ${'x'.repeat(300)}`]);
+  assert.equal(startsIn([], 0)[0], 'X = ', 'without a row');
+});
+
 test('data preview: a wrong value is marked in its condition', () => {
   const page = previewed();
   page.byId('filter').send('click');

@@ -24,12 +24,14 @@ Each object opens in a tab of its own. Another preview of the same object shows 
 
 ## Filter
 
-Click **Filter**, or press `F` in the grid. The first condition starts with the value of the selected cell. Choose a column, a comparison and a value, and press `Enter`.
+Click **Filter**, or press `F` in the grid. The first condition starts with the value of the selected cell, or with **is not NULL** if the value can't be compared or is too long. Choose a column, a comparison and a value, and press `Enter`.
 
 - A row has to fit all conditions.
 - **contains** and **starts with** ignore upper and lower case. The other comparisons don't.
 - Write dates as `2026-01-31`, and times as `08:30:00`.
-- A large text (`NCLOB`) can only be searched for a part of it. Columns with binary data or geometries only tell whether they are `NULL`.
+- A large text (`NCLOB`) can only be searched for a part of it. Columns with large binary data (`BLOB`) or geometries only tell whether they are `NULL`.
+- An `ARRAY` column shows its raw bytes. **is NULL** and **is not NULL** work on it, and the other comparisons end with an error of the database.
+- SAP HANA can store an empty date or time, which is not `NULL`. The grid shows it as `NULL`, but **is NULL** doesn't find it. Use **Open Query** and compare the column with `''`.
 
 `Escape` closes the form without applying it.
 
