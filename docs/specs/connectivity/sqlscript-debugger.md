@@ -5,7 +5,7 @@
 **Implementation:** `src/connectivity/debug-client.ts` (the protocol of the database), `src/connectivity/debug-sources.ts` (files and objects), `src/connectivity/debug-adapter.ts` (the Debug Adapter Protocol), `src/connectivity/vscode-debugger.ts` (commands, configurations)
 **Tests:** `test/debug-client.test.ts`, `test/debug-sources.test.ts`, `test/debug-adapter.test.ts`, `test/host/debugger.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
 
-Debugs procedures and functions that a session of the database runs. The answers of a system are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
+Debugs procedures, functions and libraries that a session of the database runs. The answers of a system are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
 
 ---
 
@@ -46,7 +46,7 @@ Debugs procedures and functions that a session of the database runs. The answers
 | `deleteBreakpoints` | `handles` | No | |
 | `backtrace` | | Yes | The frames, the outermost first |
 | `continue` | `stepAction`: `next`, `in`, `out`, `finishFrame`, or none | Yes | |
-| `saveTable` | `handle`, `target: { schema, table }` | No | Writes a table variable to a new column table. 405 for a name that exists or that is a temporary table |
+| `saveTable` | `handle`, `target: { schema, table }` | No | Writes a table variable or an array to a new column table. An array gets the one column `column`. 405 for a name that exists or that is a temporary table |
 | `ping` | `resetTimeout` | No | |
 | `term` | | No | Ends the debug session. Calls that wait go on |
 | `getPendingEvents` | | No | Only on the connection of the type `event`. Waits until there is an event |
@@ -69,7 +69,7 @@ Debugs procedures and functions that a session of the database runs. The answers
 | `onToggleBreakpoints` | `breakpoints`: `handle`, `line`, `status`, `code`, `message` | The final line of each breakpoint. One on a line without code moves to the next line with code, and one after the end to the last |
 | `onAttach`, `onDetach` | `connectionId` | A session that fits the filter runs something, or has ended |
 | `onBreak` | `cause`, `handle`, `location` | The context waits |
-| `onExecutionStart`, `onExecutionEnd` | `location` | The outermost procedure. `(DO statement)` for a block |
+| `onExecutionStart`, `onExecutionEnd` | `location` | The outermost procedure. `(DO statement)` for a block. A call that is cancelled while it waits has only `onExecutionEnd`: then it waits no more |
 | `onWarning` | `value`: `code`, `message` | 220: the procedure changed after the debug session began, and is not debugged. 9: a scalar function stops only when a procedure or table function that has a breakpoint itself assigns its result to a variable. In a `SELECT`, it does not stop |
 | `onCompileForDebugStart`, `onCompileForDebugEnd` | | Not used |
 | `onTerm`, `onSessionEnd` | | The debug session is over |
@@ -112,26 +112,27 @@ A breakpoint of the database has an object and a line of its definition. The lin
 
 | Step | Rule |
 | :--- | :--- |
-| 1 | The routine of a line in a file is the last one whose `PROCEDURE` or `FUNCTION` starts at or before the line, with or without `CREATE [OR REPLACE]` or `ALTER`. Before the first one, it is the first |
-| 2 | The object is the one of `SYS.PROCEDURES` or `SYS.FUNCTIONS` with its name, in its schema when the file names one. Without a schema, the current schema of the connection, then the schema of its HDI container, then the only one that has the name |
-| 3 | The lines fit by their text, without the blanks around it. The offset between file and definition is the one at which most lines fit |
+| 1 | The routine of a line in a file is the last one whose `PROCEDURE`, `FUNCTION` or `LIBRARY` starts at or before the line, with or without `CREATE [OR REPLACE]` or `ALTER`. Before the first one, it is the first. The members of a library belong to the library |
+| 2 | The object is the one of `SYS.PROCEDURES`, `SYS.FUNCTIONS` or `SYS.LIBRARIES` with its name, in its schema when the file names one. Without a schema, the current schema of the connection, then the schema of its HDI container, then the only one that has the name |
+| 3 | The lines fit by their text, without the blanks around it and without a `;` at the end: in a script, the last `END;` is `END` in the definition. The offset between file and definition is the one at which most lines fit. A text that the definition has more than 20 times counts only when no other line fits |
 | 4 | A breakpoint is set when its line has the same text at this offset. Otherwise it stays unverified, and its message says that the file differs from the database |
 
 - The definition is read once per debug session, since the session debugs that version.
-- The same offset leads from a frame back to the file. A frame whose object no open breakpoint file has is shown with its definition from the database, read-only, and takes breakpoints there.
-- Without the right to read a definition, the lines are taken as they are, and the message of the breakpoint says so.
+- The same offset leads from a frame back to the file. It is computed again when the text of the file has changed. A frame whose object no file has is shown with its definition from the database, read-only, and takes breakpoints there.
+- Such a definition has the path `<schema>.<name>.sql`. VS Code keeps its breakpoints for later debug sessions, whose references are others, so the path names the object there.
+- Without the right to read a definition, the lines are taken as they are, and the message of the breakpoint says so. A frame of such an object without a breakpoint has no source.
 
 ---
 
 ## 4. Debug Adapter Protocol
 
-The adapter runs inside the extension and has the type `hanasql`, with the request `attach`. It reads the text of the editors, so "Debug SQL Console" starts it without saving them. For a start with F5, the SQL and SQLScript languages have the default `nonUntitledEditorsInActiveGroup` for `debug.saveBeforeStart`: with the default of VS Code, an unsaved script opens a "Save As" window. When the user answers a question before the start with no, `attach` fails with `showUser: false`, and VS Code shows no error.
+The adapter runs inside the extension and has the type `hanasql`, with the request `attach`. It reads the text of the editors, so "Debug SQL Console" starts it without saving them. For a start with F5, the SQL and SQLScript languages have the default `nonUntitledEditorsInActiveGroup` for `debug.saveBeforeStart`: with the default of VS Code, an unsaved script opens a "Save As" window. It also keeps the Debug Console closed, since the panel shows the results of the console. Warnings, and an end that the user did not ask for, are outputs of the category `important`, which VS Code shows as notifications. When the user answers a question before the start with no, `attach` fails with `showUser: false`, and VS Code shows no error.
 
 | Request | Answer |
 | :--- | :--- |
 | `setBreakpoints` | Replaces those of the source. With a `condition`, the database checks it: an SQLScript expression with the names of variables, without a colon. A colon in front of a name is removed |
 | `threads` | One per context, named after its connection |
-| `stackTrace` | The frames, the innermost first. A procedure that was not compiled for debugging has no line |
+| `stackTrace` | The frames, the innermost first. A procedure that was not compiled for debugging has no line. A frame in a library is named `<library>:<member>` |
 | `scopes` | §4.1, for the innermost frame. The database gives no variables for the others |
 | `continue`, `next`, `stepIn`, `stepOut` | `continue` with no action, `next`, `in`, `out` |
 | `evaluate` | The value of a variable of the innermost frame, by its name |
@@ -147,12 +148,14 @@ The adapter runs inside the extension and has the type `hanasql`, with the reque
 
 ### 4.2 Values
 
-- A scalar value is a text, and `null` is `NULL`. Text types are shown in quotes, as in SQL.
+- Texts, dates and times are shown in quotes, binary values as `X'…'`, and other values without quotes. Cells of a table variable look the same, by the type of their column.
+- The database has no value for a variable of a row type (`<STRUCTURED TYPE>`), which says so.
+- A scalar value comes as a text, and `null` is `NULL`.
 - `trimmed`: the database cuts a long value, which ends with `…` then. The limit is a setting of the server (1,024 characters by default).
 
-### 4.3 Table variables
+### 4.3 Table variables and arrays
 
-A table variable shows its number of rows. Its content is read only when the user opens it: `saveTable` into a table `VSCODE_DEBUG_<random>` in the current schema, `SELECT TOP 100`, and `DROP TABLE`, also when the `SELECT` fails. Opening it needs the right to create a table in that schema.
+A table variable shows its number of rows, and an array its number of elements. Its content is read only when the user opens it: `saveTable` into a table `VSCODE_DEBUG_<random>` in the current schema, `SELECT TOP 100`, and `DROP TABLE`, also when the `SELECT` fails. Opening it needs the right to create a table in that schema.
 
 ---
 
@@ -163,10 +166,13 @@ A table variable shows its number of rows. Its content is read only when the use
 | Topic | Fact |
 | :--- | :--- |
 | Anonymous blocks | They have no name, so no breakpoint. A procedure that one calls is debugged |
+| Encrypted routines | The database does not stop in them. Their breakpoints say so (`IS_ENCRYPTED`) |
+| Calls that run already | A breakpoint counts for the calls that start after it. A call that began while its procedure had none does not stop |
 | A procedure that changes | It is not debugged until the debugger starts again (`onWarning` 220) |
 | Execution | Serial, without the usual optimization, so the times say nothing about performance |
 | `[CLOUD]` | The interface was not tried there |
-| `[HDI]` | Not tried with the objects of a container. They belong to another user, so they need `DEBUG` on the schema of the container |
+| `[HDI]` | The objects of a container belong to another user, so they need `DEBUG` on its schema, which `GRANT_CONTAINER_SCHEMA_PRIVILEGES` of the container gives. Without it, `setBreakpoints` is refused |
+| Two debuggers | A session has one. `attach` of the second one is refused |
 | Watchpoints, break on error, code coverage | Not built |
 
 ---
