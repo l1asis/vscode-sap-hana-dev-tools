@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/data-preview.ts` (query, filters, session), `src/connectivity/view-parameters.ts` (input parameters), `src/connectivity/catalog.ts` (`previewParameters`, `accessTo`), `src/connectivity/vscode-data-preview.ts` (commands, search for the object), `src/connectivity/vscode-preview-tab.ts` (tab), `src/connectivity/vscode-results.ts` (results in a webview), `src/connectivity/results-page.ts` and `src/connectivity/webview/results-view.ts` (page)
+**Implementation:** `src/connectivity/vscode-data-object.ts` (search for the object), `src/connectivity/data-preview.ts` (query, filters, session), `src/connectivity/view-parameters.ts` (input parameters), `src/connectivity/catalog.ts` (`previewParameters`, `accessTo`), `src/connectivity/vscode-data-preview.ts` (commands), `src/connectivity/vscode-preview-tab.ts` (tab), `src/connectivity/vscode-results.ts` (results in a webview), `src/connectivity/results-page.ts` and `src/connectivity/webview/results-view.ts` (page)
 **Tests:** `test/data-preview.test.ts`, `test/results-view.test.ts`, `test/host/data-preview.test.ts`, `test/live/live.test.ts` and its probes (`live-access.md` §6)
 
 Shows the rows of a table or view without writing SQL. It only reads. The grid, the copies and the exports are those of [run-sql.md](run-sql.md) §4. The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).

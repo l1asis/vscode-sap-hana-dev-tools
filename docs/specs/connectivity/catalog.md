@@ -197,6 +197,7 @@ One session per connection serves all nodes and the editor (`editor-catalog.md` 
 | `hanasql.openCatalogDefinition` | Open Definition | An object. A click does the same for one without parts |
 | `hanasql.openCatalogSource` | Go to Workspace File | An object (§5.1) |
 | `hanasql.previewCatalogData` | Preview Data | A table, a view, and a synonym for one ([data-preview.md](data-preview.md)) |
+| `hanasql.exportCatalogData` | Export Data… | The same objects ([data-export.md](data-export.md)) |
 | `hanasql.generateCatalogStatement` | Generate SQL Statement… | An object. The statements of `../diagnostics/sql-intellisense.md` §13, in a new document |
 | `hanasql.copyCatalogName` | Copy Name | A schema, an object as `<schema>.<name>` with quotes where SQL needs them, a column or another part |
 | `hanasql.filterCatalog`, `hanasql.clearCatalogFilter` | Filter…, Clear Filter | **Catalog**: the schemas. A schema, a folder: the objects of the schema |
