@@ -159,7 +159,7 @@ A connection has the node **Catalog**. Only expanding it logs in.
 | Schema | `HDI container`, `current schema`, and the filter |
 | Object | Its comment. A synonym: its target. A trigger: its table |
 | Object of `_SYS_BIC` `[XSC]` | The package. The label is the rest of the name. The tooltip has the package and the view, also for objects that belong to a view, as `<package>/<view>/olap` |
-| Column | Type, `primary key`, `not null`, `hidden`, `generated` |
+| Column | Type, `primary key`, `not null`, `hidden`, `generated`, `masked` (§6) |
 | Parameter | Mode and type, `optional` with a default |
 
 **Icons:** an object has the icon of its file type (`contributes.languages` in `package.json`), for light and dark themes, so that it looks the same here, in the Explorer and on a tab. A file icon theme with an icon of its own for the file type changes only the files.
@@ -216,3 +216,46 @@ The objects of the workspace index with the same kind and full name (`../diagnos
 2. **Connection:** the one of the file (`connections.md` §5). Without one, the user picks it.
 3. **Search:** by kind and full name (`<namespace>::<name>`, `<package>/<view>`), in the schema that the file names. Without one, the schema of the container wins, then the current one. With several others, the user picks.
 4. The node is selected. When its page is not loaded, or the filter hides it, it follows the loaded rows.
+
+---
+
+## 6. Masked columns
+
+> Source: SAP HANA Security Guide for SAP HANA Platform, "SAP HANA Data Masking", "Authorization in Masked Tables and Views", "Analysis of Effective Mask Expressions"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "TABLE_COLUMNS System View", "VIEW_COLUMNS System View", "TABLES System View", "VIEWS System View", "EFFECTIVE_MASK_EXPRESSIONS System View", "EFFECTIVE_PRIVILEGES System View", "OWNERSHIP System View", "OBJECT_DEPENDENCIES System View" § Structure
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the topics with the same titles § Structure
+
+**Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+A table or view can have a mask for a column. A user who may not see its values gets the masks, and no error. The answers of a system in this section are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
+
+| Where | Which columns | Spec |
+| :--- | :--- | :--- |
+| Catalog | Those with a mask, for every user | §4 |
+| Data preview, export, import | Those that show the user masks | [data-preview.md](data-preview.md) §4, [data-export.md](data-export.md) §2 and §3, [data-import.md](data-import.md) §1, §3.3 and §5 |
+
+**Which columns show the user masks:**
+
+1. A synonym is followed to its table or view. Hidden columns are left out.
+2. **A mask of the object itself:** `IS_MASKED` in `TABLE_COLUMNS` or `VIEW_COLUMNS`. Every user who sees the column can read it. The user gets the values, and not the masks, in one of these cases:
+
+| Case | From |
+| :--- | :--- |
+| The user owns the object | `OWNERSHIP` |
+| The user owns the schema | `SCHEMAS.SCHEMA_OWNER` |
+| The user has `UNMASKED` on the object or its schema, also by a role or `PUBLIC` | `EFFECTIVE_PRIVILEGES` |
+
+3. **A mask below a view**, in a table or view that it reads: `EFFECTIVE_MASK_EXPRESSIONS` has a row with the status `APPLIED` or `SESSION USER APPLIED` for the column. The view follows the mask mode and the owners of the objects in between, which decide whose privilege counts.
+
+**Limits of `EFFECTIVE_MASK_EXPRESSIONS`:**
+
+- **Only a user with `CATALOG READ` gets rows**, also about themselves. Everybody else gets none and no error, and the masks below a view stay unknown.
+- Each query has to name the columns. 20 columns took 0.4 s in a view with 30 columns, and 1 s in one with 300. 100 columns of a view with 1,000 took 15 s.
+- It does not follow a column through a `UNION`. A row proves a mask, and no row proves nothing.
+
+So it is asked only for a view, and only when `TABLES` or `VIEWS` have `HAS_MASKED_COLUMNS` for an object in its `OBJECT_DEPENDENCIES`. It is asked for 20 columns at a time. It ends with a first answer without rows, and after 10 seconds. What was found until then counts.
+
+- **The answer comes in the background.** No query, form or export waits for its start, and nothing asks for a login.
+- **A system that refuses one of these queries**, because of a missing privilege or an older release without the columns, counts as one without masks for it. Everything else goes on.
+- **Results of queries** (`run-sql.md`) have no note: a query can change a value and its name, and nothing tells where it came from.
+- **Anonymization views** are not marked. All their readers get the anonymized values, also their owner and, on this release, a user with `UNMASKED`.

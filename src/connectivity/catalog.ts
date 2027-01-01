@@ -1,4 +1,4 @@
-/** Reads the schemas and objects of a database from its system views (`docs/specs/connectivity/catalog.md` §1–§3). */
+/** Reads the schemas and objects of a database from its system views (`docs/specs/connectivity/catalog.md` §1–§3, §6). */
 import { PUBLIC_SCHEMA, REPOSITORY_SCHEMA, type IndexedObjectKind } from '../analyzer/schema-index';
 import { sqlName } from '../sql/statement-generator';
 import { canFill, detailsOf, indexesOf, textOf, typeOf, type CatalogDetails, type CatalogKind, type CatalogObject, type CatalogRows, type ImportTable } from './catalog-objects';
@@ -137,6 +137,20 @@ const NO_COLUMN = 260;
 const NO_SCHEMA = 362;
 /** The most synonyms between a name and its object. */
 const MOST_STEPS = 10;
+/** The columns that one query for the masks below a view names, and the time after which no other one starts, in milliseconds. */
+const MASK_COLUMNS = 20;
+const MASK_TIME = 10_000;
+
+/** The user gets the values of an object, and not its masks (§6): a row for each reason. */
+const SEES_VALUES = [
+  'SELECT OWNER_NAME AS NAME FROM SYS.OWNERSHIP WHERE SCHEMA_NAME = ? AND OBJECT_NAME = ? AND OWNER_NAME = CURRENT_USER',
+  'SELECT SCHEMA_OWNER AS NAME FROM SYS.SCHEMAS WHERE SCHEMA_NAME = ? AND SCHEMA_OWNER = CURRENT_USER',
+  "SELECT GRANTEE AS NAME FROM SYS.EFFECTIVE_PRIVILEGES WHERE USER_NAME = CURRENT_USER AND PRIVILEGE = 'UNMASKED' AND IS_VALID = 'TRUE' AND SCHEMA_NAME = ? AND (OBJECT_NAME = ? OR OBJECT_TYPE = 'SCHEMA')",
+].join(' UNION ALL ');
+/** The objects with masks that a view reads, also over others. */
+const MASKED_BELOW = (['table', 'view'] as const)
+  .map((kind) => `SELECT ${kind.toUpperCase()}_NAME AS NAME FROM SYS.${kind.toUpperCase()}S WHERE HAS_MASKED_COLUMNS = 'TRUE' AND (SCHEMA_NAME, ${kind.toUpperCase()}_NAME) IN (SELECT BASE_SCHEMA_NAME, BASE_OBJECT_NAME FROM SYS.OBJECT_DEPENDENCIES WHERE DEPENDENT_SCHEMA_NAME = ? AND DEPENDENT_OBJECT_NAME = ?)`)
+  .join(' UNION ALL ');
 
 const marks = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
 const parted = <T>(items: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
@@ -275,7 +289,8 @@ export class Catalog {
     const object = await this.behind(listed);
     if (object?.kind !== 'table') return undefined;
     const of = (columns: string, view: string, order: string): Promise<readonly SqlRow[]> => this.connection.query(`SELECT ${columns} FROM SYS.${view} WHERE SCHEMA_NAME = ? AND TABLE_NAME = ? ORDER BY ${order}`, [object.schema, object.name]);
-    const [rows, indexes] = await Promise.all([of(`${COLUMNS}, DEFAULT_VALUE, IS_HIDDEN, GENERATION_TYPE`, 'TABLE_COLUMNS', 'POSITION'), of(PARTS.indexColumns.columns, 'INDEX_COLUMNS', PARTS.indexColumns.order)]);
+    const [rows, indexes, masked] = await Promise.all([of(`${COLUMNS}, DEFAULT_VALUE, IS_HIDDEN, GENERATION_TYPE`, 'TABLE_COLUMNS', 'POSITION'), of(PARTS.indexColumns.columns, 'INDEX_COLUMNS', PARTS.indexColumns.order), this.ownMasks(object)]);
+    const masks = new Set(masked);
     const key = new Set(indexesOf(indexes).find(({ kind }) => kind === 'primary')?.columns);
     const visible = rows.filter((row) => textOf(row.IS_HIDDEN) !== 'TRUE');
     const isFilled = (row: SqlRow): boolean => canFill(typeOf(row), textOf(row.GENERATION_TYPE));
@@ -283,10 +298,64 @@ export class Catalog {
       object,
       columns: visible.filter(isFilled).map((row) => {
         const name = textOf(row.COLUMN_NAME);
-        return { name, type: typeOf(row), key: key.has(name), notNull: textOf(row.IS_NULLABLE) === 'FALSE', hasDefault: row.DEFAULT_VALUE != null || textOf(row.GENERATION_TYPE) !== '' };
+        return { name, type: typeOf(row), key: key.has(name), notNull: textOf(row.IS_NULLABLE) === 'FALSE', hasDefault: row.DEFAULT_VALUE != null || textOf(row.GENERATION_TYPE) !== '', masked: masks.has(name) };
       }),
       others: visible.filter((row) => !isFilled(row)).map((row) => textOf(row.COLUMN_NAME)),
     };
+  }
+
+  // ---- masks (§6) ------------------------------------------------------------------------------------------------------
+
+  /** The columns of a table or view, or of the one that a synonym stands for, that show the user masks instead of values. */
+  async masksFor(listed: CatalogObject): Promise<readonly string[]> {
+    const object = await this.behind(listed);
+    if (object?.kind !== 'table' && object?.kind !== 'view') return [];
+    const masks = new Set(await this.ownMasks(object));
+    if (object.kind === 'table') return [...masks];
+    const names = (await this.maskRows(object)).filter((row) => textOf(row.IS_HIDDEN) !== 'TRUE').map((row) => textOf(row.COLUMN_NAME));
+    for (const name of await this.masksBelow(object, names)) masks.add(name);
+    return names.filter((name) => masks.has(name));
+  }
+
+  /** The masks of the object itself that the user gets. */
+  private async ownMasks(object: CatalogObject): Promise<string[]> {
+    const masked = (await this.maskRows(object, true)).filter((row) => textOf(row.IS_HIDDEN) !== 'TRUE').map((row) => textOf(row.COLUMN_NAME));
+    const { schema, name } = object;
+    return masked.length && !(await this.optional(SEES_VALUES, [schema, name, schema, schema, name])).length ? masked : [];
+  }
+
+  /** The masks of what a view reads, as far as the user may know them. */
+  private async masksBelow({ schema, name }: CatalogObject, columns: readonly string[]): Promise<string[]> {
+    if (!(await this.optional(MASKED_BELOW, [schema, name, schema, name])).length) return [];
+    const masks: string[] = [];
+    const end = performance.now() + MASK_TIME;
+    for (const part of parted(columns, MASK_COLUMNS)) {
+      if (performance.now() > end) break;
+      const rows = await this.optional(
+        `SELECT ROOT_COLUMN_NAME AS NAME, MASK_EXPRESSION_STATUS AS STATUS FROM SYS.EFFECTIVE_MASK_EXPRESSIONS WHERE USER_NAME = CURRENT_USER AND ROOT_SCHEMA_NAME = ? AND ROOT_OBJECT_NAME = ? AND ROOT_COLUMN_NAME IN (${marks(part)})`,
+        [schema, name, ...part],
+      );
+      // the user may not know it: every column has a row otherwise
+      if (!rows.length) break;
+      masks.push(...rows.filter((row) => ['APPLIED', 'SESSION USER APPLIED'].includes(textOf(row.STATUS))).map((row) => textOf(row.NAME)));
+    }
+    return masks;
+  }
+
+  /** The columns with whether they have a mask. `isMasked`: only those with one. */
+  private maskRows({ kind, schema, name }: CatalogObject, isMasked = false): Promise<readonly SqlRow[]> {
+    const { view, owner } = kind === 'view' ? PARTS.viewColumns : PARTS.tableColumns;
+    return this.optional(`SELECT COLUMN_NAME, IS_HIDDEN FROM SYS.${view} WHERE SCHEMA_NAME = ? AND ${owner} = ?${isMasked ? " AND IS_MASKED = 'TRUE'" : ''} ORDER BY POSITION`, [schema, name]);
+  }
+
+  /** The rows, or none when the database refuses the query. */
+  private async optional(sql: string, parameters: readonly unknown[]): Promise<readonly SqlRow[]> {
+    try {
+      return await this.connection.query(sql, parameters);
+    } catch (error) {
+      if (error instanceof SqlError) return [];
+      throw error;
+    }
   }
 
   /** The object that a synonym stands for, also over other synonyms. */
@@ -316,20 +385,22 @@ export class Catalog {
     const rowsOf = ({ view, owner, columns, order }: PartView): Promise<readonly SqlRow[]> =>
       this.connection.query(`SELECT ${columns} FROM SYS.${view} WHERE SCHEMA_NAME = ? AND ${owner} = ? ORDER BY ${order}`, [schema, name]);
     const object = { ...listed, kind };
+    const maskedColumns = async (): Promise<string[]> => (await this.maskRows(listed, true)).map((row) => textOf(row.COLUMN_NAME));
     switch (kind) {
       case 'table':
       case 'tableType': {
-        const [columns, indexColumns, foreignKeys, triggers] = await Promise.all([
+        const [columns, indexColumns, foreignKeys, triggers, masked] = await Promise.all([
           rowsOf(PARTS.tableColumns),
           rowsOf(PARTS.indexColumns),
           kind === 'table' ? rowsOf(PARTS.foreignKeys) : [],
           kind === 'table' ? this.connection.query(`${this.select('trigger')} WHERE SUBJECT_TABLE_SCHEMA = ? AND SUBJECT_TABLE_NAME = ? AND ${VIEWS.trigger.where} ORDER BY TRIGGER_NAME`, [schema, name]) : [],
+          kind === 'table' ? maskedColumns() : [],
         ]);
-        return detailsOf(object, { columns, indexColumns, foreignKeys }, triggers.map((row) => objectOf('trigger', row)));
+        return detailsOf(object, { columns, indexColumns, foreignKeys }, triggers.map((row) => objectOf('trigger', row)), undefined, masked);
       }
       case 'view': {
-        const [columns, parameters] = await Promise.all([rowsOf(PARTS.viewColumns), rowsOf(PARTS.viewParameters)]);
-        return detailsOf(object, { columns, parameters });
+        const [columns, parameters, masked] = await Promise.all([rowsOf(PARTS.viewColumns), rowsOf(PARTS.viewParameters), maskedColumns()]);
+        return detailsOf(object, { columns, parameters }, [], undefined, masked);
       }
       case 'procedure':
       case 'function': {

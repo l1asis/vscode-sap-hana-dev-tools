@@ -35,6 +35,8 @@ import type { PlanPage } from './plan-view';
   const MAX_WIDTH = 360;
   /** What the arrow for the sort order needs in a header, in pixels. */
   const ARROW_WIDTH = 20;
+  /** What the mark for masks needs there. */
+  const MASK_WIDTH = 20;
   /** Rows that are drawn above and below those in sight. */
   const MARGIN = 5;
   /** The next page is read when fewer rows are left below, or less than a fifth of all: wide rows come in small pages. */
@@ -71,6 +73,8 @@ import type { PlanPage } from './plan-view';
   let explains = false;
   let tab: Tab = isPreview ? 0 : 'messages';
   let preview: PreviewView | undefined;
+  /** The columns with masks instead of values. */
+  let masks: ReadonlySet<string> = new Set();
   /** The rows before, whose columns can be the same. */
   let before: Shown | undefined;
   /** The user chose a tab during the run. */
@@ -231,7 +235,7 @@ import type { PlanPage } from './plan-view';
     return columns.map(({ name, sortable }, i) => {
       const texts = rows.slice(0, MEASURED).map((row) => oneLine(textOf(row[i])).slice(0, 100));
       // the arrow stands next to the name
-      const widest = Math.max(widthOf(name) + (sortable ? ARROW_WIDTH : 0), ...texts.map(widthOf));
+      const widest = Math.max(widthOf(name) + (sortable ? ARROW_WIDTH : 0) + (masks.has(name) ? MASK_WIDTH : 0), ...texts.map(widthOf));
       return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.ceil(widest) + 20));
     });
   }
@@ -312,11 +316,16 @@ import type { PlanPage } from './plan-view';
       number('', 'presentation'),
       ...columns.map(({ index, left }) => {
         const { name, type, numeric, sortable } = view.columns[index];
-        const header = place(create('div', numeric ? 'header numeric' : 'header', name), left, widths[index]);
+        const isMasked = masks.has(name);
+        const header = place(create('div', numeric ? 'header numeric' : 'header', isMasked ? '' : name), left, widths[index]);
+        if (isMasked) {
+          header.appendChild(create('span', 'codicon codicon-eye-closed'));
+          header.appendChild(create('span', '', name));
+        }
         if (sortable) addSort(header, name);
         header.setAttribute('role', 'columnheader');
         header.setAttribute('aria-colindex', String(index + 1));
-        header.title = `${name}\n${type}${sortable ? '\nS sorts by the column of the active cell' : ''}`;
+        header.title = `${name}\n${type}${isMasked ? '\nMasks instead of the real values' : ''}${sortable ? '\nS sorts by the column of the active cell' : ''}`;
         return header;
       }),
     );
@@ -774,6 +783,20 @@ import type { PlanPage } from './plan-view';
     if (!isSameList(last?.order ?? [], message.order)) drawSoon();
   }
 
+  function takeMasks({ user, columns }: Extract<ToResults, { type: 'masks' }>): void {
+    const result = shown();
+    // the mark needs a place next to the name
+    result?.view.columns.forEach(({ name }, i) => {
+      if (result.widths.length && columns.includes(name) && !masks.has(name)) result.widths[i] += MASK_WIDTH;
+    });
+    masks = new Set(columns);
+    $('masked').hidden = !columns.length;
+    $('masked').textContent = `The user ${user} gets masks instead of the real values${isExport ? ', also in the file' : ''}: ${columns.join(', ')}`;
+    if (!result) return;
+    layOut();
+    draw();
+  }
+
   /** Reads the rows again, with the conditions as they are in the form. */
   function query(order: readonly SortView[] = preview?.order ?? []): void {
     if (running || asksValues) return;
@@ -1042,6 +1065,7 @@ import type { PlanPage } from './plan-view';
     else if (data.type === 'copy') copy(data.form);
     else if (data.type === 'preview') takePreview(data);
     else if (data.type === 'export') takeExport(data);
+    else if (data.type === 'masks') takeMasks(data);
     else if (data.type === 'problems') showProblems(data.problems);
     else {
       showForm(data.form);

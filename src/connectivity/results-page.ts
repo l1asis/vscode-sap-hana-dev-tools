@@ -70,6 +70,7 @@ ${pageHead(options, TITLES[kind], RESULTS_STYLES)}
 </header>
 ${FILTER_FORM}
 <p id="problem" role="alert" hidden></p>
+<p id="masked" role="status" hidden></p>
 <p id="empty">${kind !== 'results' ? '' : 'Run a statement of a SQL file with Ctrl+Alt+Enter (Cmd+Alt+Enter on macOS). Its results show here.'}</p>
 <form id="form" aria-labelledby="form-title" hidden>
   <h2 id="form-title"></h2>

@@ -155,6 +155,23 @@ test('data preview: from a file, the name at the cursor or the object around it,
     assert.equal(logins.length, 6, 'one for the catalog, and one for each tab');
   }));
 
+test('data preview: the columns with masks come after the rows, and again with a refresh', () => {
+  const TABLE_COLUMNS = SHOP.views.TABLE_COLUMNS.map((row) => (row.TABLE_NAME === 'ORDERS' && row.COLUMN_NAME === 'REGION' ? { ...row, IS_MASKED: 'TRUE' } : row));
+  const EFFECTIVE_PRIVILEGES: SqlRow[] = [];
+  const database = { ...CONTENT, views: { ...CONTENT.views, TABLE_COLUMNS, EFFECTIVE_PRIVILEGES } };
+  return withPreview('PREVIEW_MASKS', [], rowsOf('ID', 'REGION'), async ({ preview, request, messages }) => {
+    const masks = (): (readonly string[])[] => messages.flatMap((m) => (m.type === 'masks' ? [m.columns] : []));
+    await preview('orders.hdbtable');
+    await eventually(() => assert.deepEqual(masks(), [['REGION']]));
+    // the user gets the privilege
+    EFFECTIVE_PRIVILEGES.push({ USER_NAME: 'TESTER', PRIVILEGE: 'UNMASKED', IS_VALID: 'TRUE', SCHEMA_NAME: 'SHOP', OBJECT_NAME: 'ORDERS', OBJECT_TYPE: 'TABLE', GRANTEE: 'TESTER' });
+    await request({ type: 'query', filters: [], order: [{ column: 'ID', descending: false }] });
+    assert.equal(masks().length, 1);
+    await request({ type: 'query', filters: [], order: [{ column: 'ID', descending: false }] });
+    await eventually(() => assert.deepEqual(masks(), [['REGION'], []]));
+  }, { database }).then(({ messages }) => assert.deepEqual(messages, []));
+});
+
 test('data preview: an object that is not there, a missing privilege, and a file without one', async () => {
   const seen = await withPreview('PREVIEW_GONE', ['SALARIES'], { execute: async (sql) => assert.fail(sql) }, async ({ preview }) => {
     await preview('gone.hdbtable');

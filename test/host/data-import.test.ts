@@ -16,7 +16,7 @@ import { CatalogNode } from '../../src/connectivity/vscode-catalog-tree';
 import type { ViewNode } from '../../src/connectivity/vscode-connection-view';
 import { importRequest, onImportMessage } from '../../src/connectivity/vscode-data-import';
 import { sessionSchemaIndex } from '../../src/sql/providers';
-import { catalogStandIn, SHOP } from '../helpers/catalog-stand-in';
+import { catalogStandIn, SHOP, type CatalogContent } from '../helpers/catalog-stand-in';
 import { fakeResult, type RunStandIn, type SessionStandIn } from '../helpers/hdb-client';
 import { withDriver, type Logins } from './driver';
 import { eventually, remove, test } from './harness';
@@ -68,10 +68,11 @@ interface Setup {
   readonly runs?: Partial<RunStandIn>;
   readonly sessions?: SessionStandIn[];
   readonly role?: 'development' | 'productive';
+  readonly database?: CatalogContent;
 }
 
 /** Every case has a connection of its own, and a folder for its file. */
-async function withImport(connection: string, { answers = [], runs = {}, sessions, role = 'development' }: Setup, body: (own: Own) => Promise<void>): Promise<Prompts & Logins> {
+async function withImport(connection: string, { answers = [], runs = {}, sessions, role = 'development', database = SHOP }: Setup, body: (own: Own) => Promise<void>): Promise<Prompts & Logins> {
   await prepared();
   const setting = { name: connection, host: `${connection.toLowerCase()}.test`, port: 30015, user: 'TESTER', role };
   await settings().update('connections', [setting], vscode.ConfigurationTarget.Global);
@@ -119,7 +120,7 @@ async function withImport(connection: string, { answers = [], runs = {}, session
           await body(own);
         }),
       undefined,
-      catalogStandIn({ ...SHOP, currentSchema: 'SHOP' }),
+      catalogStandIn({ ...database, currentSchema: 'SHOP' }),
       undefined,
       standIn,
       sessions,
@@ -218,6 +219,26 @@ test('data import: a productive system and lost digits are asked for before a ro
   const question = 'Import 2 rows into SHOP.ORDERS on IMPORT_ASKS?';
   assert.deepEqual(messages, [question, question, 'SAP HANA: 2 rows were imported into SHOP.ORDERS.']);
   assert.equal(details[0], 'IMPORT_ASKS is a productive system. Rows with the same key are replaced.\n\n1 number has more digits than the column keeps, and the database cuts them. The first one: line 3, AMOUNT, 1.239.');
+});
+
+test('data import: masks that can replace values are asked for, unless their column is left out', async () => {
+  const TABLE_COLUMNS = SHOP.views.TABLE_COLUMNS.map((row) => (row.TABLE_NAME === 'ORDERS' && row.COLUMN_NAME === 'Customer' ? { ...row, IS_MASKED: 'TRUE' } : row));
+  const database = { ...SHOP, views: { ...SHOP.views, TABLE_COLUMNS } };
+  const { messages, details } = await withImport('IMPORT_MASKS', { answers: [undefined, undefined, undefined], database }, async ({ ofNode, write, submit, rows, last }) => {
+    write('ID,REGION,Customer\n1,EU,7\n');
+    await ofNode();
+    assert.deepEqual([last().user, last().columns.filter(({ masked }) => masked).map(({ name }) => name)], ['TESTER', ['Customer']]);
+    await submit({ mode: 'upsert' });
+    assert.deepEqual([rows, last().state], [[], 'ready']);
+    // the values stay
+    await submit({ mode: 'upsert' }, [0, 1, null, null, null]);
+    await ofNode();
+    // no value is replaced
+    await submit();
+    assert.deepEqual(rows, [['1', 'EU'], ['1', 'EU', '7']]);
+  });
+  const done = 'SAP HANA: 1 row was imported into SHOP.ORDERS.';
+  assert.deepEqual([messages, details[0]], [['Import 1 row into SHOP.ORDERS on IMPORT_MASKS?', done, done], 'The user TESTER gets masks instead of the real values: Customer. If the file has them too, they replace the real values.']);
 });
 
 test('data import: a refused row is named in the form, or in a message when the form is hidden', async () => {

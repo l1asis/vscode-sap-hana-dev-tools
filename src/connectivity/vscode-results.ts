@@ -14,7 +14,7 @@ import type { CellView, FromResults, PlanNodeView, ResultsRequest, ToResults } f
 import { sourceOf } from './run-statements';
 import { isCut, type Cell, type CellRange, type CopyForm, type Missing, type Result, type SqlRun } from './sql-run';
 import { isNumeric, typeName } from './sql-values';
-import { chooseTarget, keepOptions, lastOptions, showWritten, stopWith, writeTarget, type Written } from './vscode-export-file';
+import { chooseTarget, keepOptions, lastOptions, maskNote, showWritten, stopWith, writeTarget, type Written } from './vscode-export-file';
 import type { RepositoryDocuments } from './vscode-repository-documents';
 
 /** The most characters of a cell that the view gets. */
@@ -131,6 +131,8 @@ export interface ResultsHost {
   request(request: OtherRequest): Promise<void>;
   /** An export has ended. */
   exported?(): void;
+  /** The columns that show the user masks instead of values. */
+  masks?(): readonly string[];
   /** Sees every message to the view. */
   posted?(message: ToResults): void;
 }
@@ -342,15 +344,18 @@ export class ResultsView {
     const state = new AbortController();
     run.exports.add(state);
     let written: Written | undefined;
+    let masks = '';
     try {
       const columns = range ? result.columns.slice(range.left, range.right + 1) : result.columns;
+      const masked = new Set(this.host.masks?.());
+      masks = maskNote(columns.map(({ name }) => name).filter((name) => masked.has(name)));
       const rows = run.sql.exportedRows(result.id, range);
       written = await writeTarget(target, options, title, state, (begin, request) => run.sql.export(result.id, begin({ title, columns, rows }), { range, accepted: lost, ...request }));
     } finally {
       run.exports.delete(state);
       this.host.exported?.();
     }
-    if (written) showWritten(target, options, written, missing);
+    if (written) showWritten(target, options, written, [missing, masks].filter(Boolean).join(' '));
   }
 }
 

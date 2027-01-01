@@ -17,7 +17,7 @@ import type { ViewNode } from '../../src/connectivity/vscode-connection-view';
 import { exportRequest, onExportMessage } from '../../src/connectivity/vscode-data-export';
 import type { SqlConnection, SqlRow } from '../../src/connectivity/sql';
 import { sessionSchemaIndex } from '../../src/sql/providers';
-import { catalogStandIn, SHOP, table, type CatalogContent } from '../helpers/catalog-stand-in';
+import { catalogStandIn, column, placed, SHOP, table, type CatalogContent } from '../helpers/catalog-stand-in';
 import { fakeResult, type RunStandIn, type SessionStandIn } from '../helpers/hdb-client';
 import { withDriver, type Logins } from './driver';
 import { eventually, remove, test } from './harness';
@@ -29,13 +29,15 @@ const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfig
 const CSV = readOptions(undefined);
 const COUNT = 'SELECT COUNT(*)';
 
+const PEOPLE_KEY = { SCHEMA_NAME: 'SHOP', TABLE_NAME: 'PEOPLE' };
 const CONTENT: CatalogContent = {
   ...SHOP,
   currentSchema: 'SHOP',
   access: { 'HR.SALARIES': 258 },
   views: {
     ...SHOP.views,
-    TABLES: [...SHOP.views.TABLES, table('SHOP', 'Odd "table"')],
+    TABLES: [...SHOP.views.TABLES, table('SHOP', 'Odd "table"'), table('SHOP', 'PEOPLE')],
+    TABLE_COLUMNS: [...SHOP.views.TABLE_COLUMNS, ...placed([column(PEOPLE_KEY, 'ID', 'INTEGER'), column(PEOPLE_KEY, 'TAX_NO', 'NVARCHAR(20)', { IS_MASKED: 'TRUE' })])],
     VIEWS: [...SHOP.views.VIEWS, { SCHEMA_NAME: 'SHOP', VIEW_NAME: 'V_SINCE', VIEW_TYPE: 'ROW', COMMENTS: null, DEFINITION: null }],
     VIEW_PARAMETERS: [{ SCHEMA_NAME: 'SHOP', VIEW_NAME: 'V_SINCE', PARAMETER_NAME: 'P_FROM', DATA_TYPE_NAME: 'DATE', LENGTH: 10, SCALE: null, HAS_DEFAULT_VALUE: 'FALSE', POSITION: 1 }],
   },
@@ -210,6 +212,22 @@ test('data export: the input parameters of a view, which the next form starts wi
     await request({ type: 'cancel' });
     await tabsAre();
   }));
+
+test('data export: the form and the message name the columns with masks', () =>
+  withExport('EXPORT_MASKS', [undefined, undefined], { execute: async () => [fakeResult(['ID', 'TAX_NO'], 1, () => ['1', 'XXXX'])] }, async ({ ofNode, submit }) => {
+    const masks: ToResults[] = [];
+    const listener = onExportMessage((message) => message.type === 'masks' && masks.push(message));
+    try {
+      await ofNode(ORDERS);
+      await submit();
+      assert.deepEqual(masks, []);
+      await ofNode({ ...ORDERS, name: 'PEOPLE' });
+      await eventually(() => assert.deepEqual(masks, [{ type: 'masks', user: 'TESTER', columns: ['TAX_NO'] }]));
+      await submit();
+    } finally {
+      listener.dispose();
+    }
+  }).then(({ messages }) => assert.deepEqual(messages, ['SAP HANA: 1 row was exported to ORDERS.csv.', 'SAP HANA: 1 row was exported to PEOPLE.csv. Masks instead of the real values: TAX_NO.'])));
 
 test('data export: an object that is not there and a missing privilege open no form, or leave the old file', async () => {
   let error: Error & { code?: number } = Object.assign(new Error('insufficient privilege: Detailed info'), { code: 258 });

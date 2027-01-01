@@ -11,7 +11,7 @@ import { catalogKey } from './vscode-catalog-access';
 import { iconOf, labelOf } from './vscode-catalog-tree';
 import type { Connections, PickedConnection } from './vscode-connections';
 import { reporting, type DataObject, type DataObjects } from './vscode-data-object';
-import { stopWith } from './vscode-export-file';
+import { firstNames, stopWith } from './vscode-export-file';
 import { confirm } from './vscode-repository-access';
 import { servePage } from './vscode-results';
 
@@ -186,12 +186,14 @@ class ImportForm {
     return undefined;
   }
 
-  /** Asks before rows go to a productive system, and before digits are lost. */
-  private async isWanted({ options: { mode } }: ImportPlan, { rows, cutCount, firstCut }: ImportCheck): Promise<boolean> {
-    const { name, role } = this.entry.connection;
+  /** Asks before rows go to a productive system, before digits are lost, and before masks can replace values. */
+  private async isWanted({ options: { mode }, matches, table }: ImportPlan, { rows, cutCount, firstCut }: ImportCheck): Promise<boolean> {
+    const { name, role, user } = this.entry.connection;
+    const masked = mode === 'upsert' ? table.columns.filter((column, i) => column.masked && matches[i] !== null).map((column) => column.name) : [];
     const detail = [
       ...(role === 'productive' ? [`${name} is a productive system.${mode === 'upsert' ? ' Rows with the same key are replaced.' : ''}`] : []),
       ...(firstCut ? [`${counted(cutCount, 'number')} ${cutCount === 1 ? 'has' : 'have'} more digits than the column keeps, and the database cuts them. The first one: line ${firstCut.line}, ${firstCut.column}, ${firstCut.value}.`] : []),
+      ...(masked.length ? [`The user ${user} gets masks instead of the real values: ${firstNames(masked)}. If the file has them too, they replace the real values.`] : []),
     ];
     return !detail.length || confirm(`Import ${counted(rows, 'row')} into ${catalogName(this.table.object)} on ${name}?`, detail.join('\n\n'), 'Import');
   }
@@ -262,16 +264,17 @@ class ImportForm {
     const { chosen, table, entry, state, problem, problems } = this;
     if (!chosen) return;
     const { options, rows, matches } = chosen;
-    const { name, role } = entry.connection;
+    const { name, role, user } = entry.connection;
     const first = rows.slice(options.header ? 1 : 0).slice(0, SHOWN_ROWS);
     this.shown = {
       type: 'import',
       object: catalogName(table.object),
       connection: name,
+      user,
       role,
       file: path.basename(chosen.path),
       options,
-      columns: table.columns.map((column) => ({ name: column.name, type: column.type, key: column.key, needed: isNeeded(column) })),
+      columns: table.columns.map((column) => ({ name: column.name, type: column.type, key: column.key, needed: isNeeded(column), masked: column.masked })),
       others: table.others,
       canReplace: table.columns.some(({ key }) => key),
       sources: this.namesOf(chosen),

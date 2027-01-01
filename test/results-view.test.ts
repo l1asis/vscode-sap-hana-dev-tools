@@ -642,3 +642,34 @@ test('data export: the input parameters go with the options, and a wrong one is 
   page.byId('value-1').send('keydown', { key: 'Escape' });
   assert.deepEqual(requests(page), [{ type: 'exportData', options: TYPED_OPTIONS, values: [null, 'x'], run: 0 }, { type: 'cancel', run: 0 }]);
 });
+
+// ---- masks (catalog.md §6) ------------------------------------------------------------------------------------------------
+
+test('data preview: the columns with masks are named and marked, also when they are known after the rows', () => {
+  const page = openPage('preview');
+  page.send({ type: 'preview', object: 'HR.PEOPLE', connection: 'DEV', role: 'development', state: 'done', time: 5, filters: [], order: [], limit: 1000, parameters: false });
+  page.send({ ...RUN, run: 1 } as ToResults);
+  page.send(state({ open: true }));
+  page.send({ type: 'rows', result: 0, from: 0, rows: ROWS });
+  const headers = (): string[] => page.byId('columns').children.slice(1).map(({ children, textContent, title }) => `${children.some((c) => c.classList.contains('codicon-eye-closed')) ? '*' : ''}${textContent}${children.map((c) => c.textContent).join('')}|${title.split('\n').slice(1).join('|')}`);
+  const width = (): number => parseInt(page.byId('columns').children[2].style.width, 10);
+  assert.deepEqual([page.byId('masked').hidden, headers()], [true, ['ID|INTEGER', 'NAME|NVARCHAR(20)']]);
+  const before = width();
+  const masks = (...columns: string[]): void => page.send({ type: 'masks', user: 'ANNA', columns });
+  masks('NAME');
+  assert.deepEqual([page.byId('masked').hidden, page.byId('masked').textContent, headers()], [false, 'The user ANNA gets masks instead of the real values: NAME', ['ID|INTEGER', '*NAME|NVARCHAR(20)|Masks instead of the real values']]);
+  // the mark has a place, once
+  masks('NAME');
+  assert.equal(width(), before + 20);
+  masks();
+  assert.deepEqual([page.byId('masked').hidden, headers()], [true, ['ID|INTEGER', 'NAME|NVARCHAR(20)']]);
+});
+
+test('data export: the masks are named, and what the user typed stays', () => {
+  const page = openPage('export');
+  page.send(exported({ fields: [{ name: 'P', type: 'DATE', value: '' }] }));
+  const field = page.byId('value-0');
+  field.value = '2026-01-31';
+  page.send({ type: 'masks', user: 'ANNA', columns: ['TAX_NO', 'IBAN'] });
+  assert.deepEqual([page.byId('masked').hidden, page.byId('masked').textContent, page.byId('value-0').value], [false, 'The user ANNA gets masks instead of the real values, also in the file: TAX_NO, IBAN', '2026-01-31']);
+});

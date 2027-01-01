@@ -51,9 +51,12 @@ import type { FromImport, ImportRequest, ImportView, ToImport } from '../import-
     return element;
   }
 
-  /** Names the columns of the file that no column of the table takes. */
-  function showUnused({ sources }: ImportView): void {
+  /** Names the columns of the file that no column of the table takes, and the masked columns that get values. */
+  function showUnused({ sources, columns, user }: ImportView): void {
     const used = new Set(matches());
+    const masked = columns.filter((column, i) => column.masked && lists[i].value !== NOTHING).map(({ name }) => name);
+    $('masked').hidden = !masked.length;
+    $('masked').textContent = `The user ${user} gets masks instead of the real values: ${masked.join(', ')}. If the file has masks too, leave these columns out.`;
     const unused = sources.filter((_, i) => !used.has(i));
     $('unused').hidden = !unused.length;
     $('unused').textContent = `Not imported from the file: ${unused.join(', ')}`;
@@ -64,12 +67,13 @@ import type { FromImport, ImportRequest, ImportView, ToImport } from '../import-
     const before = lists.findIndex((list) => list === document.activeElement);
     lists = [];
     $('matches').replaceChildren(
-      ...columns.map(({ name, type, key, needed }, i) => {
+      ...columns.map(({ name, type, key, needed, masked }, i) => {
         const row = create('tr');
         const label = create<HTMLLabelElement>('label', '', name);
         label.setAttribute('for', `match-${i}`);
         const names = cell(label);
         if (key) names.appendChild(create('span', 'mark', 'key'));
+        if (masked) names.appendChild(create('span', 'mark', 'masked'));
         const list = create<HTMLSelectElement>('select');
         list.setAttribute('id', `match-${i}`);
         const offer = (...places: (number | typeof NOTHING)[]): void => {

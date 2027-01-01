@@ -47,7 +47,7 @@ A billion rows can take an hour or more, and tens of gigabytes as CSV. **Compres
 - **An export gets all rows,** also those beyond the limit of the preview. To export only some of them, [run a query](run-sql.md#export-a-result), or filter a [preview](data-preview.md) and export that.
 - **An export only reads.** It is safe on productive systems, but a large table or a slow view keeps them busy for a while.
 - **The order of the rows** is the one in which the database gives them. For a sorted file, run a query with `ORDER BY`.
-- **Masked columns** have masks such as `XXXX` in the file if you may not see their real values. The extension does not tell you yet. Be careful when you [import](import-data.md) such a file again.
+- **Masked columns** have masks such as `XXXX` in the file if you may not see their real values. The form and the message at the end [name these columns](data-preview.md#masked-columns). Leave them out when you [import](import-data.md) the file again.
 - **Hidden columns** are left out. An `ARRAY` column comes as its raw bytes.
 - **Generated columns** are in the file. SAP HANA refuses them in an `INSERT`, so name the other columns in a query, and export its result.
 - **Many large values are slow,** because each one takes a request of its own. [Run SQL](run-sql.md#good-to-know) explains how a query avoids that.

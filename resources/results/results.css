@@ -197,6 +197,18 @@ body.vscode-high-contrast-light {
   user-select: text;
 }
 
+#masked {
+  flex: none;
+  max-height: 20vh;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--vscode-editorWarning-foreground, #bf8803);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 /* tabs */
 
 #tabs {
@@ -407,6 +419,14 @@ body.vscode-high-contrast-light {
 
 .header {
   font-weight: 600;
+}
+
+/* columns with masks */
+.header .codicon-eye-closed {
+  margin-right: 4px;
+  color: var(--vscode-editorWarning-foreground, #bf8803);
+  font-size: 14px;
+  vertical-align: text-bottom;
 }
 
 /* the place for the arrow */

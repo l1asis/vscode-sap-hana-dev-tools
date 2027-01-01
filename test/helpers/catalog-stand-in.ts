@@ -9,6 +9,8 @@ import { SqlError, type SqlConnection, type SqlRow } from '../../src/connectivit
 export interface CatalogContent {
   readonly database?: string;
   readonly currentSchema: string;
+  /** `TESTER` by default. */
+  readonly user?: string;
   /** The rows of the views in `SYS` and `_SYS_BI`, in any order. */
   readonly views: Readonly<Record<string, readonly SqlRow[]>>;
   /** The definitions by `<schema>.<name>`, or the error code for them. */
@@ -36,16 +38,19 @@ const likeOf = (pattern: string): RegExp =>
 /** `<` on the characters, as the order of the database. */
 const before = (a: unknown, b: unknown): number => (a === b ? 0 : (a as string) < (b as string) ? -1 : 1);
 
+/** The condition that an object is one of those that a view reads. The parentheses inside would end it for {@link QUERY}. */
+const BASES = / AND \(SCHEMA_NAME, ([A-Z]+_NAME)\) IN \(SELECT BASE_SCHEMA_NAME, BASE_OBJECT_NAME FROM SYS\.OBJECT_DEPENDENCIES WHERE DEPENDENT_SCHEMA_NAME = \? AND DEPENDENT_OBJECT_NAME = \?\)$/;
+
 /** Reads one condition, which takes its values from `next`. */
-function conditionOf(text: string, next: () => unknown): (row: SqlRow) => boolean {
+function conditionOf(text: string, next: () => unknown, user: string): (row: SqlRow) => boolean {
   let m: RegExpExecArray | null;
   if ((m = /^\((.+ OR .+)\)$/.exec(text))) {
-    const either = m[1].split(' OR ').map((part) => conditionOf(part, next));
+    const either = m[1].split(' OR ').map((part) => conditionOf(part, next, user));
     return (row) => either.some((holds) => holds(row));
   }
-  if ((m = /^([A-Z_]+) (=|>|<>) (\?|'[^']*')$/.exec(text))) {
+  if ((m = /^([A-Z_]+) (=|>|<>) (\?|'[^']*'|CURRENT_USER)$/.exec(text))) {
     const [, column, operator, value] = m;
-    const wanted = value === '?' ? next() : value.slice(1, -1);
+    const wanted = value === '?' ? next() : value === 'CURRENT_USER' ? user : value.slice(1, -1);
     return (row) => (operator === '>' ? before(row[column], wanted) > 0 : (row[column] === wanted) === (operator === '='));
   }
   if ((m = /^([A-Z_]+) (NOT )?IN \(([?, ]+)\)$/.exec(text))) {
@@ -66,7 +71,7 @@ function conditionOf(text: string, next: () => unknown): (row: SqlRow) => boolea
 }
 
 export function catalogStandIn(content: CatalogContent): CatalogStandIn {
-  const { database = 'UNIT', currentSchema, views, definitions = {}, access = {}, unknownColumns = [] } = content;
+  const { database = 'UNIT', currentSchema, user = 'TESTER', views, definitions = {}, access = {}, unknownColumns = [] } = content;
   const valueOf = (row: SqlRow, item: string): [string, unknown] => {
     if (item === TARGET_DATABASE) return ['TARGET_DATABASE', row.OBJECT_DATABASE === database ? null : row.OBJECT_DATABASE];
     const constant = /^'([^']*)' AS ([A-Z_]+)$/.exec(item);
@@ -78,9 +83,16 @@ export function catalogStandIn(content: CatalogContent): CatalogStandIn {
   };
   /** The rows of one `SELECT`, which takes its values from `next`. */
   const select = (sql: string, next: () => unknown): SqlRow[] => {
+    const name = BASES.exec(sql)?.[1];
+    if (name) {
+      const [schema, view] = [next(), next()];
+      const bases = (views.OBJECT_DEPENDENCIES ?? []).filter((row) => row.DEPENDENT_SCHEMA_NAME === schema && row.DEPENDENT_OBJECT_NAME === view);
+      const part = sql.replace(BASES, '');
+      return bases.flatMap((base) => select(`${part} AND SCHEMA_NAME = ? AND ${name} = ?`, ((values) => () => values.shift())([base.BASE_SCHEMA_NAME, base.BASE_OBJECT_NAME])));
+    }
     const [, columns, view, where, order, limit] = QUERY.exec(sql) ?? [];
     if (!view) throw new Error(`The stand-in does not know the query: ${sql}`);
-    const conditions = (where?.split(' AND ') ?? []).map((text) => conditionOf(text, next));
+    const conditions = (where?.split(' AND ') ?? []).map((text) => conditionOf(text, next, user));
     const rows = view === 'DUMMY' ? [{ CURRENT_SCHEMA: currentSchema }] : (views[view] ?? []).filter((row) => conditions.every((holds) => holds(row)));
     const by = order?.split(', ') ?? [];
     const sorted = [...rows].sort((a, b) => by.reduce((found, column) => found || before(a[column], b[column]), 0));

@@ -151,6 +151,15 @@ test('catalog: it opens a session only when the user expands it, and one for all
     assert.deepEqual([database.statements.length, logins()], [length, 1], 'what was read is kept');
   }));
 
+test('catalog: a column with a mask is marked, also for the owner of the table', () =>
+  withCatalog(async (own) => {
+    const TABLE_COLUMNS = SHOP.views.TABLE_COLUMNS.map((row) => (row.TABLE_NAME === 'ORDERS' && ['ID', 'AMOUNT'].includes(String(row.COLUMN_NAME)) ? { ...row, IS_MASKED: 'TRUE' } : row));
+    const database = catalogStandIn({ ...SHOP, user: 'SHOP', views: { ...SHOP.views, TABLE_COLUMNS, SCHEMAS: SHOP.views.SCHEMAS.map((row) => ({ ...row, SCHEMA_OWNER: row.SCHEMA_NAME })) } });
+    own.login = async () => database;
+    const columns = await own.below('SHOP', 'Tables', 'ORDERS', 'Columns');
+    assert.deepEqual(columns.slice(0, 4), ['ID|BIGINT · primary key · generated · masked', 'REGION|NVARCHAR(3) · primary key', 'Customer|INTEGER', 'AMOUNT|DECIMAL(15,2) · masked · net']);
+  }));
+
 test('catalog: an object has the icon of its file type, and everything else a theme icon', () =>
   withCatalog(async ({ at }) => {
     const { languages } = extension.packageJSON.contributes as { languages: { id: string; icon?: { light: string; dark: string } }[] };

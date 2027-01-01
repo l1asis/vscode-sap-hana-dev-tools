@@ -25,6 +25,7 @@ Tables and synonyms for them take an import, one at a time. The object is found 
 | Takes no `NULL` | `IS_NULLABLE = 'FALSE'` | An empty value is a problem (§3.2) |
 | Has a default | `DEFAULT_VALUE`, or a `GENERATION_TYPE` | The column can be left out |
 | Needs a value | Takes no `NULL` and has no default | The column cannot be left out |
+| Masked | `catalog.md` §6 | The user gets masks instead of the values, so a file that the user exported has them too |
 
 | Column | Treatment |
 | :--- | :--- |
@@ -117,7 +118,7 @@ A `VARCHAR(n)` counts bytes on SAP HANA 2.0. Only the database can tell then whe
 The whole file is read before anything is sent, also before a login for the import.
 
 - **Problems:** their number, and the first 100 with line, column, value and reason. Nothing is sent.
-- **Question:** a modal one with the number of rows, the table and the connection. It comes on a productive connection, and when numbers lose digits. It names the first of these numbers.
+- **Question:** a modal one with the number of rows, the table and the connection. It comes on a productive connection, when numbers lose digits, and when rows are replaced and a masked column (§1) gets values. It names the first of these numbers, and the masked columns. An `UPSERT` with a mask from the file overwrites the value, and one without the column keeps it.
 - The size and the time of the last change of the file are compared after the last row is sent. A file that changed since the check is not imported.
 
 ---
@@ -178,8 +179,8 @@ The command asks for the file first. Each table has one tab. Another file takes 
 | :--- | :--- |
 | Header | Connection with its role, and the number of rows that are checked or sent |
 | Options | Delimiter, encoding, header, text for `NULL`, and whether rows are added or replaced. The last one needs a primary key |
-| Columns | For each column of the table: name, key, type, a list with the columns of the file, and the first three values. A list gets its entries when it gets the focus: with 1,000 columns, all lists together would have a million |
-| Below | The columns of the file that nothing takes, and those of the table that no file can fill |
+| Columns | For each column of the table: name, key, masked, type, a list with the columns of the file, and the first three values. A list gets its entries when it gets the focus: with 1,000 columns, all lists together would have a million |
+| Below | The columns of the file that nothing takes, those of the table that no file can fill, and the masked ones that get values |
 | **Import** | Checks the file and sends it |
 | **Cancel** | Ends the check or the import. Otherwise it closes the tab |
 | Problems | §3.3 |
