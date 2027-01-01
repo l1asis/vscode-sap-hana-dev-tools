@@ -464,6 +464,16 @@ test('plans: without auto-commit, changes stay open, and only the rows of the pl
   await own.sql.close();
 });
 
+test('plans: a transaction that keeps its view of the data is not rolled back', async () => {
+  const own = planned();
+  await own.sql.connect();
+  own.sessions[0].isolation = 'REPEATABLE READ';
+  own.sql.setAutoCommit(false);
+  await explain(own, 'SELECT * FROM T');
+  assert.deepEqual([sentTo(own.sessions[0]), own.sessions[0].plans.open], [[`${EXPLAIN}SELECT * FROM T`, ...DELETES], []]);
+  await own.sql.close();
+});
+
 test('plans: after an error, nothing is left and the changes stay', async () => {
   const own = planned(async () => Promise.reject(Object.assign(new Error('invalid column name: X: line 2 col 8 (at pos 70)'), { code: 260 })));
   await own.sql.connect();

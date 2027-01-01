@@ -17,8 +17,9 @@ export interface PlanPage {
     readonly closed: Set<number>;
   }
 
-  /** The indent of a level, in pixels. */
+  /** The indent of a level, and the most of all levels, in pixels. Deeper plans have smaller steps, so that their operators stay in sight. */
   const INDENT = 14;
+  const MAX_INDENT = 420;
   const $ = (id: string): HTMLElement => document.getElementById(id)!;
   const create = (tag: string, className = '', text = ''): HTMLElement => {
     const element = document.createElement(tag);
@@ -34,6 +35,7 @@ export interface PlanPage {
     const kept = new Map<PlanView, Kept>();
     let plan: PlanView | undefined;
     let state: Kept = { active: 0, closed: new Set() };
+    let indent = INDENT;
     /** The rows in sight of the tree, by the index of their operator. */
     let rows = new Map<number, HTMLElement>();
 
@@ -60,7 +62,7 @@ export interface PlanPage {
       const isOpen = !state.closed.has(at);
       const cells = [create('td', 'operator'), create('td', 'object', object), create('td', large ? 'number large' : 'number', size), create('td', 'number', cost), create('td', 'share'), create('td', '', engine)];
       const [operator, , , , own] = cells;
-      operator.style.paddingLeft = `${8 + depth * INDENT}px`;
+      operator.style.paddingLeft = `${8 + depth * indent}px`;
       const twisty = create('span', hasInputs(nodes, at) ? `twisty codicon codicon-chevron-${isOpen ? 'down' : 'right'}` : 'twisty');
       if (hasInputs(nodes, at)) {
         row.setAttribute('aria-expanded', String(isOpen));
@@ -168,6 +170,7 @@ export interface PlanPage {
       show: (next) => {
         if (plan === next) return;
         plan = next;
+        indent = Math.min(INDENT, MAX_INDENT / next.nodes.reduce((most, { depth }) => Math.max(most, depth), 1));
         state = kept.get(next) ?? { active: 0, closed: new Set() };
         kept.set(next, state);
         $('plan-summary').textContent = next.summary;
