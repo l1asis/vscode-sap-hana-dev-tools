@@ -8,7 +8,7 @@ import { Catalog } from '../src/connectivity/catalog';
 import type { CatalogObject } from '../src/connectivity/catalog-objects';
 import { allRowsSql, isSortable, operatorsFor, previewProblem, PreviewSession, previewSql, type PreviewQuery } from '../src/connectivity/data-preview';
 import type { FilterOperator, FilterView } from '../src/connectivity/results-protocol';
-import type { SqlColumn, SqlExecution, SqlRow, SqlSession } from '../src/connectivity/sql';
+import { SqlError, type SqlColumn, type SqlExecution, type SqlRow, type SqlSession } from '../src/connectivity/sql';
 import { typeNamed } from '../src/connectivity/sql-values';
 import { namedParameters, parameterArguments, parameterFields, placeholderParameters, type ViewParameter } from '../src/connectivity/view-parameters';
 import { catalogStandIn, SHOP } from './helpers/catalog-stand-in';
@@ -17,7 +17,7 @@ const TYPES: Readonly<Record<string, string>> = {
   ID: 'BIGINT', Price: 'DECIMAL(10,2)', RATIO: 'DOUBLE', NAME: 'NVARCHAR(20)', CREATED: 'DATE', CLOSED: 'TIME', CHANGED: 'TIMESTAMP', DAY: 'SECONDDATE', OPEN: 'BOOLEAN', HASH: 'VARBINARY(4)', NOTE: 'NCLOB', BODY: 'TEXT', FILE: 'BLOB', PLACE: 'ST_POINT', 'a "b"': 'NVARCHAR(5)',
 };
 const COLUMNS: SqlColumn[] = Object.entries(TYPES).map(([name, type]) => ({ name, type: typeNamed(type) }));
-const built = (own: Partial<PreviewQuery> = {}): ReturnType<typeof previewSql> => previewSql({ object: { schema: 'SHOP', name: 'ORDERS' }, arguments: [], filters: [], order: [], limit: 100, ...own }, COLUMNS);
+const built = (own: Partial<PreviewQuery> = {}): ReturnType<typeof previewSql> => previewSql({ object: { kind: 'view', schema: 'SHOP', name: 'ORDERS' }, arguments: [], filters: [], order: [], limit: 100, ...own }, COLUMNS);
 const where = (column: string, operator: FilterOperator, value = ''): string => {
   const query = built({ filters: [{ column, operator, value }] });
   return 'sql' in query ? query.sql.replace(/^SELECT \* FROM SHOP\.ORDERS WHERE (.*) LIMIT 100$/, '$1') : `wrong: ${query.problems.join('|')}`;
@@ -26,7 +26,7 @@ const where = (column: string, operator: FilterOperator, value = ''): string => 
 // ---- query (§2) ------------------------------------------------------------------------------------------------------
 
 test('data preview: names are quoted where SQL needs it', () => {
-  const from = (schema: string, name: string): unknown => built({ object: { schema, name } });
+  const from = (schema: string, name: string): unknown => built({ object: { kind: 'table', schema, name } });
   assert.deepEqual(from('SHOP', 'ORDERS'), { sql: 'SELECT * FROM SHOP.ORDERS LIMIT 100' });
   assert.deepEqual(from('_SYS_BIC', 'shop.models/CV_SALES'), { sql: 'SELECT * FROM _SYS_BIC."shop.models/CV_SALES" LIMIT 100' });
   assert.deepEqual(from('SHOP', 'app.db::A "b"'), { sql: 'SELECT * FROM SHOP."app.db::A ""b""" LIMIT 100' });
@@ -42,6 +42,20 @@ test('data preview: parameters, conditions, order and limit have their places', 
     limit: 7,
   });
   assert.deepEqual(query, { sql: `SELECT * FROM SHOP.ORDERS(P => 1, Q => 'x') WHERE ID > 5 AND "a ""b""" IS NULL ORDER BY "Price" DESC, ID LIMIT 7` });
+});
+
+test('data preview: a text condition on a table has the hint that makes it fast, and nothing else has it', () => {
+  const contains: FilterView = { column: 'NAME', operator: 'contains', value: 'x' };
+  const starts: FilterView = { column: 'NOTE', operator: 'starts', value: 'x' };
+  const equal: FilterView = { column: 'NAME', operator: '=', value: 'x' };
+  const target = (type: string): CatalogObject['target'] => ({ schema: 'SHOP', object: 'T', type });
+  const ending = (object: Partial<PreviewQuery['object']>, ...filters: FilterView[]): string => {
+    const query = built({ object: { kind: 'table', schema: 'SHOP', name: 'ORDERS', ...object }, filters, order: [{ column: 'ID', descending: false }] });
+    return 'sql' in query ? query.sql.replace(/^.* ORDER BY ID /, '') : assert.fail();
+  };
+  const [plain, hinted] = ['LIMIT 100', 'LIMIT 100 WITH HINT(NO_USE_HEX_PLAN)'];
+  assert.deepEqual([ending({}, contains), ending({}, starts), ending({}, equal, contains), ending({ kind: 'synonym', target: target('TABLE') }, contains)], Array(4).fill(hinted));
+  assert.deepEqual([ending({}), ending({}, equal), ending({ kind: 'view' }, contains), ending({ kind: 'synonym', target: target('VIEW') }, contains)], Array(4).fill(plain));
 });
 
 test('data export: all rows, without a limit, with the quotes and the parameters', () => {
@@ -262,6 +276,23 @@ test('preview session: a session that the database has ended is replaced once, a
   refuse = lost;
   await assert.rejects(session.forQuery().execute('D'), /closed/);
   assert.deepEqual(events.slice(-4), ['2: D', 'close 2', 'open 3', '3: D', 'close 3'].slice(-4));
+});
+
+test('preview session: a system that does not know the hint gets the query without it, also the next ones', async () => {
+  const hint = ' WITH HINT(NO_USE_HEX_PLAN)';
+  let code = 468;
+  const { events, open } = sessions(async (sql) => (sql.endsWith(hint) || code !== 468 ? Promise.reject(new SqlError(code, 'refused')) : execution()));
+  const session = new PreviewSession(open);
+  assert.equal(session.textFor(`A${hint}`), `A${hint}`);
+  await session.forQuery().execute(`A${hint}`);
+  await session.forQuery().execute(`B${hint}`);
+  assert.deepEqual(events, ['open 1', `1: A${hint}`, '1: A', '1: B']);
+  assert.equal(session.textFor(`A${hint}`), 'A');
+  // another error, and one that the hint did not cause
+  const other = new PreviewSession(open);
+  code = 7;
+  await assert.rejects(other.forQuery().execute(`C${hint}`), /refused/);
+  assert.equal(other.textFor(`C${hint}`), `C${hint}`);
 });
 
 test('preview session: cancelling ends the session, also while it opens, and a login that the user leaves gives nothing', async () => {

@@ -57,7 +57,7 @@ Filter variables of a calculation view are not asked for. Use **Filter** for the
 
 ## Go on in SQL
 
-**Open Query** opens the query of the preview in a new [SQL console](sql-console.md), with your conditions, sort order and parameters. Change it there, and run it with `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS).
+**Open Query** opens the query of the preview in a new [SQL console](sql-console.md), with your conditions, sort order and parameters. With **contains** or **starts with** on a table, the query has a hint (`NO_USE_HEX_PLAN`) that makes such a search faster. Change the query there, and run it with `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS).
 
 ## Copy and export
 

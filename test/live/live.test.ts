@@ -528,7 +528,7 @@ test('live: a preview filters and sorts every type in the database, and says wha
   const preview = new PreviewSession(() => connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true }));
   /** The rows of one query of a preview, which has to be one that the form can make. */
   const rowsOf = async (name: string, schema: string, own: { readonly filters?: readonly FilterView[]; readonly order?: readonly SortView[]; readonly arguments?: readonly string[]; readonly limit?: number } = {}, columns: SqlRun['results'][number]['columns'] = []): Promise<SqlRun> => {
-    const query = previewSql({ object: { schema, name }, arguments: [], filters: [], order: [], limit: 100, ...own }, columns);
+    const query = previewSql({ object: { kind: name.endsWith('V') ? 'view' : 'table', schema, name }, arguments: [], filters: [], order: [], limit: 100, ...own }, columns);
     if (!('sql' in query)) return assert.fail(query.problems.join(' '));
     const run = new SqlRun(preview.forQuery(), findStatements(query.sql).statements, { ask: async () => undefined, confirm: async () => false, changed: () => undefined });
     await run.start();
