@@ -10,15 +10,18 @@ import * as path from 'node:path';
 import * as net from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { Catalog } from '../../src/connectivity/catalog';
+import { CatalogGraph } from '../../src/connectivity/catalog-diagram';
 import { analyzeDocument } from '../../src/analyzer/dispatch';
 import { SchemaIndex } from '../../src/analyzer/schema-index';
 import type { AnalyzerDiagnostic } from '../../src/analyzer/types';
 import { formOf, readSample, sampleRows, widthOf } from '../../src/connectivity/csv-file';
 import { checkFile, hasHeader, matchColumns, sendRows, type ImportMode, type ImportPlan } from '../../src/connectivity/data-import';
-import type { CatalogKind, CatalogObject } from '../../src/connectivity/catalog-objects';
+import { fileOf, type CatalogKind, type CatalogObject } from '../../src/connectivity/catalog-objects';
 import { CatalogCache, FileCatalog } from '../../src/connectivity/editor-catalog';
 import type { HttpClient } from '../../src/connectivity/http';
 import { BindingFiles } from '../../src/connectivity/binding-files';
+import { defaultFilter, emptyDiagramFile } from '../../src/diagram/diagram-file';
+import { NODE_KINDS } from '../../src/diagram/database-diagram';
 import { asHdiUser, parseConnection } from '../../src/connectivity/connection-settings';
 import { readDatabaseInfo } from '../../src/connectivity/database-info';
 import { HdiContainer, readContainerStatus } from '../../src/connectivity/hdi-container';
@@ -1010,6 +1013,64 @@ test('live: masks are known to the user who gets them, and to nobody else', { sk
     assert.equal((await owner.query(`SELECT TAX_NO FROM ${named('PEOPLE')}`))[0].TAX_NO, 'XXXX');
   } finally {
     for (const [name, kind] of Object.entries(objects).reverse()) await owner.query(`DROP ${kind} ${named(name as Name)}`).catch(() => undefined);
+  }
+});
+
+test('live: the diagram of a schema has the relations of its tables, views and routines', { skip: missing('sql', 'developer', 'unprivileged') }, async () => {
+  const [owner, reader] = await Promise.all([session(settings.developer!), session(settings.unprivileged!)]);
+  const [{ S: schema }] = await owner.query('SELECT CURRENT_SCHEMA AS S FROM SYS.DUMMY');
+  const [{ U: user }] = await reader.query('SELECT CURRENT_USER AS U FROM SYS.DUMMY');
+  const prefix = `DGM_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const objects = { CUSTOMERS: 'table', ORDERS: 'table', LOG: 'table', TT_IDS: 'type', SY_ORDERS: 'synonym', V_OPEN: 'view', F_OPEN: 'function', P_LOG: 'procedure', P_CLOSE: 'procedure' } as const;
+  type Name = keyof typeof objects;
+  const p = (name: Name): string => `${prefix}${name}`;
+  /** The diagram, with the connection in place of one that logs in. */
+  const drawn = async (connection: SqlConnection, focus?: readonly [CatalogKind, Name]) => {
+    const catalog = new Catalog(connection);
+    const graph = new CatalogGraph({ connection: 'LIVE', ask: (run) => run(catalog), systemView: () => undefined, workspaceOf: () => undefined });
+    const filter = { ...defaultFilter(), kinds: [...NODE_KINDS], name: focus ? '' : `${prefix}*` };
+    const drawing = await graph.draw({ file: emptyDiagramFile(filter, focus && [fileOf(focus[0], String(schema), p(focus[1]))]), schema: String(schema), limit: 300 });
+    const { nodes, edges } = drawing.resolved.diagram;
+    const labels = new Map(nodes.map((n) => [n.id, n.label.replace(prefix, '')]));
+    return { graph, drawing, nodes: nodes.map((n) => `${n.detail} ${labels.get(n.id)}`).sort(), edges: edges.map((e) => `${labels.get(e.from)} ${e.label ?? e.kind} ${labels.get(e.to)}`).sort() };
+  };
+  try {
+    await owner.query(`CREATE COLUMN TABLE ${p('CUSTOMERS')} (ID INTEGER PRIMARY KEY, NAME NVARCHAR(20))`);
+    await owner.query(`CREATE COLUMN TABLE ${p('ORDERS')} (ID INTEGER PRIMARY KEY, CUSTOMER INTEGER, STATUS NVARCHAR(1), CONSTRAINT ${prefix}FK FOREIGN KEY (CUSTOMER) REFERENCES ${p('CUSTOMERS')} (ID)) WITH ASSOCIATIONS (JOIN ${p('CUSTOMERS')} AS TO_CUSTOMER ON CUSTOMER = TO_CUSTOMER.ID)`);
+    await owner.query(`CREATE COLUMN TABLE ${p('LOG')} (ID INTEGER)`);
+    await owner.query(`CREATE TYPE ${p('TT_IDS')} AS TABLE (ID INTEGER)`);
+    await owner.query(`CREATE SYNONYM ${p('SY_ORDERS')} FOR ${p('ORDERS')}`);
+    await owner.query(`CREATE VIEW ${p('V_OPEN')} AS SELECT O.ID, C.NAME FROM ${p('SY_ORDERS')} O JOIN ${p('CUSTOMERS')} C ON C.ID = O.CUSTOMER`);
+    await owner.query(`CREATE FUNCTION ${p('F_OPEN')} () RETURNS TABLE (ID INTEGER) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT ID FROM ${p('V_OPEN')}; END`);
+    await owner.query(`CREATE PROCEDURE ${p('P_LOG')} (IN N INTEGER) LANGUAGE SQLSCRIPT AS BEGIN INSERT INTO ${p('LOG')} VALUES (:N); END`);
+    await owner.query(`CREATE PROCEDURE ${p('P_CLOSE')} (IN IDS ${p('TT_IDS')}) LANGUAGE SQLSCRIPT AS BEGIN
+  UPDATE ${p('SY_ORDERS')} SET STATUS = 'C' WHERE ID IN (SELECT ID FROM :IDS);
+  CALL ${p('P_LOG')}(1);
+  EXEC 'DELETE FROM ${p('LOG')}';
+END`);
+
+    const all = await drawn(owner);
+    assert.deepEqual(all.nodes, ['procedure P_CLOSE', 'procedure P_LOG', 'table CUSTOMERS', 'table LOG', 'table ORDERS', 'table function F_OPEN', 'table type TT_IDS', 'view V_OPEN']);
+    assert.deepEqual(all.edges, [
+      'F_OPEN reads V_OPEN', 'ORDERS TO_CUSTOMER CUSTOMERS', 'ORDERS foreign-key CUSTOMERS', 'P_CLOSE calls P_LOG', 'P_CLOSE parameter type TT_IDS', 'P_CLOSE writes LOG', 'P_CLOSE writes ORDERS',
+      'P_LOG writes LOG', 'V_OPEN view-source CUSTOMERS', 'V_OPEN view-source ORDERS',
+    ]);
+    const { nodes, edges } = all.drawing.resolved.diagram;
+    const id = (name: Name): string => nodes.find((n) => n.label === p(name))!.id;
+    const writes = edges.find((e) => e.from === id('P_CLOSE') && e.to === id('ORDERS'))!;
+    assert.deepEqual((await all.graph.columnsOf(writes, all.drawing))?.writes, ['STATUS']);
+    assert.deepEqual(nodes.find((n) => n.label === p('ORDERS'))!.columns.map(({ name, key }) => [name, !!key]), [['ID', true], ['CUSTOMER', false], ['STATUS', false]]);
+
+    // the neighbours of one object: the database does not know the EXEC of the other procedure
+    assert.deepEqual((await drawn(owner, ['table', 'LOG'])).nodes, ['procedure P_LOG', 'table LOG']);
+
+    // without the right to see the text, the database does not say what the procedure does
+    await owner.query(`GRANT EXECUTE ON ${p('P_CLOSE')} TO ${delimited(String(user))}`);
+    await owner.query(`GRANT SELECT ON ${p('ORDERS')} TO ${delimited(String(user))}`);
+    const seen = await drawn(reader, ['procedure', 'P_CLOSE']);
+    assert.deepEqual([seen.nodes, seen.edges], [['procedure P_CLOSE', 'table ORDERS'], ['P_CLOSE uses ORDERS']]);
+  } finally {
+    for (const [name, kind] of Object.entries(objects).reverse()) await owner.query(`DROP ${kind} ${p(name as Name)}`).catch(() => undefined);
   }
 });
 

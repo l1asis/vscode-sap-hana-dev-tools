@@ -473,11 +473,14 @@ test('view: every object of the catalog has its commands in the menu', () => {
     };
     return new Set(items.filter(fits).map(({ command }) => command.replace('hanasql.', '')));
   };
-  for (const context of ['catalogObject', 'catalogObjectRows', 'catalogObjectTable', 'catalogTrigger']) {
+  for (const context of ['catalogObject', 'catalogObjectRows', 'catalogObjectTable', 'catalogObjectSequence', 'catalogTrigger']) {
     const commands = commandsFor(context);
     for (const command of ['openCatalogDefinition', 'copyCatalogName']) assert.ok(commands.has(command), `${context}: ${command}`);
     assert.equal(commands.has('generateCatalogStatement'), context !== 'catalogTrigger', context);
     assert.equal(commands.has('previewCatalogData'), /Rows|Table/.test(context), context);
     assert.equal(commands.has('importCatalogData'), context === 'catalogObjectTable', context);
+    assert.equal(commands.has('showCatalogInDiagram'), !/Sequence|Trigger/.test(context), context);
   }
+  for (const context of ['catalogSchema', 'catalogSchemaFiltered']) assert.ok(commandsFor(context).has('showCatalogInDiagram'), context);
+  for (const context of ['catalog', 'catalogFolder', 'catalogFolderFiltered', 'catalogPart']) assert.ok(!commandsFor(context).has('showCatalogInDiagram'), context);
 });

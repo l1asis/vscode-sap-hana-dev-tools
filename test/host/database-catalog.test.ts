@@ -13,6 +13,7 @@ import { ConnectionView, type ViewNode } from '../../src/connectivity/vscode-con
 import type { PickedConnection } from '../../src/connectivity/vscode-connections';
 import { sessionSchemaIndex } from '../../src/sql/providers';
 import { BIG_TABLES, catalogStandIn, SHOP, type CatalogStandIn } from '../helpers/catalog-stand-in';
+import { DEV, picked, withCatalog } from './catalog-view';
 import { withDriver } from './driver';
 import { eventually, test } from './harness';
 import { answering, type Answer, type Prompts } from './prompts';
@@ -20,92 +21,6 @@ import { answering, type Answer, type Prompts } from './prompts';
 const extension = vscode.extensions.getExtension('l1asis.sap-hana-dev-tools')!;
 const root = vscode.workspace.workspaceFolders![0].uri;
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql', root);
-const DEV = { name: 'DEV', host: 'dev.test', port: 30015, user: 'TESTER', role: 'development' };
-
-const picked = (setting: object, place: Place = 'user'): PickedConnection => {
-  const [entry] = readConnections({ user: undefined, workspace: undefined, [place]: [setting] }, true);
-  assert.ok(entry.connection, entry.problem);
-  return { ...entry, connection: entry.connection };
-};
-
-interface Own {
-  readonly database: CatalogStandIn;
-  readonly view: ConnectionView;
-  /** The logins so far. */
-  readonly logins: () => number;
-  /** What the next logins do. */
-  login: () => Promise<CatalogStandIn | undefined>;
-  /** Puts another connection into the settings. */
-  replace(setting: object, place?: Place): void;
-  run(command: string, node: ViewNode | vscode.Uri | undefined, answers?: Answer[], ...more: unknown[]): Promise<Prompts>;
-  /** The node at the end of the labels, from **Catalog** on. */
-  at(...labels: string[]): Promise<ViewNode>;
-  /** The nodes below it, as `<label>|<description>`. */
-  below(...labels: string[]): Promise<string[]>;
-}
-
-/** A view with the catalog alone, and its commands. */
-async function withCatalog(body: (own: Own) => Promise<void>, setting: object = DEV, limits?: { idle: number; timeout: number }): Promise<void> {
-  let entry = picked(setting);
-  let logins = 0;
-  const changed = new vscode.EventEmitter<void>();
-  const connections = {
-    entries: () => [entry],
-    onDidChange: changed.event,
-    anyFor: async () => entry,
-    sessionOf: async () => {
-      logins++;
-      const session = await own.login();
-      return session && { session, connection: entry.connection };
-    },
-  };
-  const access = new CatalogAccess(connections, limits);
-  const tree = new CatalogTree(extension.extensionUri, access, connections);
-  const view = new ConnectionView(connections);
-  view.add(tree);
-  // the extension has registered the commands already
-  const handlers = new Map<string, (...args: unknown[]) => unknown>();
-  const api = vscode.commands as unknown as Record<string, unknown>;
-  const register = api.registerCommand;
-  api.registerCommand = (name: string, handler: (...args: unknown[]) => unknown) => {
-    handlers.set(name, handler);
-    return new vscode.Disposable(() => undefined);
-  };
-  let commands: CatalogCommands;
-  try {
-    commands = new CatalogCommands(connections, access, tree, view, sessionSchemaIndex, () => undefined);
-  } finally {
-    api.registerCommand = register;
-  }
-  const labelOf = ({ item }: ViewNode): string => String(item.label);
-  const own: Own = {
-    database: catalogStandIn(SHOP),
-    view,
-    logins: () => logins,
-    login: async () => own.database,
-    replace: (next, place) => {
-      entry = picked(next, place);
-      changed.fire();
-    },
-    run: (command, node, answers = [], ...more) => answering(answers, () => handlers.get(`hanasql.${command}`)!(node, ...more)),
-    at: async (...labels) => {
-      let [node] = await view.getChildren(await view.nodeOf(entry));
-      for (const label of labels) {
-        const nodes = await view.getChildren(node);
-        const found = nodes.find((n) => labelOf(n) === label);
-        assert.ok(found, `${label} is not one of ${nodes.map(labelOf).slice(0, 20).join(', ')}`);
-        node = found;
-      }
-      return node;
-    },
-    below: async (...labels) => (await view.getChildren(await own.at(...labels))).map((n) => `${labelOf(n)}|${typeof n.item.description === 'string' ? n.item.description : ''}`),
-  };
-  try {
-    await body(own);
-  } finally {
-    [commands, view, tree, access, changed].forEach((d) => d.dispose());
-  }
-}
 
 test('catalog: it opens a session only when the user expands it, and one for all nodes', () =>
   withCatalog(async ({ view, logins, below, at, database }) => {

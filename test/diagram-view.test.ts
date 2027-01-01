@@ -694,3 +694,39 @@ test('routines: the checkboxes of their relations wait for Routines and keep the
   page.checkbox('table').send('change');
   assert.deepEqual(plain(page.edits().at(-1)), { kind: 'filter', filter: { folder: '', name: '', kinds: ['table'], relations: ['reads'] } });
 });
+
+test('a connected database: its own buttons and messages, and no folder', async () => {
+  const { byId, posted, send, message, document } = await openPage();
+  assert.deepEqual([byId('refresh').hidden, byId('folder').hidden], [true, false], 'of the workspace');
+  const catalog: DiagramMessage = { ...message, mode: 'catalog', focus: true };
+  send(catalog);
+  assert.deepEqual([byId('refresh').hidden, byId('folder').hidden, byId('save').hidden, byId('workspace').hidden], [false, true, true, false]);
+  assert.equal(byId('workspace').querySelector('.label')!.textContent, 'Whole Schema');
+  const before = posted.length;
+  byId('refresh').send('click');
+  document.send('keydown', { key: 'z', ctrlKey: true });
+  assert.deepEqual(plain(posted.slice(before)), [{ type: 'refresh' }, { type: 'undo' }]);
+
+  send({ ...catalog, diagram: { nodes: [], edges: [] } });
+  assert.equal(byId('status').textContent, 'The catalog does not have the object any more, or you may not see it.');
+  send({ ...catalog, focus: false, diagram: { nodes: [], edges: [], tooMany: { count: 1400, limit: 300 } } });
+  assert.equal(byId('status').textContent, TOO_MANY.replace('a folder, ', ''));
+  send(message);
+  assert.equal(byId('workspace').querySelector('.label')!.textContent, 'Whole Workspace');
+});
+
+test('a connected database: an object of the workspace has a mark, next to the one of SQL built at run time', async () => {
+  const { box, send, message } = await openPage();
+  const [a, ...rest] = message.diagram.nodes;
+  send({ ...message, mode: 'catalog', diagram: { nodes: [{ ...a, workspace: 'db/src/A.hdbprocedure', dynamicSql: true }, ...rest], edges: [] } });
+  for (let i = 0; i < 100 && !box('A').querySelector('.in-workspace'); i++) await new Promise((r) => setImmediate(r));
+  const mark = box('A').querySelector('.in-workspace')!;
+  assert.deepEqual(mark.children.map((e) => e.textContent), ['Defined in the workspace by db/src/A.hdbprocedure', '', 'workspace']);
+  const at = (cls: string): number => Number(/translate\(([\d.]+),/.exec(box('A').querySelector(cls)!.getAttribute('transform')!)![1]);
+  const width = Number(mark.children[1].getAttribute('width'));
+  const first = box('A').querySelector('.built-sql')!;
+  assert.ok(at('.built-sql') + Number(first.children[1].getAttribute('width')) < at('.in-workspace'), 'side by side');
+  assert.ok(at('.in-workspace') + width < Number(box('A').querySelector('rect')!.getAttribute('width')), 'inside the box');
+  assert.match(box('A').getAttribute('aria-label')!, /, builds SQL at run time, defined in the workspace/);
+  assert.equal(box('B').querySelector('.in-workspace'), null);
+});

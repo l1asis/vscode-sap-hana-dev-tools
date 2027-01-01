@@ -304,7 +304,7 @@ test('database diagram: Show All ignores the limit until the panel closes, and C
   /** The last diagram each kind of view sent its webview. */
   const last: { panel?: Extract<ToWebview, { type: 'diagram' }>; file?: Extract<ToWebview, { type: 'diagram' }> } = {};
   const listener = onDiagramMessage((m, from) => {
-    if (m.type === 'diagram') last[from] = m;
+    if (m.type === 'diagram' && from !== 'catalog') last[from] = m;
   });
   const EXTRA = 'db/limit/EXTRA.hdbtable';
   const target = fileUri('diagrams/limit.hanadiagram.json');
