@@ -28,7 +28,7 @@ export function remove(fsPath: string, options: { readonly force?: boolean } = {
   fs.rmSync(fsPath, { recursive: true, maxRetries: 10, retryDelay: 10, ...options });
 }
 
-const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Runs `probe` until it returns without throwing, and returns its result. The index updates after a build, a watcher

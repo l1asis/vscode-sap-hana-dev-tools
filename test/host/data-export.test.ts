@@ -20,7 +20,7 @@ import { sessionSchemaIndex } from '../../src/sql/providers';
 import { catalogStandIn, column, placed, SHOP, table, type CatalogContent } from '../helpers/catalog-stand-in';
 import { fakeResult, type RunStandIn, type SessionStandIn } from '../helpers/hdb-client';
 import { withDriver, type Logins } from './driver';
-import { eventually, remove, test } from './harness';
+import { eventually, pause, remove, test } from './harness';
 import { answering, type Answer, type Prompts } from './prompts';
 
 const root = vscode.workspace.workspaceFolders![0].uri;
@@ -148,6 +148,9 @@ test('data export: all rows of the table of a file, beyond the limit of a previe
     await ofFile('orders.hdbtable');
     assert.deepEqual([forms.length, forms[0].object, forms[0].connection, forms[0].fields, sent], [1, 'SHOP.ORDERS', 'EXPORT_TABLE', [], []]);
     await tabsAre('Export ORDERS');
+    // the first login of a profile writes to the state of the extension. About half a second later, VS Code puts that copy
+    // back for a moment, without the options that were kept since then
+    await pause(1500);
     // the same table has one form
     await ofNode(ORDERS);
     assert.equal(forms.length, 1);
