@@ -140,7 +140,7 @@ More in the guide: [Database catalog](https://l1asis.github.io/vscode-sap-hana-d
 
 ## Running SQL
 
-Press `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) in a `.sql` file to run the statement at the cursor or the selection. The results open in a grid, with export to CSV.
+Press `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) in a `.sql` file to run the statement at the cursor or the selection. The results open in a grid, with export to Excel, CSV, JSON and SQL.
 
 Placeholders get a form for their values, errors appear on their lines, and a productive system asks before every change.
 

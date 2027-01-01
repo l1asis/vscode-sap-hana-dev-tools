@@ -26,8 +26,29 @@ The view **SAP HANA Results** opens in the panel at the bottom. **Messages** lis
 - **Large results:** you see the first 1,000 rows at once, and more when you scroll to the end. The grid keeps up to 100,000 rows, fewer for tables with many columns or long texts.
 - **`NULL`** is in italics. An empty string is an empty cell.
 - **Long values** end with `…`. Double-click one, or press `Enter`, to open it in an editor, which shows up to 48 MB of text or 24 MB of binary data.
-- **Copy** the selected cells with `Ctrl+C` (`Cmd+C`), also with the names of the columns. You can paste them into a spreadsheet. The clipboard takes up to 50 million characters.
-- **Export to CSV…** writes all rows to a file, also those that the grid doesn't show, with large values of any size. An empty string is `""` there, and `NULL` is nothing.
+- **Copy** the selected cells with `Ctrl+C` (`Cmd+C`), and paste them into a spreadsheet. The context menu also copies them with the names of the columns, or as a Markdown table. The clipboard takes up to 50 million characters.
+
+## Export a result
+
+**Export…** writes all rows to a file, also those that the grid doesn't show, or only the selected cells. Choose a format and its options. The next export starts with them.
+
+| Format | Good to know |
+| :--- | :--- |
+| CSV, Compressed CSV | You choose the delimiter, the header, the byte order mark and the text for `NULL`. An empty string is `""` |
+| Excel Workbook | Numbers, dates and times are real ones, so you can calculate with them |
+| JSON, JSON Lines | An array of objects, or one object on each line. Numbers keep all digits, but the program that reads them may not |
+| SQL INSERT Statements | You enter the table. The columns have the names of the result, so give them the names of the table in your query (`AS`) |
+
+**If Excel shows a CSV file in one column**, export with the delimiter **Semicolon**, or as a workbook. In many countries, Excel expects a semicolon.
+
+Excel has limits, and the message after the export says when a result goes beyond them:
+
+- A sheet has at most 1,048,576 rows. More rows go on in the next sheet.
+- A cell has at most 32,767 characters. Longer values are cut. Every other format has all of them.
+- A number has at most 15 digits. A `BIGINT` or `DECIMAL` with more becomes text, so that no digit is lost. `SUM` leaves it out.
+- Times have milliseconds. Dates before March 1900 are text.
+
+In `INSERT` statements, geometries lose their coordinate system (SRID). Add it as the second argument of `ST_GeomFromWKB`.
 
 An export that you cancel, or that fails, leaves an old file as it was. On Windows, close the old file in other programs first. If rows or values are missing before it starts, for example because the result is closed, the extension asks first.
 

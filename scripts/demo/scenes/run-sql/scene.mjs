@@ -33,7 +33,7 @@ export async function scene({ page, open, show, caption, logIn, line, cursorAt, 
   await above('The result opens in a grid');
   await show(2);
   await view.locator('#grid').focus();
-  await above('Copy cells, or export all rows to CSV', 'Ctrl+C');
+  await above('Copy cells, or export the rows to a file', 'Ctrl+C');
   for (const key of ['ArrowRight', 'ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowDown']) {
     await page.keyboard.press(key);
     await show(0.16);
