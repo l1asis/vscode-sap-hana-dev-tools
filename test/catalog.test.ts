@@ -224,25 +224,48 @@ test('catalog: a release without masks, and a database that refuses the queries 
   await assert.rejects(new Catalog(lost).masksFor(PEOPLE), /closed/);
 });
 
-test('catalog: the masks below a view are known as far as the database tells them', async () => {
+test('catalog: the masks below a view are known as far as the database tells them', async (t) => {
   const list = { SCHEMA_NAME: 'HR', VIEW_NAME: 'V_LIST' };
   const names = Array.from({ length: 45 }, (_, i) => `C${i}`);
+  // C44 has the name of a masked column of the table, and C30 and C40 have the type of one
+  const typeOf = (name: string): string => (name === 'C30' || name === 'C40' ? 'NVARCHAR(20)' : 'NVARCHAR(9)');
   const status = (name: string, value: string | null): SqlRow => ({ USER_NAME: 'TESTER', ROOT_SCHEMA_NAME: 'HR', ROOT_OBJECT_NAME: 'V_LIST', ROOT_COLUMN_NAME: name, MASK_EXPRESSION_STATUS: value });
   const base = { DEPENDENT_SCHEMA_NAME: 'HR', DEPENDENT_OBJECT_NAME: 'V_LIST', BASE_SCHEMA_NAME: 'HR', BASE_OBJECT_NAME: 'PEOPLE' };
   const views = {
     VIEWS: [{ ...list, VIEW_TYPE: 'ROW' }],
-    VIEW_COLUMNS: placed(names.map((name) => column(list, name, 'NVARCHAR(9)', name === 'C3' ? masked : {}))),
+    VIEW_COLUMNS: placed(names.map((name) => column(list, name, typeOf(name), name === 'C3' ? masked : {}))),
+    TABLE_COLUMNS: placed([column(people, 'C44', 'NVARCHAR(40)', masked), column(people, 'TAX_NO', 'NVARCHAR(20)', masked), column(people, 'C20', 'NVARCHAR(30)')]),
     OBJECT_DEPENDENCIES: [base],
     EFFECTIVE_MASK_EXPRESSIONS: [...names.map((name) => status(name, null)), status('C1', 'APPLIED'), status('C2', 'NOT APPLIED'), status('C4', 'SESSION USER NOT APPLIED'), status('C44', 'SESSION USER APPLIED')],
   };
-  const ask = async (more: CatalogContent['views'] = {}): Promise<[readonly string[], number]> => {
+  const unfinished: number[][] = [];
+  const asked = async (more: CatalogContent['views'] = {}): Promise<[readonly string[], unknown[][]]> => {
     const database = hr({ ...views, ...more });
-    const found = await new Catalog(database).masksFor({ kind: 'view', schema: 'HR', name: 'V_LIST' });
-    return [found, database.statements.filter(({ sql }) => sql.includes('EFFECTIVE_MASK_EXPRESSIONS')).length];
+    const found = await new Catalog(database).masksFor({ kind: 'view', schema: 'HR', name: 'V_LIST' }, (...counts) => unfinished.push(counts));
+    return [found, database.statements.filter(({ sql }) => sql.includes('EFFECTIVE_MASK_EXPRESSIONS')).map(({ parameters }) => parameters.slice(2))];
   };
-  assert.deepEqual(await ask(), [['C1', 'C3', 'C44'], 3]);
+  const ask = async (more?: CatalogContent['views']): Promise<[readonly string[], number]> => {
+    const [found, groups] = await asked(more);
+    return [found, groups.length];
+  };
+  // the likely columns come first, then the others in the order of the view, without the one that is known
+  const [found, groups] = await asked();
+  assert.deepEqual([found, groups.length, groups[0], groups[1]], [['C1', 'C3', 'C44'], 9, ['C44', 'C30', 'C40', 'C0', 'C1'], ['C2', 'C4', 'C5', 'C6', 'C7']]);
+  assert.deepEqual(groups.flat().sort(), names.filter((name) => name !== 'C3').sort());
   // a user without CATALOG READ
   assert.deepEqual(await ask({ EFFECTIVE_MASK_EXPRESSIONS: [] }), [['C3'], 1]);
   // nothing below has a mask
   assert.deepEqual(await ask({ OBJECT_DEPENDENCIES: [{ ...base, BASE_OBJECT_NAME: 'OTHER' }] }), [['C3'], 0]);
+  // a view below has one
+  const inner = { SCHEMA_NAME: 'HR', VIEW_NAME: 'V_IN' };
+  assert.deepEqual(
+    (await asked({ TABLE_COLUMNS: [], VIEW_COLUMNS: [...views.VIEW_COLUMNS, column(inner, 'C9', 'DATE', masked)], OBJECT_DEPENDENCIES: [{ ...base, BASE_OBJECT_NAME: 'V_IN' }] }))[1][0],
+    ['C9', 'C0', 'C1', 'C2', 'C4'],
+  );
+  assert.deepEqual(unfinished, []);
+  // the time ends after two groups
+  let now = 0;
+  t.mock.method(performance, 'now', () => (now += 4_000));
+  assert.deepEqual(await ask(), [['C1', 'C3', 'C44'], 2]);
+  assert.deepEqual(unfinished, [[10, 44]]);
 });

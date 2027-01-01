@@ -959,8 +959,17 @@ test('live: masks are known to the user who gets them, and to nobody else', { sk
   const objects = { PEOPLE: 'table', STRICT: 'table', V_OWN: 'view', V_BELOW: 'view', V_STRICT: 'view', STAFF: 'synonym' } as const;
   type Name = keyof typeof objects;
   const named = (name: Name): string => `${delimited(String(schema))}.${prefix}${name}`;
+  /** The queries that the system refused: the catalog goes on without them, so a mistake in one would stay unseen. */
+  const refused: string[] = [];
   const masksOf = async (connection: SqlConnection, name: Name): Promise<readonly string[]> => {
-    const catalog = new Catalog(connection);
+    const catalog = new Catalog({
+      call: (sql, parameters) => connection.call(sql, parameters),
+      query: (sql, parameters) =>
+        connection.query(sql, parameters).catch((error: unknown) => {
+          refused.push(`${String(error)}: ${sql}`);
+          throw error;
+        }),
+    });
     const [object] = await catalog.find(objects[name], `${prefix}${name}`, String(schema));
     return catalog.masksFor(object);
   };
@@ -984,6 +993,7 @@ test('live: masks are known to the user who gets them, and to nobody else', { sk
     }
     // without CATALOG READ, nothing tells that the view gives masks
     assert.deepEqual([await differences('V_STRICT'), await masksOf(reader, 'V_STRICT')], [['NO'], []]);
+    assert.deepEqual(refused, []);
     const details = await new Catalog(owner).read({ kind: 'table', schema: String(schema), name: `${prefix}PEOPLE` });
     assert.deepEqual(details.masked, ['TAX_NO']);
 

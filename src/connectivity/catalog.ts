@@ -138,7 +138,7 @@ const NO_SCHEMA = 362;
 /** The most synonyms between a name and its object. */
 const MOST_STEPS = 10;
 /** The columns that one query for the masks below a view names, and the time after which no other one starts, in milliseconds. */
-const MASK_COLUMNS = 20;
+const MASK_COLUMNS = 5;
 const MASK_TIME = 10_000;
 
 /** The user gets the values of an object, and not its masks (§6): a row for each reason. */
@@ -147,9 +147,9 @@ const SEES_VALUES = [
   'SELECT SCHEMA_OWNER AS NAME FROM SYS.SCHEMAS WHERE SCHEMA_NAME = ? AND SCHEMA_OWNER = CURRENT_USER',
   "SELECT GRANTEE AS NAME FROM SYS.EFFECTIVE_PRIVILEGES WHERE USER_NAME = CURRENT_USER AND PRIVILEGE = 'UNMASKED' AND IS_VALID = 'TRUE' AND SCHEMA_NAME = ? AND (OBJECT_NAME = ? OR OBJECT_TYPE = 'SCHEMA')",
 ].join(' UNION ALL ');
-/** The objects with masks that a view reads, also over others. */
-const MASKED_BELOW = (['table', 'view'] as const)
-  .map((kind) => `SELECT ${kind.toUpperCase()}_NAME AS NAME FROM SYS.${kind.toUpperCase()}S WHERE HAS_MASKED_COLUMNS = 'TRUE' AND (SCHEMA_NAME, ${kind.toUpperCase()}_NAME) IN (SELECT BASE_SCHEMA_NAME, BASE_OBJECT_NAME FROM SYS.OBJECT_DEPENDENCIES WHERE DEPENDENT_SCHEMA_NAME = ? AND DEPENDENT_OBJECT_NAME = ?)`)
+/** The columns with a mask in what a view reads, also over others. */
+const MASKED_BELOW = (['TABLE', 'VIEW'] as const)
+  .map((kind) => `SELECT ${COLUMNS} FROM SYS.${kind}_COLUMNS WHERE IS_MASKED = 'TRUE' AND (SCHEMA_NAME, ${kind}_NAME) IN (SELECT BASE_SCHEMA_NAME, BASE_OBJECT_NAME FROM SYS.OBJECT_DEPENDENCIES WHERE DEPENDENT_SCHEMA_NAME = ? AND DEPENDENT_OBJECT_NAME = ?)`)
   .join(' UNION ALL ');
 
 const marks = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
@@ -306,15 +306,19 @@ export class Catalog {
 
   // ---- masks (§6) ------------------------------------------------------------------------------------------------------
 
-  /** The columns of a table or view, or of the one that a synonym stands for, that show the user masks instead of values. */
-  async masksFor(listed: CatalogObject): Promise<readonly string[]> {
+  /**
+   * The columns of a table or view, or of the one that a synonym stands for, that show the user masks instead of values.
+   * `unfinished` gets how many columns of a view were asked for when the time ends before the last one.
+   */
+  async masksFor(listed: CatalogObject, unfinished?: (asked: number, all: number) => void): Promise<readonly string[]> {
     const object = await this.behind(listed);
     if (object?.kind !== 'table' && object?.kind !== 'view') return [];
     const masks = new Set(await this.ownMasks(object));
     if (object.kind === 'table') return [...masks];
-    const names = (await this.maskRows(object)).filter((row) => textOf(row.IS_HIDDEN) !== 'TRUE').map((row) => textOf(row.COLUMN_NAME));
-    for (const name of await this.masksBelow(object, names)) masks.add(name);
-    return names.filter((name) => masks.has(name));
+    const columns = (await this.maskRows(object)).filter((row) => textOf(row.IS_HIDDEN) !== 'TRUE');
+    const others = columns.filter((row) => !masks.has(textOf(row.COLUMN_NAME)));
+    for (const name of await this.masksBelow(object, others, unfinished)) masks.add(name);
+    return columns.map((row) => textOf(row.COLUMN_NAME)).filter((name) => masks.has(name));
   }
 
   /** The masks of the object itself that the user gets. */
@@ -325,12 +329,21 @@ export class Catalog {
   }
 
   /** The masks of what a view reads, as far as the user may know them. */
-  private async masksBelow({ schema, name }: CatalogObject, columns: readonly string[]): Promise<string[]> {
-    if (!(await this.optional(MASKED_BELOW, [schema, name, schema, name])).length) return [];
+  private async masksBelow({ schema, name }: CatalogObject, columns: readonly SqlRow[], unfinished?: (asked: number, all: number) => void): Promise<string[]> {
+    const below = await this.optional(MASKED_BELOW, [schema, name, schema, name]);
+    if (!below.length) return [];
+    // the time can end before all columns are asked for: the likely ones come first
+    const names = new Set(below.map((row) => textOf(row.COLUMN_NAME)));
+    const types = new Set(below.map(typeOf));
+    const placeOf = (row: SqlRow): number => (names.has(textOf(row.COLUMN_NAME)) ? 0 : types.has(typeOf(row)) ? 1 : 2);
+    const ordered = [0, 1, 2].flatMap((place) => columns.filter((row) => placeOf(row) === place)).map((row) => textOf(row.COLUMN_NAME));
     const masks: string[] = [];
     const end = performance.now() + MASK_TIME;
-    for (const part of parted(columns, MASK_COLUMNS)) {
-      if (performance.now() > end) break;
+    for (const [i, part] of parted(ordered, MASK_COLUMNS).entries()) {
+      if (performance.now() > end) {
+        unfinished?.(i * MASK_COLUMNS, ordered.length);
+        break;
+      }
       const rows = await this.optional(
         `SELECT ROOT_COLUMN_NAME AS NAME, MASK_EXPRESSION_STATUS AS STATUS FROM SYS.EFFECTIVE_MASK_EXPRESSIONS WHERE USER_NAME = CURRENT_USER AND ROOT_SCHEMA_NAME = ? AND ROOT_OBJECT_NAME = ? AND ROOT_COLUMN_NAME IN (${marks(part)})`,
         [schema, name, ...part],
@@ -345,7 +358,7 @@ export class Catalog {
   /** The columns with whether they have a mask. `isMasked`: only those with one. */
   private maskRows({ kind, schema, name }: CatalogObject, isMasked = false): Promise<readonly SqlRow[]> {
     const { view, owner } = kind === 'view' ? PARTS.viewColumns : PARTS.tableColumns;
-    return this.optional(`SELECT COLUMN_NAME, IS_HIDDEN FROM SYS.${view} WHERE SCHEMA_NAME = ? AND ${owner} = ?${isMasked ? " AND IS_MASKED = 'TRUE'" : ''} ORDER BY POSITION`, [schema, name]);
+    return this.optional(`SELECT ${COLUMNS}, IS_HIDDEN FROM SYS.${view} WHERE SCHEMA_NAME = ? AND ${owner} = ?${isMasked ? " AND IS_MASKED = 'TRUE'" : ''} ORDER BY POSITION`, [schema, name]);
   }
 
   /** The rows, or none when the database refuses the query. */

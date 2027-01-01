@@ -222,7 +222,7 @@ The objects of the workspace index with the same kind and full name (`../diagnos
 ## 6. Masked columns
 
 > Source: SAP HANA Security Guide for SAP HANA Platform, "SAP HANA Data Masking", "Authorization in Masked Tables and Views", "Analysis of Effective Mask Expressions"
-> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "TABLE_COLUMNS System View", "VIEW_COLUMNS System View", "TABLES System View", "VIEWS System View", "EFFECTIVE_MASK_EXPRESSIONS System View", "EFFECTIVE_PRIVILEGES System View", "OWNERSHIP System View", "OBJECT_DEPENDENCIES System View" § Structure
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "TABLE_COLUMNS System View", "VIEW_COLUMNS System View", "EFFECTIVE_MASK_EXPRESSIONS System View", "EFFECTIVE_PRIVILEGES System View", "OWNERSHIP System View", "OBJECT_DEPENDENCIES System View" § Structure
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the topics with the same titles § Structure
 
 **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
@@ -250,10 +250,16 @@ A table or view can have a mask for a column. A user who may not see its values 
 **Limits of `EFFECTIVE_MASK_EXPRESSIONS`:**
 
 - **Only a user with `CATALOG READ` gets rows**, also about themselves. Everybody else gets none and no error, and the masks below a view stay unknown.
-- Each query has to name the columns. 20 columns took 0.4 s in a view with 30 columns, and 1 s in one with 300. 100 columns of a view with 1,000 took 15 s.
+- Each query has to name the columns, and each column costs time, the more the wider the view is. In a view with 1,000 columns, 5 took 0.4 s and 20 took 1.5 s. All of them would take more than a minute.
 - It does not follow a column through a `UNION`. A row proves a mask, and no row proves nothing.
 
-So it is asked only for a view, and only when `TABLES` or `VIEWS` have `HAS_MASKED_COLUMNS` for an object in its `OBJECT_DEPENDENCIES`. It is asked for 20 columns at a time. It ends with a first answer without rows, and after 10 seconds. What was found until then counts.
+So it is asked only for a view, and only when `TABLE_COLUMNS` or `VIEW_COLUMNS` have a column with `IS_MASKED` for an object in its `OBJECT_DEPENDENCIES`. Columns that are known to show masks by point 2 above are left out. The others are asked for in this order, each group as the view has them:
+
+1. Those with the name of a masked column below.
+2. Those with the type of a masked column below, with its length and scale.
+3. All others.
+
+It is asked for 5 columns at a time, so that another query of the catalog waits only for one such group. It ends with a first answer without rows, and no new group starts after 10 seconds. What was found until then counts, and the log says how many columns were asked for. A mask can stay unknown then, for example when a very wide view gives the column another name and another type.
 
 - **The answer comes in the background.** No query, form or export waits for its start, and nothing asks for a login.
 - **A system that refuses one of these queries**, because of a missing privilege or an older release without the columns, counts as one without masks for it. Everything else goes on.

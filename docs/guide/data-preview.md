@@ -63,7 +63,7 @@ If you get masks, the tab names the columns, and their headers have a closed eye
 
 - **Filters and the order** use the masks, not the real values. A filter by a real value finds nothing.
 - **Exports** have the masks too.
-- **A view over a table with masks** can also show them. The database tells this only to users with the `CATALOG READ` privilege. Without it, the extension knows only the masks of the view itself.
+- **A view over a table with masks** can also show them. The database tells this only to users with the `CATALOG READ` privilege. Without it, the extension knows only the masks of the view itself. In a view with hundreds of columns, it checks the most likely ones first and stops after about 10 seconds, so a mask can be missed.
 - **Queries that you write yourself** have no such marks, in an SQL console or elsewhere.
 
 Anonymized views are not marked. They give changed values to everyone, also to their owner.
