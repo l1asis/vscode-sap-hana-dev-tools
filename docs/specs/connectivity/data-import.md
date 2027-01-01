@@ -93,6 +93,7 @@ The import does not start:
 
 - without any column
 - without one that needs a value (§1)
+- with more than 32,767 columns: the statement has a parameter for each (§4), and the database takes no more. It refuses them only after it has worked on the statement, which took 45 seconds for 33,000
 - to replace rows (§4): without a primary key, or without one of its columns
 
 ### 3.2 Values
