@@ -848,4 +848,18 @@ export const SQL_PROBES: readonly Probe[] = [
       ['INSERT INTO @KEYED VALUES (1, NULL)', 287],
     ],
   },
+  {
+    name: 'the debug token of a session and of a call',
+    spec: 'sqlscript-debugger.md §1, §3',
+    statements: [
+      ["SET 'DEBUG_TOKEN' = 'vsc-probe'", 'ok'],
+      ["SELECT SESSION_CONTEXT('DEBUG_TOKEN') AS T FROM DUMMY", [{ T: 'vsc-probe' }]],
+      ["UNSET 'DEBUG_TOKEN'", 'ok'],
+      ['CREATE PROCEDURE @DEBUGGED LANGUAGE SQLSCRIPT AS BEGIN DECLARE k INTEGER = 1; END', 'ok'],
+      ['CALL @DEBUGGED()', 'ok'],
+      ["CALL @DEBUGGED() WITH DEBUG TOKEN 'vsc-probe'", 257],
+      // only the signature: nothing describes what the two texts hold, so it is not called
+      ["SELECT PARAMETER_NAME AS P, PARAMETER_TYPE AS I, DATA_TYPE_NAME AS T FROM SYS.PROCEDURE_PARAMETERS WHERE SCHEMA_NAME = 'SYS' AND PROCEDURE_NAME = 'DEBUG' ORDER BY POSITION", [{ P: 'INPUT', I: 'IN', T: 'NCLOB' }, { P: 'OUTPUT', I: 'OUT', T: 'NCLOB' }]],
+    ],
+  },
 ];
