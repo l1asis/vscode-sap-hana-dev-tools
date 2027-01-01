@@ -9,6 +9,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { Catalog } from '../../src/connectivity/catalog';
+import { formOf, readSample, sampleRows, widthOf } from '../../src/connectivity/csv-file';
+import { checkFile, hasHeader, matchColumns, sendRows, type ImportMode, type ImportPlan } from '../../src/connectivity/data-import';
 import type { CatalogKind, CatalogObject } from '../../src/connectivity/catalog-objects';
 import { CatalogCache, FileCatalog } from '../../src/connectivity/editor-catalog';
 import type { HttpClient } from '../../src/connectivity/http';
@@ -46,7 +48,7 @@ import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { findStatements } from '../../src/connectivity/run-statements';
-import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
+import { delimited, SqlError, type SqlConnection, type SqlSession } from '../../src/connectivity/sql';
 import { SqlConsole } from '../../src/connectivity/sql-console';
 import { isCut, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
@@ -734,6 +736,101 @@ test('live: INSERT statements of an export give the same rows in another session
     await first.close();
   }
 });
+
+/** Runs `run` with a folder, a session with the catalog, and a name for a table that nobody else has. Nothing of it stays. */
+async function withImports(run: (own: { readonly dir: string; readonly connection: SqlConnection; readonly name: string; readonly plan: (content: string, mode?: ImportMode) => Promise<ImportPlan> }) => Promise<void>): Promise<void> {
+  const connection = await session(settings.developer!);
+  const name = `IMP_${randomBytes(4).toString('hex').toUpperCase()}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hana-import-'));
+  const plan = async (content: string, mode: ImportMode = 'insert'): Promise<ImportPlan> => {
+    const file = path.join(dir, 'rows.csv');
+    fs.writeFileSync(file, content);
+    const catalog = new Catalog(connection);
+    const table = (await catalog.importTable({ kind: 'table', schema: await catalog.currentSchema(), name }))!;
+    const sample = await readSample(file);
+    const form = formOf(sample);
+    const rows = sampleRows(sample, form);
+    const header = hasHeader(rows, table.columns);
+    return { file, options: { ...form, header, mode }, table, matches: matchColumns(table.columns, rows[0].values, header), width: widthOf(rows) };
+  };
+  try {
+    await run({ dir, connection, name, plan });
+  } finally {
+    // it fails when the table was not created
+    await connection.query(`DROP TABLE ${name}`).catch(() => undefined);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const never = new AbortController().signal;
+
+/** Imports in a session of its own, as the extension does. */
+async function importAs(login: Login, plan: ImportPlan, signal: AbortSignal = never, progress?: (rows: number) => void): Promise<boolean> {
+  const check = (await checkFile(plan, never))!;
+  assert.deepEqual(check.problems, []);
+  const own = await connectHdb({ ...settings.sql!, ...login, tls: settings.sql!.tls && { ca }, exactValues: true });
+  try {
+    return await sendRows(own, plan, check, signal, progress);
+  } finally {
+    await own.close();
+  }
+}
+
+test('live: an import gives every type back that an export wrote', { skip: missing('sql', 'developer') }, () =>
+  withImports(async ({ connection, name, plan }) => {
+    const columns = 'ID INTEGER PRIMARY KEY, TI TINYINT, BI BIGINT, D1 DECIMAL(38,10), D2 DECIMAL, D3 SMALLDECIMAL, F1 REAL, F2 DOUBLE, OK BOOLEAN, DA DATE, CL TIME, TS TIMESTAMP, SD SECONDDATE, T1 VARCHAR(20), T2 NVARCHAR(50), AN ALPHANUM(8), SH SHORTTEXT(20), B1 VARBINARY(4), L1 NCLOB, L2 BLOB, L3 CLOB, L4 TEXT, GE ST_GEOMETRY(4326), PO ST_POINT';
+    await connection.query(`CREATE COLUMN TABLE ${name} (${columns})`);
+    const long = '\u{1f600}a"b\r\n;,'.repeat(40_000);
+    const values = ["1, 255, -9223372036854775808, -1234567890123456789012345678.0123456789, 1.234567890123456789012345678901234E30, 1.5, 1.1, 1.7976931348623157e+308, TRUE, '0001-01-01', '23:59:59', '9999-12-31 23:59:59.9999999', '2024-02-29 04:05:06', 'it''s', '\u{1f600} gr\u00fcn, \"x\"', '12', 'short', X'00FF', 'n', X'00FF10', 'c', 'some text', ST_GeomFromText('LINESTRING(1 2,3 4)', 4326), ST_GeomFromText('POINT(1 2)')", `2${', NULL'.repeat(23)}`, "3, 0, 0, 0, 0, 0, 0, 0, FALSE, '9999-12-31', '00:00:00', '0001-01-01 00:00:00', '0001-01-01 00:00:00', '', '', '', '', X'', '', X'', '', '', NULL, NULL"];
+    for (const row of values) await connection.query(`INSERT INTO ${name} VALUES (${row})`);
+    const bind = async () => [4, Buffer.from(long.replace(/\u{1f600}/gu, '\u00fc'))];
+    await (connection as SqlSession).execute(`INSERT INTO ${name} (ID, L1) VALUES (?, ?)`, bind);
+    /** The table as the grid has it, and as a file. */
+    const read = async (): Promise<{ readonly cells: string; readonly file: string }> => {
+      const run = await runSql(`SELECT * FROM ${name} ORDER BY ID`);
+      try {
+        let file = '';
+        await exporting(run, async (part) => void (file += part), { nullText: '\\N', delimiter: ';' });
+        return { cells: (await run.copy(0, { top: 0, bottom: 3, left: 0, right: 23 }, 'headers'))!.text, file };
+      } finally {
+        await run.close();
+      }
+    };
+    const before = await read();
+    assert.ok(before.file.length > 300_000);
+    await connection.query(`DELETE FROM ${name}`);
+    const planned = await plan(before.file);
+    assert.deepEqual([planned.options.delimiter, planned.options.header, planned.width, planned.table.others], [';', true, 24, []]);
+    assert.equal(await importAs(settings.developer!, { ...planned, options: { ...planned.options, nullText: '\\N' } }), true);
+    assert.equal((await read()).cells === before.cells, true);
+    const [{ S }] = await connection.query(`SELECT GE.ST_SRID() AS S FROM ${name} WHERE ID = 1`);
+    assert.equal(S, 4326);
+  }));
+
+test('live: an import that fails or is cancelled leaves the table as it was, and names the line', { skip: missing('sql', 'developer') }, (t) =>
+  withImports(async ({ connection, name, plan }) => {
+    await connection.query(`CREATE COLUMN TABLE ${name} (ID INTEGER PRIMARY KEY, NAME VARCHAR(5), KEPT INTEGER DEFAULT 7, TWICE INTEGER GENERATED ALWAYS AS (ID * 2))`);
+    await connection.query(`INSERT INTO ${name} (ID, NAME, KEPT) VALUES (1, 'old', 1)`);
+    const count = async (): Promise<number> => Number((await connection.query(`SELECT COUNT(*) AS N FROM ${name}`))[0].N);
+    const rows = (last: string): string => `ID,NAME\n${Array.from({ length: 7000 }, (_, i) => `${i + 2},a`).join('\n')}\n${last}\n`;
+    const failed = await plan(rows('1,x\n9000,b\n5,y'));
+    assert.deepEqual(failed.table.others, ['TWICE']);
+    await assert.rejects(importAs(settings.developer!, failed), /^Error: Lines 7002, 7004: .*\(301\)\. A row with the same key .* Nothing was imported\.$/);
+    assert.equal(await count(), 1);
+    // on SAP HANA 2.0 a VARCHAR counts bytes, which only the database can tell
+    await assert.rejects(importAs(settings.developer!, await plan(rows('9000,\u00fc\u00fc\u00fc\u00fc'))), /^Error: Line 7002: .*\(274\)/);
+    assert.equal(await count(), 1);
+    const many = await plan(`ID,NAME\n${Array.from({ length: 60_000 }, (_, i) => `${i + 2},a`).join('\n')}\n`);
+    const stop = new AbortController();
+    assert.equal(await importAs(settings.developer!, many, stop.signal, () => stop.abort()), false);
+    // a COUNT does not wait for a lock, and a change does: it goes on once the rows are taken back
+    await connection.query(`UPDATE ${name} SET NAME = 'same' WHERE ID = 1`);
+    assert.equal(await count(), 1);
+    const start = performance.now();
+    assert.equal(await importAs(settings.developer!, await plan('ID,NAME\n1,new\n2,two\n2,last\n', 'upsert')), true);
+    t.diagnostic(`a small import: ${Math.round(performance.now() - start)} ms with its login`);
+    assert.deepEqual(await connection.query(`SELECT * FROM ${name} ORDER BY ID`), [{ ID: 1, NAME: 'new', KEPT: 1, TWICE: 2 }, { ID: 2, NAME: 'last', KEPT: 7, TWICE: 4 }]);
+    if (settings.unprivileged) await assert.rejects(importAs(settings.unprivileged, await plan('ID\n3\n')), /^Error: The user needs the INSERT privilege on .* Nothing was imported\.$/);
+  }));
 
 test('live: an error ends a run, and its position is the one of the statement', { skip: missing('sql', 'developer') }, async () => {
   const cases: [string, string, string][] = [

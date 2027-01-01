@@ -12,7 +12,7 @@ import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
 import { createHttpClient } from '../src/connectivity/node-http';
 import { RestError, type RestFailure } from '../src/connectivity/rest-error';
 import { restApiInfoOf, REST_INFO_PATH, type RestApiInfo } from '../src/connectivity/rest-info';
-import { isLargeValue, SqlError } from '../src/connectivity/sql';
+import { BatchError, isLargeValue, SqlError } from '../src/connectivity/sql';
 import { REPO_ROOT } from './helpers/conformance';
 import { fakeResult } from './helpers/hdb-client';
 import { standInHttp, standInSql, type HttpReply } from './helpers/live-stand-ins';
@@ -230,6 +230,32 @@ test('hdb: runs statements directly, with parameters and as calls', async () => 
   assert.deepEqual(await connection.call('c'), { output: { R: 0 }, tables: [[{ B: 1 }], []] });
   await connection.close();
   assert.deepEqual(log, ['on error', 'connect', 'exec', 'prepare', 'run [5]', 'drop', 'prepare', 'run []', 'drop', 'disconnect', 'end']);
+});
+
+test('hdb: a batch names the rows that the database refused, and the driver gets its own function back', async () => {
+  const refused = Object.assign(new Error('not unique'), { code: 301 });
+  const failing = async (affected: unknown, rows: readonly (readonly unknown[])[]): Promise<readonly number[] | undefined> => {
+    const { client, log } = fakeClient({});
+    const receive = (_buffer: unknown, _socket: unknown, done: (error: unknown, reply: unknown) => void): void => done(refused, { rowsAffected: affected });
+    client._connection.receive = receive as (...given: unknown[]) => unknown;
+    const prepare = client.prepare;
+    client.prepare = (sql, callback) => prepare(sql, (error, statement) => callback(error, { ...statement, exec: (_values, done) => void client._connection.receive!('buffer', 'socket', (e: unknown) => done(e)) }));
+    const session = await openSession(client);
+    const batch = await session.prepare('i');
+    const error = await batch.run(rows).then(() => assert.fail('it did not fail'), (e: unknown) => e);
+    batch.close();
+    assert.ok(error instanceof BatchError && error.code === 301 && error.message === 'not unique');
+    assert.equal(client._connection.receive, receive);
+    assert.equal(log.at(-1), 'drop');
+    return error.rows;
+  };
+  assert.deepEqual(await failing([1, -3, 1, -3], [[1], [2], [3], [4]]), [1, 3]);
+  assert.deepEqual(await failing(undefined, [[1]]), [0]);
+  // the reply is only about the last of several requests
+  assert.equal(await failing([1, -3], [[1], [2], [3]]), undefined);
+  const { client, log } = fakeClient({ i: [null, [1, 1]] });
+  await (await (await openSession(client)).prepare('i')).run([[1], [2]]);
+  assert.equal(log.at(-1), 'run [[1],[2]]');
 });
 
 test('hdb: an error of the database becomes a SqlError, and the statement is dropped', async () => {
