@@ -590,6 +590,8 @@ These give no relation:
 - The type of a variable, and the default value of a parameter.
 - A table that a statement names without reading or changing its rows: `LOCK TABLE`, DDL.
 
+**Columns.** A `reads` or `writes` has no columns: a name without a qualifier belongs to a table whose columns another file may define. §3.10 works them out from the file of the routine when a feature asks for them.
+
 **Dynamic SQL.** The argument of `EXEC` and `EXECUTE IMMEDIATE` is a string literal, or literals joined by `||`: the text is known, and it is read as a part of the body, with offsets in the literal. Any other argument is built at run time (`sql-intellisense.md` §14.3): it gives no relation and sets `dynamicSql`.
 
 ```sql
@@ -816,6 +818,48 @@ Of several tables that an `.hdbindex` may name, those of its file's workspace fo
 - not every column of the table is known, or a key of a CDS entity is not known in full;
 - the table is one of a script, and a script adds a key that it does not hold (`keyed`, §2.10);
 - it is a virtual table.
+
+### 3.10 Columns that a routine uses `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "SELECT Statement (Data Manipulation)"
+
+`routineColumns(text, start, end, index)` (`routine-columns.ts`) gives the columns that the routine between two offsets of a text reads and writes in the objects of its `reads` and `writes` relations (§2.14). The result is by the name that the routine gives the object: `referenceKey(relation.target)`. For each, `reads` and `writes` have:
+
+| Field | Value |
+| :--- | :--- |
+| `names` | The columns, normalized, in the order of their first places. With `every`, those of the object that the index knows, and the ones named elsewhere. |
+| `every` | `true` when the routine uses every column without naming it. |
+| `unsure` | `true` when the routine has a name that may be a column of the object, too: `names` may miss it. |
+
+**Which table a name belongs to** is decided as for completion and hover (§6.3): `columnPlaceAt`, `visibleSources`, `qualifiedSource` and `unqualifiedColumn` of `column-scope.ts`. The columns of the tables are those of the index (§3.8), through synonyms, and of the system catalog.
+
+| Place | Use |
+| :--- | :--- |
+| The select list, `WHERE`, `ON`, `GROUP BY`, `HAVING`, `ORDER BY` of a query, also in a subquery, a cursor, a derived table and a `WITH` query | `reads` |
+| `*` and `<qualifier>.*` in a select list | `reads`, with `every`, for each table that it stands for. Not in `EXISTS (SELECT * ...)`, which asks for rows alone. |
+| The column list of `INSERT INTO`, `UPSERT`, `REPLACE` and of the `INSERT` of a `MERGE INTO`; the left side of `SET` in `UPDATE` and `MERGE INTO` | `writes` |
+| `INSERT INTO`, `UPSERT`, `REPLACE` and the `INSERT` of a `MERGE INTO` without a column list | `writes`, with `every` |
+| `DELETE`, `TRUNCATE TABLE`, `WHEN MATCHED THEN DELETE` | no column: they remove rows |
+| `WHERE`, `ON`, `WHEN` and the right side of `SET` in a statement that changes a table | `reads`, of the changed table too. Such a statement gives no `reads` relation to that table (§2.14), so its columns stand with the `writes` one. |
+
+- **Direct uses only:** a column counts for the table that the name reads from. A name that reads a table variable, a `WITH` query or a derived table counts for none: the query behind it has its own names.
+- **Known SQL:** the string literals of `EXEC` and `EXECUTE IMMEDIATE` are read as a part of the body (§2.14). SQL built at run time is not read, and the routine has `dynamicSql`.
+- **`unsure`:** a name is certain to be a column by its position (`grammars/sql-sqlscript.md` §3.4.7), but no single table has it. It sets `unsure` on every table in reach that may have it: one that has the column where several do, and one whose columns are not all known. A table with known columns and without the name is not concerned. Where the position leaves open whether the name is a variable, and no table has it, it sets nothing.
+- **A column of an outer query** found behind a subquery's table with unknown columns counts for the outer table, and sets `unsure` on the other one.
+- **`DUMMY`** has the one column `DUMMY`, whatever the catalog lists.
+
+```sql
+PROCEDURE close_orders (IN p_month INTEGER) AS
+BEGIN
+  SELECT o.id, name FROM orders AS o JOIN customers ON customers.id = o.customer_id;
+    -- orders: reads ID, CUSTOMER_ID; customers: reads NAME, ID
+  UPDATE orders SET closed = 1 WHERE month = :p_month;   -- orders: writes CLOSED, reads MONTH
+  INSERT INTO archive SELECT * FROM orders;              -- archive: writes every column; orders: reads every column
+  DELETE FROM archive WHERE year < 2020;                 -- archive: reads YEAR
+END
+```
+
+**When:** the index keeps no text, and the columns of one routine need the whole index, so they are not a part of it. The caller reads the file when it shows them. Measured on an AMD Ryzen 7 7840HS, in a generated workspace of 2,000 tables and 2,000 routines with 15 statements each: 1.2 milliseconds a routine, 2.4 seconds for all of them, beside 0.17 seconds for the whole graph of a diagram. A routine of 3,000 statements (316 KB) takes 0.2 seconds, a query with 1,000 items 0.7 seconds. `StatementReads` (`column-scope.ts`) keeps what it read of a statement, so that the names of a wide query do not read it again each time.
 
 ---
 
@@ -1323,6 +1367,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 | `named-arguments.ts` | the index, the SQLScript symbol table, `sqlscript-callees.ts` (pure) | `nameArgumentsActions`: the code action that names the arguments of a positional `CALL` (`sql-intellisense.md` §16) |
 | `vscode-parameter-hints.ts` | `vscode` | registers the inlay hints provider, which reads the index and asks for new hints on `onDidChangeSignatures` |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
+| `routine-columns.ts` (`src/sql/`) | the index, `column-scope.ts`, `workspace-intellisense.ts`, the query readers, `sql-names.ts`, `string-literals.ts` (pure) | `routineColumns`, `referenceKey`: the columns that a routine reads and writes (§3.10), for the database diagram |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
 | `input-parameters.ts` | the index, the SQL tokenizer, `sql-names.ts` (pure) | `inputParameterCompletions`, `inputParameterHover`, `inputParameterAt`, `inputParameterBlock`: the features of §6.13 |
 | `vscode-schema-index.ts` | `vscode` | the system views of the index for the target platforms and `hanasql.sql.systemObjects` now, discovery (the data files of §2.13 and the `.hdiconfig` files of §2.15 by their name, and whether a build is complete, §4.1), watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `onDidChange` (any change of the index, for the database diagram of `database-diagram.md` §4.5), `whenBuilt` (resolves once no build runs) |
@@ -1356,6 +1401,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - Join conditions (§6.8) guessed from column names without a declared relation, and association paths in CDS views and in SQL (`orders:customer`).
 - Relations of objects the index does not hold (next item), the foreign keys of `ALTER TABLE ... ADD [CONSTRAINT <n>] FOREIGN KEY`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the relations of triggers and of Classic `.procedure` files.
 - In routines (§2.14): the objects of SQL built at run time, association paths (`orders:customer`), the variables of a library (`<library>:<variable>`), and the objects that a built-in function takes by name (`CE_COLUMN_TABLE("ORDERS")`).
+- The columns that a routine uses through a table variable, a `WITH` query or a derived table, and the lineage from one column to another (§3.10).
 - Unique indexes that a CDS extension adds (`extend entity E with technical configuration { ... }`), and those that a `.sql` script creates.
 - An order of several scripts, guessed from their file names (`001_create.sql`, `002_alter.sql`): a change in another script leaves the object uncertain (§2.10). The new definition of `ALTER VIEW`, `ALTER PROCEDURE`, `FUNCTION` and `LIBRARY`: the object is uncertain.
 - The types of the columns that a calculation view calculates without stating one, and those of `count`, `avg` and the other aggregations that change the type (§2.11). The further objects that a calculation or analytic view creates (`<view>/<column>/hier/<column>`, `<view>/olap`). `.procedure` files.
@@ -1407,6 +1453,8 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 `test/relation-index.test.ts`, without VS Code: each declaration of §2.8, positive and negative. Foreign keys of a column and of the table, with and without a name, columns and actions, quoted and schema-qualified; `UNIQUE`, `CHECK` and `PRIMARY KEY` constraints and Classic tables give none. `.hdbconstraint`, and other statements in one. `WITH ASSOCIATIONS` of a table and a view: cardinality, alias, default filter, pairs of a condition with constants, parentheses and `OR`, conditions matched in part (`pairsComplete`), a passed-on association. View sources: joins, lists, unions, derived tables, subqueries, `WITH` names, functions with `FROM` in their arguments, built-in and other table functions, hierarchy functions, a Classic `query`. CDS: managed and unmanaged associations, every cardinality form, aliases, paths, `composition`, `mixin`, `via entity`, names of the file, of outer contexts, of `using` and of the catalog, `join` and `union`. Resolution (§3.4): the file, the folder and the first match, synonyms, external names, a routine of the same name, the key order of a composite key, the columns of nested key associations, a cycle, several matches with the same and with different columns (`uncertain`).
 
 `test/routine-relations.test.ts`, without VS Code: §2.14, positive and negative. Each statement that reads or changes a table, nested queries, cursors, handlers and blocks, an `UPDATE` by alias; calls in statements and expressions, library members by name and alias, own members; parameter types, sequences; static and built dynamic SQL; the declarations before `BEGIN`, bodies in other languages, scripts with their offsets, incomplete bodies. No relation for table variables, `WITH` names, temporary tables, built-in objects, hints and annotations. The resolution of §3.4: synonyms, system views, unknown names, views with parameters, several objects of one name; no change of a signature, no edge of a join.
+
+`test/routine-columns.test.ts`, without VS Code: §3.10, positive and negative. Each row of its table of places; names with and without a qualifier, aliases, a schema as qualifier, joins, subqueries, `WITH`, cursors, a table of another file, a synonym, a table function, a system view, two names of one object; `EXISTS (SELECT * ...)`, static dynamic SQL, one routine of several in a file. Names that count for no table: variables, table variables, `WITH` queries, derived tables, aliases of the select list, functions. `unsure`: a name that two tables have, an unknown table, a table with unknown columns, a subquery's table in front of an outer column; and a table that is not concerned. A query with 1,000 items stays fast.
 
 `test/call-index.test.ts`, without VS Code: the rules of §4.4 with the caller and the callee in separate files (procedures, synonyms, library members by alias and by name, `PRIVATE` members, functions, matches with one and with different signatures, lists not read in full, a procedure of the file first, the analyzed file's own objects skipped, no index); `parametersComplete` and `written`; the names `changedSignatureNames` and `withSynonymsOf` announce.
 
