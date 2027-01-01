@@ -176,7 +176,7 @@ The extension recognizes 116 file extensions across XS Classic, HDI, and SAP HAN
 
 ## Roadmap & Feedback
 
-Coming next: preview the data of a table, and see the plan of a query. See the [roadmap](./ROADMAP.md) for all plans.
+Coming next: import a CSV file into a table, and see the plan of a query. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 
