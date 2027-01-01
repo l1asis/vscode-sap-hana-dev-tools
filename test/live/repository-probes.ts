@@ -59,7 +59,73 @@ const MINING_PROPERTIES = [
   'termTypeRestriction', 'termColumn',
 ];
 
+const parameterOf = (id: string, attributes: string, multiLine = false): string =>
+  `<variable id="${id}" parameter="true"><descriptions defaultDescription="${id}"/><variableProperties datatype="NVARCHAR" length="10" ${attributes}><valueDomain type="empty"/><selection multiLine="${multiLine}" type="SingleValue"/></variableProperties></variable>`;
+/** Two input parameters, of which the view uses one, and a variable that filters an attribute. */
+const PARAMETERS = `<variable id="VAR_KIND"><descriptions defaultDescription="VAR_KIND"/><variableProperties datatype="NVARCHAR" length="10" mandatory="false"><valueDomain type="empty"/><selection multiLine="false" type="SingleValue"/></variableProperties></variable>${parameterOf('IP_KIND', 'mandatory="true" defaultValue="oak"')}${parameterOf('IP_MANY', 'mandatory="false"', true)}`;
+const calculationView = (id: string): [string, string] => [
+  `${id}.calculationview`,
+  `<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" schemaVersion="2.3" id="${id}" applyPrivilegeType="NONE" checkAnalyticPrivileges="false" dataCategory="CUBE" visibility="reportingEnabled" calculationScenarioType="TREE_BASED">
+<descriptions defaultDescription="${id}"/>
+<localVariables>${PARAMETERS}</localVariables>
+<dataSources><DataSource id="CRATES" type="DATA_BASE_TABLE"><viewAttributes allViewAttributes="true"/><columnObject schemaName="@SCHEMA" columnObjectName="$::CRATES"/></DataSource></dataSources>
+<calculationViews><calculationView xsi:type="Calculation:AggregationView" id="P">
+<viewAttributes><viewAttribute id="ID"/><viewAttribute id="KIND"/><viewAttribute id="KILOS" aggregationType="sum"/></viewAttributes>
+<calculatedViewAttributes><calculatedViewAttribute id="ASKED" datatype="NVARCHAR" length="10" expressionLanguage="SQL"><formula>'$$IP_KIND$$'</formula></calculatedViewAttribute></calculatedViewAttributes>
+<input node="#CRATES"><mapping xsi:type="Calculation:AttributeMapping" target="ID" source="ID"/><mapping xsi:type="Calculation:AttributeMapping" target="KIND" source="KIND"/><mapping xsi:type="Calculation:AttributeMapping" target="KILOS" source="KILOS"/></input>
+</calculationView></calculationViews>
+<logicalModel id="P"><attributes>${['ID', 'KIND', 'ASKED'].map((name, i) => `<attribute id="${name}" order="${i + 1}"><descriptions/><keyMapping columnObjectName="P" columnName="${name}"/>${name === 'KIND' ? '<localVariable>#VAR_KIND</localVariable>' : ''}</attribute>`).join('')}</attributes><calculatedAttributes/><baseMeasures><measure id="KILOS" order="4" aggregationType="sum" measureType="simple"><descriptions/><measureMapping columnObjectName="P" columnName="KILOS"/></measure></baseMeasures><calculatedMeasures/><restrictedMeasures/></logicalModel>
+</Calculation:scenario>
+`,
+];
+const analyticView = (id: string): [string, string] => [
+  `${id}.analyticview`,
+  `<?xml version="1.0" encoding="UTF-8"?>
+<Cube:cube xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Cube="http://www.sap.com/ndb/BiModelCube.ecore" schemaVersion="1.5" id="${id}" applyPrivilegeType="NONE" checkAnalyticPrivileges="false" visibility="reportingEnabled">
+<descriptions defaultDescription="${id}"/>
+<localVariables/>
+<privateMeasureGroup id="MeasureGroup">
+<attributes><attribute id="KIND" order="1"><descriptions/><keyMapping schemaName="@SCHEMA" columnObjectName="$::CRATES" columnName="KIND"/></attribute></attributes>
+<calculatedAttributes/>
+<privateDataFoundation><tableProxies><tableProxy centralTable="true"><table schemaName="@SCHEMA" columnObjectName="$::CRATES"/></tableProxy></tableProxies><joins/></privateDataFoundation>
+<baseMeasures><measure id="KILOS" order="2" aggregationType="sum" measureType="simple"><descriptions/><measureMapping schemaName="@SCHEMA" columnObjectName="$::CRATES" columnName="KILOS"/></measure></baseMeasures>
+<calculatedMeasures/><restrictedMeasures/><sharedDimensions/>
+</privateMeasureGroup>
+</Cube:cube>
+`,
+];
+/** A view in the schema of the user, who has no privilege for `_SYS_BIC` and reads through it with those of the repository. */
+const reading = (name: string, query: string): [string, string] => [`${name}.hdbview`, `schema="@SCHEMA";\nquery="${query.replace(/"/g, '\\"')}";\n`];
+
 export const REPOSITORY_PROBES: readonly RepositoryProbe[] = [
+  {
+    name: 'the metadata and the rows of calculation and analytic views',
+    spec: 'data-preview.md §2, §3',
+    files: [
+      ['CRATES.hdbtable', 'table.schemaName = "@SCHEMA";\ntable.tableType = COLUMNSTORE;\ntable.columns = [{name = "ID"; sqlType = INTEGER;}, {name = "KIND"; sqlType = NVARCHAR; length = 10;}, {name = "KILOS"; sqlType = INTEGER;}];\n'],
+      calculationView('CV_CRATES'),
+      analyticView('AN_CRATES'),
+      reading('PARAMETERS', `SELECT SCHEMA_NAME, QUALIFIED_NAME, VARIABLE_NAME, VARIABLE_TYPE, COLUMN_SQL_TYPE, MULTILINE, MANDATORY, DEFAULT_VALUE FROM "_SYS_BI"."BIMC_ALL_VARIABLES"`),
+      reading('ASSIGNMENTS', 'SELECT QUALIFIED_NAME, VARIABLE_NAME, PLACEHOLDER_NAME FROM "_SYS_BI"."BIMC_VARIABLE_ASSIGNMENT"'),
+      reading('ROWS_OF_CV', `SELECT * FROM "_SYS_BIC"."$/CV_CRATES" (PLACEHOLDER."$$IP_KIND$$" => 'elm')`),
+      reading('ROWS_OF_AN', `SELECT "KIND", SUM("KILOS") AS "KILOS" FROM "_SYS_BIC"."$/AN_CRATES" GROUP BY "KIND"`),
+    ],
+    rejected: [[...reading('ALL_OF_AN', `SELECT * FROM "_SYS_BIC"."$/AN_CRATES"`), 8100603]],
+    statements: [
+      ["SELECT VIEW_NAME AS V, VIEW_TYPE AS T FROM SYS.VIEWS WHERE VIEW_NAME LIKE '$/%' ORDER BY VIEW_NAME", []],
+      ["SELECT VARIABLE_NAME AS V, SCHEMA_NAME AS S, VARIABLE_TYPE AS K, COLUMN_SQL_TYPE AS T, MULTILINE AS MANY, MANDATORY AS M, DEFAULT_VALUE AS D FROM \"$::PARAMETERS\" WHERE QUALIFIED_NAME = '$::CV_CRATES' ORDER BY VARIABLE_NAME", [
+        { V: 'IP_KIND', S: '_SYS_BIC', K: null, T: 'NVARCHAR(10)', MANY: 0, M: 1, D: 'oak' },
+        { V: 'IP_MANY', S: '_SYS_BIC', K: null, T: 'NVARCHAR(10)', MANY: 1, M: 0, D: '' },
+        { V: 'VAR_KIND', S: '_SYS_BIC', K: null, T: 'NVARCHAR(10)', MANY: 0, M: 0, D: '' },
+      ]],
+      ["SELECT VARIABLE_NAME AS V, PLACEHOLDER_NAME AS P FROM \"$::ASSIGNMENTS\" WHERE QUALIFIED_NAME = '$::CV_CRATES' ORDER BY VARIABLE_NAME", [{ V: 'IP_KIND', P: '$$IP_KIND$$' }, { V: 'VAR_KIND', P: null }]],
+      ['SELECT * FROM "_SYS_BIC"."$/CV_CRATES"', 258],
+      [`INSERT INTO "$::CRATES" VALUES (1, 'oak', 5)`, 'ok'],
+      ['SELECT * FROM "$::ROWS_OF_CV"', [{ ID: 1, KIND: 'oak', ASKED: 'elm', KILOS: 5 }]],
+      ['SELECT * FROM "$::ROWS_OF_AN"', [{ KIND: 'oak', KILOS: 5 }]],
+    ],
+  },
   {
     name: 'the format of a .procedure',
     spec: 'xsc-xml-procedure.md §2 – §4',
