@@ -433,3 +433,89 @@ test('editor catalog: without a complete index or an answer the results are thos
   assert.equal(overlay.resolveAll({ name: 'NOTES' }).length, 1);
   assert.deepEqual([overlay.version, overlay.complete, overlay.schemas()], [index.version, index.complete, index.schemas()]);
 });
+
+// ---- cross products (§7, performance-rules.md `HANA-PERF-023`) -------------------------------------------------------------
+
+/** Three tables that no file declares. */
+const MARKET: CatalogContent = {
+  ...CONTENT,
+  views: {
+    ...CONTENT.views,
+    ...(() => {
+      const own = [table('TESTER', 'SALES', ['ID', 'REGION', 'AMOUNT']), table('TESTER', 'REGIONS', ['CODE', 'TITLE', 'AREA', 'PLACE']), table('SHOP', 'SETTINGS', ['NAME', 'VALUE']), table('TESTER', 'LOOSE', ['LID', 'WIDTH'], { HAS_SCHEMA_FLEXIBILITY: 'TRUE' })];
+      const index = (schema: string, name: string, kind: string | null, ...columns: string[]) => columns.map((column, i) => ({ SCHEMA_NAME: schema, TABLE_NAME: name, INDEX_NAME: `${name}_${columns.join('_')}`, CONSTRAINT: kind, COLUMN_NAME: column, POSITION: i + 1 }));
+      return {
+        TABLES: [...CONTENT.views.TABLES, ...own.map((t) => t.table)],
+        TABLE_COLUMNS: [...CONTENT.views.TABLE_COLUMNS, ...own.flatMap((t) => t.columns)],
+        INDEX_COLUMNS: [...CONTENT.views.INDEX_COLUMNS, ...index('SHOP', 'SETTINGS', 'PRIMARY KEY', 'NAME'), ...index('TESTER', 'REGIONS', 'UNIQUE', 'AREA', 'PLACE'), ...index('TESTER', 'REGIONS', null, 'CODE')],
+        SYNONYMS: [...CONTENT.views.SYNONYMS, synonym('TESTER', 'SET_SYN', 'SHOP', 'SETTINGS')],
+      };
+    })(),
+  },
+};
+
+const crossProducts = (text: string, place: Place = {}) =>
+  settled(text, { content: MARKET, ...place }, true, (database, index) => {
+    const { languageId = 'hanasql' } = place;
+    const run = (options: object) => analyzeDocument({ text, languageId, options: { schemaIndex: index, ...options } }).filter(({ ruleId }) => ruleId === 'HANA-PERF-023').sort((a, b) => a.start - b.start);
+    return { alone: run({}), found: run({ database: { index: index.withCatalog(database), connection: database.connection } }) };
+  });
+/** The spans without and with the catalog. */
+const spans = async (text: string, place?: Place): Promise<[string[], string[]]> => {
+  const { alone, found } = await crossProducts(text, place);
+  return [alone.map((d) => text.slice(d.start, d.end)), found.map((d) => text.slice(d.start, d.end))];
+};
+
+test('editor catalog: the columns of the database say which tables a condition relates', async () => {
+  const { found, alone } = await crossProducts('SELECT title FROM sales, regions r WHERE amount > 0;');
+  assert.deepEqual(alone, []);
+  assert.deepEqual(found.map(({ severity, crossed }) => [severity, crossed]), [['information', { own: ['REGIONS'], others: ['SALES'] }]]);
+  assert.match(found[0].message, /^'r' is not related .+ The columns come from the database of the connection DEV\.$/);
+  assert.deepEqual(await spans('SELECT title FROM sales, regions WHERE region = code AND amount > 0;'), [[], []]);
+  // a column that two tables may have, or none
+  assert.deepEqual(await spans('SELECT 1 FROM sales, regions WHERE nope > 0;'), [[], []]);
+  assert.deepEqual(await spans('SELECT 1 FROM sales a, sales b WHERE amount > 0;'), [[], []]);
+  // a known column of a flexible table
+  assert.deepEqual(await spans('SELECT 1 FROM sales, loose WHERE width > 0;'), [[], ['loose']]);
+  // a finding that needs no catalog keeps its text
+  const both = await crossProducts('SELECT 1 FROM sales s, regions r WHERE s.amount > 0;');
+  assert.deepEqual(both.found, both.alone);
+  assert.equal(both.found.length, 1);
+});
+
+test('editor catalog: a lookup by a key of the database is no cross product', async () => {
+  assert.deepEqual(await spans("SELECT s.id, t.value FROM sales s, shop.settings t WHERE t.name = 'CURRENCY';"), [['shop.settings t'], []]);
+  assert.deepEqual(await spans("SELECT s.id, t.value FROM sales s, set_syn t WHERE t.name = 'CURRENCY';"), [['set_syn t'], []], 'through a synonym');
+  assert.deepEqual(await spans("SELECT s.id FROM sales s, regions r WHERE r.area = 'N' AND r.place = ?;"), [['regions r'], []], 'a unique index of two columns');
+  assert.deepEqual(await spans("SELECT s.id FROM sales s INNER JOIN regions r ON r.area = 'N' AND r.place = 1;"), [["ON r.area = 'N' AND r.place = 1"], []]);
+  // only a part of a key, another column, and an index that is not unique
+  for (const condition of ["r.area = 'N'", "r.title = 'N'", 'r.code = 1']) assert.deepEqual(await spans(`SELECT s.id FROM sales s, regions r WHERE ${condition};`), [['regions r'], ['regions r']], condition);
+  const body = (schema: string): string => `PROCEDURE p (IN x NVARCHAR(9), OUT t TABLE (id INTEGER)) LANGUAGE SQLSCRIPT${schema} AS BEGIN t = SELECT s.id FROM other s, settings c WHERE c.name = :x; END`;
+  assert.deepEqual(await spans(body(' DEFAULT SCHEMA shop'), { languageId: 'hdbprocedure' }), [['settings c'], []]);
+  // without a schema, nobody knows which table it is
+  assert.deepEqual(await spans(body(''), { languageId: 'hdbprocedure' }), [['settings c'], ['settings c']]);
+});
+
+test('editor catalog: for a cross product, the file counts when the database has the table with other keys and columns', async () => {
+  const files = { 'settings.hdbtable': 'COLUMN TABLE settings (name NVARCHAR(20), amount INTEGER)', 'regions.hdbtable': 'COLUMN TABLE regions (code INTEGER PRIMARY KEY, title NVARCHAR(9))' };
+  assert.deepEqual(await spans("SELECT s.id FROM sales s, shop.settings t WHERE t.name = 'X';", { files }), [['shop.settings t'], ['shop.settings t']]);
+  assert.deepEqual(await spans('SELECT s.id FROM sales s, regions r WHERE r.code = 1;', { files }), [[], []]);
+  assert.deepEqual(await spans("SELECT s.id FROM sales s, regions r WHERE r.area = 'N' AND r.place = 1;", { files }), [['regions r'], ['regions r']]);
+  // the column of the database is not one of the file
+  assert.deepEqual(await spans('SELECT s.id FROM sales s, regions r WHERE place > 1;', { files }), [[], []]);
+  // a table that the text changes
+  assert.deepEqual(await spans('ALTER TABLE regions DROP PRIMARY KEY; SELECT s.id FROM sales s, regions r WHERE r.area = 1 AND r.place = 1;'), [['regions r'], ['regions r']]);
+});
+
+test('editor catalog: cross products are those without a connection until the index is complete, and with the rule or the group off', async () => {
+  const text = "SELECT s.id FROM sales s, regions r WHERE r.area = 'N' AND r.place = 1;\nSELECT title FROM sales, regions WHERE amount > 0;";
+  const count = (options: object): Promise<number> =>
+    settled(text, { content: MARKET }, true, (database, index) => analyzeDocument({ text, languageId: 'hanasql', options: { schemaIndex: index, database: { index: index.withCatalog(database), connection: 'DEV' }, ...options } }).filter(({ ruleId }) => ruleId === 'HANA-PERF-023').length);
+  assert.deepEqual([await count({}), await count({ performance: false }), await count({ rules: { 'HANA-PERF-023': 'off' } })], [1, 0, 0]);
+  const incomplete = await settled(text, { content: MARKET }, true, (database, index) => {
+    index.markComplete(false);
+    const run = (more: object) => analyzeDocument({ text, languageId: 'hanasql', options: { schemaIndex: index, ...more } }).filter(({ ruleId }) => ruleId === 'HANA-PERF-023');
+    return [run({ database: { index: index.withCatalog(database), connection: 'DEV' } }), run({})];
+  });
+  assert.deepEqual(incomplete[0], incomplete[1]);
+});

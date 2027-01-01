@@ -7,10 +7,15 @@
  * read, or a `WHERE` conjunct with an unqualified column, silences the whole level.
  *
  * With the workspace schema index, an unqualified column belongs to the source that has it, and a source whose key is
- * compared with values is one row.
+ * compared with values is one row. With the catalog of the connected database, this holds for the tables that no file
+ * defines, too.
  */
-import { conjuncts, forEachJoinQuery, UnionFind, type JoinQuery, type Source } from './sql-joins';
+import type { SchemaIndex } from './schema-index';
+import { conjuncts, forEachJoinQuery, joinQueries, UnionFind, type JoinQuery, type Source } from './sql-joins';
+import type { PerfStatement } from './sql-performance';
 import type { AnalyzerDiagnostic } from './types';
+
+const RULE = 'HANA-PERF-023';
 
 const COMMA_MESSAGE = (label: string): string =>
   `'${label}' is not related to the other FROM items by any WHERE condition, so every row is paired with every row of the others (cross product). Add the join condition, or write CROSS JOIN if the cross product is intended.`;
@@ -88,6 +93,10 @@ function checkSelect(query: JoinQuery, out: AnalyzerDiagnostic[]): void {
     if (!severalTables()) return;
   }
 
+  /** The names of the tables whose group is `root`, or is not. A subquery and a table variable have none. */
+  const tablesOf = (root: number, isOwn: boolean): string[] => [
+    ...new Set(sources.flatMap((s, k) => (s.kind === 'table' && s.name !== undefined && (uf.find(k) === root) === isOwn ? [s.name] : []))),
+  ];
   const mainIdx = sources.findIndex((s) => s.kind === 'table');
   const reported = new Set<number>([uf.find(mainIdx)]);
   for (const s of sources) {
@@ -99,11 +108,36 @@ function checkSelect(query: JoinQuery, out: AnalyzerDiagnostic[]): void {
     const diag = on
       ? { message: JOIN_MESSAGE, start: toks[on[0]].start, end: toks[on[1]].end }
       : { message: COMMA_MESSAGE(s.label), start: toks[s.first].start, end: toks[s.last].end };
-    out.push({ ruleId: 'HANA-PERF-023', category: 'performance', severity: 'information', fixes: [], ...diag });
+    const crossed = { own: tablesOf(root, true), others: tablesOf(root, false) };
+    out.push({ ruleId: RULE, category: 'performance', severity: 'information', fixes: [], ...diag, crossed });
   }
 }
 
 /** Runs `HANA-PERF-023` over the queries of a text; appends to `out`. */
 export function analyzeCrossProducts(queries: readonly JoinQuery[], out: AnalyzerDiagnostic[]): void {
   forEachJoinQuery(queries, (query) => checkSelect(query, out));
+}
+
+/**
+ * Runs the rule again with the catalog of the connected database (`docs/specs/connectivity/editor-catalog.md` §7), whose
+ * result takes the place of the one in `out`: a key can also take a finding away. `file`: the key of the document.
+ */
+export function checkDatabaseCrossProducts(
+  text: string,
+  statements: readonly PerfStatement[],
+  out: AnalyzerDiagnostic[],
+  { index, connection }: { readonly index: SchemaIndex; readonly connection: string },
+  file?: string
+): void {
+  // a file that is not read yet may define the table
+  if (!index.complete) return;
+  const found: AnalyzerDiagnostic[] = [];
+  analyzeCrossProducts(joinQueries(text, statements, { index, ...(file !== undefined ? { file } : {}) }), found);
+  const known = new Set<number>();
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (out[i].ruleId !== RULE) continue;
+    if (found.some((d) => d.start === out[i].start)) known.add(out[i].start);
+    else out.splice(i, 1);
+  }
+  for (const d of found) if (!known.has(d.start)) out.push({ ...d, message: `${d.message} The columns come from the database of the connection ${connection}.` });
 }

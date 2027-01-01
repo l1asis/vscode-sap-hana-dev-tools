@@ -28,6 +28,7 @@ import { createPositionMapper } from './workspace-summary';
 import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
 import type { EditorCatalog } from '../connectivity/vscode-editor-catalog';
+import type { PlanChecks } from '../connectivity/vscode-plan-checks';
 
 /** Documents that no user writes: the text that a formatter works on, and definitions that the database gives. */
 const UNCHECKED_SCHEMES: ReadonlySet<string> = new Set(['hanasql-xsjs-format', 'hanasql-catalog']);
@@ -188,9 +189,10 @@ function toVsDiagnostics(
  * and interactive XSC <-> HDI migration commands. `schemaIndex`: the workspace schema index, for the procedures of
  * other files that open documents call (type-rules.md §11.2, workspace-index.md §4.4). `references`: changes the names
  * of an object in other files for the QuickFixes of naming-rules.md. `catalog`: the catalog of the connected database, for
- * open documents (docs/specs/connectivity/editor-catalog.md §7).
+ * open documents (docs/specs/connectivity/editor-catalog.md §7). `plans`: looks for a cross product in the plan of a query
+ * (docs/specs/connectivity/query-plan.md §6).
  */
-export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost, catalog?: EditorCatalog): Pick<WorkspaceAnalysis, 'disposables' | 'errorsIn'> {
+export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost, catalog?: EditorCatalog, plans?: PlanChecks): Pick<WorkspaceAnalysis, 'disposables' | 'errorsIn'> {
   const languageSet = new Set(ANALYZER_LANGUAGES);
   /** The options of a file, with whether the index reads its folder (hdi-config-rules.md §3.1). */
   const optionsFor = (uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined => {
@@ -239,7 +241,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
     const database = index && catalog?.of(doc, text, true);
     // the check waits until every file is read
     if (database && !index.complete) void schemaIndex!.whenBuilt().then(() => schemaIndex!.index.complete && !doc.isClosed && scheduleRefresh(doc));
-    const analyzerDiagnostics = analyzeDocument({
+    const found = analyzeDocument({
       text,
       languageId: doc.languageId,
       filePath: doc.uri.fsPath,
@@ -247,6 +249,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         ? { ...options, schemaIndex: index, schemaIndexFile: key, ...(database ? { database: { index: index.withCatalog(database), connection: database.connection } } : {}) }
         : options,
     });
+    const analyzerDiagnostics = plans?.applyTo(doc, text, found, options.rules) ?? found;
     resultsByUri.set(key, analyzerDiagnostics);
     collection.set(doc.uri, toVsDiagnostics(analyzerDiagnostics, (offset) => doc.positionAt(offset)));
   };
@@ -339,6 +342,13 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         // Include if diagnostic overlaps requested selection/cursor range
         if (diag.end < reqStart || diag.start > reqEnd) continue;
         if (!firstOfRule.has(diag.ruleId)) firstOfRule.set(diag.ruleId, diag);
+        const command = plans?.commandFor(document, document.getText(), diag);
+        if (command) {
+          const look = new vscode.CodeAction(command.title, vscode.CodeActionKind.QuickFix);
+          look.command = command;
+          look.diagnostics = vsDiagnosticsOf(diag);
+          actions.push(look);
+        }
         if (diag.fixes.length === 0) continue;
         const vsDiags = vsDiagnosticsOf(diag);
         for (const fix of diag.fixes) if (isCurrent(fix)) actions.push(toAction(fix, vsDiags, diag.end));
@@ -397,6 +407,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
           }),
         ]
       : []),
+    ...(plans ? [plans.onDidChange((uri) => vscode.workspace.textDocuments.filter((doc) => doc.uri.toString() === uri.toString()).forEach(refreshDocument))] : []),
     vscode.workspace.onDidOpenTextDocument(refreshDocument),
     vscode.workspace.onDidChangeTextDocument((e) => scheduleRefresh(e.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => {

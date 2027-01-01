@@ -9,6 +9,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { Catalog } from '../../src/connectivity/catalog';
+import { analyzeDocument } from '../../src/analyzer/dispatch';
+import { SchemaIndex } from '../../src/analyzer/schema-index';
+import type { AnalyzerDiagnostic } from '../../src/analyzer/types';
 import { formOf, readSample, sampleRows, widthOf } from '../../src/connectivity/csv-file';
 import { checkFile, hasHeader, matchColumns, sendRows, type ImportMode, type ImportPlan } from '../../src/connectivity/data-import';
 import type { CatalogKind, CatalogObject } from '../../src/connectivity/catalog-objects';
@@ -46,6 +49,7 @@ import { exportWriter, readOptions, type ExportOptions } from '../../src/connect
 import { rangeOfFinding, rangeOfHdiMessage, rangeOfSqlError } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { explainSelected } from '../../src/connectivity/explain-statements';
+import { CROSS_PRODUCT_RULE, crossesOf, verdictOn } from '../../src/connectivity/plan-check';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { findStatements } from '../../src/connectivity/run-statements';
@@ -1542,6 +1546,64 @@ test('live: a console explains without committing, and keeps its changes', { ski
       await sql.endTransaction('ROLLBACK');
     });
   });
+});
+
+test('live: the keys and columns of the catalog decide cross products, and the plan agrees', { skip: missing('sql', 'developer') }, async () => {
+  const developer = await session(settings.developer!);
+  const [a, b] = ['A', 'B'].map((name) => `CROSS${randomBytes(4).toString('hex').toUpperCase()}${name}`);
+  const catalog = new Catalog(developer);
+  const cache = new CatalogCache('LIVE', { run: (work) => work(catalog), changed: () => undefined, refused: (error) => assert.fail(error), stopped: (error) => assert.fail(String(error)) });
+  const index = new SchemaIndex();
+  index.markComplete();
+  /** The findings without and with the catalog. */
+  const findingsOf = async (text: string): Promise<[AnalyzerDiagnostic[], AnalyzerDiagnostic[]]> => {
+    for (;;) {
+      const file = new FileCatalog(cache, { text, languageId: 'hanasql' }, true);
+      const run = (more: object): AnalyzerDiagnostic[] => analyzeDocument({ text, languageId: 'hanasql', options: { schemaIndex: index, ...more } }).filter(({ ruleId }) => ruleId === CROSS_PRODUCT_RULE);
+      const found = run({ database: { index: index.withCatalog(file), connection: 'LIVE' } });
+      if (!file.missing) return [run({}), found];
+      await cache.whenIdle();
+    }
+  };
+  try {
+    await developer.query(`CREATE COLUMN TABLE ${a} (ID INTEGER PRIMARY KEY, K INTEGER)`);
+    await developer.query(`CREATE COLUMN TABLE ${b} (NO INTEGER, CODE INTEGER, X INTEGER UNIQUE, N INTEGER, PRIMARY KEY INVERTED INDIVIDUAL (NO, CODE))`);
+    await developer.query(`CREATE UNIQUE INDEX ${b}U ON ${b} (N DESC)`);
+    await developer.query(`CREATE INDEX ${b}I ON ${b} (CODE)`);
+    await developer.query(`INSERT INTO ${a} SELECT ELEMENT_NUMBER, MOD(ELEMENT_NUMBER, 7) FROM SERIES_GENERATE_INTEGER(1, 0, 2000)`);
+    await developer.query(`INSERT INTO ${b} SELECT ELEMENT_NUMBER, MOD(ELEMENT_NUMBER, 9), ELEMENT_NUMBER, ELEMENT_NUMBER FROM SERIES_GENERATE_INTEGER(1, 0, 2000)`);
+    cache.start();
+    // the condition, the findings without and with the catalog, and whether the plan has the cross product
+    const cases: [string, number, number, boolean][] = [
+      [`, ${b} WHERE K > 2`, 0, 1, true],
+      [`, ${b} B WHERE B.CODE = 1`, 1, 1, true],
+      [`, ${b} B WHERE B.NO = 1`, 1, 1, false],
+      [`, ${b} B WHERE B.NO = 1 AND B.CODE = 1`, 1, 0, false],
+      [`, ${b} B WHERE B.X = ?`, 1, 0, false],
+      [`, ${b} B WHERE B.N = 7`, 1, 0, false],
+      [` INNER JOIN ${b} B ON K = 3`, 0, 1, true],
+      [` LEFT JOIN ${b} B ON A.K = 3`, 1, 1, true],
+      [`, ${b} B WHERE K = CODE`, 0, 0, false],
+    ];
+    const runs = await Promise.all(
+      cases.map(async ([rest]) => {
+        const text = `SELECT A.ID, X FROM ${a} A${rest}`;
+        const [alone, found] = await findingsOf(text);
+        const run = new SqlRun(planAccess(await connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true })), explainSelected(text).statements, PLAN_HOST);
+        await run.start();
+        assert.deepEqual(statesOf(run), ['done'], text);
+        const crosses = crossesOf(run.plans[0].nodes);
+        const crossed = found[0]?.crossed ?? alone[0]?.crossed;
+        const isCrossed = crossed !== undefined && / has this cross product, /.test(verdictOn({ statement: text, connection: 'LIVE', crosses }, crossed).text);
+        return [rest, alone.length, found.length, crossed ? isCrossed : crosses.length > 0];
+      }),
+    );
+    assert.deepEqual(runs, cases);
+    assert.equal(await plansLeft(), 0);
+  } finally {
+    cache.stop();
+    for (const name of [a, b]) await developer.query(`DROP TABLE ${name}`).catch(() => undefined);
+  }
 });
 
 // ---- probes (§6.1) ---------------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 Save the SAP HANA databases that you work with, test them, and select one for each file. You can then browse the [catalog of the database](catalog.md), [run SQL](run-sql.md), and work with the [XS Classic repository](xs-classic-repository.md) and with [HDI containers](hdi-deployment.md).
 
-Completion, hover and one check use the [objects of the database](intellisense.md#objects-of-the-connected-database) in addition to your files. Everything works without a connection too.
+Completion, hover and two checks use the [objects of the database](intellisense.md#objects-of-the-connected-database) in addition to your files. Everything works without a connection too.
 
 ## Add a connection
 

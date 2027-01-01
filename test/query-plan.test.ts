@@ -86,9 +86,18 @@ test('cross products: a join without a condition that multiplies rows', () => {
   assert.equal(crossing(join('(INNER many-to-one) T.A = U.A, (INNER) T x V'), 100, 100, 100), true);
   assert.equal(crossing(join('(LEFT OUTER) T.A = U.A, (INNER) T.A = V.A'), 100, 100, 100), false);
   assert.equal(crossing({ name: 'JOIN' }, 100, 100), false);
+  // an outer join that compares only one side, alone and next to the join that relates the two
+  assert.equal(crossing(join('(LEFT OUTER) T.A = 3 [T x U]'), 100, 100), true);
+  assert.equal(crossing(join('(LEFT OUTER one-to-many) T.ID = U.ID, (LEFT OUTER) T.A = 3 [T x U]'), 100, 100), false);
+  assert.equal(crossing(join('(INNER) T.ID = V.ID, (FULL OUTER) T.A = 3 [T x U]'), 100, 100, 100), true);
+  assert.equal(crossing(join('(SEMI one-to-many) T.ID = V.ID, (LEFT OUTER) T.ID = U.ID, (LEFT OUTER) T.A = 3 [T x U]'), 100, 100, 100), false);
   for (const name of ['NESTED LOOP JOIN', 'NESTED LOOP JOIN (LEFT OUTER)']) {
     assert.equal(crossing({ name, details: 'INNER LOOP SIZE: 7' }, 100, 100), true);
     assert.equal(crossing({ name, details: 'JOIN CONDITION: T.A > U.A' }, 100, 100), false);
+    assert.equal(crossing({ name, details: 'JOIN CONDITION: T.A = 3, INNER LOOP SIZE: 5, RIGHT SIDE INNER LOOP' }, 100, 100), true);
+    assert.equal(crossing({ name, details: "JOIN CONDITION: T.A = 'U.A' AND T.B > 1.5" }, 100, 100), true);
+    assert.equal(crossing({ name, details: 'JOIN CONDITION: "app.db::T"."A" > "app.db::U"."A"' }, 100, 100), false);
+    assert.equal(crossing({ name, details: 'LEFT FILTER: T.A = 3' }, 100, 100), true);
   }
   assert.equal(crossing({ name: 'NESTED LOOP JOIN (LEFT ANTI SEMI)', rows: 1e4 }, 100, 100), false);
   assert.equal(crossing({ name: 'HASH JOIN' }, 100, 100), false);

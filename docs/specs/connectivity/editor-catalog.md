@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/analyzer/schema-index.ts` (`withCatalog`), `src/connectivity/catalog.ts` (queries), `src/connectivity/editor-catalog.ts` (cache, names), `src/connectivity/vscode-editor-catalog.ts` (session, events, command), `src/sql/workspace-intellisense.ts` (completion, cards), `src/analyzer/sql-column-names.ts` (check)
+**Implementation:** `src/analyzer/schema-index.ts` (`withCatalog`), `src/connectivity/catalog.ts` (queries), `src/connectivity/editor-catalog.ts` (cache, names), `src/connectivity/vscode-editor-catalog.ts` (session, events, command), `src/sql/workspace-intellisense.ts` (completion, cards), `src/analyzer/sql-column-names.ts`, `src/analyzer/sql-cross-product.ts` (checks)
 **Tests:** `test/editor-catalog.test.ts`, `test/host/editor-catalog.test.ts` (with `test/helpers/catalog-stand-in.ts`), `test/live/live.test.ts` (`live-access.md` §6)
 
 The catalog of the connection of a file (`connections.md` §5) as the second source of database objects, after the workspace index (`../diagnostics/workspace-index.md`).
@@ -29,7 +29,7 @@ The catalog of the connection of a file (`connections.md` §5) as the second sou
 | Feature | Reads the catalog |
 | :--- | :--- |
 | Completion, hover, signature help in the languages of `../diagnostics/sql-intellisense.md` §1 | Yes (§5, §6) |
-| `HANA-LINT-415` in an open file | Yes (§7) |
+| `HANA-LINT-415` and `HANA-PERF-023` in an open file | Yes (§7) |
 | Every other rule, **Analyze Workspace** | No |
 | Rename, references, Go to Definition, symbols, diagrams, code actions, semantic tokens | No. They work on files |
 | Documents of the schemes `hanasql-catalog` and `hanasql-repository` | No. They come from a system that may not be the one of the file |
@@ -176,14 +176,15 @@ Both wait up to 1.5 seconds for a query that they started, and then show what is
 
 **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
-A rule reads the catalog only when this table names it. The rules run without the catalog first. Then the rules of the table run with it, and add what is new.
+A rule reads the catalog only when this table names it. The rules run without the catalog first. Then the rules of the table run with it.
 
-| Rule | Reads |
-| :--- | :--- |
-| `HANA-LINT-415` (`../diagnostics/type-rules.md` §16.4) | The columns of tables, views, table functions and table types that no file defines |
+| Rule | Reads | Result |
+| :--- | :--- | :--- |
+| `HANA-LINT-415` (`../diagnostics/type-rules.md` §16.4) | The columns of tables, views, table functions and table types that no file defines | Findings are added |
+| `HANA-PERF-023` (`../diagnostics/performance-rules.md` §3) | The same, with the primary keys, unique constraints and unique indexes of tables | Findings are added, and a key or a column that relates two tables takes one away |
 
-- The message ends with `The columns come from the database of the connection DEV.`
-- **Silent:** when the workspace index is not complete, for a name that is not certain (§2), for an object that the text itself creates, alters, renames or drops, for a flexible table (§3), and for an object whose columns the user does not see.
+- The message of an added finding ends with `The columns come from the database of the connection DEV.`
+- **The catalog does not count:** when the workspace index is not complete, for a name that is not certain (§2), for an object that the text itself creates, alters, renames or drops, for an unknown column of a flexible table (§3), and for an object whose columns the user does not see.
 - **Open files only.** **Analyze Workspace** gives the same results with and without a connection.
 
 ---

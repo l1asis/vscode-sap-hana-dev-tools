@@ -40,7 +40,7 @@ export interface PlanNode extends PlanOperator {
 }
 
 /** From here on, an estimate stands out. */
-const LARGE_ROWS = 1_000_000;
+export const LARGE_ROWS = 1_000_000;
 const SHARED = '(SHARED SUBPLAN)';
 const INTERMEDIATE = /^#_SYS_QO_/;
 
@@ -105,16 +105,32 @@ export async function removePlan(session: PlanSession, name: string): Promise<vo
 
 // ---- tree (§3) ------------------------------------------------------------------------------------------------------
 
-/** One of the joins of `JOIN CONDITION:` has no comparison: `(INNER) T x U`. */
-function hasOpenJoin(details: string): boolean {
-  const [, joins] = /\bJOIN CONDITION: (.*)$/s.exec(details) ?? [];
-  if (joins === undefined) return false;
-  return joins.split(/, (?=\((?:INNER|(?:LEFT|RIGHT|FULL) OUTER)\b)/).some((join) => /^\((?:INNER|(?:LEFT|RIGHT|FULL) OUTER)\b[^)]*\) .+ x .+$/s.test(join) && !/ (?:[<>=]|<=|>=|<>|!=|LIKE|IN|BETWEEN|IS) /.test(join));
+const NEXT_JOIN = /, (?=\((?:INNER|SEMI|ANTI|(?:LEFT|RIGHT|FULL) OUTER)\b)/;
+
+/**
+ * One of the joins of `JOIN CONDITION:` compares nothing, `(INNER) T x U`, or only columns of one side, `(LEFT OUTER) T.A = 3 [T x U]`.
+ * The latter also stands next to the join that relates the two, so the joins that relate are counted.
+ */
+function hasOpenJoin(details: string, inputs: number): boolean {
+  const [, text] = /\bJOIN CONDITION: (.*)$/s.exec(details) ?? [];
+  if (text === undefined) return false;
+  const joins = text.split(NEXT_JOIN);
+  if (joins.some((join) => /^\((?:INNER|(?:LEFT|RIGHT|FULL) OUTER)\b[^)]*\) .+ x .+$/s.test(join) && !/ (?:[<>=]|<=|>=|<>|!=|LIKE|IN|BETWEEN|IS) /.test(join))) return true;
+  const oneSided = joins.filter((join) => /^\((?:LEFT|RIGHT|FULL) OUTER\b.* \[.+ x .+\]$/s.test(join)).length;
+  return oneSided > 0 && joins.length - oneSided < inputs - 1;
+}
+
+/** A nested loop has no condition, or only one on the columns of one side: `JOIN CONDITION: T.A = 3`. */
+function isOpenLoop(details: string): boolean {
+  if (!/\bCONDITION\b/.test(details)) return true;
+  const [, condition] = /^JOIN CONDITION: (.*)$/s.exec(details) ?? [];
+  const tables = condition?.replace(/'(?:[^']|'')*'/g, '').match(/(?:"(?:[^"]|"")+"|[\w#$]+)\.(?=["A-Za-z_#$])/g);
+  return new Set(tables).size === 1;
 }
 
 /** The operator multiplies the rows of its inputs (§3.1). */
 function isCross({ name, rows, details }: PlanOperator, inputs: readonly PlanOperator[]): boolean {
-  const isOpen = name === 'JOIN' ? hasOpenJoin(details) : /^NESTED LOOP JOIN(?: \((?:LEFT|RIGHT|FULL) OUTER\))?$/.test(name) && !/\bCONDITION\b/.test(details);
+  const isOpen = name === 'JOIN' ? hasOpenJoin(details, inputs.length) : /^NESTED LOOP JOIN(?: \((?:LEFT|RIGHT|FULL) OUTER\))?$/.test(name) && isOpenLoop(details);
   const sizes = inputs.map((input) => input.rows ?? 0);
   return isOpen && sizes.filter((size) => size > 1).length > 1 && (rows ?? 0) > Math.max(...sizes);
 }

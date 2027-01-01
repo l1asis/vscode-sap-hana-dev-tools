@@ -36,6 +36,8 @@ export interface Source {
   /** Names the source answers to: its alias, or its name and last name part. */
   readonly keys: readonly string[];
   readonly label: string;
+  /** The last part of the name of a table or view. */
+  readonly name?: string;
   kind: 'table' | 'one-row' | 'function';
   /** Token range `[open, close]` of a derived table or of a call's arguments. */
   readonly inner: readonly [number, number] | null;
@@ -267,6 +269,7 @@ function readJoins(toks: readonly Token[], tree: LevelTree, fromIdx: number, end
     if (!t || j >= end || isWord(t, 'LATERAL')) throw BAIL;
     const first = j;
     let keys: string[] = [];
+    let name: string | undefined;
     let label = t.text;
     let kind: Source['kind'] = 'table';
     let inner: [number, number] | null = null;
@@ -298,6 +301,7 @@ function readJoins(toks: readonly Token[], tree: LevelTree, fromIdx: number, end
         kind = 'one-row';
       }
       if (toks[j]?.text === '[' || toks[j]?.text === ':' || toks[j]?.type === 'sysvar') throw BAIL;
+      if (kind === 'table') name = parts[parts.length - 1];
       keys = [...new Set([parts[parts.length - 1], parts.join('.')])];
       for (;;) {
         const w = upper(toks[j]);
@@ -331,7 +335,7 @@ function readJoins(toks: readonly Token[], tree: LevelTree, fromIdx: number, end
       keys = [nameKey(alias)];
       label = alias.text;
     }
-    sources.push({ first, last: j - 1, keys, label, kind, inner });
+    sources.push({ first, last: j - 1, keys, label, ...(name !== undefined ? { name } : {}), kind, inner });
     return sources.length - 1;
   };
 

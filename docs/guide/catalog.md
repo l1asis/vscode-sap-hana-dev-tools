@@ -27,7 +27,7 @@ Expand an object to see its columns with their types, its parameters, keys, inde
 
 ## In the editor
 
-Once you have opened the catalog, completion, hover and the check for unknown columns also know [the objects of the database](intellisense.md#objects-of-the-connected-database), in the files that use this connection. **Refresh** in the view renews them too.
+Once you have opened the catalog, completion, hover and the checks for unknown columns and cross products also know [the objects of the database](intellisense.md#objects-of-the-connected-database), in the files that use this connection. **Refresh** in the view renews them too.
 
 ## Work with an object
 
