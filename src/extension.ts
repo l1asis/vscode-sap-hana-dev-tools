@@ -44,6 +44,7 @@ import { ChangeTargets } from './connectivity/vscode-git-files';
 import { HdiCommands } from './connectivity/vscode-hdi';
 import { PackageCommands } from './connectivity/vscode-repository-packages';
 import { RepositoryTree } from './connectivity/vscode-repository-tree';
+import { PlanChecks } from './connectivity/vscode-plan-checks';
 import { SqlRunner } from './connectivity/vscode-run-sql';
 import { savesItself, SqlConsoles } from './connectivity/vscode-sql-consoles';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
@@ -287,6 +288,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const consoles = new SqlConsoles(connections, context.workspaceState, log);
   const values = new RepositoryDocuments('hanasql-value');
   const runner = new SqlRunner(context.extensionUri, connections, consoles, context.globalState, values, log);
+  const planChecks = new PlanChecks(connections, runner);
   const dataObjects = new DataObjects(connections, catalog, consoles, sessionSchemaIndex);
   const previews = new DataPreviews(context.extensionUri, connections, dataObjects, consoles, context.globalState, values, log);
   const packageFinder = new PackageFinder(sessionSchemaIndex);
@@ -307,7 +309,7 @@ export function activate(context: vscode.ExtensionContext): void {
     registerXsjsEntityFeatures(xsjsSelector, sessionSchemaIndex())
   );
   // after the SQL features, which create the workspace index
-  const analyzer = registerAnalyzerFeatures(languages, sessionSchemaIndex(), sessionObjectReferences(), editorCatalog);
+  const analyzer = registerAnalyzerFeatures(languages, sessionSchemaIndex(), sessionObjectReferences(), editorCatalog, planChecks);
   const languageOf = createLanguageIndex(languages);
   const repositoryCommands = new RepositoryCommands(repository, packageFinder, repositoryDocuments, sessionComparison(), languageIds, languageOf);
   const hdiCommands = new HdiCommands(repository, repositoryDocuments, analyzer.errorsIn, languageOf);
@@ -331,6 +333,7 @@ export function activate(context: vscode.ExtensionContext): void {
     consoles,
     values,
     runner,
+    planChecks,
     previews,
     new DataExports(context.extensionUri, connections, dataObjects, context.globalState, log),
     new DataImports(context.extensionUri, connections, dataObjects, (found) => previews.show(found), log),

@@ -8,6 +8,7 @@ import { ConnectionError } from './connection-error';
 import { explainAt, explainSelected, hasStatements } from './explain-statements';
 import type { Connection } from './connection-settings';
 import { rangeOfSqlError } from './finding-position';
+import type { PlanNode } from './query-plan';
 import type { FieldView, FormView, ResultsRequest, ToResults } from './results-protocol';
 import { findStatements, selectedStatements, statementAt, type RunStatement } from './run-statements';
 import type { SqlParameter } from './sql';
@@ -223,22 +224,41 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
     const editor = vscode.window.activeTextEditor;
     if (!editor) return;
     const { document } = editor;
-    const owner = this.consoles.of(document.uri) ?? FILES;
-    if (this.opening.has(owner)) return;
+    if (this.opening.has(this.ownerOf(document))) return;
     const explains = what === 'plan';
     const statements = explains ? this.toExplain(editor) : this.statementsOf(editor, what === 'file');
     if (typeof statements === 'string') return void vscode.window.showWarningMessage(`SAP HANA: ${statements}`);
+    await this.runIn(document, statements, explains);
+  }
+
+  /** Explains one statement of a document as the command does. `undefined` when there is no plan: the view and a message say why. */
+  async explain(document: vscode.TextDocument, statement: RunStatement): Promise<{ readonly connection: Connection; readonly nodes: readonly PlanNode[] } | undefined> {
+    let run: FileRun | undefined;
+    await this.report(async () => void (run = await this.runIn(document, [statement], true)));
+    const nodes = run?.sql.plans[0]?.nodes;
+    return run && nodes && { connection: run.connection, nodes };
+  }
+
+  private ownerOf({ uri }: vscode.TextDocument): Owner {
+    return this.consoles.of(uri) ?? FILES;
+  }
+
+  /** Runs or explains statements of a document. Resolves at the end of the run, or without one when the user does not want it. */
+  private async runIn(document: vscode.TextDocument, statements: readonly RunStatement[], explains: boolean): Promise<FileRun | undefined> {
+    const owner = this.ownerOf(document);
+    if (this.opening.has(owner)) return undefined;
     // the text can change while the connection opens
     const source = { document, version: document.version, places: statements.map(({ start }) => document.positionAt(start)) };
     // from the question about the last run on: a second request would end in two runs at the same time
     this.opening.add(owner);
     let started: Promise<void>;
+    let run: FileRun;
     try {
-      if (!(await this.endLast(owner))) return;
+      if (!(await this.endLast(owner))) return undefined;
       const opened = owner === FILES ? await this.openFor(document.uri, explains) : await this.consoles.sessionFor(owner, explains);
-      if (!opened) return;
+      if (!opened) return undefined;
       await this.last.get(owner)?.sql.close();
-      const run = this.prepare(owner, opened, statements, source, explains);
+      run = this.prepare(owner, opened, statements, source, explains);
       this.errors.delete(document.uri);
       this.show(run);
       await this.open(true);
@@ -249,6 +269,7 @@ export class SqlRunner implements vscode.Disposable, vscode.WebviewViewProvider 
       this.opening.delete(owner);
     }
     await started;
+    return run;
   }
 
   private async openFor(uri: vscode.Uri, explains: boolean): Promise<Opened | undefined> {

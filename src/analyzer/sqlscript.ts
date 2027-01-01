@@ -22,7 +22,7 @@ import { checkDuplicateNames } from './duplicate-names';
 import { checkNameLengths } from './name-length';
 import { checkTableLimits } from './table-limits';
 import { checkForeignKeys } from './foreign-keys';
-import { analyzeCrossProducts } from './sql-cross-product';
+import { analyzeCrossProducts, checkDatabaseCrossProducts } from './sql-cross-product';
 import { analyzeJoinPlans } from './sql-join-plan';
 import { columnTypeReader } from './column-types';
 import { joinQueries } from './sql-joins';
@@ -1841,7 +1841,6 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTypeNames(text, diagnostics, callees);
     checkReturnedColumns(text, diagnostics, callees);
     checkColumnNames(text, platforms, diagnostics, callees);
-    if (opts.database) checkDatabaseColumns(text, platforms, diagnostics, opts.database, opts.schemaIndexFile);
     checkFunctionCallArguments(text, platforms, diagnostics, callees);
     checkTypeSizes(text, platforms, diagnostics);
     checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');
@@ -1849,6 +1848,12 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTableLimits(text, platforms, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
     checkNameLengths(text, platforms, diagnostics);
     checkCursors(text, diagnostics);
+  }
+
+  // what the catalog of the connected database adds (docs/specs/connectivity/editor-catalog.md §7)
+  if (opts.database) {
+    if (checkPerf) checkDatabaseCrossProducts(text, statements, diagnostics, opts.database, opts.schemaIndexFile);
+    if (opts.syntax ?? true) checkDatabaseColumns(text, platforms, diagnostics, opts.database, opts.schemaIndexFile);
   }
 
   if (checkMig) {

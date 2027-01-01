@@ -90,6 +90,14 @@ export interface AnalyzerDiagnostic {
   readonly start: number;
   readonly end: number;
   readonly fixes: readonly CodeFixSuggestion[];
+  /** `HANA-PERF-023`: the names of the tables on both sides, for a look at the plan. Only those that the query names itself. */
+  readonly crossed?: CrossedTables;
+}
+
+/** The tables of the group of a `FROM` clause that nothing relates to the others, and the others. */
+export interface CrossedTables {
+  readonly own: readonly string[];
+  readonly others: readonly string[];
 }
 
 export interface AnalyzerOptions {

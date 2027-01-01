@@ -16,7 +16,7 @@ export const PATIENCE = 1500;
 export const isDatabaseCatalogEnabled = (): boolean => SETTINGS.every((name) => vscode.workspace.getConfiguration().get<boolean>(name, true));
 
 /** The texts of the features themselves come from a system that may not be the one of the file. */
-const isOwn = ({ scheme }: vscode.Uri): boolean => scheme.startsWith('hanasql-') && scheme !== CONSOLE_SCHEME;
+export const isOfSystem = ({ scheme }: vscode.Uri): boolean => scheme.startsWith('hanasql-') && scheme !== CONSOLE_SCHEME;
 
 export class EditorCatalog implements vscode.Disposable {
   private readonly caches = new Map<string, CatalogCache>();
@@ -80,7 +80,7 @@ export class EditorCatalog implements vscode.Disposable {
   }
 
   private cacheFor(uri: vscode.Uri): CatalogCache | undefined {
-    if (!this.caches.size || isOwn(uri) || !isDatabaseCatalogEnabled()) return undefined;
+    if (!this.caches.size || isOfSystem(uri) || !isDatabaseCatalogEnabled()) return undefined;
     const key = uri.toString();
     if (!this.entries.has(key)) this.entries.set(key, this.connections.entryFor(uri));
     const entry = this.entries.get(key);
