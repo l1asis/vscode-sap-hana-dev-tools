@@ -53,7 +53,7 @@ import {
 import type { Point } from './layout';
 import { lineColumns } from './line-columns';
 import { CODICONS_PATH, DIAGRAM_ICON, diagramPage, pageNonce } from './page';
-import type { BoxAnchor, DiagramArrangement, DiagramEdit, DiagramStyle, FromWebview, ToWebview } from './protocol';
+import type { BoxAnchor, DiagramArrangement, DiagramEdit, DiagramMode, DiagramStyle, FromWebview, ToWebview } from './protocol';
 
 export const OPEN_DIAGRAM_COMMAND = 'hanasql.openDatabaseDiagram';
 export const SHOW_IN_DIAGRAM_COMMAND = 'hanasql.showInDatabaseDiagram';
@@ -76,7 +76,7 @@ const NEWER_FILE = 'The file was written by a newer version of the extension; th
 const PNG_FAILED = 'The diagram could not be drawn as PNG.';
 
 /** The path a node shows: the workspace folder's name first when several are open (§2.1). */
-function displayPath(o: Pick<IndexedObject, 'root' | 'path'>): string {
+export function displayPath(o: Pick<IndexedObject, 'root' | 'path'>): string {
   const folders = vscode.workspace.workspaceFolders ?? [];
   if (folders.length <= 1 || !o.root) return o.path;
   const folder = folders.find((f) => f.uri.toString() === o.root);
@@ -110,14 +110,14 @@ const diagramStyle = (): DiagramStyle => {
   };
 };
 
-const maxNodes = (): number => {
+export const maxNodes = (): number => {
   const value = vscode.workspace.getConfiguration('hanasql').get<number>(MAX_NODES_SETTING, DEFAULT_MAX_NODES);
   return Number.isFinite(value) && value >= 1 ? Math.floor(value) : DEFAULT_MAX_NODES;
 };
 
-type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
+export type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
 type History = Omit<Extract<ToWebview, { type: 'history' }>, 'type'>;
-type MessageListener = (m: ToWebview, mode: 'panel' | 'file') => void;
+type MessageListener = (m: ToWebview, mode: DiagramMode) => void;
 
 /** Who hears the messages of every diagram view (`onDiagramMessage`). */
 const listeners = new Set<MessageListener>();
@@ -151,10 +151,10 @@ const arrangementOf = (r: ResolvedDiagramFile): DiagramArrangement => ({
 });
 
 /**
- * A webview that shows a diagram of a `DiagramFile` (§4): the panel of the commands, or the editor of a file. It
- * draws the file against the index and turns what the user does into edits of the file.
+ * A webview that shows a diagram of a `DiagramFile` (§4): the panel of the commands, the editor of a file, or the panel of
+ * a connected database. It draws the file against the index and turns what the user does into edits of the file.
  */
-abstract class DiagramView {
+export abstract class DiagramView {
   protected readonly disposables: vscode.Disposable[] = [];
   private cached: { index: object; version: number; folders: number; graph: SchemaGraph } | undefined;
   /** The columns that the routines of a graph use, worked out when a line of theirs is looked at (§2.7). */
@@ -163,18 +163,20 @@ abstract class DiagramView {
   protected nextView: ViewMove = { fit: true };
   protected ready = false;
   /** Show All (§3.4): this view ignores the limit until it closes. The diagram file does not hold it. */
-  private unlimited = false;
+  protected unlimited = false;
   private stale = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private built: Promise<void>;
   private collecting: ((placed: Readonly<Record<string, Point>> | undefined) => void) | undefined;
   private drawing: ((data: string | undefined) => void) | undefined;
-  protected abstract readonly mode: 'panel' | 'file';
+  /** The workspace index was built when the view opened. */
+  protected readonly built: Promise<void>;
+  protected abstract readonly mode: DiagramMode;
 
   constructor(
     protected readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    protected readonly host: () => WorkspaceSchemaIndex | undefined
+    protected readonly host: () => WorkspaceSchemaIndex | undefined,
+    connection?: string
   ) {
     const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
     panel.webview.options = {
@@ -187,6 +189,7 @@ abstract class DiagramView {
       cspSource: panel.webview.cspSource,
       nonce: pageNonce(),
       resource: (p) => panel.webview.asWebviewUri(at(p)).toString(),
+      ...(connection !== undefined ? { connection } : {}),
     });
     const h = host();
     this.built = h?.isEnabled() ? h.whenBuilt() : Promise.resolve();
@@ -238,7 +241,7 @@ abstract class DiagramView {
   }
 
   /** Sends the columns of the lines `ids` (§2.7), each as soon as it is known. */
-  private async sendColumns(ids: readonly string[]): Promise<void> {
+  protected async sendColumns(ids: readonly string[]): Promise<void> {
     const at = this.cached;
     const index = this.host()?.index;
     // after a change of the index the diagram is drawn again, and the webview asks again
@@ -270,9 +273,14 @@ abstract class DiagramView {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      if (this.panel.visible) this.refresh();
+      if (this.panel.visible) this.indexRead();
       else this.stale = true;
     }, UPDATE_DELAY_MS);
+  }
+
+  /** The index has other objects than when the diagram was drawn. */
+  protected indexRead(): void {
+    this.refresh();
   }
 
   /** Draws the file against the index again, keeping the view unless a step above set another. */
@@ -291,7 +299,16 @@ abstract class DiagramView {
       return undefined;
     }
     const graph = this.graph()!;
-    const r = resolveDiagramFile(graph, state.file, this.unlimited ? Infinity : maxNodes());
+    return this.draw(state.file, graph, resolveDiagramFile(graph, state.file, this.limit), !!state.readOnly);
+  }
+
+  /** The most objects that the view shows now (§3.4). */
+  protected get limit(): number {
+    return this.unlimited ? Infinity : maxNodes();
+  }
+
+  /** Draws what `file` shows of a graph. */
+  protected draw(file: DiagramFile, graph: SchemaGraph, r: ResolvedDiagramFile, readOnly = false): Diagram {
     // nothing was drawn, so there is no view to keep (§4.5)
     if (this.resolved?.diagram.tooMany && !r.diagram.tooMany && 'keep' in this.nextView) this.nextView = { fit: true };
     this.resolved = r;
@@ -299,21 +316,40 @@ abstract class DiagramView {
       this.post({
         type: 'diagram',
         diagram: r.diagram,
-        filter: state.file.filter,
+        filter: file.filter,
         folders: diagramFolders(graph),
-        focus: !!state.file.focus,
-        expanded: (state.file.expanded ?? []).length > 0,
+        focus: !!file.focus,
+        expanded: (file.expanded ?? []).length > 0,
         view: this.nextView,
         style: diagramStyle(),
-        arrangement: arrangementOf(r),
+        arrangement: this.arrangementOf(r),
         mode: this.mode,
-        readOnly: !!state.readOnly,
+        readOnly,
       });
       this.post({ type: 'history', ...this.history() });
-      if (state.readOnly) this.post({ type: 'status', text: NEWER_FILE });
+      if (readOnly) this.post({ type: 'status', text: NEWER_FILE });
       this.nextView = { keep: true };
     }
     return r.diagram;
+  }
+
+  protected arrangementOf(r: ResolvedDiagramFile): DiagramArrangement {
+    return arrangementOf(r);
+  }
+
+  /** Before the first drawing of a page. */
+  protected untilReadable(): Promise<void> {
+    return this.built;
+  }
+
+  /** Draws again after something that the user did. */
+  protected changed(): void {
+    this.refresh();
+  }
+
+  /** Refresh of a connected database. */
+  protected reload(): void {
+    this.changed();
   }
 
   status(text: string): void {
@@ -480,7 +516,7 @@ abstract class DiagramView {
         this.ready = true;
         // a new page fits the diagram itself; one shown again keeps its view
         this.nextView = { keep: true };
-        await this.built;
+        await this.untilReadable();
         this.refresh();
         break;
       case 'edit':
@@ -494,7 +530,10 @@ abstract class DiagramView {
         break;
       case 'showAll':
         this.unlimited = true;
-        this.refresh();
+        this.changed();
+        break;
+      case 'refresh':
+        this.reload();
         break;
       case 'changeLimit':
         await vscode.commands.executeCommand('workbench.action.openSettings', `@id:hanasql.${MAX_NODES_SETTING}`);
@@ -509,11 +548,9 @@ abstract class DiagramView {
       case 'open':
         await this.open(m.id, m.column, m.preview);
         break;
-      case 'openEdge': {
-        const edge = this.resolved?.diagram.edges.find((e) => e.id === m.id);
-        if (edge?.file) await this.reveal(edge.file, edge.start, edge.end, m.preview);
+      case 'openEdge':
+        await this.openEdge(m.id, m.preview);
         break;
-      }
       case 'columns':
         await this.sendColumns(m.ids);
         break;
@@ -527,12 +564,18 @@ abstract class DiagramView {
   }
 
   /** Shows or opens the definition of an object or of one of its columns (§4.6). */
-  private async open(id: string, column: string | undefined, preview: boolean): Promise<void> {
+  protected async open(id: string, column: string | undefined, preview: boolean): Promise<void> {
     const node = this.resolved?.diagram.nodes.find((n) => n.id === id);
     if (!node?.file) return;
     const c = column !== undefined ? node.columns.find((x) => x.name === column) : undefined;
     if (c?.nameStart !== undefined) await this.reveal(node.file, c.nameStart, c.nameEnd ?? c.nameStart, preview);
     else await this.reveal(node.file, node.nameStart ?? 0, node.nameEnd ?? 0, preview);
+  }
+
+  /** Shows or opens the declaration of a relation (§4.6). */
+  protected async openEdge(id: string, preview: boolean): Promise<void> {
+    const edge = this.resolved?.diagram.edges.find((e) => e.id === id);
+    if (edge?.file) await this.reveal(edge.file, edge.start, edge.end, preview);
   }
 
   /**
@@ -542,7 +585,7 @@ abstract class DiagramView {
    * `showTextDocument` with `preserveFocus` leaves the panel's group active; `vscode.open` would activate the other
    * group, and its editor would take the keys.
    */
-  private async reveal(file: string, start: number, end: number, preview: boolean): Promise<void> {
+  protected async reveal(file: string, start: number, end: number, preview: boolean): Promise<void> {
     try {
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(file));
       const selection = new vscode.Range(doc.positionAt(start), doc.positionAt(end));
@@ -556,13 +599,58 @@ abstract class DiagramView {
   }
 }
 
-/** The panel of Open and Show in Database Diagram: its file lives in memory, with an undo history of its own. */
-class DiagramPanel extends DiagramView {
-  private static current: DiagramPanel | undefined;
-  protected readonly mode = 'panel' as const;
-  private file: DiagramFile = emptyDiagramFile();
+/** A diagram whose file lives in memory, with an undo history of its own (`database-diagram-file.md` §4.4). */
+export abstract class MemoryDiagramView extends DiagramView {
+  protected file: DiagramFile = emptyDiagramFile();
   private past: DiagramFile[] = [];
   private future: DiagramFile[] = [];
+
+  protected state(): ParsedDiagramFile {
+    return { file: this.file };
+  }
+
+  /** A new diagram, fitted to the window, with a new history. */
+  protected start(file: DiagramFile): void {
+    this.file = file;
+    this.past = [];
+    this.future = [];
+    this.nextView = { fit: true };
+  }
+
+  protected async commit(file: DiagramFile, view: ViewMove): Promise<void> {
+    this.past.push(this.file);
+    if (this.past.length > HISTORY) this.past.shift();
+    this.future = [];
+    this.file = file;
+    this.nextView = view;
+    this.changed();
+  }
+
+  protected async undo(): Promise<void> {
+    const before = this.past.pop();
+    if (!before) return;
+    this.future.push(this.file);
+    this.file = before;
+    this.changed();
+  }
+
+  protected async redo(): Promise<void> {
+    const after = this.future.pop();
+    if (!after) return;
+    this.past.push(this.file);
+    this.file = after;
+    this.changed();
+  }
+
+  protected history(): History {
+    return { undo: this.past.length > 0, redo: this.future.length > 0 };
+  }
+}
+
+/** The panel of Open and Show in Database Diagram. */
+class DiagramPanel extends MemoryDiagramView {
+  private static current: DiagramPanel | undefined;
+  protected readonly mode = 'panel' as const;
   private title: string | undefined;
 
   /** The panel of the session, opened when there is none. */
@@ -585,52 +673,16 @@ class DiagramPanel extends DiagramView {
     super.dispose();
   }
 
-  protected state(): ParsedDiagramFile {
-    return { file: this.file };
-  }
-
   /** Shows `scope`, fitted to the window: a new diagram, with a new history. */
   setScope(scope: { focus?: readonly DiagramNode[]; title?: string; folder?: string }): Diagram | undefined {
     const keys = scope.focus ? nodeKeys(this.graph() ?? { nodes: [], edges: [] }) : undefined;
     const focus = scope.focus?.map((n) => keys!.get(n.id)).filter((k): k is string => k !== undefined);
     // a routine is of a kind that the filter hides by default
     const kinds = kindsForFocus(this.file.filter.kinds, scope.focus ?? []);
-    this.file = emptyDiagramFile({ ...this.file.filter, kinds, folder: scope.folder ?? '', name: '' }, focus);
-    this.past = [];
-    this.future = [];
+    this.start(emptyDiagramFile({ ...this.file.filter, kinds, folder: scope.folder ?? '', name: '' }, focus));
     this.title = scope.title;
     this.panel.title = scope.title ? `Database Diagram: ${scope.title}` : 'Database Diagram';
-    this.nextView = { fit: true };
     return this.refresh();
-  }
-
-  protected async commit(file: DiagramFile, view: ViewMove): Promise<void> {
-    this.past.push(this.file);
-    if (this.past.length > HISTORY) this.past.shift();
-    this.future = [];
-    this.file = file;
-    this.nextView = view;
-    this.refresh();
-  }
-
-  protected async undo(): Promise<void> {
-    const before = this.past.pop();
-    if (!before) return;
-    this.future.push(this.file);
-    this.file = before;
-    this.refresh();
-  }
-
-  protected async redo(): Promise<void> {
-    const after = this.future.pop();
-    if (!after) return;
-    this.past.push(this.file);
-    this.file = after;
-    this.refresh();
-  }
-
-  protected history(): History {
-    return { undo: this.past.length > 0, redo: this.future.length > 0 };
   }
 
   protected async showWorkspace(): Promise<void> {

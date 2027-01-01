@@ -46,6 +46,12 @@ export interface DiagramArrangement {
   readonly missingCount: number;
 }
 
+/**
+ * The panel of the commands, the editor of a diagram file (`database-diagram-file.md` §5), or the panel of a connected
+ * database (`docs/specs/connectivity/catalog-diagram.md` §4).
+ */
+export type DiagramMode = 'panel' | 'file' | 'catalog';
+
 /** What the extension keeps and saves of one action of the user (`database-diagram-file.md` §4.1, §4.3). */
 export type DiagramEdit =
   | { readonly kind: 'move'; readonly positions: Readonly<Record<string, Point>> }
@@ -82,8 +88,7 @@ export type ToWebview =
       /** The style of the settings; a choice in the toolbar wins until they change. */
       readonly style: DiagramStyle;
       readonly arrangement: DiagramArrangement;
-      /** The panel of the commands, or the editor of a diagram file (`database-diagram-file.md` §5). */
-      readonly mode: 'panel' | 'file';
+      readonly mode: DiagramMode;
       /** A file of a newer format: nothing can be changed. */
       readonly readOnly: boolean;
     }
@@ -119,6 +124,8 @@ export type FromWebview =
   | { readonly type: 'redo' }
   /** Show All (§3.4): draws every match in this view, whatever the limit, until the view closes. */
   | { readonly type: 'showAll' }
+  /** Refresh: reads the catalog of the connection again (`catalog-diagram.md` §4). */
+  | { readonly type: 'refresh' }
   /** Change the Limit (§3.4): opens the Settings editor at `hanasql.diagram.maxNodes`. */
   | { readonly type: 'changeLimit' }
   | { readonly type: 'save'; readonly placed: Readonly<Record<string, Point>> }

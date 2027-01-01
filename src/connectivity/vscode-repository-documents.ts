@@ -81,7 +81,8 @@ export class RepositoryDocuments implements vscode.Disposable {
     return this.files.get(uri.toString());
   }
 
-  private keep({ path, title, id, content }: ShownVersion): vscode.Uri {
+  /** The document of a version, as long as an editor has it. */
+  keep({ path, title, id, content }: ShownVersion): vscode.Uri {
     const uri = vscode.Uri.from({ scheme: this.scheme, path: `/${path}`, query: `${title} ${id}` });
     this.contents.set(uri.toString(), content ? new TextDecoder().decode(content) : '');
     return uri;

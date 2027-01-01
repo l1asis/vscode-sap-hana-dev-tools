@@ -339,8 +339,9 @@ body.vscode-high-contrast-light .node:focus .node-body {
   font-weight: 600;
 }
 
-/* a routine that builds SQL at run time (§4.3) */
-.built-sql rect {
+/* a routine that builds SQL at run time (§4.3), and an object of a database that the workspace defines, too */
+.built-sql rect,
+.in-workspace rect {
   fill: none;
   stroke: var(--vscode-descriptionForeground);
   stroke-width: 1px;

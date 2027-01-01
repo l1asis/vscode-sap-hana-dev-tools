@@ -7,7 +7,7 @@
 import type { Diagram, DiagramEdge, DiagramNodeKind, DiagramRelationKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point, Size } from '../layout';
 import type { LineColumns } from '../line-columns';
-import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
+import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramMode, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
   postMessage(message: FromWebview): void;
@@ -98,10 +98,13 @@ interface DrawnBox {
   const FINE_NUDGE = 1;
   /** A click on the header of a routine waits so long for the second click of a double-click (§4.6). */
   const DOUBLE_CLICK_MS = 300;
-  /** The mark of a routine that builds SQL at run time (§4.3), its height and the room at its sides. */
-  const BUILT_SQL = 'dynamic SQL';
+  /** The mark of a routine that builds SQL at run time (§4.3), and that of an object of a database which the workspace has, too. */
+  const BUILT_SQL = { class: 'built-sql', text: 'dynamic SQL', title: 'Builds SQL at run time: the objects it uses are not all known.', spoken: 'builds SQL at run time' };
+  const IN_WORKSPACE = { class: 'in-workspace', text: 'workspace', title: 'Defined in the workspace by ', spoken: 'defined in the workspace' };
+  /** The height of a mark, the room at its sides and the one between two. */
   const MARK_HEIGHT = 14;
   const MARK_PAD = 5;
+  const MARK_GAP = 4;
 
   const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
   const canvas = $<HTMLDivElement>('canvas');
@@ -123,8 +126,7 @@ interface DrawnBox {
   let diagram: Diagram | undefined;
   let filter: DiagramFilter | undefined;
   let arrangement: DiagramArrangement = { positions: {}, columns: {}, groups: [], hidden: 0, missing: [], missingCount: 0 };
-  /** The panel of the commands, or the editor of a file. */
-  let host: 'panel' | 'file' = 'panel';
+  let host: DiagramMode = 'panel';
   let readOnly = false;
   let layout: LayoutResult | undefined;
   // a webview shown again keeps the view it had; a new one fits the diagram
@@ -288,8 +290,11 @@ interface DrawnBox {
   const firstRows = (n: ShownNode): number => (startsClosed(n) ? 0 : COLLAPSED_ROWS);
   /** What the rows of a box are. */
   const rowWord = (n: ShownNode): string => n.rows ?? 'column';
-  /** The width of the mark of SQL built at run time. */
-  const markWidth = (): number => widthOf(BUILT_SQL, fonts.marker) + 2 * MARK_PAD;
+  /** The marks at the right of the detail line, from the left. */
+  const marksOf = (n: ShownNode): (typeof BUILT_SQL)[] => [...(n.dynamicSql ? [BUILT_SQL] : []), ...(n.workspace !== undefined ? [{ ...IN_WORKSPACE, title: `${IN_WORKSPACE.title}${n.workspace}` }] : [])];
+  const markWidth = (mark: string): number => widthOf(mark, fonts.marker) + 2 * MARK_PAD;
+  /** The room that the marks of a box take. */
+  const marksWidth = (n: ShownNode): number => marksOf(n).reduce((sum, mark) => sum + markWidth(mark.text) + MARK_GAP, 0);
   /** The type of a row as the box shows it (§4.3): a routine's without a column list, and its end when it is wider than `room`. */
   const typeText = (n: ShownNode, type: string, room = Infinity): string => {
     if (!n.rows) return type;
@@ -313,7 +318,7 @@ interface DrawnBox {
     const add = (n: ShownNode, missing: boolean): void => {
       const choice = arrangement.columns[n.id];
       const shown = shownColumns(n, choice);
-      let width = Math.max(widthOf(n.label, fonts.title) + (n.hidden > 0 ? 44 : 0), widthOf(detailText(n), fonts.detail) + (n.dynamicSql ? markWidth() + 10 : 0));
+      let width = Math.max(widthOf(n.label, fonts.title) + (n.hidden > 0 ? 44 : 0), widthOf(detailText(n), fonts.detail) + (marksOf(n).length > 0 ? marksWidth(n) + 10 - MARK_GAP : 0));
       // the marker column is as wide as the widest markers of the box
       const markers = Math.max(0, ...shown.map((c) => (markerText(c) ? widthOf(markerText(c), fonts.marker) + MARKER_GAP : 0)));
       for (const c of shown) width = Math.max(width, markers + widthOf(c.name, fonts.name) + 18 + widthOf(typeText(n, c.type), fonts.type));
@@ -532,7 +537,7 @@ interface DrawnBox {
       'aria-label',
       box.missing
         ? `${n.fullName}, not in the workspace`
-        : `${n.fullName}, ${detailText(n)}, ${n.columns.length} ${rowWord(n)}s${box.choice === 'none' ? ' collapsed' : ''}${n.dynamicSql ? ', builds SQL at run time' : ''}${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`
+        : `${n.fullName}, ${detailText(n)}, ${n.columns.length} ${rowWord(n)}s${box.choice === 'none' ? ' collapsed' : ''}${marksOf(n).map((mark) => `, ${mark.spoken}`).join('')}${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`
     );
     el('rect', { class: 'node-body', width: box.width, height: box.height, rx: 4 }, g);
     el('path', { class: 'node-stripe', d: `M0,4 a4,4 0 0 1 4,-4 h${box.width - 8} a4,4 0 0 1 4,4 v0 h-${box.width} z` }, g);
@@ -541,12 +546,14 @@ interface DrawnBox {
     el('rect', { class: 'hit', width: box.width, height: HEADER_HEIGHT }, header);
     text(n.label, { class: 'node-title', x: PAD, y: 20 }, header);
     text(detailText(n), { class: 'node-detail', x: PAD, y: 35 }, header);
-    if (n.dynamicSql) {
-      const w = markWidth();
-      const mark = el('g', { class: 'built-sql', transform: `translate(${box.width - w - 6},24)` }, header);
-      tooltip('Builds SQL at run time: the objects it uses are not all known.', mark);
+    let markX = box.width - 6 - marksWidth(n) + MARK_GAP;
+    for (const { class: name, text: label, title } of marksOf(n)) {
+      const w = markWidth(label);
+      const mark = el('g', { class: name, transform: `translate(${markX},24)` }, header);
+      tooltip(title, mark);
       el('rect', { width: w, height: MARK_HEIGHT, rx: 3 }, mark);
-      text(BUILT_SQL, { class: 'col-marker', x: MARK_PAD, y: 10 }, mark);
+      text(label, { class: 'col-marker', x: MARK_PAD, y: 10 }, mark);
+      markX += w + MARK_GAP;
     }
     header.addEventListener('click', (ev) => {
       window.clearTimeout(opening);
@@ -1252,8 +1259,8 @@ interface DrawnBox {
       search.select();
       return;
     }
-    // the panel keeps its own history; in a file's editor VS Code undoes the text document (§4.4)
-    if (host !== 'panel' || inInput || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    // a panel keeps its own history; in a file's editor VS Code undoes the text document (§4.4)
+    if (host === 'file' || inInput || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const key = e.key.toLowerCase();
     if (key === 'z') post({ type: e.shiftKey ? 'redo' : 'undo' });
     else if (key === 'y' && !e.shiftKey) post({ type: 'redo' });
@@ -1340,6 +1347,7 @@ interface DrawnBox {
   $('zoom-in').addEventListener('click', () => zoomBy(1.2));
   $('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
   $('workspace').addEventListener('click', () => edit({ kind: 'showWorkspace' }));
+  $('refresh').addEventListener('click', () => post({ type: 'refresh' }));
   $('reset').addEventListener('click', () => edit({ kind: 'resetExpansion' }));
   $('export').addEventListener('click', () => post({ type: 'export', ...exportSvg() }));
   $('undo').addEventListener('click', () => post({ type: 'undo' }));
@@ -1533,8 +1541,13 @@ interface DrawnBox {
     for (const c of document.querySelectorAll<HTMLInputElement>('#kinds input')) c.checked = f.kinds.includes(c.value as DiagramNodeKind);
     for (const c of document.querySelectorAll<HTMLInputElement>('#relations input')) c.checked = f.relations.includes(c.value as DiagramRelationKind);
     showCodeRelations();
+    const catalog = host === 'catalog';
     $('scope-filters').hidden = focus;
+    // an object of a database has no folder
+    folderInput.hidden = catalog;
     $('workspace').hidden = !focus;
+    $('workspace').querySelector('.label')!.textContent = catalog ? 'Whole Schema' : 'Whole Workspace';
+    $('refresh').hidden = !catalog;
     $('reset').hidden = !expanded;
   }
 
@@ -1609,9 +1622,9 @@ interface DrawnBox {
     const n = m.diagram.nodes.length;
     const missing = m.arrangement.missingCount > 0 ? ` · ${m.arrangement.missingCount} saved object${m.arrangement.missingCount > 1 ? 's' : ''} not found` : '';
     if (m.diagram.tooMany) {
-      settledStatus = `${m.diagram.tooMany.count} objects match, more than the ${m.diagram.tooMany.limit} that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`;
+      settledStatus = `${m.diagram.tooMany.count} objects match, more than the ${m.diagram.tooMany.limit} that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with ${host === 'catalog' ? '' : 'a folder, '}a name or the object kinds.`;
     } else if (n === 0) {
-      settledStatus = `${filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.'}${missing}`;
+      settledStatus = `${host === 'catalog' && m.focus ? 'The catalog does not have the object any more, or you may not see it.' : filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.'}${missing}`;
     } else {
       settledStatus = `${n} object${n > 1 ? 's' : ''}, ${m.diagram.edges.length} relation${m.diagram.edges.length === 1 ? '' : 's'}${missing}`;
     }

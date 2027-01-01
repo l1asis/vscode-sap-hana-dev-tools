@@ -166,7 +166,7 @@ function objectText(object: CatalogObject): NodeText {
       ...(comment ? [comment] : []),
     ].join('\n'),
     spoken: `${KIND_NAMES[kind]} ${label}`,
-    context: kind === 'trigger' ? 'catalogTrigger' : canImport(object) ? 'catalogObjectTable' : canPreview(object) ? 'catalogObjectRows' : 'catalogObject',
+    context: kind === 'trigger' ? 'catalogTrigger' : kind === 'sequence' ? 'catalogObjectSequence' : canImport(object) ? 'catalogObjectTable' : canPreview(object) ? 'catalogObjectRows' : 'catalogObject',
     command: hasParts(kind) ? undefined : 'openCatalogDefinition',
   };
 }

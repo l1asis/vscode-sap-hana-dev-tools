@@ -229,6 +229,10 @@ export interface IndexedRelation {
   readonly composition?: true;
   /** A managed association declared with `key`: the columns it generates are key columns. */
   readonly key?: true;
+  /** A relation of a database catalog: the name that the routine gives the target (`docs/specs/connectivity/catalog-diagram.md` §3.3). */
+  readonly named?: ObjectReference;
+  /** A `reads` of a database catalog, which does not say whether the routine also writes. */
+  readonly unclear?: true;
   readonly start: number;
   readonly end: number;
 }

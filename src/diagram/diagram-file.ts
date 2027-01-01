@@ -183,6 +183,7 @@ export function stringifyDiagramFile(file: DiagramFile): string {
 
 /** The name of a node with its schema, as a key without location (§3.1). */
 export function qualifiedName(n: DiagramNode): string {
+  if (n.key !== undefined) return n.key;
   // the full name of a system view or an external object holds its schema
   return !outsideWorkspace(n) && n.schema ? `${n.schema}.${n.fullName}` : n.fullName;
 }
