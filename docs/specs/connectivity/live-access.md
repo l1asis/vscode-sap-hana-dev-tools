@@ -209,6 +209,7 @@ A user of the REST API or of the container counts only together with its passwor
 | HDI container | A return code of 0 or 1 (§4) |
 | Service binding | A `default-env.json` that is written by hand opens a session for each of its two users. The application user has the schema as its current one and gets error 258 from `STATUS`; the other one gets its answer (`service-bindings.md` §3) |
 | Catalog | The queries and the mapping of [catalog.md](catalog.md) on objects of every kind, their definitions, what a user without privileges sees, and the statements of [editor-catalog.md](editor-catalog.md) §3 with the same result |
+| Database diagram | The nodes and lines of tables, views and routines in a schema and around one object, a static `EXEC`, the columns of a line, and a procedure whose text the user may not see ([catalog-diagram.md](catalog-diagram.md)) |
 | Editor | What names stand for (`editor-catalog.md` §2): the current schema, a synonym, a public synonym, a flexible table |
 | Running SQL | The statements, values and results of [run-sql.md](run-sql.md): values of the main types from placeholders, the rest of a large value, the first page of a million rows, the places of errors, and a cancelled statement that ends in the database |
 | Data preview | The queries of [data-preview.md](data-preview.md) on a table with a column of each type: every comparison and order that the filter offers, the literals, `LIKE` with its escape character, the types without an order. The parameters of an SQL view, the missing privilege and the missing object |

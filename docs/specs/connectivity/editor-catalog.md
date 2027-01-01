@@ -94,6 +94,8 @@ UNION ALL SELECT 'view' AS KIND, ... FROM SYS.VIEWS WHERE ...
 | Synonyms of `PUBLIC`, in the same way, without those for `SYS` | Completion |
 | Schemas, at most 5000 | Completion |
 
+A list of schemas or names has one of a few lengths, so that the database compiles few statements ([catalog-diagram.md](catalog-diagram.md) §2).
+
 **Flexible tables:** a table `WITH SCHEMA FLEXIBILITY` `[XSC]` `[XSA]` `[HDI]` gets a column when a statement writes to one that it does not have. On SAP HANA 2.0 SPS 08, reading such a column is no error either. Its columns count as incomplete (`columnsComplete: false`), so that no check relies on them. `TABLES.HAS_SCHEMA_FLEXIBILITY` says so. SAP HANA Cloud has neither such tables nor the column, so a statement of its own reads it, and error 260 (no such column) means that there are none.
 
 ---

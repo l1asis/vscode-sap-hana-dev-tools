@@ -105,6 +105,7 @@ A relation leads from its source object to a target object. An object holds the 
 | `onUpdate`, `onDelete` | `CASCADE` \| `RESTRICT` \| `SET NULL` \| `SET DEFAULT` | The referential actions of a `foreign-key`, when written. |
 | `composition` | `true` | A CDS `composition`. |
 | `key` | `true` | A CDS `managed-association` declared with `key`: the columns it generates are part of the entity's key. |
+| `named`, `unclear` | `{ schema?, name }`, `true` | Only for a relation of a database catalog (`../connectivity/catalog-diagram.md` §3.3): the name that the routine gives the target, and a `reads` that may also be a write. |
 | `source` | `{ schema?, name }` | Only for a relation of a `.hdbconstraint` file, with `file`, `root`, `path` and `language` (§1.1): the table after `ON`. |
 | `start`, `end` | offsets | The declaration: the constraint, the association, or the name of a view's source or of an object in a routine. For a Classic `query`, which is a string value, the whole file. |
 
