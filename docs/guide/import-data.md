@@ -65,6 +65,8 @@ Two things are asked first:
 
 You can go on working while an import runs, also with its tab closed.
 
+If an import stands still, another session may have changed the same rows or locked the table. The database then waits for that session, by default for up to 30 minutes. You can wait as well, or click **Cancel**.
+
 ## Data that belongs to your project
 
 An import is for data in one database: test data, or a list that somebody sent you. For data that has to be in every system, such as codes and their texts, keep the CSV file in the project with a `.hdbtabledata` file. Git then knows its versions, and each [deployment](hdi-deployment.md) writes the rows. The extension [checks these files](checks.md) against the table.
@@ -79,16 +81,18 @@ The tables of an **HDI container** take rows from its application user. Use a [c
 - **Generated columns** (`GENERATED ALWAYS`), `ARRAY` columns and vectors cannot be filled. The form names them.
 - **There is no limit** for the size of a file. 100,000 rows took about 15 seconds on a test system. Large texts and files in a column take much longer.
 - **Triggers** of the table run for each row.
+- **Masked columns:** if you may not see the real values of a column, an export has masks such as `XXXX` instead. Leave such a column out when you import the file and replace rows. Otherwise the masks overwrite the real values. The extension does not warn you yet.
 
 ## If it fails
 
 | Reason | What to do |
 | :--- | :--- |
-| **unique constraint violated** | The table has a row with the same key already, or the file has it twice. To change the old rows, choose **Replace those with the same key** |
+| **unique constraint violated** | The table has a row with the same key already, or the file has it twice. To change the old rows, choose **Replace those with the same key**. If the table has a unique index, its values count too |
 | **needs the INSERT privilege** | Ask the owner of the table or an administrator for it. To replace rows, you also need `UPDATE` |
 | **inserted value too large** | On SAP HANA 2.0, a `VARCHAR` column counts bytes, and `ü` has two. Use `NVARCHAR` for such texts |
+| **lock wait timeout** or **deadlock** | Another session works on the same rows. Import the file again once it is done |
 | **bytes that are not UTF-8** | Choose another encoding |
-| **The connection was lost during the commit** | Look into the table: the rows can be there or not |
+| **The connection was lost during the commit** | Look into the table: all rows are there, or none |
 
 The import is not tested on SAP HANA Cloud yet.
 

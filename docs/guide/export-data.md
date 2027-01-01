@@ -37,6 +37,7 @@ A notification shows how many rows are written. You can go on working, and start
 - **An export gets all rows,** also those beyond the limit of the preview. To export only some of them, [run a query](run-sql.md#export-a-result), or filter a [preview](data-preview.md) and export that.
 - **An export only reads.** It is safe on productive systems, but a large table or a slow view keeps them busy for a while.
 - **The order of the rows** is the one in which the database gives them. For a sorted file, run a query with `ORDER BY`.
+- **Masked columns** have masks such as `XXXX` in the file if you may not see their real values. The extension does not tell you yet. Be careful when you [import](import-data.md) such a file again.
 - **Hidden columns** are left out. An `ARRAY` column comes as its raw bytes.
 - **Generated columns** are in the file. SAP HANA refuses them in an `INSERT`, so name the other columns in a query, and export its result.
 - **Many large values are slow,** because each one takes a request of its own. [Run SQL](run-sql.md#good-to-know) explains how a query avoids that.
@@ -49,6 +50,7 @@ The message names the object, the file and the reason.
 | :--- | :--- |
 | **has no SELECT privilege** | Ask the owner of the object or an administrator for `SELECT` on it. A calculation view can also need an analytic privilege |
 | **the file cannot be replaced** | Another program has it open, or it is read-only. Close it there, or choose another name |
+| **no space left on device** | The disk is full. Free some space, or choose another disk |
 | An analytic view | It gives rows only when its measures are added up. Write a query with `SUM` and `GROUP BY` in an [SQL console](sql-console.md), and export its result |
 
 The export is not tested on SAP HANA Cloud yet.
