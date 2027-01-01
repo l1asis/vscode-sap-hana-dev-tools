@@ -2,6 +2,30 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.52.0] - 2027-01-01
+
+The database diagram can now show what is really in a connected database, not only what your files define. It also tells which columns a procedure or function reads and writes.
+
+The diagram of a connected database was tried on SAP HANA 2.0 SPS 08, not yet on SAP HANA Cloud.
+
+**Open VSX:** 0.50.0, 0.51.0 and this version come there later, because Open VSX has a problem with its publisher agreements at the moment. Until that is fixed, you can install the VSIX file from the [release on GitHub](https://github.com/l1asis/vscode-sap-hana-dev-tools/releases/tag/v0.52.0).
+
+### Added
+
+- **Diagram of a Connected Database:** right-click a schema or an object in the catalog and choose **Show in Database Diagram**. It [draws what is deployed](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram#draw-a-connected-database), also objects that none of your files define. Only the catalog is read, and nothing in the database is changed.
+  - **Schema or object:** a schema shows all its objects. A table, view or procedure shows what it is related to, also in other schemas, and **Whole Schema** goes on to the rest.
+  - **Beside your files:** it has a panel of its own, so you can compare it with the diagram of your workspace. The mark `workspace` shows which objects your files define, too. A click on them opens the file.
+  - **Same tools:** filter, arrange and export it as usual. **Refresh** reads the database again and keeps your arrangement. It can't be saved as a diagram file.
+- **Columns of Procedures and Functions in the Database Diagram:** check **Routines** and point at a line to see [which columns](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram#show-code) the code reads and writes in a table. Point at a column to highlight the lines of the code that uses it. The tooltip says so when the list may miss columns, such as with dynamic SQL.
+
+### Fixed
+
+- **Menu of Tables in the Catalog:** **Open Definition** and **Copy Name** were missing for tables since 0.51.0. They are back.
+- **Database Diagram:**
+  - **Narrow panels:** the last filters and buttons of the toolbar were cut off. They now move to the next line.
+  - **SQL associations without a cardinality:** they were drawn as many to many. They are now many to one, as SAP HANA treats them.
+- **Completion After `INSERT INTO`:** in a query in parentheses, such as `INSERT INTO t (SELECT … FROM a JOIN b …)`, a column that several tables have was inserted without its table, so its name was ambiguous. It now comes with the table or alias.
+
 ## [0.51.0] - 2027-01-01
 
 You can now debug SQLScript: stop in a procedure, go on step by step and look at its variables. The plan of a query shows what makes it slow, without running it. All rows of a table or view can be written to a file, and a CSV file fills a table.
