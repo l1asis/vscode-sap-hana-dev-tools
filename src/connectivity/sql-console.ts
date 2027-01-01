@@ -1,4 +1,5 @@
 /** The session of an SQL console, its transactions and its history (`docs/specs/connectivity/sql-console.md` §2 – §4). Pure, no `vscode` import. */
+import { readStructure } from '../sql/sql-structure';
 import type { LastingSession, SqlConnection, SqlResultSet } from './sql';
 import type { RunAccess, StatementReport, StatementState } from './sql-run';
 
@@ -11,6 +12,8 @@ const IDLE_MS = 8 * 60 * 60_000;
 const CANCEL_MS = 3000;
 const CANCEL_ATTEMPTS = 5;
 const POLL_MS = 50;
+/** A system that is fully busy can answer nobody. After this time, the user can end the session instead of waiting. */
+const OFFER_MS = 5000;
 const MAX_HISTORY = 200;
 const TEXTS = 'hanasql.consoles';
 
@@ -34,6 +37,8 @@ export interface ConsoleHost {
   openSecond(): Promise<SqlConnection>;
   /** The statement could not be cancelled alone. Whether to end the session. */
   mayEnd(reason: unknown): Promise<boolean>;
+  /** The statement is not cancelled yet, and the requests go on. Whether to end the session now. */
+  offerEnd(): Promise<boolean>;
   /** The state, the schema or the transaction may be another one. */
   changed(): void;
   /** The session ended. `hadChanges`: with changes that were not committed. */
@@ -76,6 +81,15 @@ export class KeptTexts {
   }
 }
 
+/** What separates a statement at the end of `text` from the ones before it (§4). */
+export function gapAfter(text: string): string {
+  if (!text.trim()) return '';
+  const last = readStructure(text, 'hanasql').code.at(-1);
+  if (!last || last.text === ';') return '\n\n';
+  // a `;` in the line of a comment would belong to it
+  return text.slice(last.end).trim() ? '\n;\n\n' : ';\n\n';
+}
+
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class SqlConsole {
@@ -85,6 +99,10 @@ export class SqlConsole {
   private connectionId = '';
   private opening: Promise<boolean> | undefined;
   private cancelling: Promise<void> | undefined;
+  /** Nobody waits for the request to cancel any more: its session has ended. */
+  private release: () => void = () => undefined;
+  /** Offers to end the session again, once the request takes long. */
+  private offer: (() => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private isLost = false;
   private isAutoCommit = true;
@@ -92,7 +110,7 @@ export class SqlConsole {
 
   constructor(
     private readonly host: ConsoleHost,
-    private readonly limits = { idle: IDLE_MS, cancel: CANCEL_MS },
+    private readonly limits = { idle: IDLE_MS, cancel: CANCEL_MS, offer: OFFER_MS },
   ) {}
 
   get state(): ConsoleState {
@@ -112,14 +130,20 @@ export class SqlConsole {
     return this.session?.hasChanges ?? false;
   }
 
-  /** Opens a session when there is none. `false`: the user cancelled the login. */
+  /** Opens a session when there is none. `false`: the user cancelled the login, or closed the console meanwhile. */
   async connect(): Promise<boolean> {
     if (this.session) return true;
-    this.opening ??= this.open().finally(() => (this.opening = undefined));
-    return this.opening;
+    if (this.opening) return this.opening;
+    // after a `close`, the login that is under way is not the one of the next session
+    const isWanted = (): boolean => this.opening === opening;
+    const opening: Promise<boolean> = this.open(isWanted).finally(() => {
+      if (isWanted()) this.opening = undefined;
+    });
+    this.opening = opening;
+    return opening;
   }
 
-  private async open(): Promise<boolean> {
+  private async open(isWanted: () => boolean): Promise<boolean> {
     const session = await this.host.open();
     if (!session) return false;
     let isEnded = false;
@@ -134,6 +158,10 @@ export class SqlConsole {
     } catch (error) {
       await session.close();
       throw error;
+    }
+    if (!isWanted()) {
+      await session.close();
+      return false;
     }
     if (isEnded) throw new Error('the session has ended.');
     session.setAutoCommit(this.isAutoCommit);
@@ -166,6 +194,7 @@ export class SqlConsole {
     const { hasChanges } = this;
     clearTimeout(this.timer);
     this.session = undefined;
+    this.release();
     this.isLost = true;
     this.host.changed();
     this.host.lost(hasChanges);
@@ -179,11 +208,13 @@ export class SqlConsole {
     void session.close().catch(() => undefined);
   }
 
-  /** Ends the session because the user closed the console, or wants another one. */
+  /** Ends the session, also one whose login is under way, because the user closed the console or wants another one. */
   async close(): Promise<void> {
     const { session } = this;
     clearTimeout(this.timer);
+    this.opening = undefined;
     this.session = undefined;
+    this.release();
     this.isLost = false;
     this.host.changed();
     await session?.close();
@@ -192,11 +223,14 @@ export class SqlConsole {
   /** The session for one run. Closing it frees the results of the run, and leaves the session open. */
   forRun(): RunAccess {
     const results: SqlResultSet[] = [];
+    let isCancelled = false;
     return {
       execute: async (sql, bind) => {
         this.touch();
         try {
           await this.settled();
+          // nobody can end a statement that was not sent yet
+          if (isCancelled) return undefined;
           const execution = await this.needed().execute(sql, bind);
           if (!execution) return undefined;
           results.push(...execution.results);
@@ -207,9 +241,12 @@ export class SqlConsole {
           this.host.changed();
         }
       },
-      cancel: () => this.cancel(),
-      // without a session, they are gone already
-      close: async () => void (await Promise.all(results.splice(0).map((result) => result.close().catch(() => undefined)))),
+      cancel: () => {
+        isCancelled = true;
+        return this.cancel();
+      },
+      // without a session, they are gone already; when the network does not answer, the next statement can still be cancelled
+      close: async () => results.splice(0).forEach((result) => void result.close().catch(() => undefined)),
     };
   }
 
@@ -218,8 +255,16 @@ export class SqlConsole {
    * statement: when the one before ended by itself, the request would end the next one.
    */
   private cancel(): Promise<void> {
-    this.cancelling ??= this.endStatement().finally(() => (this.cancelling = undefined));
-    return this.cancelling;
+    if (this.cancelling) {
+      this.offer?.();
+      return this.cancelling;
+    }
+    const released = new Promise<void>((resolve) => (this.release = resolve));
+    const cancelling: Promise<void> = Promise.race([this.endStatement(), released]).finally(() => {
+      if (this.cancelling === cancelling) this.cancelling = undefined;
+    });
+    this.cancelling = cancelling;
+    return cancelling;
   }
 
   /** Resolves once no request to cancel is under way, however it ended. */
@@ -230,7 +275,22 @@ export class SqlConsole {
   private async endStatement(): Promise<void> {
     const { session } = this;
     if (!session?.busy) return;
-    const isOver = (): boolean => this.session !== session || !session.busy;
+    let isAnswered = false;
+    const isOver = (): boolean => isAnswered || this.session !== session || !session.busy;
+    let isOffered = false;
+    const offer = (): void => {
+      if (isOffered || isOver()) return;
+      isOffered = true;
+      // the answer can come when another statement runs already
+      void this.host.offerEnd().then((isWanted) => {
+        isOffered = false;
+        if (isWanted && !isOver()) this.end();
+      });
+    };
+    const timer = setTimeout(() => {
+      this.offer = offer;
+      offer();
+    }, this.limits.offer);
     try {
       const second = await this.host.openSecond();
       try {
@@ -245,6 +305,10 @@ export class SqlConsole {
     } catch (error) {
       if (isOver() || !(await this.host.mayEnd(error)) || isOver()) return;
       this.end();
+    } finally {
+      isAnswered = true;
+      clearTimeout(timer);
+      if (this.offer === offer) this.offer = undefined;
     }
   }
 

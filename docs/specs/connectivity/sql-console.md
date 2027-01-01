@@ -19,7 +19,7 @@ An SQL editor that belongs to one connection and keeps its session. Statements, 
 | :--- | :--- |
 | URI | `hanasql-console:/<connection> <n>.sql?<connection>`; `/` and `\` of the name are `_` in the path. `<n>` counts up per connection and is not used twice in a window |
 | Language | `hanasql`, so completion, checks, hover and formatting work as in a file |
-| Connection | The one of the query, for as long as the console exists. It follows a new name of the connection. The commands that select a connection for a file refuse a console |
+| Connection | The one of the query, for as long as the console exists. It follows a new name of the connection until VS Code restarts, also while the console is closed. The commands that select a connection for a file refuse a console |
 | Catalog of the editor | Used, as after selecting the connection for a file (`editor-catalog.md` §4.1) |
 | Workspace index | As an unsaved document |
 | XS Classic repository, HDI container | A console is not a file of either: their menus and "activate on save" leave it out |
@@ -33,9 +33,12 @@ Statements can contain passwords and personal data.
 - **Nothing is written to disk by default.** The text is a file in the memory of the extension, and is gone after a restart of VS Code.
 - `hanasql.console.keepText` (default `false`, only in the user settings) keeps the text of the open consoles in the storage of the workspace, unencrypted. Turning it off, and closing a console, deletes it.
 - The history (§4), values of `?` and results are in memory only, also with the setting.
-- VS Code writes a backup of an editor with unsaved changes one second after the last change (`files.hotExit`). A console is therefore saved to its file in memory 300 ms after the last change, without the actions on save: they would change the text while the user types. Closing it asks nothing about unsaved text.
+- VS Code writes a backup of an editor with unsaved changes one second after the last change (`files.hotExit`). A console is therefore saved to its file in memory 300 ms after the last change. Closing it asks nothing about unsaved text.
+- **Saving a console must not save another file, and must not change its text while the user types.** VS Code has no way to save a given file without the actions on save: `TextDocument.save` runs them, and the command `saveWithoutFormatting` saves the active editor, whatever that is when the command arrives. So:
+  - The console is saved with `TextDocument.save`. Meanwhile, the formatter of the extension gives no edits, so `editor.formatOnSave` changes nothing. `files.insertFinalNewline` can add a line at the end, which does not move the cursor. A formatter of another extension is not held back.
+  - `files.trimTrailingWhitespace` and `files.trimFinalNewlines` apply as in every file, except when they would take away spaces or empty lines in front of the cursor. Then the console is saved 700 ms after the last change, when most users have typed on, and with the command. A switch to another editor within a few milliseconds of it can still save that one.
 - An editor that VS Code restores without a text is closed.
-- A console that was closed can be opened again in the same window (**Reopen Closed Editor**). It has its text, and no session.
+- A console that was closed can be opened again in the same window (**Reopen Closed Editor**). It has its text, and no session. With the setting, its text is kept again from then on.
 
 ---
 
@@ -54,8 +57,11 @@ Statements can contain passwords and personal data.
 | Lost | The session ended, and the user did not close the console | Asks whether to open a new session |
 
 - Local temporary tables, session variables, the current schema and prepared statements last until the session ends.
-- **One run at a time in each console.** Different consoles, and one file, can run at the same time. The view shows the last run of the console in the active editor.
+- **One run at a time in each console.** A request for another one is ignored while the last run is being stopped, or while a login for a run is under way. Different consoles, and one file, can run at the same time. The view shows the last run of the console in the active editor.
 - A new run closes the results of the last one (§2.1), as a run of a file does.
+- A console that is closed during a login gets no session, and its statement does not run.
+- The session stays on its system when the settings of the connection change. The questions on a productive system (`run-sql.md` §1.1) follow the role in the settings, as long as host, port, database and user are the same.
+- The end of a session waits at most 5 seconds for the database, so that a network that is gone holds nothing up.
 
 | End | Rule |
 | :--- | :--- |
@@ -81,8 +87,12 @@ ALTER SYSTEM CANCEL SESSION '<connection_id>'
 ```
 
 - It is sent in a second session with the stored password. A user needs no privilege for an own session, and gets error 258 for one of another user. Temporary tables, session variables and the current schema stay.
+- With another host, port, database or user in the settings, it is not sent: the number of the session would mean another one there.
+- A statement that still waits for an earlier request is not sent any more.
 - It has no effect on a session that does nothing. When the statement still runs 3 seconds later, it is sent again, up to 5 times.
-- When this fails, for example without a stored password, a question offers to end the session instead.
+- **A system that is fully busy can answer nobody for a while**, neither a login nor a session that is open already. The statement then goes on. When it is not cancelled after 5 seconds, a message offers **End Session**, and so does each further **Cancel**. The requests go on meanwhile.
+- When the requests fail, for example without a stored password, a question offers to end the session instead.
+- Ending the session frees the console at once. The database rolls back a statement that it finds without a session. Without its reply, this is not certain: a change can have ended just before.
 
 What the statement replies, and what happens to earlier changes, differs with auto-commit:
 
@@ -151,7 +161,7 @@ A commit that fails opens the console again as well. The session ends after that
 
 The last 200 statements that ran in the console, with their time of day, duration and outcome, the newest first. The same text is listed once.
 
-Choosing one does not run it: it is selected in the console, or added at its end when it is no longer there. The usual key then runs it.
+Choosing one does not run it: it is selected in the console, or added at its end when no statement has exactly this text any more. The same text within a longer statement does not count. The usual key then runs it.
 
 ---
 

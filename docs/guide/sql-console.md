@@ -36,6 +36,8 @@ If you close a console with uncommitted changes, it asks whether to commit them 
 
 For this, the extension opens a second session for a moment. If that isn't possible, for example because the password isn't stored, it offers to end the session of the console instead.
 
+A system that is fully busy can take a while to react, and the statement goes on until then. After 5 seconds, a message offers **End Session**, so that you can go on in a new session. Temporary tables and uncommitted changes are lost then. Check whether a change was done before you repeat it.
+
 ## Run a statement again
 
 **Show Console History** in the editor title lists the last 200 statements that ran in this console, with their time and outcome. Choose one to select it in the editor. It doesn't run until you run it.

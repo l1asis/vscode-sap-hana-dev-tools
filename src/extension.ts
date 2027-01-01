@@ -39,7 +39,7 @@ import { HdiCommands } from './connectivity/vscode-hdi';
 import { PackageCommands } from './connectivity/vscode-repository-packages';
 import { RepositoryTree } from './connectivity/vscode-repository-tree';
 import { SqlRunner } from './connectivity/vscode-run-sql';
-import { SqlConsoles } from './connectivity/vscode-sql-consoles';
+import { savesItself, SqlConsoles } from './connectivity/vscode-sql-consoles';
 import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
@@ -129,7 +129,7 @@ const provider: vscode.DocumentFormattingEditProvider & vscode.DocumentRangeForm
     options: vscode.FormattingOptions
   ): vscode.TextEdit[] {
     const raw = readSettings(document);
-    if (raw.enable === false) return [];
+    if (raw.enable === false || savesItself(document)) return [];
     return safe(() => {
       const text = document.getText();
       const result = formatDocument(document.languageId, text, raw, editorInfo(document, options));
@@ -143,7 +143,7 @@ const provider: vscode.DocumentFormattingEditProvider & vscode.DocumentRangeForm
     options: vscode.FormattingOptions
   ): vscode.TextEdit[] {
     const raw = readSettings(document);
-    if (raw.enable === false) return [];
+    if (raw.enable === false || savesItself(document)) return [];
     return safe(() => {
       if (!supportsRangeFormatting(document.languageId, document.getText())) return [];
       // work on whole lines

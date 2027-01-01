@@ -24,6 +24,8 @@ export interface RunStandIn {
   /** A number, the outputs of a call, and results as {@link fakeResult}. Without a reply, the statement runs until the session ends. */
   readonly execute: (sql: string, values?: readonly unknown[]) => Promise<readonly unknown[]>;
   readonly parameters?: (sql: string) => readonly TypeStandIn[];
+  /** A login waits for it. */
+  readonly login?: () => Promise<void>;
 }
 
 /** An open result of the driver with `total` rows. The driver knows their number once all have arrived. */
@@ -56,6 +58,8 @@ export interface SessionStandIn {
   /** The statements that the user runs, with commits, rollbacks and cancellations. */
   readonly sent: string[];
   schema: string;
+  /** A commit or a rollback fails with this message. */
+  refuse?: string;
   /** The database ends the session. */
   end(): void;
   readonly isClosed: boolean;
@@ -130,6 +134,7 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       if (sql.includes('CURRENT_CONNECTION')) callback(null, [{ ID: id, SCHEMA: session.schema }]);
       else if (/^(?:COMMIT|ROLLBACK)$/.test(sql)) {
         session.sent.push(sql);
+        if (session.refuse !== undefined) return callback(Object.assign(new Error(session.refuse), { code: 1 })), true;
         transaction.kind = 'none';
         callback(null);
       } else if (sql.startsWith('ALTER SYSTEM CANCEL SESSION')) {
@@ -143,7 +148,8 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       on: (event: string, listener: () => void) => void (event === 'close' && closed.push(listener)),
       setAutoCommit: (on: boolean) => void (isAutoCommit = on),
       _connection: { _transaction: transaction },
-      connect: (callback: Done) => {
+      connect: async (callback: Done) => {
+        await runs?.login?.();
         const code = login?.(options);
         if (code === undefined) {
           open.set(id, { cancel: () => (transaction.kind = 'none', fail(Object.assign(new Error('transaction rolled back by an internal error: canceled'), { code: 139 }))) });

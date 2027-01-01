@@ -1,9 +1,10 @@
 /** The SQL consoles in VS Code: their editors, commands, status bar item and the questions at the end (`docs/specs/connectivity/sql-console.md`). */
 import * as vscode from 'vscode';
 import { escapeIcons } from './connection-choice';
-import type { Connection } from './connection-settings';
+import { loginOf, type Connection } from './connection-settings';
+import { findStatements } from './run-statements';
 import type { SqlConnection } from './sql';
-import { CONSOLE_SCHEME, KeptTexts, SqlConsole, type HistoryEntry } from './sql-console';
+import { CONSOLE_SCHEME, gapAfter, KeptTexts, SqlConsole, type HistoryEntry } from './sql-console';
 import type { RunAccess } from './sql-run';
 import type { Connections, PickedConnection } from './vscode-connections';
 
@@ -12,12 +13,18 @@ const KEEP_TEXT = 'console.keepText';
 const MANUAL_COMMIT = 'hanasql.consoleManualCommit';
 /** VS Code writes a backup to the disk 1000 ms after a change that is not saved. */
 const SAVE_MS = 300;
+/** The same for a text that VS Code would trim at the cursor: most users type on before that. */
+const SAVE_TRIMMED_MS = 700;
+/** An editor that moves to another group or window is there again before this time. */
+const MOVE_MS = 100;
 /** The most characters of a statement in the history. */
 const HISTORY_LENGTH = 120;
 const OUTCOMES = { done: 'check', failed: 'error', cancelled: 'circle-slash', running: 'sync' } as const;
 
 /** The end of a statement ends its transaction (§2.2). */
 export const ROLLS_BACK = 'The database also rolls back the earlier changes that are not committed.';
+
+const END_SESSION = 'End Session';
 
 /** What the runs of a console do. */
 export interface ConsoleRuns {
@@ -46,6 +53,23 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const isConsole = ({ scheme }: vscode.Uri): boolean => scheme === CONSOLE_SCHEME;
 const consoleTabs = (): { readonly tab: vscode.Tab; readonly uri: vscode.Uri }[] =>
   vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs.flatMap((tab) => (tab.input instanceof vscode.TabInputText && isConsole(tab.input.uri) ? [{ tab, uri: tab.input.uri }] : [])));
+
+/** The consoles whose text is being saved without the user. */
+const beingSaved = new Set<string>();
+
+/** Whether the formatter has to leave the text alone: a console saves itself while the user types (§1.1). */
+export const savesItself = ({ uri }: vscode.TextDocument): boolean => beingSaved.has(uri.toString());
+
+/** VS Code would take away the spaces or empty lines in front of a cursor when it saves the text. */
+function isTrimmedAtCursor({ document, selections }: vscode.TextEditor): boolean {
+  const settings = vscode.workspace.getConfiguration('files', document);
+  const [spaces, lines] = [settings.get<boolean>('trimTrailingWhitespace'), settings.get<boolean>('trimFinalNewlines')];
+  if (!spaces && !lines) return false;
+  const text = document.getText();
+  // one empty line stays at the end
+  const last = document.positionAt(text.trimEnd().length).line + 1;
+  return selections.some(({ active }) => (spaces && active.character > document.lineAt(active).text.trimEnd().length) || (lines && active.line > last));
+}
 
 /** The files of the consoles, which are nowhere but in memory (§1.1). */
 class ConsoleFiles implements vscode.FileSystemProvider {
@@ -136,7 +160,7 @@ export class SqlConsoles implements vscode.Disposable {
   private closing: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly connections: Pick<Connections, 'forEntry' | 'entryFor' | 'sessionToRun' | 'sessionOf' | 'selectForConsole' | 'onDidChange'>,
+    private readonly connections: Pick<Connections, 'forEntry' | 'entryFor' | 'sessionToRun' | 'sessionOf' | 'selectForConsole' | 'followName'>,
     state: vscode.Memento,
     private readonly log: (line: string) => void,
   ) {
@@ -163,7 +187,9 @@ export class SqlConsoles implements vscode.Disposable {
       command('renewConsoleSession', (entry) => this.renew(entry)),
       command('showConsoleActions', (entry) => this.showActions(entry)),
       vscode.window.onDidChangeActiveTextEditor(() => this.show()),
-      vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+      vscode.window.tabGroups.onDidChangeTabs(({ opened, closed }) => {
+        // closing it deleted the text that is kept
+        for (const { input } of opened) if (input instanceof vscode.TabInputText && this.files.has(input.uri)) this.kept.set(input.uri.toString(), this.files.textOf(input.uri)!);
         for (const { input } of closed) if (input instanceof vscode.TabInputText && isConsole(input.uri)) this.closed(input.uri);
       }),
       vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
@@ -220,6 +246,7 @@ export class SqlConsoles implements vscode.Disposable {
         },
         openSecond: () => this.openSecond(entry),
         mayEnd: (reason) => this.mayEnd(entry, reason),
+        offerEnd: () => this.offerEnd(entry),
         changed: () => this.show(),
         lost: (hadChanges) => {
           this.runs.release(entry);
@@ -259,8 +286,16 @@ export class SqlConsoles implements vscode.Disposable {
       if (!isOpen) this.forget(entry);
     }
     if (!isOpen) return;
+    this.connections.followName(uri);
     this.connections.selectForConsole(uri, connection);
-    await this.reveal(entry);
+    try {
+      await this.reveal(entry);
+    } catch (error) {
+      // nobody could close it
+      await entry.sql.close();
+      this.forget(entry);
+      throw error;
+    }
   }
 
   private forget({ uri }: OpenConsole): void {
@@ -280,14 +315,39 @@ export class SqlConsoles implements vscode.Disposable {
 
   private saveSoon(document: vscode.TextDocument): void {
     const key = document.uri.toString();
-    clearTimeout(this.saving.get(key));
-    this.saving.set(key, setTimeout(() => {
-      this.saving.delete(key);
-      if (!document.isDirty || document.isClosed) return;
-      // only this command leaves out the actions on save, which would change the text while the user types
-      if (vscode.window.activeTextEditor?.document === document) void vscode.commands.executeCommand('workbench.action.files.saveWithoutFormatting');
-      else void document.save();
-    }, SAVE_MS));
+    const start = (ms: number, run: () => void): void => {
+      clearTimeout(this.saving.get(key));
+      this.saving.set(key, setTimeout(() => {
+        this.saving.delete(key);
+        if (document.isDirty && !document.isClosed) run();
+      }, ms));
+    };
+    const save = (): void => void this.save(document);
+    start(SAVE_MS, () => (this.isTrimmed(document) ? start(SAVE_TRIMMED_MS - SAVE_MS, save) : save()));
+  }
+
+  /** The user is in the document, and saving it would change what was just typed. */
+  private isTrimmed(document: vscode.TextDocument): boolean {
+    const editor = vscode.window.activeTextEditor;
+    return editor?.document === document && isTrimmedAtCursor(editor);
+  }
+
+  /** Saves the text, and leaves what the user is typing as it is. */
+  private async save(document: vscode.TextDocument): Promise<void> {
+    const key = document.uri.toString();
+    // The command leaves out all actions on save. It has no parameter for the file and saves the active one, whatever that
+    // is when it arrives: it is only used when nothing else keeps the text.
+    if (this.isTrimmed(document)) {
+      await vscode.commands.executeCommand('workbench.action.files.saveWithoutFormatting');
+      if (vscode.window.activeTextEditor?.document === document) return;
+    }
+    if (!document.isDirty || document.isClosed || this.saving.has(key)) return;
+    beingSaved.add(key);
+    try {
+      await document.save();
+    } finally {
+      beingSaved.delete(key);
+    }
   }
 
   private keepAll(): void {
@@ -301,8 +361,12 @@ export class SqlConsoles implements vscode.Disposable {
       // only the extension was started again: the editor still has its text
       const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
       const text = document?.getText() ?? this.kept.of(uri.toString());
-      if (text === undefined) stale.push(tab);
-      else this.files.set(uri, text);
+      if (text === undefined) {
+        stale.push(tab);
+        continue;
+      }
+      this.files.set(uri, text);
+      this.connections.followName(uri);
     }
     this.keepAll();
     if (stale.length) void vscode.window.tabGroups.close(stale, true);
@@ -310,7 +374,7 @@ export class SqlConsoles implements vscode.Disposable {
 
   // ---- session (§2) -------------------------------------------------------------------------------------------------
 
-  /** The session for a run. Asks before it replaces one that was lost. `undefined`: nothing runs. */
+  /** The session for a run. Asks before it replaces one that was lost. `undefined`: nothing runs, also when the console was closed meanwhile. */
   async sessionFor(entry: OpenConsole): Promise<{ readonly session: RunAccess; readonly connection: Connection } | undefined> {
     const { sql, name } = entry;
     if (sql.state === 'lost') {
@@ -318,20 +382,41 @@ export class SqlConsoles implements vscode.Disposable {
       const detail = 'Its temporary tables and session variables are gone, and changes that were not committed are rolled back. The new session starts without them.';
       if ((await vscode.window.showWarningMessage(`The session of ${name} has ended.`, { modal: true, detail }, button)) !== button) return undefined;
     }
-    return (await sql.connect()) ? { session: sql.forRun(), connection: entry.connection! } : undefined;
+    if (this.isGone(entry.uri) || !(await sql.connect()) || this.isGone(entry.uri)) return undefined;
+    return { session: sql.forRun(), connection: this.asSetNow(entry) };
+  }
+
+  /** The connection of the session, with the role that the settings have now. */
+  private asSetNow({ uri, connection }: OpenConsole): Connection {
+    const now = this.connections.entryFor(uri)?.connection;
+    // for another system, the role says nothing about this one
+    return now && loginOf(now) === loginOf(connection!) ? { ...connection!, role: now.role } : connection!;
   }
 
   private async openSecond(entry: OpenConsole): Promise<SqlConnection> {
-    const opened = await this.connections.sessionOf(this.connectionOf(entry), true);
+    const now = this.connectionOf(entry);
+    // the number of the session means another one there
+    if (loginOf(now.connection) !== loginOf(entry.connection!)) throw new Error('the settings of the connection are other ones now.');
+    const opened = await this.connections.sessionOf(now, true);
     if (!opened) throw new Error('the password of the connection is not stored.');
     return opened.session;
   }
 
-  private async mayEnd({ name, sql }: OpenConsole, reason: unknown): Promise<boolean> {
-    const button = 'End Session';
-    const detail = `It needs a second session of the same user: ${messageOf(reason)}\n\nEnding the session of the console stops the statement as well. Temporary tables, session variables${sql.hasChanges ? ' and the changes that are not committed' : ''} are lost then.`;
-    const picked = await vscode.window.showWarningMessage(`The statement in ${name} could not be cancelled alone.`, { modal: true, detail }, button);
-    if (picked !== button) throw new vscode.CancellationError();
+  /** What the end of the session takes away. */
+  private lossOf({ sql }: OpenConsole): string {
+    return `Temporary tables, session variables${sql.hasChanges ? ' and the changes that are not committed' : ''} are lost then.`;
+  }
+
+  private async offerEnd(entry: OpenConsole): Promise<boolean> {
+    // not modal: the statement can end at any moment
+    const text = `SAP HANA: the database has not cancelled the statement in ${entry.name} yet. You can wait, or end the session of the console. ${this.lossOf(entry)}`;
+    return (await vscode.window.showWarningMessage(text, END_SESSION)) === END_SESSION;
+  }
+
+  private async mayEnd(entry: OpenConsole, reason: unknown): Promise<boolean> {
+    const detail = `It needs a second session of the same user: ${messageOf(reason)}\n\nEnding the session of the console stops the statement as well. ${this.lossOf(entry)}`;
+    const picked = await vscode.window.showWarningMessage(`The statement in ${entry.name} could not be cancelled alone.`, { modal: true, detail }, END_SESSION);
+    if (picked !== END_SESSION) throw new vscode.CancellationError();
     return true;
   }
 
@@ -363,6 +448,8 @@ export class SqlConsoles implements vscode.Disposable {
     const [commit, rollBack] = ['Commit', 'Roll Back'];
     const picked = await vscode.window.showWarningMessage(`${name} has changes that are not committed.`, { modal: true, detail }, commit, rollBack);
     if (picked === undefined) return false;
+    // the session can end while the question is open, and the database rolls back then
+    if (picked === rollBack && !sql.hasChanges) return true;
     await sql.endTransaction(picked === commit ? 'COMMIT' : 'ROLLBACK');
     return true;
   }
@@ -417,16 +504,19 @@ export class SqlConsoles implements vscode.Disposable {
 
   // ---- closing (§3.2) -----------------------------------------------------------------------------------------------
 
+  private isGone(uri: vscode.Uri): boolean {
+    return !consoleTabs().some((other) => other.uri.toString() === uri.toString());
+  }
+
   private closed(uri: vscode.Uri): void {
-    const isGone = (): boolean => !consoleTabs().some((other) => other.uri.toString() === uri.toString());
     // an editor without a text was only left over
     const entry = this.files.has(uri) ? this.of(uri) : undefined;
     if (!entry) return;
     this.closing = this.closing.then(() =>
       this.report(async () => {
         // a move to another group closes it there first
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        if (!isGone()) return;
+        await new Promise((resolve) => setTimeout(resolve, MOVE_MS));
+        if (!this.isGone(uri)) return;
         let isEnded = false;
         try {
           isEnded = await this.end(entry, 'Close');
@@ -458,12 +548,12 @@ export class SqlConsoles implements vscode.Disposable {
     const { document } = editor;
     // as the document writes its line ends
     const text = statement.replace(/\r\n|\r|\n/g, document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n');
-    let start = document.getText().lastIndexOf(text);
-    if (start < 0) {
-      const all = document.getText();
-      const gap = all.trim() ? (/;\s*$/.test(all) ? '\n\n' : ';\n\n') : '';
+    const all = document.getText();
+    // the same text can be a part of a longer statement
+    let start = findStatements(all).statements.filter((s) => s.text === text).pop()?.start;
+    if (start === undefined) {
       const end = document.positionAt(all.trimEnd().length);
-      await editor.edit((edit) => edit.replace(new vscode.Range(end, document.positionAt(all.length)), `${gap}${text};\n`));
+      await editor.edit((edit) => edit.replace(new vscode.Range(end, document.positionAt(all.length)), `${gapAfter(all)}${text};\n`));
       start = document.getText().lastIndexOf(text);
     }
     editor.selection = new vscode.Selection(document.positionAt(start), document.positionAt(start + text.length));

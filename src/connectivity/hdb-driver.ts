@@ -126,6 +126,8 @@ export interface LoginLimits {
 }
 
 const LOGIN_TIMEOUT = 30_000;
+/** The longest time that the end of a session waits for the database. */
+const CLOSE_TIMEOUT = 5000;
 /** The most milliseconds until the first answer of the server. The driver has 5 seconds, which a busy network can take. */
 const FIRST_ANSWER_TIMEOUT = 15_000;
 
@@ -489,7 +491,12 @@ export async function openSession(client: HdbClient): Promise<LastingSession> {
     close: async () => {
       // a statement can wait for a long time, and the driver would wait with it
       if (running) return client.destroy(closed());
-      await promised((callback) => client.disconnect(callback)).catch(() => undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const disconnected = promised((callback) => client.disconnect(callback)).catch(() => undefined);
+      // nothing answers when the network is gone
+      const late = new Promise<void>((resolve) => (timer = setTimeout(() => resolve(client.destroy(closed())), CLOSE_TIMEOUT)));
+      await Promise.race([disconnected, late]);
+      clearTimeout(timer);
       client.end();
     },
   };
