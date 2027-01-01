@@ -76,6 +76,23 @@ const runs = async (editor: vscode.TextEditor, text: string): Promise<void> => {
   await command('runStatement');
 };
 
+/** Closes the consoles of a case that failed, so that the next ones start without them. */
+async function closeAll(): Promise<void> {
+  const window = vscode.window as unknown as { showWarningMessage: unknown };
+  const { showWarningMessage } = window;
+  // stops the statement, and rolls back
+  window.showWarningMessage = async (_text: string, ...rest: unknown[]) => rest.at(-1);
+  try {
+    await eventually(async () => {
+      await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs).filter(({ input }) => input instanceof vscode.TabInputText && input.uri.scheme === 'hanasql-console'));
+      await pause(300);
+      assert.deepEqual(open(), []);
+    });
+  } finally {
+    window.showWarningMessage = showWarningMessage;
+  }
+}
+
 /** Runs `body` with a connection, and closes the consoles that it left. */
 async function withConsoles(answers: Answer[], runStandIn: RunStandIn, body: (own: Own) => Promise<void>, connection: { readonly name: string } = CON): Promise<Prompts> {
   await settings().update('connections', [connection], vscode.ConfigurationTarget.Global);
@@ -104,6 +121,9 @@ async function withConsoles(answers: Answer[], runStandIn: RunStandIn, body: (ow
     );
     assert.deepEqual(open(), []);
     return seen!;
+  } catch (error) {
+    await closeAll();
+    throw error;
   } finally {
     listener.dispose();
     await settings().update('connections', undefined, vscode.ConfigurationTarget.Global);
@@ -220,7 +240,7 @@ test('SQL console: closing one with open changes asks first, and opens it again 
     await eventually(() => assert.deepEqual([prompts.messages.length, open()], [1, [uri.path]]));
     assert.deepEqual([sessions[0].isClosed, sessions[0].sent.length], [false, 1]);
     // with its text
-    assert.equal(tabOf(uri).isActive, true);
+    await eventually(() => assert.equal(tabOf(uri).isActive, true));
     await eventually(() => assert.match(vscode.window.activeTextEditor!.document.getText(), /UPDATE T SET A = 1/));
     await close(uri);
     await eventually(() => assert.equal(sessions[0].isClosed, true));
