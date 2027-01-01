@@ -69,7 +69,7 @@ On SAP HANA 2.0 SPS 08:
 
 - **`OBJECT_DEPENDENCIES`** lists a synonym and the object behind it, both as direct. It does not say whether a routine reads, writes or only names an object. The targets of associations are missing, as are the objects of a static `EXEC '<sql>'` and those of the body of a library for the procedure that calls it. Dependents can also be triggers, synonyms and internal objects, which are left out. The type of a table type is `TABLE`.
 - **`ASSOCIATIONS`** has those of SQL and those of CDS in HDI, managed ones included. **CDS in XS Classic leaves no row**, so its associations are not in the diagram; the views over its entities are.
-- **`JOIN_CARDINALITY`** is always set. An association that was written without one has `MANY TO ONE`.
+- **`JOIN_CARDINALITY`** is always set. An association that was written without one has `MANY TO ONE`, the default of the workspace diagram, too (`../diagnostics/database-diagram.md` §2.5).
 
 ---
 

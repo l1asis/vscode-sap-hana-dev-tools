@@ -199,4 +199,21 @@ export const HDI_PROBES: readonly HdiProbe[] = [
     rejected: [[...calculationView('CV_HASH_3', { source: 'TREES', columns: ALL, reference: '#SOURCE' }), '8201003']],
     statements: [],
   },
+  {
+    name: 'the cardinality of an association that an SQL file writes without one',
+    spec: 'database-diagram.md §2.5',
+    files: [
+      TREES,
+      ['FRUITS.hdbtable', 'COLUMN TABLE "$::FRUITS" ("TREE_ID" INTEGER) WITH ASSOCIATIONS (JOIN "$::TREES" AS "TREE" ON "TREE"."ID" = "TREE_ID")'],
+      ['LEAVES.hdbdropcreatetable', 'COLUMN TABLE "$::LEAVES" ("TREE_ID" INTEGER) WITH ASSOCIATIONS (JOIN "$::TREES" AS "TREE" ON "TREE"."ID" = "TREE_ID")'],
+      ['ROOTS.hdbmigrationtable', '== version = 1\nCOLUMN TABLE "$::ROOTS" ("TREE_ID" INTEGER) WITH ASSOCIATIONS (JOIN "$::TREES" AS "TREE" ON "TREE"."ID" = "TREE_ID")'],
+      ['RIPE.hdbview', 'VIEW "$::RIPE" AS SELECT "TREE_ID" FROM "$::FRUITS" WITH ASSOCIATIONS (JOIN "$::TREES" AS "TREE" ON "TREE"."ID" = "TREE_ID")'],
+    ],
+    statements: [
+      [
+        `SELECT SUBSTR_AFTER(OBJECT_NAME, '::') AS O, JOIN_CARDINALITY AS C FROM SYS.ASSOCIATIONS WHERE SCHEMA_NAME = CURRENT_SCHEMA AND SUBSTR_BEFORE(OBJECT_NAME, '::') || '::' = '$::' ORDER BY O`,
+        ['FRUITS', 'LEAVES', 'RIPE', 'ROOTS'].map((O) => ({ O, C: 'MANY TO ONE' })),
+      ],
+    ],
+  },
 ];
