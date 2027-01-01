@@ -319,7 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
     catalogTree,
     new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
     consoles,
-    new SqlRunner(context.extensionUri, connections, consoles, log),
+    new SqlRunner(context.extensionUri, connections, consoles, context.globalState, log),
     sessionComparison().register(),
     repositoryCommands,
     hdiCommands,

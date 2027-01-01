@@ -1,7 +1,8 @@
 /** A run of statements with its results (`docs/specs/connectivity/run-sql.md` §2, §4). Pure, no `vscode` import. */
+import type { ExportWriter } from './export-formats';
 import { countsRows, type RunStatement } from './run-statements';
 import { isLargeValue, SqlError, type LargeValue, type SqlColumn, type SqlPage, type SqlParameter, type SqlSession } from './sql';
-import { bytesFor, csvHeader, csvLine, csvValue, inQuotes, lobReader, lobText, tabbed, valueText } from './sql-values';
+import { bytesFor, enoughBytes, lobReader, lobText, markdownTable, tabbed, valueText } from './sql-values';
 
 /** The most rows, values and characters that the grid keeps. */
 export const MAX_ROWS = 100_000;
@@ -17,7 +18,6 @@ const MAX_COPY = 50_000_000;
 const PART_LENGTH = 1_000_000;
 /** An open cursor keeps old versions of rows alive in the database. */
 const IDLE_MS = 10 * 60_000;
-const CRLF = '\r\n';
 
 export type StatementState = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'skipped';
 
@@ -72,6 +72,20 @@ export interface Missing {
   readonly output: boolean;
 }
 
+/** How cells go to the clipboard: as spreadsheets take them, also with the names of the columns, or as a Markdown table. */
+export type CopyForm = 'cells' | 'headers' | 'markdown';
+
+/** What an export gets besides its writer. */
+export interface ExportRequest {
+  /** Only these cells. */
+  readonly range?: CellRange;
+  readonly signal?: AbortSignal;
+  /** Gets the number of the rows that are written. */
+  readonly progress?: (rows: number) => void;
+  /** Only this can be missing: the export fails when more is lost, before it starts or meanwhile. */
+  readonly accepted?: Missing;
+}
+
 /** The text of a cell, and why it is not all of it: it is too large, the session has ended, or it is an output parameter whose end was not read. */
 export interface WholeValue {
   readonly text: string | null;
@@ -124,6 +138,8 @@ async function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefine
     signal.removeEventListener('abort', stop);
   }
 }
+
+const cellsIn = (rows: readonly Cell[][], { top, bottom, left, right }: CellRange): Cell[][] => rows.slice(top, bottom + 1).map((row) => row.slice(left, right + 1));
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -308,14 +324,14 @@ export class SqlRun {
    * The cells of `range` for the clipboard, and the number of large values of which only the beginning is there.
    * `undefined` as soon as it is stopped.
    */
-  async copy(id: number, { top, bottom, left, right }: CellRange, headers: boolean, signal?: AbortSignal): Promise<{ readonly text: string; readonly cut: number } | undefined> {
+  async copy(id: number, range: CellRange, form: CopyForm, signal?: AbortSignal): Promise<{ readonly text: string; readonly cut: number } | undefined> {
     const { rows, columns: all } = this.results[id];
-    const columns = all.slice(left, right + 1);
+    const columns = all.slice(range.left, range.right + 1);
     let [cut, length] = [0, 0];
-    const lines: (string | null)[][] = headers ? [columns.map(({ name }) => name)] : [];
-    for (const row of rows.slice(top, bottom + 1)) {
+    const lines: (string | null)[][] = [];
+    for (const row of cellsIn(rows, range)) {
       const line: (string | null)[] = [];
-      for (const [i, cell] of row.slice(left, right + 1).entries()) {
+      for (const [i, cell] of row.entries()) {
         const whole = isCut(cell) ? await unlessStopped(this.whole(cell, columns[i]), signal) : { text: cell };
         if (!whole || signal?.aborted) return undefined;
         const { text, missing }: WholeValue = whole;
@@ -326,92 +342,102 @@ export class SqlRun {
       }
       lines.push(line);
     }
+    if (form === 'markdown') return { text: markdownTable(columns, lines), cut };
+    if (form === 'headers') return { text: tabbed([columns.map(({ name }) => name), ...lines]), cut };
     // one value goes as it is, also with a line break in it
-    const only = lines.length === 1 && lines[0].length === 1 && !headers ? lines[0][0] ?? '' : undefined;
-    return { text: only ?? tabbed(lines), cut };
+    return { text: lines.length === 1 && lines[0].length === 1 ? lines[0][0] ?? '' : tabbed(lines), cut };
   }
 
-  /** What an export of the result would lack. */
-  missing(id: number): Missing {
+  /** What an export of the result, or only of the cells of `range`, would lack. */
+  missing(id: number, range?: CellRange): Missing {
     const result = this.results[id];
     const { isEnded, isDropped } = this.sources.get(result)!;
-    const cut = this.cutCells(result);
-    return { rows: isDropped || result.problem !== undefined || (!isEnded && !this.isOpen), values: this.isOpen ? 0 : cut.length, output: this.isOpen && cut.some(({ large }) => large.isShort) };
+    const cut = range ? cellsIn(result.rows, range).flatMap((row) => row.filter(isCut)) : this.cutCells(result);
+    return {
+      rows: !range && (isDropped || result.problem !== undefined || (!isEnded && !this.isOpen)),
+      values: this.isOpen ? 0 : cut.length,
+      output: this.isOpen && cut.some(({ large }) => large.isShort),
+    };
   }
 
   /**
-   * Writes all rows as CSV, also those that the grid does not have, and gives their number, or `undefined` as soon as
-   * it is stopped, also when the database does not answer. `write` is not called after that. `progress` gets the number of
-   * the rows that are written. Only what is `accepted` can be missing: the export fails when more is lost, before it starts
-   * or meanwhile.
+   * Writes all rows with `writer`, also those that the grid does not have, or only the cells of `range`. Gives the number
+   * of rows, or `undefined` as soon as it is stopped, also when the database does not answer.
    */
-  exportCsv(id: number, write: (text: string) => Promise<void>, signal?: AbortSignal, progress: (rows: number) => void = () => undefined, accepted: Missing = this.missing(id)): Promise<number | undefined> {
+  export(id: number, writer: ExportWriter, { range, signal, progress = () => undefined, accepted = this.missing(id, range) }: ExportRequest = {}): Promise<number | undefined> {
     const result = this.results[id];
     const source = this.sources.get(result)!;
-    const { columns } = result;
+    const columns = range ? result.columns.slice(range.left, range.right + 1) : result.columns;
     const isStopped = (): boolean => signal?.aborted === true;
+    const { large } = writer;
     let isWhole = true;
-    let [text, written] = [`\ufeff${csvHeader(columns)}${CRLF}`, 0];
+    let written = 0;
     const flush = async (): Promise<void> => {
       if (isStopped()) throw new Stopped();
-      const part = text;
-      text = '';
-      if (part) await write(part);
+      await writer.flush();
       progress(written);
     };
     const add = async (cell: CutCell, { type }: SqlColumn): Promise<void> => {
-      if (!isWhole) {
-        text += csvValue(cell.text);
-        return;
+      if (!isWhole) return writer.value(cell.text);
+      if (typeof large === 'number') {
+        const { bytes, complete } = await cell.large.read(enoughBytes(large));
+        return writer.value(lobText(bytes, type, !complete));
       }
       const read = lobReader(type);
-      text += '"';
+      large.open();
       await cell.large.stream(async (part) => {
-        text += inQuotes(read(part));
+        large.part(read(part));
         // also without anything to write: a long value has to stop as well
-        if (isStopped() || text.length >= PART_LENGTH) await flush();
+        if (isStopped() || writer.waiting >= PART_LENGTH) await flush();
       });
-      text += `${inQuotes(read())}"`;
+      large.part(read());
+      large.close();
     };
-    const addRows = async (rows: readonly Cell[][]): Promise<void> => {
+    const addRows = async (rows: readonly (readonly Cell[])[]): Promise<void> => {
       for (const row of rows) {
-        if (row.some(isCut)) {
-          for (const [i, cell] of row.entries()) {
-            if (i) text += ',';
-            if (isCut(cell)) await add(cell, columns[i]);
-            else text += csvValue(cell);
+        writer.startRow();
+        for (let i = 0; i < row.length; i++) {
+          const cell = row[i];
+          if (!isCut(cell)) writer.value(cell);
+          else {
+            await add(cell, columns[i]);
+            if (isStopped()) throw new Stopped();
           }
-        } else text += csvLine(row as (string | null)[]);
-        text += CRLF;
+        }
+        writer.endRow();
         written++;
-        if (text.length >= PART_LENGTH) await flush();
+        if (writer.waiting >= PART_LENGTH) await flush();
       }
       if (isStopped()) throw new Stopped();
+    };
+    const addAll = async (): Promise<void> => {
+      // the array grows while the next pages are read
+      await addRows(result.rows.slice());
+      for (;;) {
+        await addRows(source.rest);
+        if (source.rest.length) source.isDropped = true;
+        source.rest = [];
+        result.more = !source.isEnded && result.problem === undefined;
+        if (!result.more) return;
+        if (!this.isOpen) {
+          if (isWhole) throw new Error('the result was closed.');
+          return;
+        }
+        const before = result.rows.length;
+        await this.take(result);
+        await addRows(result.rows.slice(before));
+      }
     };
     const run = async (): Promise<number | undefined> => {
       try {
         // another export of the result can have come first, and the session can have ended
-        const missing = this.missing(id);
+        const missing = this.missing(id, range);
         if ((missing.rows && !accepted.rows) || missing.values > accepted.values || (missing.output && !accepted.output)) throw new Error('a part of the result was lost before it started. Export it again to see what is missing.');
         isWhole = this.isOpen;
-        // the array grows while the next pages are read
-        await addRows(result.rows.slice());
-        for (;;) {
-          await addRows(source.rest);
-          if (source.rest.length) source.isDropped = true;
-          source.rest = [];
-          result.more = !source.isEnded && result.problem === undefined;
-          if (!result.more) break;
-          if (!this.isOpen) {
-            if (isWhole) throw new Error('the result was closed.');
-            break;
-          }
-          const before = result.rows.length;
-          await this.take(result);
-          await addRows(result.rows.slice(before));
-        }
+        await (range ? addRows(cellsIn(result.rows, range)) : addAll());
         await flush();
-        return written;
+        await writer.end();
+        return isStopped() ? undefined : written;
       } catch (error) {
         if (error instanceof Stopped || isStopped()) return undefined;
         throw error;

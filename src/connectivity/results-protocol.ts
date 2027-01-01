@@ -3,7 +3,8 @@
  * only: the webview script imports them as types, so nothing of this module runs there.
  */
 import type { ConnectionRole } from './connection-settings';
-import type { CellRange, StatementState } from './sql-run';
+import type { ExportOptions } from './export-formats';
+import type { CellRange, CopyForm, StatementState } from './sql-run';
 
 export interface StatementView {
   /** Its first line. */
@@ -57,7 +58,7 @@ export interface FormView {
 /** From the extension to the view. */
 export type ToResults =
   /** Another run: the view starts afresh. */
-  | { readonly type: 'run'; readonly run: number; readonly connection: string; readonly role: ConnectionRole; readonly file: string }
+  | { readonly type: 'run'; readonly run: number; readonly connection: string; readonly role: ConnectionRole; readonly file: string; /** The last ones. */ readonly options: ExportOptions }
   | {
       readonly type: 'state';
       readonly running: boolean;
@@ -71,14 +72,15 @@ export type ToResults =
   /** The form for the values of `?`, or none. */
   | { readonly type: 'form'; readonly form?: FormView }
   /** Asks for the selected cells: the menu of the grid was used. */
-  | { readonly type: 'copy'; readonly headers: boolean };
+  | { readonly type: 'copy'; readonly form: CopyForm };
 
 /** What the user does with one run. */
 export type ResultsRequest =
   | { readonly type: 'cancel' }
   | { readonly type: 'more'; readonly result: number }
-  | { readonly type: 'copy'; readonly result: number; readonly range: CellRange; readonly headers: boolean }
-  | { readonly type: 'export'; readonly result: number }
+  | { readonly type: 'copy'; readonly result: number; readonly range: CellRange; readonly form: CopyForm }
+  /** `range`: only these cells. */
+  | { readonly type: 'export'; readonly result: number; readonly options: ExportOptions; readonly range?: CellRange }
   | { readonly type: 'open'; readonly result: number; readonly row: number; readonly column: number }
   /** Selects the statement in the editor. */
   | { readonly type: 'reveal'; readonly statement: number }

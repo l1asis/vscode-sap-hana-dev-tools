@@ -112,6 +112,9 @@ const MAX_INLINE = 5000;
 /** The most characters or bytes of a LOB that one request reads. Each request takes a round trip. */
 const LOB_PART = 4 * MB;
 
+/** The largest request that the driver allows. */
+const MAX_PACKET = 2 ** 30 - 1;
+
 const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 const OUTPUT_START_BYTES = 1000;
 
@@ -182,6 +185,8 @@ function driverOptions({ host, port, database, user, password, tls, exactValues,
     // the driver hands its options to the socket, which closes on this signal
     signal,
     initializationTimeout: FIRST_ANSWER_TIMEOUT,
+    // without it, a statement with more than 128 KB fails
+    packetSizeLimit: MAX_PACKET,
     dynatrace: false,
     openTelemetry: false,
   };
@@ -349,13 +354,14 @@ export async function openSession(client: HdbClient): Promise<LastingSession> {
     const start = await readParts(lob, 0);
     const complete = lob.finished;
     const { type, locatorId, length } = lob;
-    const again = (): HdbLob => rs.createLob({ type, locatorId, charLength: length, byteLength: length }, { readSize: LOB_PART });
+    const again = (readSize = LOB_PART): HdbLob => rs.createLob({ type, locatorId, charLength: length, byteLength: length }, { readSize });
     return {
       start,
       complete,
       read: async (limit) => {
         if (complete) return { bytes: start, complete };
-        const whole = again();
+        // a character has at least one byte
+        const whole = again(Math.min(limit, LOB_PART));
         const bytes = await counted(() => readParts(whole, limit));
         // the last part can go far beyond the limit
         return bytes.length > limit ? { bytes: bytes.subarray(0, limit), complete: false } : { bytes, complete: whole.finished };

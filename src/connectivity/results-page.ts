@@ -3,12 +3,29 @@
  * of the database diagram. Pure: the view passes the webview's URIs.
  */
 import { icon, pageHead, type PageOptions } from '../diagram/page';
+import { FORMATS } from './export-formats';
 
 export const RESULTS_VIEW_PATH = 'out/src/connectivity/webview/results-view.js';
 export const RESULTS_STYLES = ['resources/diagram/diagram.css', 'resources/results/results.css'] as const;
 
 const button = (id: string, name: string, words: string, title: string, attrs = ''): string =>
   `<button id="${id}" title="${title}"${attrs}>${icon(name)}<span class="label">${words}</span></button>`;
+
+const option = (value: string, text: string, attrs = ''): string => `<option value="${value}"${attrs}>${text}</option>`;
+
+const DELIMITER_NAMES = [option(',', 'Comma'), option(';', 'Semicolon'), option('&#9;', 'Tab'), option('|', 'Vertical bar')];
+
+const EXPORT_FORM = `<form id="export-form" class="toolbar" aria-label="Export" hidden>
+    <label>Cells <select id="export-cells">${option('all', 'All rows')}${option('selected', 'Selected cells', ' id="export-selected"')}</select></label>
+    <label>Format <select id="export-format">${Object.entries(FORMATS).map(([value, name]) => option(value, name)).join('')}</select></label>
+    <div id="export-csv" class="group">
+      <label>Delimiter <select id="export-delimiter">${DELIMITER_NAMES.join('')}</select></label>
+      <label>NULL as <input id="export-null" type="text" placeholder="nothing" spellcheck="false"></label>
+      <label><input id="export-header" type="checkbox">Header</label>
+      <label title="Lets Excel read the file as UTF-8"><input id="export-mark" type="checkbox">Byte order mark</label>
+    </div>
+    <div class="group"><button id="export-submit" type="submit">Export&#8230;</button><button id="export-dismiss" type="button">Cancel</button></div>
+  </form>`;
 
 export function resultsPage(options: PageOptions): string {
   const { nonce: n, resource } = options;
@@ -44,9 +61,10 @@ ${pageHead(options, 'SAP HANA Results', RESULTS_STYLES)}
   <div class="toolbar">
     ${button('copy', 'copy', 'Copy', 'Copy the selected cells (Ctrl+C)')}
     ${button('copy-headers', 'copy', 'Copy with Headers', 'Copy the selected cells and the names of their columns')}
-    ${button('export', 'export', 'Export to CSV&#8230;', 'Write all rows of the result to a file')}
+    ${button('export', 'export', 'Export&#8230;', 'Write all rows or the selected cells to a file', ' aria-expanded="false" aria-controls="export-form"')}
     <span id="count" aria-live="polite"></span>
   </div>
+  ${EXPORT_FORM}
   <div id="grid" role="grid" tabindex="0" aria-label="Rows" aria-multiselectable="true" aria-describedby="help" data-vscode-context='{"webviewSection":"grid","preventDefaultContextMenuItems":true}'>
     <div id="space" role="presentation"><div id="columns" role="row" aria-rowindex="1"></div><div id="rows" role="presentation"></div></div>
   </div>

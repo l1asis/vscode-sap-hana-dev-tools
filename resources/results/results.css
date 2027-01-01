@@ -194,6 +194,19 @@ body.vscode-high-contrast-light {
   padding: 4px 10px;
 }
 
+#export-form #export-submit {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+#export-form #export-submit:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+#export-form #export-null {
+  width: 6em;
+}
+
 #count {
   margin-left: 6px;
   user-select: text;
