@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { catalogName, keyOf } from './catalog';
 import { allRowsSql, countSql, previewProblem, queryStatement } from './data-preview';
 import { readOptions, type ExportOptions } from './export-formats';
+import { countIn } from './export-progress';
 import type { FieldView, FromResults, ResultsRequest, ToResults } from './results-protocol';
 import { SqlRun, unlessStopped, type RunHost } from './sql-run';
 import { isSameForm, markedFields, parameterArguments, parameterFields, type ViewParameter } from './view-parameters';
@@ -156,7 +157,7 @@ export class DataExports implements vscode.Disposable {
 
   constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly connections: Pick<Connections, 'sessionToRun'>,
+    private readonly connections: Pick<Connections, 'sessionOf' | 'sessionToRun'>,
     private readonly objects: DataObjects,
     private readonly memory: vscode.Memento,
     private readonly log: (line: string) => void,
@@ -211,12 +212,7 @@ export class DataExports implements vscode.Disposable {
     // the user left the login
     if (!opened) return;
     const { session } = opened;
-    const countRows = (): Promise<number | undefined> =>
-      session
-        .query(count)
-        .then(([row]) => Number(row.N))
-        // the export works without it as well
-        .catch(() => undefined);
+    const rows = (signal: AbortSignal): Promise<number | undefined> => countIn(async () => (await this.connections.sessionOf(entry, true))?.session, count, signal);
     const state = new AbortController();
     this.running.add(state);
     try {
@@ -227,7 +223,7 @@ export class DataExports implements vscode.Disposable {
         const [{ error }] = run.reports;
         if (error) throw new Error(previewProblem(error, object, entry.connection, 'Write the query in an SQL console, and export its result.'));
         const [{ id, columns }] = run.results;
-        return run.export(id, begin({ title: labelOf(object).label, columns, countRows }), request);
+        return run.export(id, begin({ title: labelOf(object).label, columns, rows }), request);
       });
       if (written) showWritten(target, options, written);
     } finally {

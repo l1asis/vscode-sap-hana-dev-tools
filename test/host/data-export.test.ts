@@ -15,6 +15,7 @@ import type { ExportView, ResultsRequest, ToResults } from '../../src/connectivi
 import { CatalogNode } from '../../src/connectivity/vscode-catalog-tree';
 import type { ViewNode } from '../../src/connectivity/vscode-connection-view';
 import { exportRequest, onExportMessage } from '../../src/connectivity/vscode-data-export';
+import type { SqlConnection, SqlRow } from '../../src/connectivity/sql';
 import { sessionSchemaIndex } from '../../src/sql/providers';
 import { catalogStandIn, SHOP, table, type CatalogContent } from '../helpers/catalog-stand-in';
 import { fakeResult, type RunStandIn, type SessionStandIn } from '../helpers/hdb-client';
@@ -26,6 +27,7 @@ const root = vscode.workspace.workspaceFolders![0].uri;
 const folder = vscode.Uri.joinPath(root, 'catalog-export');
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql');
 const CSV = readOptions(undefined);
+const COUNT = 'SELECT COUNT(*)';
 
 const CONTENT: CatalogContent = {
   ...SHOP,
@@ -90,6 +92,10 @@ async function withExport(connection: string, answers: Answer[], runs: RunStandI
   const forms: ExportView[] = [];
   const listener = onExportMessage((message: ToResults) => message.type === 'export' && forms.push(message));
   const { showSaveDialog } = window;
+  const execute: RunStandIn['execute'] = (sql, values) => (sent.push(sql), runs.execute(sql, values));
+  const catalog = catalogStandIn(CONTENT);
+  // the count of an export comes as a query of its own
+  const database: SqlConnection = { ...catalog, query: async (sql, values) => (sql.startsWith(COUNT) ? ((await execute(sql))[0] as SqlRow[]) : catalog.query(sql, values)) };
   try {
     const seen = await withDriver(
       () =>
@@ -117,9 +123,9 @@ async function withExport(connection: string, answers: Answer[], runs: RunStandI
           await body(own, target);
         }),
       undefined,
-      catalogStandIn(CONTENT),
+      database,
       undefined,
-      { ...runs, execute: (sql, values) => (sent.push(sql), runs.execute(sql, values)) },
+      { ...runs, execute },
       sessions,
     );
     assert.deepEqual(fs.readdirSync(target).filter((name) => name.endsWith('.part')), []);
@@ -226,6 +232,72 @@ test('data export: an object that is not there and a missing privilege open no f
   assert.equal(seen.messages.length, 2);
   assert.match(seen.messages[0], /there is no table or view GONE on EXPORT_GONE/);
   assert.equal(seen.messages[1], 'SAP HANA: the user TESTER of EXPORT_GONE has no SELECT privilege on HR.SALARIES.');
+});
+
+test('data export: a long one counts its rows in a session of its own, and ends when the rest does not fit on the disk', async () => {
+  const sessions: SessionStandIn[] = [];
+  const steps: { readonly message: string; readonly increment?: number }[] = [];
+  // about 70 MB, before the rows wait for the count
+  const [early, long] = [1000, 'x'.repeat(70_000)];
+  let counted = (): void => undefined;
+  let isCounted = new Promise<void>((resolve) => (counted = resolve));
+  const runs: RunStandIn = {
+    execute: async (sql) => {
+      if (sql.startsWith(COUNT)) {
+        setTimeout(counted, 200);
+        return [[{ N: 2000 }]];
+      }
+      return [
+        {
+          ...fakeResult(['A'], 2000, () => []),
+          createArrayStream: () =>
+            Readable.from(
+              (async function* () {
+                for (let i = 0; i < 2000; i += 100) {
+                  if (i > early) await isCounted;
+                  yield Array.from({ length: 100 }, () => [long]);
+                }
+              })(),
+              { highWaterMark: 1 },
+            ),
+        },
+      ];
+    },
+  };
+  const { withProgress } = window;
+  const { statfs } = fs.promises;
+  let free = 1e12;
+  window.withProgress = async (options: vscode.ProgressOptions, task: (progress: object, token: vscode.CancellationToken) => Promise<unknown>) =>
+    options.location === vscode.ProgressLocation.Notification && options.title?.startsWith('Exporting')
+      ? task({ report: (step: { readonly message: string }) => steps.push(step) }, new vscode.CancellationTokenSource().token)
+      : (withProgress as typeof vscode.window.withProgress)(options, task as never);
+  Object.assign(fs.promises, { statfs: async () => ({ blocks: 1e9, bavail: free, bsize: 1 }) });
+  try {
+    const seen = await withExport('EXPORT_LONG', [undefined], runs, async ({ ofNode, submit, sent }, target) => {
+      await ofNode(ORDERS);
+      await submit();
+      assert.deepEqual(sent, ['SELECT * FROM SHOP.ORDERS', 'SELECT COUNT(*) AS N FROM SHOP.ORDERS']);
+      assert.match(steps[0].message, /^[\d,]+ rows$/);
+      const shares = steps.filter(({ message }) => /^1,\d{3} rows \([5-9]\d%\), less than a minute left$/.test(message));
+      assert.ok(shares.length > 5, steps.map(({ message }) => message).join('\n'));
+      assert.deepEqual([steps.at(-1)!.message, steps.every(({ increment = 0 }) => increment >= 0)], ['2,000 rows', true]);
+      await eventually(() => assert.deepEqual(sessions.map(({ isClosed }) => isClosed), [false, true, true]));
+      // the rest needs about 70 MB
+      free = 1_000_000;
+      isCounted = new Promise((resolve) => (counted = resolve));
+      const file = path.join(target, 'ORDERS.csv');
+      fs.writeFileSync(file, 'old');
+      await ofNode(ORDERS);
+      const failure = await submit().then(() => assert.fail('it did not fail'), (error: Error) => error.message);
+      assert.match(failure, /^the export of SHOP\.ORDERS failed, and ORDERS\.csv was not written: the rest of the file needs about 0\.0\d+ GB, and its disk has only 0\.001 GB free\. Free some space, or choose another disk\.$/);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'old');
+      await eventually(() => assert.deepEqual(sessions.map(({ isClosed }) => isClosed), [false, true, true, true, true]));
+    }, sessions);
+    assert.deepEqual(seen.messages, ['SAP HANA: 2,000 rows were exported to ORDERS.csv.']);
+  } finally {
+    window.withProgress = withProgress;
+    Object.assign(fs.promises, { statfs });
+  }
 });
 
 test('data export: cancelling ends the session and leaves the old file, before the first row and between two', async () => {

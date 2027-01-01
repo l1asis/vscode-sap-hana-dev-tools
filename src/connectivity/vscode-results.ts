@@ -344,7 +344,8 @@ export class ResultsView {
     let written: Written | undefined;
     try {
       const columns = range ? result.columns.slice(range.left, range.right + 1) : result.columns;
-      written = await writeTarget(target, options, title, state, (begin, request) => run.sql.export(result.id, begin({ title, columns }), { range, accepted: lost, ...request }));
+      const rows = run.sql.exportedRows(result.id, range);
+      written = await writeTarget(target, options, title, state, (begin, request) => run.sql.export(result.id, begin({ title, columns, rows }), { range, accepted: lost, ...request }));
     } finally {
       run.exports.delete(state);
       this.host.exported?.();

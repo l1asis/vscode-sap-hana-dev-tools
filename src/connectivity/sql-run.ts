@@ -380,6 +380,12 @@ export class SqlRun {
     return { text: lines.length === 1 && lines[0].length === 1 ? lines[0][0] ?? '' : tabbed(lines), cut };
   }
 
+  /** The number of rows that an export would write, or `undefined` while the database has more of them. */
+  exportedRows(id: number, range?: CellRange): number | undefined {
+    const { rows, more } = this.results[id];
+    return range ? range.bottom - range.top + 1 : more ? undefined : rows.length;
+  }
+
   /** What an export of the result, or only of the cells of `range`, would lack. */
   missing(id: number, range?: CellRange): Missing {
     const result = this.results[id];
