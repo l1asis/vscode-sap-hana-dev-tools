@@ -39,7 +39,7 @@ The checks run on open files. To check a whole project, see [Analyze a whole wor
 A wrong warning costs more time than a missing one. So a check reports a problem only when the files show it for certain:
 
 - **Other files:** many checks read the tables, views and routines of other files from the [workspace index](intellisense.md#workspace-objects). An object that the index doesn't have, or whose columns are not all known, is not checked against. Without the index (`hanasql.sql.workspaceIndex` set to `false`), these checks only see the file itself.
-- **Tables that only the database has:** with a [connection](intellisense.md#objects-of-the-connected-database), the check for [unknown columns](#unknown-columns) also knows them. All other checks read your files alone.
+- **Tables that only the database has:** with a [connection](intellisense.md#objects-of-the-connected-database), the checks for [unknown columns](#unknown-columns) and [cross products](#joins-and-conditions) also know them. All other checks read your files alone.
 - **Several objects with one name:** when a name fits objects with different parameters or columns, the check stays silent.
 - **Scripts:** a check doesn't rely on an object that the script creates, changes or drops itself later on.
 
@@ -113,7 +113,7 @@ Many of these problems have a QuickFix, such as one that adds bind variables, sw
 
 ### Joins and conditions
 
-- Tables that no join condition relates, which gives a cross product (`HANA-PERF-023`), or that only a range comparison relates (`HANA-PERF-027`). A lookup by a full primary or unique key is not reported.
+- Tables that no join condition relates, which gives a cross product (`HANA-PERF-023`), or that only a range comparison relates (`HANA-PERF-027`). A lookup by a full primary or unique key is not reported. With a connection, the [plan of the query](query-plan.md#check-a-cross-product) shows whether the cross product is real.
 - Outer joins that need an intermediate result (`HANA-PERF-011`, `025`, `026`), and join conditions that are calculated (`HANA-PERF-012`).
 - A column that is converted for every row: by a function around it (`HANA-PERF-013`), or because a string column is compared with a number or a date (`HANA-PERF-024`).
 - `NOT IN` with a subquery (`HANA-PERF-008`), `EXISTS` or `IN` next to an `OR` (`HANA-PERF-009`), `UNION` where `UNION ALL` may do (`HANA-PERF-010`), and a `DISTINCT` in `EXISTS` or `IN`, which has no effect (`HANA-PERF-028`).

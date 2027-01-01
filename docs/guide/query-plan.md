@@ -56,6 +56,23 @@ A query that reads a table variable, such as `FROM :lt_orders`, has no plan, bec
 
 Names without a schema are looked up in the current schema of the connection. If the procedure has another `DEFAULT SCHEMA`, run `SET SCHEMA` in an [SQL console](sql-console.md) and explain the query there.
 
+## Check a cross product
+
+The extension marks tables that no condition relates as a [cross product](checks.md#joins-and-conditions) (`HANA-PERF-023`). It reads only the text of the query. The plan shows what SAP HANA makes of it:
+
+1. Put the cursor on the marked table and open the Quick Fix menu with `Ctrl+.` (`Cmd+.` on macOS).
+2. Choose **Look for this cross product in the plan of the query**.
+
+The plan opens as above, and the answer is added to the message of the finding:
+
+- **The plan has this cross product:** with the expected rows. From a million rows on, the finding becomes a warning.
+- **The plan has another cross product:** it names the tables. SAP HANA replaces a view or a synonym by its tables, so it can be the same one.
+- **The plan has no cross product:** for example, because SAP HANA expects only one row from a table.
+
+The finding stays in every case, because another system can have many more rows. SAP HANA also counts an empty table as 10,000 rows. If you want the cross product, write `CROSS JOIN`.
+
+The answer is gone when you change the query, select another connection or close the file. The action is there for queries, also those of a procedure. It is not there for an `INSERT … SELECT` or a view: select the query in it and explain it.
+
 ## Good to know
 
 - **Everything is an estimate.** It comes from the statistics of the tables, and the real numbers can differ a lot. This is not a measurement.

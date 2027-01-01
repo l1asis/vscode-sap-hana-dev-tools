@@ -154,7 +154,7 @@ Many names in your code stand for objects that no file of the workspace defines:
 - **Completion** offers the schemas, and the tables, views, routines, sequences and synonyms with their columns. An item from the database has the name of the connection at its end: `table · DEV`.
 - **Hover** shows the columns or parameters of the object. The last line names the connection.
 - **Parameter hints** work for the procedures and functions of the database.
-- **One check**, for [unknown columns](checks.md#unknown-columns), also uses these tables.
+- **Two checks** also use these tables: for [unknown columns](checks.md#unknown-columns), and for [cross products](checks.md#joins-and-conditions), which need to know the columns and keys.
 
 **Your files always win.** When a file defines an object, the extension uses the file, even when the database has an older version of it.
 

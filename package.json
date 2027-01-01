@@ -4307,7 +4307,7 @@
           "hanasql.sql.databaseCatalog": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Use the objects of the connected database in completion, hover, parameter hints and one check, for names that no file of the workspace defines. Needs `#hanasql.sql.enableIntelliSense#`. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqldatabasecatalog)"
+            "markdownDescription": "Use the objects of the connected database in completion, hover, parameter hints and two checks, for names that no file of the workspace defines. Needs `#hanasql.sql.enableIntelliSense#`. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlsqldatabasecatalog)"
           },
           "hanasql.repositoryRoot": {
             "type": "string",
