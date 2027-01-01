@@ -29,7 +29,8 @@ export interface CatalogStandIn extends SqlConnection {
 }
 
 const QUERY = /^SELECT (.+?) FROM (?:SYS|_SYS_BI)\.([A-Z_]+)(?: WHERE (.+?))?(?: ORDER BY ([A-Z_, ]+?))?(?: LIMIT (\d+))?$/;
-const TARGET_DATABASE = 'CASE WHEN OBJECT_DATABASE <> (SELECT DATABASE_NAME FROM SYS.M_DATABASE) THEN OBJECT_DATABASE END AS TARGET_DATABASE';
+/** The database of an object when it is another one: `CASE WHEN <column> <> ... END AS <name>`. */
+const OTHER_DATABASE = /CASE WHEN ([A-Z_]+) <> \(SELECT DATABASE_NAME FROM SYS\.M_DATABASE\) THEN \1 END AS ([A-Z_]+)/;
 
 /** A pattern of `LIKE` with `\` as the escape character. */
 const likeOf = (pattern: string): RegExp =>
@@ -53,6 +54,14 @@ function conditionOf(text: string, next: () => unknown, user: string): (row: Sql
     const wanted = value === '?' ? next() : value === 'CURRENT_USER' ? user : value.slice(1, -1);
     return (row) => (operator === '>' ? before(row[column], wanted) > 0 : (row[column] === wanted) === (operator === '='));
   }
+  if ((m = /^([A-Z_]+) = (\d+)$/.exec(text))) {
+    const [, column, value] = m;
+    return (row) => row[column] === Number(value);
+  }
+  if ((m = /^([A-Z_]+) IN \(('[^)]*')\)$/.exec(text))) {
+    const [, column, values] = m;
+    return (row) => values.split(', ').includes(`'${String(row[column])}'`);
+  }
   if ((m = /^([A-Z_]+) (NOT )?IN \(([?, ]+)\)$/.exec(text))) {
     const [, column, not, marks] = m;
     const values = marks.split(',').map(next);
@@ -73,7 +82,8 @@ function conditionOf(text: string, next: () => unknown, user: string): (row: Sql
 export function catalogStandIn(content: CatalogContent): CatalogStandIn {
   const { database = 'UNIT', currentSchema, user = 'TESTER', views, definitions = {}, access = {}, unknownColumns = [] } = content;
   const valueOf = (row: SqlRow, item: string): [string, unknown] => {
-    if (item === TARGET_DATABASE) return ['TARGET_DATABASE', row.OBJECT_DATABASE === database ? null : row.OBJECT_DATABASE];
+    const other = OTHER_DATABASE.exec(item);
+    if (other) return [other[2], (row[other[1]] ?? database) === database ? null : row[other[1]]];
     const constant = /^'([^']*)' AS ([A-Z_]+)$/.exec(item);
     if (constant) return [constant[2], constant[1]];
     const [, column, name = column] = /^"?([A-Z_]+)"?(?: AS ([A-Z_]+))?$/.exec(item) ?? [];
@@ -97,7 +107,10 @@ export function catalogStandIn(content: CatalogContent): CatalogStandIn {
     const by = order?.split(', ') ?? [];
     const sorted = [...rows].sort((a, b) => by.reduce((found, column) => found || before(a[column], b[column]), 0));
     if (columns === '*') return sorted;
-    const items = columns.replace(TARGET_DATABASE, '@').split(', ').map((item) => (item === '@' ? TARGET_DATABASE : item));
+    const other = OTHER_DATABASE.exec(columns)?.[0] ?? '';
+    const items = columns.replace(OTHER_DATABASE, '@').split(', ').map((item) => (item === '@' ? other : item));
+    const total = / AS ([A-Z_]+)$/.exec(items.find((item) => item.startsWith('COUNT(*)')) ?? '')?.[1];
+    if (total) return [{ ...Object.fromEntries(items.filter((item) => !item.startsWith('COUNT(*)')).map((item) => valueOf({}, item))), [total]: rows.length }];
     return sorted.slice(0, limit === undefined ? undefined : Number(limit)).map((row) => Object.fromEntries(items.map((item) => valueOf(row, item))));
   };
   const standIn: CatalogStandIn = {

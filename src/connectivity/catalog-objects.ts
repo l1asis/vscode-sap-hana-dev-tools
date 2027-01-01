@@ -165,7 +165,7 @@ const actionOf = (value: unknown): ReferentialAction | undefined => {
   return ACTIONS.has(action) ? (action as ReferentialAction) : undefined;
 };
 
-function foreignKeysOf(rows: readonly SqlRow[]): IndexedRelation[] {
+export function foreignKeysOf(rows: readonly SqlRow[]): IndexedRelation[] {
   return [...grouped(rows, 'CONSTRAINT_NAME')].map(([name, columns]): IndexedRelation => {
     const [first] = columns;
     const target = { schema: textOf(first.REFERENCED_SCHEMA_NAME), name: textOf(first.REFERENCED_TABLE_NAME) };
@@ -186,9 +186,15 @@ function foreignKeysOf(rows: readonly SqlRow[]): IndexedRelation[] {
 }
 
 /** The key of an object in a {@link SchemaIndex}. */
-const fileOf = (kind: string, schema: string, name: string): string => `catalog:${kind}:${delimited(schema)}.${delimited(name)}`;
+export const fileOf = (kind: string, schema: string, name: string): string => `catalog:${kind}:${delimited(schema)}.${delimited(name)}`;
 
-function indexed(kind: IndexedObjectKind, schema: string, whole: string, more: Partial<IndexedObject> = {}): IndexedObject {
+/** The schema and name of a {@link fileOf}. */
+export function objectOfFile(file: string): { readonly schema: string; readonly name: string } | undefined {
+  const [, schema, name] = /^catalog:\w+:"((?:[^"]|"")*)"\."((?:[^"]|"")*)"$/s.exec(file) ?? [];
+  return schema === undefined ? undefined : { schema: schema.replace(/""/g, '"'), name: name.replace(/""/g, '"') };
+}
+
+export function indexed(kind: IndexedObjectKind, schema: string, whole: string, more: Partial<IndexedObject> = {}): IndexedObject {
   const { namespace, name } = schema === REPOSITORY_SCHEMA ? { namespace: '', name: whole } : splitFullName(whole);
   const file = fileOf(kind, schema, whole);
   return { kind, schema, namespace, name, file, root: '', path: whole, language: SCRIPT_LANGUAGE, start: 0, end: 0, nameStart: 0, nameEnd: 0, ...more };

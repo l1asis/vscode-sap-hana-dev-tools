@@ -304,7 +304,7 @@ test('database diagram: Show All ignores the limit until the panel closes, and C
   /** The last diagram each kind of view sent its webview. */
   const last: { panel?: Extract<ToWebview, { type: 'diagram' }>; file?: Extract<ToWebview, { type: 'diagram' }> } = {};
   const listener = onDiagramMessage((m, from) => {
-    if (m.type === 'diagram') last[from] = m;
+    if (m.type === 'diagram' && from !== 'catalog') last[from] = m;
   });
   const EXTRA = 'db/limit/EXTRA.hdbtable';
   const target = fileUri('diagrams/limit.hanadiagram.json');
@@ -482,24 +482,31 @@ test('database diagram: the panel answers with the columns that a procedure uses
     if (m.type === 'diagram') drawings++;
   });
   const show = (): Thenable<Diagram | undefined> => vscode.commands.executeCommand<Diagram | undefined>('hanasql.showInDatabaseDiagram', procedure);
-  /** Asks for the columns of the line from the procedure, as the webview does when the pointer comes to it. */
-  const ask = async (d: Diagram | undefined): Promise<void> => {
-    const edge = d?.edges.find((e) => e.kind === 'reads');
+  /**
+   * Asks for the columns of the line from the procedure, as the webview does when the pointer comes to it. After a late
+   * change of the index there is no answer: the diagram is drawn again, and the webview asks again.
+   */
+  const ask = async (): Promise<void> => {
+    titles.length = 0;
+    const edge = (await show())?.edges.find((e) => e.kind === 'reads');
     assert.ok(edge, 'the line from the procedure');
     assert.ok(await panelMessage({ type: 'columns', ids: [edge.id, 'no such line'] }), 'the panel takes the message');
   };
   try {
-    const d = await show();
+    await show();
     await eventually(() => assert.ok(drawings > 0, 'the webview has the diagram'));
-    await ask(d);
-    await eventually(() => assert.deepEqual(titles, ['P_STATUS reads ORDERS\nReads the columns STATUS, ORDER_ID']));
+    await eventually(async () => {
+      await ask();
+      assert.deepEqual(titles, ['P_STATUS reads ORDERS\nReads the columns STATUS, ORDER_ID']);
+    });
 
     const document = await vscode.workspace.openTextDocument(procedure);
     const editor = await vscode.window.showTextDocument(document);
     await editor.edit((e) => e.insert(document.positionAt(document.getText().indexOf(' WHERE')), ' AS o JOIN ORDERS AS p ON p.CUSTOMER_ID = 1'));
-    titles.length = 0;
-    await ask(await show());
-    await eventually(() => assert.match(titles.at(-1) ?? '', /\nReads the column[^\n]* CUSTOMER_ID/));
+    await eventually(async () => {
+      await ask();
+      assert.match(titles.at(-1) ?? '', /\nReads the column[^\n]* CUSTOMER_ID/);
+    });
   } finally {
     heard.dispose();
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(procedure));

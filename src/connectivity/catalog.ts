@@ -152,7 +152,65 @@ const MASKED_BELOW = (['TABLE', 'VIEW'] as const)
   .map((kind) => `SELECT ${COLUMNS} FROM SYS.${kind}_COLUMNS WHERE IS_MASKED = 'TRUE' AND (SCHEMA_NAME, ${kind}_NAME) IN (SELECT BASE_SCHEMA_NAME, BASE_OBJECT_NAME FROM SYS.OBJECT_DEPENDENCIES WHERE DEPENDENT_SCHEMA_NAME = ? AND DEPENDENT_OBJECT_NAME = ?)`)
   .join(' UNION ALL ');
 
+/** The objects that a diagram of a schema lists together, one for each box under **Objects** (`catalog-diagram.md` §3.1). */
+export type DiagramPart = 'table' | 'view' | 'tableType' | 'function' | 'routine';
+
+interface KindWhere {
+  readonly kind: CatalogKind;
+  readonly where?: string;
+}
+/** Without the helper views of modeled views. */
+const DIAGRAM_PARTS: Readonly<Record<DiagramPart, readonly KindWhere[]>> = {
+  table: [{ kind: 'table' }],
+  view: [{ kind: 'view', where: `VIEW_TYPE <> 'HIERARCHY' AND (SCHEMA_NAME <> '${REPOSITORY_SCHEMA}' OR VIEW_NAME NOT LIKE '%/%/%')` }],
+  tableType: [{ kind: 'tableType' }],
+  function: [{ kind: 'function', where: "FUNCTION_USAGE_TYPE = 'TABLE'" }],
+  routine: [{ kind: 'procedure' }, { kind: 'function', where: "FUNCTION_USAGE_TYPE <> 'TABLE'" }, { kind: 'library' }],
+};
+
+/** An object that another one uses. */
+export interface CatalogUse {
+  readonly base: CatalogKey;
+  /** `TABLE` also for a table type. */
+  readonly type: string;
+  /** Set for another database. */
+  readonly database?: string;
+  readonly dependent: CatalogKey;
+}
+
+/** What the catalog says about the relations of objects (`catalog-diagram.md` §2). */
+export interface CatalogRelations {
+  readonly uses: readonly CatalogUse[];
+  /** The rows of `REFERENTIAL_CONSTRAINTS` and `ASSOCIATIONS`. */
+  readonly foreignKeys: readonly SqlRow[];
+  readonly associations: readonly SqlRow[];
+}
+
+/** The text of a routine, empty when the user may not see it. */
+export interface RoutineText {
+  readonly text: string;
+  /** Where the names without a schema are. */
+  readonly defaultSchema?: string;
+  /** Procedures: it changes nothing. */
+  readonly readOnly: boolean;
+}
+
+const MOST_TEXTS = 100;
+const USE = 'BASE_SCHEMA_NAME, BASE_OBJECT_NAME, BASE_OBJECT_TYPE, CASE WHEN BASE_DATABASE_NAME <> (SELECT DATABASE_NAME FROM SYS.M_DATABASE) THEN BASE_DATABASE_NAME END AS BASE_DATABASE, DEPENDENT_SCHEMA_NAME, DEPENDENT_OBJECT_NAME';
+const ASSOCIATION = 'SCHEMA_NAME, OBJECT_NAME, ASSOCIATION_NAME, TARGET_SCHEMA_NAME, TARGET_OBJECT_NAME, JOIN_CONDITION, JOIN_CARDINALITY, DEFAULT_FILTER';
+
 const marks = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
+/** The lengths of the lists of names in a query. */
+const LIST_SIZES = [1, 5, 25, 100, 500];
+/**
+ * Each value once, and the last one again up to one of a few lengths: the database compiles a query for every number of its
+ * parameters, which takes much longer than to run it.
+ */
+function listOf(values: readonly string[]): string[] {
+  const own = [...new Set(values)];
+  const size = LIST_SIZES.find((length) => length >= own.length) ?? own.length;
+  return [...own, ...Array.from({ length: own.length ? size - own.length : 0 }, () => own[own.length - 1])];
+}
 const parted = <T>(items: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
 /** The name of an object as the editor asks for it. */
@@ -372,7 +430,7 @@ export class Catalog {
   }
 
   /** The object that a synonym stands for, also over other synonyms. */
-  private async behind(listed: CatalogObject): Promise<CatalogObject | undefined> {
+  async behind(listed: CatalogObject): Promise<CatalogObject | undefined> {
     let object: CatalogObject | undefined = listed;
     for (let step = 0; object?.kind === 'synonym' && step < MOST_STEPS; step++) object = await this.targetOf(object);
     return object;
@@ -445,8 +503,8 @@ export class Catalog {
     const wanted = new Set(keys.map(keyOf));
     const found = await Promise.all(
       parted(keys, MOST_NAMES).map((part) => {
-        const schemas = [...new Set(part.map(({ schema }) => schema))];
-        const names = [...new Set(part.map(({ name }) => name))];
+        const schemas = listOf(part.map(({ schema }) => schema));
+        const names = listOf(part.map(({ name }) => name));
         return this.union((column) => `SCHEMA_NAME IN (${marks(schemas)}) AND ${column} IN (${marks(names)})`, [...schemas, ...names]);
       }),
     );
@@ -494,10 +552,101 @@ export class Catalog {
     });
   }
 
+  // ---- for a diagram (`catalog-diagram.md` §2) -------------------------------------------------------------------------
+
+  /** The number of objects of a schema in each part. */
+  async countParts(schema: string, parts: readonly DiagramPart[], filter?: string): Promise<ReadonlyMap<DiagramPart, number>> {
+    const counts = new Map(parts.map((part) => [part, 0]));
+    const items = parts.flatMap((part) => DIAGRAM_PARTS[part].map((item) => ({ ...item, part })));
+    if (!items.length) return counts;
+    const sql = items.map((item) => `SELECT '${item.part}' AS PART, COUNT(*) AS TOTAL FROM SYS.${VIEWS[item.kind].view} WHERE ${this.partWhere(item, filter)}`).join(' UNION ALL ');
+    for (const row of await this.connection.query(sql, items.flatMap(() => this.partValues(schema, filter)))) {
+      const part = textOf(row.PART) as DiagramPart;
+      counts.set(part, counts.get(part)! + Number(row.TOTAL));
+    }
+    return counts;
+  }
+
+  /** The objects of a schema in one part. */
+  async listPart(schema: string, part: DiagramPart, filter?: string): Promise<CatalogObject[]> {
+    const found = await Promise.all(
+      DIAGRAM_PARTS[part].map(async (item) => (await this.connection.query(`${this.select(item.kind)} WHERE ${this.partWhere(item, filter)}`, this.partValues(schema, filter))).map((row) => objectOf(item.kind, row))),
+    );
+    return found.flat();
+  }
+
+  private partWhere({ kind, where: own }: KindWhere, filter: string | undefined): string {
+    const { name, where } = VIEWS[kind];
+    return ['SCHEMA_NAME = ?', ...(where ? [where] : []), ...(own ? [own] : []), ...(filter ? [`UPPER(${name}) LIKE UPPER(?) ESCAPE '\\'`] : [])].join(' AND ');
+  }
+
+  private partValues(schema: string, filter: string | undefined): string[] {
+    return [schema, ...(filter ? [patternOf(filter)] : [])];
+  }
+
+  /** The relations of objects, in both directions. `code`: also what routines use them. */
+  async relations(keys: readonly CatalogKey[], code: boolean): Promise<CatalogRelations> {
+    const wanted = new Set(keys.map(keyOf));
+    const schemas = listOf(keys.map(({ schema }) => schema));
+    const names = listOf(keys.map(({ name }) => name));
+    const values = [...schemas, ...names];
+    const dependents = code ? ['VIEW', 'PROCEDURE', 'FUNCTION', 'LIBRARY'] : ['VIEW'];
+    const of = async (columns: string, view: string, from: readonly [string, string], to: readonly [string, string], more: { readonly from?: string; readonly to?: string } = {}): Promise<readonly SqlRow[]> => {
+      const part = ([schema, name]: readonly [string, string], where = ''): string => `SELECT ${columns} FROM SYS.${view} WHERE ${schema} IN (${marks(schemas)}) AND ${name} IN (${marks(names)})${where}`;
+      const rows = await this.connection.query([part(from, more.from), part(to, more.to)].join(' UNION ALL '), [...values, ...values]);
+      // schemas and names are asked for apart
+      return rows.filter((row) => [from, to].some(([schema, name]) => wanted.has(keyOf({ schema: textOf(row[schema]), name: textOf(row[name]) }))));
+    };
+    const direct = ' AND DEPENDENCY_TYPE = 1';
+    const [uses, foreignKeys, associations] = await Promise.all([
+      of(USE, 'OBJECT_DEPENDENCIES', ['DEPENDENT_SCHEMA_NAME', 'DEPENDENT_OBJECT_NAME'], ['BASE_SCHEMA_NAME', 'BASE_OBJECT_NAME'], { from: direct, to: `${direct} AND DEPENDENT_OBJECT_TYPE IN (${dependents.map((type) => `'${type}'`).join(', ')})` }),
+      of(`SCHEMA_NAME, TABLE_NAME, ${PARTS.foreignKeys.columns}, POSITION`, PARTS.foreignKeys.view, ['SCHEMA_NAME', 'TABLE_NAME'], ['REFERENCED_SCHEMA_NAME', 'REFERENCED_TABLE_NAME']),
+      of(ASSOCIATION, 'ASSOCIATIONS', ['SCHEMA_NAME', 'OBJECT_NAME'], ['TARGET_SCHEMA_NAME', 'TARGET_OBJECT_NAME']),
+    ]);
+    return {
+      uses: uses.map((row) => {
+        const database = textOf(row.BASE_DATABASE);
+        return {
+          base: { schema: textOf(row.BASE_SCHEMA_NAME), name: textOf(row.BASE_OBJECT_NAME) },
+          type: textOf(row.BASE_OBJECT_TYPE),
+          ...(database ? { database } : {}),
+          dependent: { schema: textOf(row.DEPENDENT_SCHEMA_NAME), name: textOf(row.DEPENDENT_OBJECT_NAME) },
+        };
+      }),
+      foreignKeys,
+      associations,
+    };
+  }
+
+  /** The texts of procedures, functions and libraries, by {@link keyOf}. */
+  async routineTexts(routines: readonly CatalogObject[]): Promise<ReadonlyMap<string, RoutineText>> {
+    const texts = new Map<string, RoutineText>();
+    await Promise.all(
+      parted(routines, MOST_TEXTS).flatMap((part) =>
+        (['procedure', 'function', 'library'] as const).map(async (kind) => {
+          const own = part.filter((routine) => routine.kind === kind);
+          if (!own.length) return;
+          const schemas = listOf(own.map(({ schema }) => schema));
+          const names = listOf(own.map(({ name }) => name));
+          const { view, name } = VIEWS[kind];
+          const rows = await this.connection.query(
+            `SELECT SCHEMA_NAME, ${name} AS NAME, DEFAULT_SCHEMA_NAME, DEFINITION${kind === 'procedure' ? ', READ_ONLY' : ''} FROM SYS.${view} WHERE SCHEMA_NAME IN (${marks(schemas)}) AND ${name} IN (${marks(names)})`,
+            [...schemas, ...names],
+          );
+          for (const row of rows) {
+            const defaultSchema = textOf(row.DEFAULT_SCHEMA_NAME);
+            texts.set(keyOf({ schema: textOf(row.SCHEMA_NAME), name: textOf(row.NAME) }), { text: textOf(row.DEFINITION), ...(defaultSchema ? { defaultSchema } : {}), readOnly: kind === 'function' || textOf(row.READ_ONLY) === 'TRUE' });
+          }
+        }),
+      ),
+    );
+    return texts;
+  }
+
   /** The rows of a view for several objects, by {@link keyOf}. */
   private async partsOf({ view, owner, columns, order }: PartView, objects: readonly CatalogObject[]): Promise<Map<string, SqlRow[]>> {
-    const schemas = [...new Set(objects.map(({ schema }) => schema))];
-    const names = [...new Set(objects.map(({ name }) => name))];
+    const schemas = listOf(objects.map(({ schema }) => schema));
+    const names = listOf(objects.map(({ name }) => name));
     const rows = await this.connection.query(`SELECT SCHEMA_NAME, ${owner} AS OWNER_NAME, ${columns} FROM SYS.${view} WHERE SCHEMA_NAME IN (${marks(schemas)}) AND ${owner} IN (${marks(names)}) ORDER BY SCHEMA_NAME, ${owner}, ${order}`, [...schemas, ...names]);
     const byObject = new Map<string, SqlRow[]>();
     for (const row of rows) {
@@ -511,7 +660,7 @@ export class Catalog {
 
   private async flexibleTables(tables: readonly CatalogObject[]): Promise<ReadonlySet<string>> {
     if (!tables.length || !this.hasFlexibleTables) return new Set();
-    const [schemas, names] = [[...new Set(tables.map(({ schema }) => schema))], [...new Set(tables.map(({ name }) => name))]];
+    const [schemas, names] = [listOf(tables.map(({ schema }) => schema)), listOf(tables.map(({ name }) => name))];
     try {
       const rows = await this.connection.query(`SELECT SCHEMA_NAME, TABLE_NAME AS NAME FROM SYS.TABLES WHERE HAS_SCHEMA_FLEXIBILITY = 'TRUE' AND SCHEMA_NAME IN (${marks(schemas)}) AND TABLE_NAME IN (${marks(names)})`, [...schemas, ...names]);
       return new Set(rows.map((row) => keyOf({ schema: textOf(row.SCHEMA_NAME), name: textOf(row.NAME) })));

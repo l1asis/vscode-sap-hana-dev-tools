@@ -119,12 +119,18 @@ export class CatalogCommands implements vscode.Disposable {
   // ---- on an object -----------------------------------------------------------------------------------------------
 
   private async openDefinition({ entry, subject: { object } }: ObjectNode): Promise<void> {
+    const uri = await this.definitionOf(entry, object);
+    if (uri) await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true });
+  }
+
+  /** The document with the definition of an object. `undefined` when the user cancels the login. */
+  async definitionOf(entry: PickedConnection, object: CatalogObject): Promise<vscode.Uri | undefined> {
     const definition = await this.ask(entry, (catalog) => catalog.definition(object));
-    if (!definition) return;
+    if (!definition) return undefined;
     const text = definition.generated ? format(definition.text, formatOptions(undefined), {}) : definition.text;
     const content = new TextEncoder().encode(text);
     // another version of the definition gets a document of its own
-    await this.documents.open({ path: `${object.schema}/${object.name}.sql`, title: entry.connection.name, id: hashOf(content), content });
+    return this.documents.keep({ path: `${object.schema}/${object.name}.sql`, title: entry.connection.name, id: hashOf(content), content });
   }
 
   private async openSource({ subject: { object } }: ObjectNode): Promise<void> {

@@ -1,6 +1,6 @@
 # Database Diagram
 
-The database diagram draws the tables, views, table types and CDS entities of your workspace, with calculation, attribute and analytic views, as an entity-relationship diagram. It reads the [workspace index](intellisense.md#workspace-objects) and needs no database connection.
+The database diagram draws the tables, views, table types and CDS entities of your workspace, with calculation, attribute and analytic views, as an entity-relationship diagram. It reads the [workspace index](intellisense.md#workspace-objects) and needs no database connection. With a connection, it also draws [what is really in the database](#draw-a-connected-database).
 
 ![Database diagram of a shop: five tables with their keys and column types, joined by foreign keys with crow's foot marks, and a view with lines to the tables that it reads](../media/database-diagram.png)
 
@@ -137,6 +137,30 @@ On macOS, use `Cmd` instead of `Ctrl`.
 | Mermaid (`.mmd`) | An `erDiagram` for documentation |
 | Markdown with Mermaid (`.md`) | The same in a `mermaid` code block, such as for pull requests |
 
+## Draw a connected database
+
+See what is really deployed, and how it hangs together. In **SAP HANA** in the activity bar, open the [catalog](catalog.md) of a connection, right-click a schema or an object, and choose **Show in Database Diagram**.
+
+- **A schema** shows all its objects. A **Filter…** on the schema in the catalog also applies to the diagram.
+- **A table, view, procedure or another object** shows what it is related to, also in other schemas. **Whole Schema** in the toolbar goes on to the rest.
+
+It has a panel of its own, so you can compare it with the diagram of your workspace side by side. You read, filter, arrange and export it in the same way. What is different:
+
+- The mark `workspace` says that a file of your workspace defines the object, too. A click then opens this file, otherwise the definition from the database.
+- **Refresh** reads the database again and keeps your arrangement. The diagram doesn't notice changes in the database by itself.
+- It can't be saved as a diagram file. Export it, or arrange a diagram of the workspace.
+- A large schema is read in parts. `SYS`, with more than 600 views, takes about 10 seconds the first time.
+
+The diagram only reads the catalog. It changes nothing, and it doesn't show data.
+
+### What the database tells
+
+- You see the objects that your user has a privilege for. `CATALOG READ` shows everything.
+- A line **uses** from a procedure means that your user may not see its text. The database only says that the procedure uses the table, not whether it also writes.
+- SAP HANA doesn't keep the associations of `.hdbdd` files of XS Classic, so these lines are missing. Those of HDI are there.
+
+The diagram of a connected database is not tested on SAP HANA Cloud yet.
+
 ## Learn more
 
-The specifications have the exact behavior of the [diagram](../specs/diagnostics/database-diagram.md) and of [saved diagrams](../specs/diagnostics/database-diagram-file.md).
+The specifications have the exact behavior of the [diagram](../specs/diagnostics/database-diagram.md), of [saved diagrams](../specs/diagnostics/database-diagram-file.md) and of the [diagram of a connected database](../specs/connectivity/catalog-diagram.md).

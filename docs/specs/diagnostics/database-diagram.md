@@ -315,6 +315,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 - **System views:** many have dozens of columns, and they are what the workspace reads rather than what it defines, so a system view with columns starts with its header and a row `▸ <n> column[s]`, whatever the number. Opening it shows all and a row `▴ fewer columns`, as a long list does; closing it shows the `▸` row again.
 - **Routines:** the box of a `routine` with rows (§2.2) starts closed like a system view, as a diagram of the code is about its lines: `▸ <n> parameter[s]`, `▴ fewer parameters`, for a library `▸ <n> member[s]`, `▴ fewer members`. A parameter's marker is its mode. A type wider than its row shows its end after `…`, where the name of a table type stands, and `TABLE (…)` stands for a column list; the row's tooltip has the whole type.
 - **SQL built at run time:** a routine with `dynamicSql` has the mark `dynamic SQL` at the right of the detail line, a text in an outline, with the tooltip `Builds SQL at run time: the objects it uses are not all known.` An export keeps it.
+- **Objects of a connected database** (`../connectivity/catalog-diagram.md` §5) that the workspace defines too have the mark `workspace` in the same place and form, after that of SQL built at run time. Its tooltip is `Defined in the workspace by <path>`.
 - **Incomplete lists:** a node that is not external, with `columnsComplete` `false`, ends with `… columns not known` (`columns not known` without columns): also a system view that the catalog lists without columns. For a routine it reads `parameters` in place of `columns`.
 - **Badge:** a node with `hidden > 0` shows `+<hidden>` at the right of its header; its tooltip is `Show <n> more related object[s] (E)`.
 - **Marks:** external nodes have a dashed border and no stripe; system view nodes a stripe and a solid border of their own (§4.7) on the editor background, told apart from the boxes of the workspace and from external ones; `uncertain` nodes a dotted border; `context` nodes are faded; `focus` nodes have the focus border color; search matches (§4.6) the find match colors.
@@ -447,8 +448,9 @@ Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForegr
 
 | Button | Icon | Shows | `aria-label` | Tooltip |
 | :--- | :--- | :--- | :--- | :--- |
-| Whole Workspace | `root-folder` | icon and words | — | — |
+| Whole Workspace; for a connected database Whole Schema | `root-folder` | icon and words | — | — |
 | Reset Expansion | `collapse-all` | icon and words | — | — |
+| Refresh, only for a connected database | `refresh` | icon | `Refresh` | `Read the catalog of the database again` |
 | Fit | `screen-full` | icon | `Fit` | `Fit the diagram to the window (0)` |
 | Zoom In | `zoom-in` | icon | `Zoom in` | `Zoom in (+)` |
 | Zoom Out | `zoom-out` | icon | `Zoom out` | `Zoom out (-)` |
@@ -574,15 +576,15 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `pngSize`, `cardinalityText`, `outsideWorkspace` (a system view or external node), `isCodeRelation`, `kindsForFocus` (the object kinds of Show in Database Diagram, §1); the model types; `NODE_KINDS`, `DEFAULT_NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES`, `PNG_SCALE`, `PNG_MAX_SIDE`, `PNG_MAX_PIXELS` |
+| `database-diagram.ts` | the index (pure) | `schemaGraph` (its option `catalog` gives the objects of a connected database their `detail` and the path of their workspace file), `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `pngSize`, `cardinalityText`, `outsideWorkspace` (a system view or external node), `isCodeRelation`, `kindsForFocus` (the object kinds of Show in Database Diagram, §1); the model types; `NODE_KINDS`, `DEFAULT_NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES`, `PNG_SCALE`, `PNG_MAX_SIDE`, `PNG_MAX_PIXELS` |
 | `line-columns.ts` | `src/sql/routine-columns.ts` (pure) | `lineColumns`, `LineColumns` (§2.7) |
 | `layout.ts` | `route.ts`, `upward.ts` (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, `boxFrames`, `pickBoxes` (`database-diagram-file.md` §4.1), `anchoredView` (§4.5), `columnPort` (§4.4), the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests. `direction`, `rankGap` and `screen` of its input are for `calculation-view-graph.md` §4 |
 | `drawing.ts` | types only (pure) | `corners`, `legsPath` (§4.4), `fittedView`, `zoomedView` (§4.5), `nearestBox` (§4.6): the geometry that this webview shares with that of `calculation-view-graph.md`. The bundle hands it to both |
 | `scripts/build-diagram-layout.js` | esbuild, `@mermaid-js/core` (development) | `out/src/diagram/webview/layout-bundle.js` |
-| `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1 and the toolbar of §4.8; `pageHead`, `pageNonce`, `iconButton`, also for `calculation-view-graph.md` §5; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
+| `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource, connection? })`: the HTML of §4.1 and the toolbar of §4.8; `pageHead`, `pageNonce`, `iconButton`, also for `calculation-view-graph.md` §5; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
 | `protocol.ts` | types only | `ToWebview`, `FromWebview`, `DiagramFilter` |
 | `webview/diagram-view.ts` | types only; runs in the webview | — |
-| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `panelMessage`, which hands the panel a message as its webview sends it, with the file an export writes in place of the save dialog, and `onDiagramMessage`, which reports every message a diagram view sends its webview, with the view's mode (the host tests) |
+| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `DiagramView` and `MemoryDiagramView`, which the panel of `../connectivity/catalog-diagram.md` extends; `panelMessage`, which hands the panel a message as its webview sends it, with the file an export writes in place of the save dialog, and `onDiagramMessage`, which reports every message a diagram view sends its webview, with the view's mode (the host tests) |
 | `src/sql/vscode-schema-index.ts` | `vscode` | `onDidChange` (§4.5), besides `workspace-index.md` §7 |
 
 ---
@@ -590,7 +592,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 ## 8. Out of Scope
 
 - Arranging a diagram and saving it in a file: `database-diagram-file.md`.
-- Diagrams of a live database connection.
+- Diagrams of a connected database: `../connectivity/catalog-diagram.md`.
 - Editing database objects from the diagram.
 - A bracket along the rows of a composite key: its end meets the row of its first shown column (§4.4).
 - A choice of direction, such as top to bottom. With the parts packed (§4.2) it would matter only for long chains of views, and it would need its own room at the line ends and its own placing of new boxes (`database-diagram-file.md` §6.2).

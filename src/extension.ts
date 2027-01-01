@@ -23,6 +23,7 @@ import { registerNewArtifact } from './artifacts/vscode-new-artifact';
 import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-graph';
 import { ConnectionView } from './connectivity/vscode-connection-view';
 import { CatalogCommands } from './connectivity/vscode-catalog';
+import { registerCatalogDiagram } from './connectivity/vscode-catalog-diagram';
 import { DataExports } from './connectivity/vscode-data-export';
 import { DataImports } from './connectivity/vscode-data-import';
 import { DataObjects } from './connectivity/vscode-data-object';
@@ -313,6 +314,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const analyzer = registerAnalyzerFeatures(languages, sessionSchemaIndex(), sessionObjectReferences(), editorCatalog, planChecks);
   const languageOf = createLanguageIndex(languages);
   const repositoryCommands = new RepositoryCommands(repository, packageFinder, repositoryDocuments, sessionComparison(), languageIds, languageOf);
+  const catalogCommands = new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log);
   const hdiCommands = new HdiCommands(repository, repositoryDocuments, analyzer.errorsIn, languageOf);
   context.subscriptions.push(
     ...analyzer.disposables,
@@ -330,7 +332,8 @@ export function activate(context: vscode.ExtensionContext): void {
     editorCatalog,
     catalog,
     catalogTree,
-    new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
+    catalogCommands,
+    ...registerCatalogDiagram({ extensionUri: context.extensionUri, access: catalog, workspaceIndex: sessionSchemaIndex, definitionOf: (entry, object) => catalogCommands.definitionOf(entry, object), log }, catalogTree),
     consoles,
     values,
     runner,

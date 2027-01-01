@@ -1462,6 +1462,16 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   assert.equal(fs.readFileSync(path.join(REPO_ROOT, DIAGRAM_ICON.dark), 'utf8'), icons.toDark(light, DIAGRAM_ICON.light));
 });
 
+test('webview: the page of a connected database has its own first status, Refresh, and no folder filter', () => {
+  const page = (connection?: string): string => diagramPage({ cspSource: 'x', nonce: 'n', resource: (p) => p, connection });
+  const hidden = (html: string, id: string): boolean => / hidden(?:>| )/.test(new RegExp(`<(?:button|input) id="${id}"[^>]*>`).exec(html)![0]);
+  const [workspace, database] = [page(), page('A & <B>')];
+  assert.match(workspace, />Reading the workspace…</);
+  assert.match(database, />Reading the catalog of A &#38; &#60;B&#62;…</);
+  assert.deepEqual([hidden(workspace, 'folder'), hidden(workspace, 'refresh')], [false, true]);
+  assert.deepEqual([hidden(database, 'folder'), hidden(database, 'refresh')], [true, false]);
+});
+
 test('webview: every toolbar button has an icon; an icon button has an aria-label and a tooltip, a word button its words', () => {
   const html = diagramPage({ cspSource: 'x', nonce: 'n', resource: (p) => p });
   const toolbar = /<header class="toolbar"[\s\S]*?<\/header>/.exec(html)?.[0] ?? '';
@@ -1473,13 +1483,13 @@ test('webview: every toolbar button has an icon; an icon button has an aria-labe
   }));
   const ids = (list: typeof buttons): string[] => list.map((b) => b.id);
   const iconOnly = buttons.filter((b) => /\bclass="icon"/.test(b.attrs));
-  assert.deepEqual(ids(iconOnly), ['fit', 'zoom-in', 'zoom-out', 'export', 'undo', 'redo', 'save', 'auto-layout', 'hide']);
+  assert.deepEqual(ids(iconOnly), ['refresh', 'fit', 'zoom-in', 'zoom-out', 'export', 'undo', 'redo', 'save', 'auto-layout', 'hide']);
   assert.deepEqual(ids(buttons.filter((b) => !iconOnly.includes(b))), [
     'workspace', 'reset', 'mode-view', 'mode-arrange', 'show-hidden', 'remove-missing', 'columns', 'group', 'ungroup',
   ]);
   // the icons of the spec's table
   assert.deepEqual(Object.fromEntries(buttons.map((b) => [b.id, b.icon])), {
-    workspace: 'root-folder', reset: 'collapse-all', fit: 'screen-full', 'zoom-in': 'zoom-in', 'zoom-out': 'zoom-out',
+    workspace: 'root-folder', reset: 'collapse-all', refresh: 'refresh', fit: 'screen-full', 'zoom-in': 'zoom-in', 'zoom-out': 'zoom-out',
     export: 'export', 'mode-view': 'inspect', 'mode-arrange': 'move', undo: 'discard', redo: 'redo', save: 'save',
     'auto-layout': 'type-hierarchy-sub', 'show-hidden': 'eye', 'remove-missing': 'clear-all', hide: 'eye-closed',
     columns: 'fold', group: 'group-by-ref-type', ungroup: 'ungroup-by-ref-type',

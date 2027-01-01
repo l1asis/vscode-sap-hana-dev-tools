@@ -50,7 +50,14 @@ export interface PageOptions {
   readonly nonce: string;
   /** The URI of a file of the extension, by its `/` separated path. */
   readonly resource: (path: string) => string;
+  /** The name of the connection whose database the diagram shows, in place of the workspace (`docs/specs/connectivity/catalog-diagram.md` §4). */
+  readonly connection?: string;
 }
+
+/** What the status line says before the first drawing. */
+export const readingText = (connection?: string): string => (connection === undefined ? 'Reading the workspace…' : `Reading the catalog of ${connection}…`);
+
+const escapeHtml = (text: string): string => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A nonce for the scripts of one page. */
 export function pageNonce(): string {
@@ -76,6 +83,8 @@ ${sheets}
 export function diagramPage(options: PageOptions): string {
   const { nonce: n, resource } = options;
   const layout = resource(LAYOUT_PATH);
+  // the first drawing may take long, or fail
+  const isCatalog = options.connection !== undefined;
   const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}"${DEFAULT_NODE_KINDS.includes(k) ? ' checked' : ''}>${kindSwatch(k)}${KIND_LABELS[k]}</label>`).join('');
   const relations = RELATION_KINDS.map(
     (k) =>
@@ -89,7 +98,7 @@ ${pageHead(options, 'Database Diagram', ['resources/diagram/diagram.css'])}
   <div class="group"><input id="search" type="search" placeholder="Find (/)" aria-label="Find an object by name"><span id="search-count" aria-live="polite"></span></div>
   <div class="group" id="scope-filters">
     <input id="name" type="text" placeholder="Filter by name" aria-label="Filter by name">
-    <input id="folder" type="text" list="folders" placeholder="Filter by folder" aria-label="Filter by folder"><datalist id="folders"></datalist>
+    <input id="folder" type="text" list="folders" placeholder="Filter by folder" aria-label="Filter by folder"${isCatalog ? ' hidden' : ''}><datalist id="folders"></datalist>
   </div>
   <fieldset class="group" id="kinds"><legend>Objects</legend>${kinds}</fieldset>
   <fieldset class="group" id="relations"><legend>Relations</legend>${relations}</fieldset>
@@ -101,6 +110,7 @@ ${pageHead(options, 'Database Diagram', ['resources/diagram/diagram.css'])}
   <div class="group">
     ${wordButton('workspace', 'root-folder', 'Whole Workspace', ' hidden')}
     ${wordButton('reset', 'collapse-all', 'Reset Expansion', ' hidden')}
+    ${iconButton('refresh', 'refresh', 'Refresh', 'Read the catalog of the database again', isCatalog ? '' : ' hidden')}
     ${iconButton('fit', 'screen-full', 'Fit', 'Fit the diagram to the window (0)')}
     ${iconButton('zoom-in', 'zoom-in', 'Zoom in', 'Zoom in (+)')}
     ${iconButton('zoom-out', 'zoom-out', 'Zoom out', 'Zoom out (-)')}
@@ -130,7 +140,7 @@ ${pageHead(options, 'Database Diagram', ['resources/diagram/diagram.css'])}
 </header>
 <div class="toolbar status-line">
   <span id="busy" class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" hidden></span>
-  <div id="status" role="status" aria-live="polite">Reading the workspace&#8230;</div>
+  <div id="status" role="status" aria-live="polite">${escapeHtml(readingText(options.connection))}</div>
   <div class="group" id="limit-actions" hidden>
     ${wordButton('show-all', 'expand-all', 'Show All', ' title="Show every matching object in this diagram until it is closed. A large diagram takes longer to lay out and draw."')}
     ${wordButton('change-limit', 'settings-gear', 'Change the Limit', ' title="Open the setting hanasql.diagram.maxNodes"')}

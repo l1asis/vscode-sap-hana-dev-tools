@@ -96,6 +96,10 @@ export interface DiagramNode {
   readonly codeOnly?: true;
   /** A routine that runs SQL built at run time: some of its relations are not known (§4.3). */
   readonly dynamicSql?: true;
+  /** The key of a diagram file, when the object has one of its own (`docs/specs/connectivity/catalog-diagram.md` §3). */
+  readonly key?: string;
+  /** An object of a database catalog: the path of the workspace file that defines it too. */
+  readonly workspace?: string;
   /** The defining file's URI; absent for a system view and an external object other than a synonym. */
   readonly file?: string;
   /** The path shown for the file and matched by the folder filter. */
@@ -153,6 +157,11 @@ export interface SchemaGraph {
   readonly edges: readonly DiagramEdge[];
   /** The names by which a routine reads or writes an object, by `<from>-><to>`: its columns are found by them (§2.7). */
   readonly usedNames?: ReadonlyMap<string, readonly ObjectReference[]>;
+  /**
+   * What a diagram without a focus shows, in place of every object that passes the folder and name filters: the objects of
+   * `files`. `count`: how many there are, when they were not read.
+   */
+  readonly scope?: { readonly files: ReadonlySet<string>; readonly count?: number };
 }
 
 export interface ShownNode extends DiagramNode {
@@ -172,9 +181,19 @@ export interface Diagram {
   readonly tooMany?: { readonly count: number; readonly limit: number };
 }
 
+/** What the objects of a database catalog show that those of files do not have (`docs/specs/connectivity/catalog-diagram.md` §3, §5). */
+export interface CatalogGraphOptions {
+  /** What a table or view is, by the type that the catalog gives it. */
+  readonly detailOf: (o: IndexedObject) => string | undefined;
+  /** The path of the workspace file that defines the object too. */
+  readonly workspaceOf: (o: IndexedObject) => string | undefined;
+}
+
 export interface GraphOptions {
   /** The path a node shows for its file and that the folder filter reads; default `path`. */
   readonly displayPath?: (o: IndexedObject) => string;
+  /** The index holds the objects of a database catalog. */
+  readonly catalog?: CatalogGraphOptions;
 }
 
 export interface DiagramScope {
@@ -198,6 +217,9 @@ const CDS_LANGUAGES: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
 
 const objectKinds: ReadonlySet<string> = new Set(['table', 'view', 'tableType']);
 const routineKinds: ReadonlySet<string> = new Set(['procedure', 'function', 'library']);
+
+/** The label of a line whose routine reads the object, and maybe writes it. */
+const UNCLEAR = 'uses';
 
 const BUILT_SQL = 'Builds SQL at run time: the objects it uses are not all known.';
 
@@ -255,6 +277,7 @@ function routineRows(o: IndexedObject): DiagramColumn[] {
 
 /** Every node and edge of the index (§2). */
 export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): SchemaGraph {
+  const { catalog } = options;
   const displayPath = options.displayPath ?? ((o: IndexedObject) => o.path);
   const nodes = new Map<string, DiagramNode>();
   const ids = new Map<IndexedObject, string>();
@@ -297,11 +320,13 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     const columnsComplete = rows ? o.parametersComplete !== false : !!owner.columns && index.hasAllColumns(owner);
     const keys = o.kind === 'table' ? index.uniqueKeys(owner) : [];
     const location = displayPath(o);
-    const detail = detailOf(o, kind);
+    const detail = catalog?.detailOf(o) ?? detailOf(o, kind);
+    const workspace = catalog?.workspaceOf(o);
     const title = [
       o.schema ? `${o.schema}.${fullName}` : fullName,
       detail,
       location,
+      ...(workspace !== undefined ? [`Defined in the workspace by ${workspace}`] : []),
       ...(columnsComplete ? [] : [rows || owner.columns ? `The list misses ${rows ? 'parameters' : 'columns'} of the object.` : 'The columns are not known.']),
       ...(o.dynamicSql ? [BUILT_SQL] : []),
       ...(o.certain === false ? ['A statement of the script may drop or change the object.'] : []),
@@ -322,6 +347,8 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       ...(o.certain === false ? { uncertain: true as const } : {}),
       ...(codeOnly ? { codeOnly: true as const } : {}),
       ...(o.dynamicSql ? { dynamicSql: true as const } : {}),
+      ...(catalog ? { key: o.file } : {}),
+      ...(workspace !== undefined ? { workspace } : {}),
       file: o.file,
       location,
       start: o.start,
@@ -350,7 +377,10 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       const t = index.synonymTarget(synonym);
       const target = t ? [t.database, t.schema, t.object].filter((p) => p !== undefined).join('.') : '';
       detail = 'synonym';
-      note = target ? `Its target ${target} is not in the workspace.` : 'Its target is not known.';
+      note = !target ? 'Its target is not known.' : catalog ? `Its target ${target} is in another database, or you may not see it.` : `Its target ${target} is not in the workspace.`;
+    } else if (catalog) {
+      detail = 'not in the catalog';
+      note = 'The object is in another database, or you may not see it.';
     } else if (relation === 'calls' || relation === 'parameter-type') {
       detail = 'not in the workspace';
       note = `The workspace defines no ${relation === 'calls' ? 'procedure or function' : 'table type or table'} ${written}.`;
@@ -434,9 +464,10 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     const from = endOf(r.source, external?.source ?? r.relation.target, external ? refText(external.source) : r.relation.written, kind);
     const to = endOf(r.target, r.relation.target, r.relation.written, kind);
     if (kind === 'reads' || kind === 'writes') {
+      const named = r.relation.named ?? r.relation.target;
       const names = usedNames.get(`${from}->${to}`);
-      if (names) names.push(r.relation.target);
-      else usedNames.set(`${from}->${to}`, [r.relation.target]);
+      if (names) names.push(named);
+      else usedNames.set(`${from}->${to}`, [named]);
     }
     if (code) {
       // an object that a routine names in two ways: the first (§2.4)
@@ -463,7 +494,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       from,
       to,
       ...(name ? { name } : {}),
-      ...(code ? { label: CODE_LABELS[kind] } : association && name ? { label: name } : {}),
+      ...(code ? { label: r.relation.unclear ? UNCLEAR : CODE_LABELS[kind] } : association && name ? { label: name } : {}),
       ...(r.sourceColumns ? { sourceColumns: r.sourceColumns } : {}),
       ...(r.targetColumns ? { targetColumns: r.targetColumns } : {}),
       ...(r.relation.pairsComplete === false ? { pairsComplete: false as const } : {}),
@@ -519,7 +550,7 @@ function joinCodeEdges(edges: readonly DiagramEdge[]): DiagramEdge[] {
 }
 
 /** The node kinds of `kinds` and those that a diagram of `nodes` needs: a routine and its relations need the code (§1). */
-export function kindsForFocus(kinds: readonly DiagramNodeKind[], nodes: readonly DiagramNode[]): DiagramNodeKind[] {
+export function kindsForFocus(kinds: readonly DiagramNodeKind[], nodes: readonly Pick<DiagramNode, 'kind'>[]): DiagramNodeKind[] {
   const needed = new Set<DiagramNodeKind>(kinds);
   for (const n of nodes) if (n.kind === 'routine' || n.kind === 'function') needed.add(n.kind).add('routine');
   return NODE_KINDS.filter((k) => needed.has(k));
@@ -591,7 +622,8 @@ function edgeTitle(
     case 'reads':
     case 'writes':
     case 'calls':
-      lines.push(`${from.fullName} ${relation.kind === 'view-source' ? 'reads' : relation.kind} ${to.fullName}`);
+      lines.push(`${from.fullName} ${relation.unclear ? UNCLEAR : relation.kind === 'view-source' ? 'reads' : relation.kind} ${to.fullName}`);
+      if (relation.unclear) lines.push('The database does not say whether it also writes.');
       break;
     case 'parameter-type':
       lines.push(`${from.fullName} uses ${to.fullName} as the type of a parameter or result`);
@@ -631,6 +663,8 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
   const code = kinds.has('routine');
   const relationKinds = new Set((scope.relations ?? RELATION_KINDS).filter((k) => code || !isCodeRelation(k)));
   const ofKind = (n: DiagramNode): boolean => kinds.has(n.kind) && (code || !n.codeOnly);
+  const unread = scope.focus ? undefined : graph.scope?.count;
+  if (unread !== undefined && unread > limit) return { nodes: [], edges: [], tooMany: { count: unread, limit } };
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const hidden = new Set(scope.hidden ?? []);
   const edges = graph.edges.filter(
@@ -659,9 +693,9 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
   if (focus) {
     for (const id of focus) chosen.add(id);
   } else {
+    const fits = (n: DiagramNode): boolean => (graph.scope ? graph.scope.files.has(n.file ?? '') : inFolder(n, folder) && n.fullName.toLowerCase().includes(name));
     for (const n of graph.nodes) {
-      if (outsideWorkspace(n) || !ofKind(n) || hidden.has(n.id) || !inFolder(n, folder)) continue;
-      if (name && !n.fullName.toLowerCase().includes(name)) continue;
+      if (outsideWorkspace(n) || !ofKind(n) || hidden.has(n.id) || !fits(n)) continue;
       chosen.add(n.id);
     }
   }
