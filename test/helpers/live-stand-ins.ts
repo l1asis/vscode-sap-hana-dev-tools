@@ -41,6 +41,7 @@ export function standInSql(replies: readonly SqlReply[]): StandInSql {
     query: (sql) => reply(sql, 'rows'),
     call: (sql) => reply(sql, 'result'),
     execute: async (sql) => assert.fail(`the readers leave no result open: ${sql}`),
+    prepare: async (sql) => assert.fail(`the readers send no batch: ${sql}`),
     setAutoCommit: () => assert.fail('the readers change nothing'),
     hasChanges: false,
     busy: false,

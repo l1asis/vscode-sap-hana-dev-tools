@@ -39,6 +39,7 @@ Right-click an object, or press `Shift+F10`:
 | **Go to Workspace File** | Opens the file that defines the object |
 | **Preview Data** | Shows the rows of a table or view, which you can filter and sort. See [Data preview](data-preview.md) |
 | **Export Data…** | Writes all rows of a table or view to a file. See [Export data](export-data.md) |
+| **Import Data…** | Writes the rows of a CSV file into a table. See [Import data](import-data.md) |
 | **Generate SQL Statement…** | Writes a `SELECT`, `INSERT`, `CALL`, `GRANT` or another statement into a new file, as for [objects of the workspace](intellisense.md#generate-statements) |
 | **Copy Name** | Copies the schema and the name, with quotes where SQL needs them |
 

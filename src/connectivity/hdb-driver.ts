@@ -1,6 +1,6 @@
 /** `SqlConnection` on the driver `hdb` (`docs/specs/connectivity/live-access.md` §1.2, `connections.md` §3). */
 import { LoginTimeoutError } from './connection-error';
-import { delimited, SqlError, type LargeValue, type LastingSession, type SqlColumn, type SqlExecution, type SqlResultSet, type SqlRow, type SqlType } from './sql';
+import { BatchError, delimited, SqlError, type LargeValue, type LastingSession, type SqlColumn, type SqlExecution, type SqlResultSet, type SqlRow, type SqlType } from './sql';
 
 type Callback<T extends unknown[]> = (error: unknown, ...results: T) => void;
 
@@ -52,8 +52,12 @@ interface HdbStatement {
 export interface HdbClient {
   on(event: 'error' | 'close', listener: (error: unknown) => void): void;
   setAutoCommit(on: boolean): void;
-  /** The driver has no public access to the flags of the transaction. */
-  readonly _connection: { readonly _transaction: { readonly kind: 'none' | 'read' | 'write' } };
+  /** The driver has no public access to the flags of the transaction, nor to the reply that comes with an error. */
+  readonly _connection: {
+    readonly _transaction: { readonly kind: 'none' | 'read' | 'write' };
+    /** Reads a reply of the server. The last argument gets the error and the reply. */
+    receive?: (...given: unknown[]) => unknown;
+  };
   connect(callback: Callback<[]>): void;
   exec(sql: string, callback: Callback<unknown[]>): void;
   /** As `exec`, with open result sets. */
@@ -326,6 +330,9 @@ function fitReplies(rs: HdbResultSet): void {
 /** About the characters that a value of a row has as text. */
 const lengthOf = (value: unknown): number => (typeof value === 'string' ? value.length : Buffer.isBuffer(value) ? value.length * 2 : isLob(value) ? 1000 : 8);
 
+/** What the server says instead of a number for a row that it refused. */
+const ROW_FAILED = -3;
+
 const closed = (): Error => Object.assign(new Error('Connection closed'), { code: 'EHDBCLOSE' });
 
 export async function openSession(client: HdbClient): Promise<LastingSession> {
@@ -452,7 +459,38 @@ export async function openSession(client: HdbClient): Promise<LastingSession> {
     }
   };
 
+  /** Runs the statement for all rows, and finds out which ones were refused: the driver leaves that out of its error. */
+  const runBatch = async (statement: HdbStatement, rows: readonly (readonly unknown[])[]): Promise<void> => {
+    const { _connection: connection } = client;
+    const { receive } = connection;
+    let results: unknown;
+    if (receive) {
+      connection.receive = (...given) => {
+        const done = given.pop();
+        const heard = (error: unknown, reply?: { readonly rowsAffected?: unknown }): void => {
+          if (error) results = reply?.rowsAffected;
+          (done as Callback<[unknown]>)(error, reply);
+        };
+        return receive.call(connection, ...given, typeof done === 'function' ? heard : done);
+      };
+    }
+    try {
+      await answered((callback) => statement.exec(rows, callback));
+    } catch (error) {
+      if (!(error instanceof SqlError)) throw error;
+      // most errors refuse the whole batch without its rows. With large values, the driver sends the rows in several requests, and the reply is only about the last one
+      const isKnown = Array.isArray(results) && results.length === rows.length;
+      throw new BatchError(error.code, error.message, rows.length === 1 ? [0] : isKnown ? (results as unknown[]).flatMap((one, i) => (one === ROW_FAILED ? [i] : [])) : undefined);
+    } finally {
+      if (receive) connection.receive = receive;
+    }
+  };
+
   return {
+    prepare: async (sql) => {
+      const [statement] = await answered<[HdbStatement]>((callback) => client.prepare(sql, callback));
+      return { run: (rows) => runBatch(statement, rows), close: () => drop(statement) };
+    },
     query: async (sql, parameters = []) => {
       const [rows] = parameters.length ? await execute(sql, parameters) : await answered((callback) => client.exec(sql, callback));
       return Array.isArray(rows) ? (rows as SqlRow[]) : [];

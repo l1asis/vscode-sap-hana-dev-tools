@@ -3,7 +3,7 @@
  * opens values and writes files. The view SAP HANA Results and each data preview have one.
  */
 import * as vscode from 'vscode';
-import { CODICONS_PATH, pageNonce } from '../diagram/page';
+import { CODICONS_PATH, pageNonce, type PageOptions } from '../diagram/page';
 import type { Connection } from './connection-settings';
 import { isSortable, operatorsFor } from './data-preview';
 import { readOptions, type ExportOptions } from './export-formats';
@@ -103,16 +103,20 @@ export interface ResultsHost {
   posted?(message: ToResults): void;
 }
 
-/** Puts the page into a webview, and gives what it sends to `receive`. */
-export function openPage(webview: vscode.Webview, extensionUri: vscode.Uri, kind: ResultsKind, receive: (message: FromResults) => Promise<void>): void {
+/** Puts a page into a webview, and gives what it sends to `receive`. */
+export function servePage<T>(webview: vscode.Webview, extensionUri: vscode.Uri, page: (options: PageOptions) => string, receive: (message: T) => Promise<void>): void {
   const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
   webview.options = {
     enableScripts: true,
     localResourceRoots: [at('resources/diagram'), at('resources/results'), at('out/src/connectivity/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
   };
   webview.onDidReceiveMessage(receive);
-  webview.html = resultsPage({ cspSource: webview.cspSource, nonce: pageNonce(), resource: (p) => webview.asWebviewUri(at(p)).toString() }, kind);
+  webview.html = page({ cspSource: webview.cspSource, nonce: pageNonce(), resource: (p) => webview.asWebviewUri(at(p)).toString() });
 }
+
+/** As {@link servePage}, for the page of the results. */
+export const openPage = (webview: vscode.Webview, extensionUri: vscode.Uri, kind: ResultsKind, receive: (message: FromResults) => Promise<void>): void =>
+  servePage(webview, extensionUri, (options) => resultsPage(options, kind), receive);
 
 /** Shows one run in a webview. */
 export class ResultsView {

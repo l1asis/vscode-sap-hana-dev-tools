@@ -1,7 +1,7 @@
 /** Reads the schemas and objects of a database from its system views (`docs/specs/connectivity/catalog.md` §1–§3). */
 import { PUBLIC_SCHEMA, REPOSITORY_SCHEMA, type IndexedObjectKind } from '../analyzer/schema-index';
 import { sqlName } from '../sql/statement-generator';
-import { detailsOf, textOf, type CatalogDetails, type CatalogKind, type CatalogObject, type CatalogRows } from './catalog-objects';
+import { canFill, detailsOf, indexesOf, textOf, typeOf, type CatalogDetails, type CatalogKind, type CatalogObject, type CatalogRows, type ImportTable } from './catalog-objects';
 import { SqlError, type SqlConnection, type SqlRow } from './sql';
 import { namedParameters, placeholderParameters, type ViewParameter } from './view-parameters';
 
@@ -257,8 +257,7 @@ export class Catalog {
 
   /** The input parameters of a view, or of the one that a synonym stands for. */
   async previewParameters(listed: CatalogObject): Promise<readonly ViewParameter[]> {
-    let object: CatalogObject | undefined = listed;
-    for (let step = 0; object?.kind === 'synonym' && step < MOST_STEPS; step++) object = await this.targetOf(object);
+    const object = await this.behind(listed);
     if (object?.kind !== 'view') return [];
     const { schema, name, type } = object;
     if (type === 'ROW') return namedParameters(await this.connection.query(`SELECT ${PARTS.viewParameters.columns} FROM SYS.VIEW_PARAMETERS WHERE SCHEMA_NAME = ? AND VIEW_NAME = ? ORDER BY POSITION`, [schema, name]));
@@ -269,6 +268,32 @@ export class Catalog {
       if (hasCode(error, NO_PRIVILEGE, NO_OBJECT, NO_COLUMN, NO_SCHEMA)) return [];
       throw error;
     }
+  }
+
+  /** The table that rows can go to, or the one that a synonym stands for (`data-import.md` §1). `undefined` for anything else. */
+  async importTable(listed: CatalogObject): Promise<ImportTable | undefined> {
+    const object = await this.behind(listed);
+    if (object?.kind !== 'table') return undefined;
+    const of = (columns: string, view: string, order: string): Promise<readonly SqlRow[]> => this.connection.query(`SELECT ${columns} FROM SYS.${view} WHERE SCHEMA_NAME = ? AND TABLE_NAME = ? ORDER BY ${order}`, [object.schema, object.name]);
+    const [rows, indexes] = await Promise.all([of(`${COLUMNS}, DEFAULT_VALUE, IS_HIDDEN, GENERATION_TYPE`, 'TABLE_COLUMNS', 'POSITION'), of(PARTS.indexColumns.columns, 'INDEX_COLUMNS', PARTS.indexColumns.order)]);
+    const key = new Set(indexesOf(indexes).find(({ kind }) => kind === 'primary')?.columns);
+    const visible = rows.filter((row) => textOf(row.IS_HIDDEN) !== 'TRUE');
+    const isFilled = (row: SqlRow): boolean => canFill(typeOf(row), textOf(row.GENERATION_TYPE));
+    return {
+      object,
+      columns: visible.filter(isFilled).map((row) => {
+        const name = textOf(row.COLUMN_NAME);
+        return { name, type: typeOf(row), key: key.has(name), notNull: textOf(row.IS_NULLABLE) === 'FALSE', hasDefault: row.DEFAULT_VALUE != null || textOf(row.GENERATION_TYPE) !== '' };
+      }),
+      others: visible.filter((row) => !isFilled(row)).map((row) => textOf(row.COLUMN_NAME)),
+    };
+  }
+
+  /** The object that a synonym stands for, also over other synonyms. */
+  private async behind(listed: CatalogObject): Promise<CatalogObject | undefined> {
+    let object: CatalogObject | undefined = listed;
+    for (let step = 0; object?.kind === 'synonym' && step < MOST_STEPS; step++) object = await this.targetOf(object);
+    return object;
   }
 
   /** Whether the user may read rows of an object that the catalog does not show. */

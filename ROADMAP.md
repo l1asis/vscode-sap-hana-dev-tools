@@ -15,7 +15,7 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 
 Everything that works offline today keeps working without a connection.
 
-* **More for SQL:** import a CSV file into a table, and see the plan of a query.
+* **More for SQL:** see the plan of a query.
 * **Live database diagram:** draw the diagram from the connected database, to see what is really deployed.
 
 ### Phase 3: Offline Features (ongoing)
@@ -76,7 +76,7 @@ These ideas are looked into first and may not be built:
 * [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases and HDI containers, also from service bindings and service keys, with a role, encryption and the password in the secret storage of VS Code.
 * [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog): browse schemas and objects, open definitions, generate SQL, and go from an object to its file and back.
 * [Database objects in the editor](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database): completion, hover, parameter hints and the check for unknown columns also know the objects that exist only in the database.
-* [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview): see the rows of a table or view, filter and sort them in the database, and enter input parameters. [Export](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data) all of them to a file.
+* [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview): see the rows of a table or view, filter and sort them in the database, and enter input parameters. [Export](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data) all of them to a file, or [import](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data) a CSV file.
 * [Running SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql): run a statement, selection or file, read the results in a grid, and export them. An [SQL console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console) keeps its session.
 * [XS Classic repository](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository): download and compare packages, and check, activate, save and delete files from the editor, with the errors on their lines. [From a system to Git](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/from-system-to-git) shows the first steps.
 * [HDI deployment](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/hdi-deployment): deploy, compare and undeploy files of an HDI container from the editor, with the errors on their lines.

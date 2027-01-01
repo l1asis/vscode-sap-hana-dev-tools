@@ -24,6 +24,8 @@ export interface RunStandIn {
   /** A number, the outputs of a call, and results as {@link fakeResult}. Without a reply, the statement runs until the session ends. */
   readonly execute: (sql: string, values?: readonly unknown[]) => Promise<readonly unknown[]>;
   readonly parameters?: (sql: string) => readonly TypeStandIn[];
+  /** Takes the rows of a batch (`docs/specs/connectivity/data-import.md` §4). Without an answer, it runs until the session ends. */
+  readonly batch?: (sql: string, rows: readonly (readonly unknown[])[]) => Promise<void>;
   /** A login waits for it. */
   readonly login?: () => Promise<void>;
 }
@@ -129,6 +131,13 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       else if (!isAutoCommit && WRITES.test(sql)) transaction.kind = 'write';
       runs!.execute(sql, values).then((results) => settle(null, ...results), settle);
     };
+    const runBatch = (sql: string, rows: readonly (readonly unknown[])[], done: Done): void => {
+      session.sent.push(`${sql} (${rows.length})`);
+      waiting.add(done);
+      const settle: Done = (error) => void (waiting.delete(done) && done(error, rows.map(() => 1)));
+      if (!isAutoCommit) transaction.kind = 'write';
+      runs!.batch!(sql, rows).then(() => settle(null), settle);
+    };
     /** What a console sends besides the statements of the user. `false`: it is another statement. */
     const own = (sql: string, callback: Done): boolean => {
       if (sql.includes('CURRENT_CONNECTION')) callback(null, [{ ID: id, SCHEMA: session.schema }]);
@@ -167,7 +176,7 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
         callback(null, {
           parameterMetadata: runs?.parameters?.(sql).map((type) => ({ ioType: 1, ...type })),
           execute: (values: readonly unknown[], _options: object, done: Done) => run(sql, values, done),
-          exec: (parameters: readonly unknown[], done: Done) => (database ? answer(sql, parameters, done) : done(null, { RETURN_CODE: 0, REQUEST_ID: 1 }, [], [])),
+          exec: (parameters: readonly unknown[], done: Done) => (runs?.batch && WRITES.test(sql) && !sql.startsWith('CALL') ? runBatch(sql, parameters as readonly (readonly unknown[])[], done) : database ? answer(sql, parameters, done) : done(null, { RETURN_CODE: 0, REQUEST_ID: 1 }, [], [])),
           drop: (done: (error: null) => void) => done(null),
         });
       },

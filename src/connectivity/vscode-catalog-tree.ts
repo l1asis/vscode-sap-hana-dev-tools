@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 import { REPOSITORY_SCHEMA } from '../analyzer/schema-index';
 import { catalogName, hasParts, PUBLIC_SCHEMA, type Catalog, type CatalogPage, type CatalogRange, type CatalogSchema } from './catalog';
-import { canPreview, type CatalogDetails, type CatalogIndex, type CatalogKind, type CatalogObject } from './catalog-objects';
+import { canImport, canPreview, type CatalogDetails, type CatalogIndex, type CatalogKind, type CatalogObject } from './catalog-objects';
 import { catalogKey, type CatalogAccess } from './vscode-catalog-access';
 import type { ConnectionSource, ViewNode } from './vscode-connection-view';
 import type { Connections, PickedConnection } from './vscode-connections';
@@ -166,7 +166,7 @@ function objectText(object: CatalogObject): NodeText {
       ...(comment ? [comment] : []),
     ].join('\n'),
     spoken: `${KIND_NAMES[kind]} ${label}`,
-    context: kind === 'trigger' ? 'catalogTrigger' : canPreview(object) ? 'catalogObjectRows' : 'catalogObject',
+    context: kind === 'trigger' ? 'catalogTrigger' : canImport(object) ? 'catalogObjectTable' : canPreview(object) ? 'catalogObjectRows' : 'catalogObject',
     command: hasParts(kind) ? undefined : 'openCatalogDefinition',
   };
 }

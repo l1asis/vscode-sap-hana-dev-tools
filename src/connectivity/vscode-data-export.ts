@@ -53,6 +53,8 @@ class ExportForm {
   private options: ExportOptions;
   /** The page listens. */
   private isReady = false;
+  /** What the form shows, for a page that listens only later. */
+  private shown: ToResults | undefined;
   private isClosed = false;
   /** A dialog for the file is open. */
   private isAsking = false;
@@ -90,15 +92,15 @@ class ExportForm {
   private send(): void {
     const { object, entry } = this.data;
     const { name, role } = entry.connection;
-    const message: ToResults = { type: 'export', object: catalogName(object), connection: name, role, options: this.options, fields: this.fields };
-    this.host.posted(message);
-    if (this.isReady) void this.panel.webview.postMessage(message);
+    this.shown = { type: 'export', object: catalogName(object), connection: name, role, options: this.options, fields: this.fields };
+    this.host.posted(this.shown);
+    if (this.isReady) void this.panel.webview.postMessage(this.shown);
   }
 
   private async receive(message: FromResults): Promise<void> {
     if (message.type !== 'ready') return this.answer(message);
     this.isReady = true;
-    this.send();
+    if (this.shown) void this.panel.webview.postMessage(this.shown);
   }
 
   async answer(request: ResultsRequest): Promise<void> {

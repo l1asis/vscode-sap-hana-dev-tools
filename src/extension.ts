@@ -24,6 +24,7 @@ import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-
 import { ConnectionView } from './connectivity/vscode-connection-view';
 import { CatalogCommands } from './connectivity/vscode-catalog';
 import { DataExports } from './connectivity/vscode-data-export';
+import { DataImports } from './connectivity/vscode-data-import';
 import { DataObjects } from './connectivity/vscode-data-object';
 import { DataPreviews } from './connectivity/vscode-data-preview';
 import { PREVIEW_VIEW } from './connectivity/vscode-preview-tab';
@@ -332,6 +333,7 @@ export function activate(context: vscode.ExtensionContext): void {
     runner,
     previews,
     new DataExports(context.extensionUri, connections, dataObjects, context.globalState, log),
+    new DataImports(context.extensionUri, connections, dataObjects, (found) => previews.show(found), log),
     registerCopyCommands((webview) => (webview === PREVIEW_VIEW ? previews.activeView : runner.view)),
     sessionComparison().register(),
     repositoryCommands,
