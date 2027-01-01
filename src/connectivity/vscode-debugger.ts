@@ -66,7 +66,7 @@ export class SqlScriptDebugger implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[];
 
   constructor(
-    private readonly connections: Pick<Connections, 'entries' | 'sessionOf' | 'anyFor'>,
+    private readonly connections: Pick<Connections, 'entries' | 'sessionOf' | 'sessionToRun' | 'anyFor'>,
     private readonly consoles: Pick<SqlConsoles, 'find' | 'opened' | 'toDebug' | 'onDidEndSession'>,
     private readonly index: () => { readonly index: SchemaIndex } | undefined,
     private readonly log: (line: string) => void,
@@ -84,7 +84,8 @@ export class SqlScriptDebugger implements vscode.Disposable {
 
   private async debugConsole(clicked: vscode.Uri | undefined): Promise<void> {
     const entry = clicked ? this.consoles.opened().find(({ uri }) => uri.toString() === clicked.toString()) : this.consoles.find();
-    const configuration = { type: DEBUG_TYPE, request: 'attach', name: entry ? `Debug ${entry.name}` : 'Debug SQL Console', ...(entry ? { console: entry.name } : {}) };
+    // the panel shows the results of the console, and the Debug Console would cover them
+    const configuration = { type: DEBUG_TYPE, request: 'attach', name: entry ? `Debug ${entry.name}` : 'Debug SQL Console', ...(entry ? { console: entry.name } : {}), internalConsoleOptions: 'neverOpen' };
     // the debugger reads the text of the editors: without this, VS Code asks for a file name for an unsaved script
     await vscode.debug.startDebugging(undefined, configuration, { suppressSaveBeforeStart: true });
   }
@@ -122,7 +123,7 @@ export class SqlScriptDebugger implements vscode.Disposable {
   /** The files of the workspace that define a routine of this name. */
   private filesOf({ namespace, name }: DebugObject): string[] {
     const at = name.lastIndexOf('::');
-    const found = (this.index()?.index.named(at < 0 ? name : name.slice(at + 2)) ?? []).filter(({ kind, schema, namespace: folder }) => (kind === 'procedure' || kind === 'function') && (schema === null || schema === namespace) && (folder === null || folder === (at < 0 ? '' : name.slice(0, at))));
+    const found = (this.index()?.index.named(at < 0 ? name : name.slice(at + 2)) ?? []).filter(({ kind, schema, namespace: folder }) => (kind === 'procedure' || kind === 'function' || kind === 'library') && (schema === null || schema === namespace) && (folder === null || folder === (at < 0 ? '' : name.slice(0, at))));
     return [...new Set(found.map(({ file }) => pathOf(vscode.Uri.parse(file))))];
   }
 
@@ -171,7 +172,8 @@ export class SqlScriptDebugger implements vscode.Disposable {
   }
 
   private async start(entry: PickedConnection, filter: AttachFilter, most: number): Promise<DebugTarget | undefined> {
-    const main = await this.connections.sessionOf(entry);
+    // it reads the rows of table variables, with all digits
+    const main = await this.connections.sessionToRun(entry);
     if (!main) return undefined;
     const events = await this.connections.sessionOf(entry).catch(async (error: unknown) => {
       await main.session.close();

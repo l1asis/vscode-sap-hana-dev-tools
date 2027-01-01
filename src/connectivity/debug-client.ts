@@ -1,5 +1,5 @@
 /** The SQLScript debugger of the database, through the procedure `SYS.DEBUG` (`docs/specs/connectivity/sqlscript-debugger.md` §1). */
-import type { SqlConnection } from './sql';
+import type { SqlConnection, SqlSession } from './sql';
 import { decodeText, encodeText } from './sql-values';
 
 const CALL = 'CALL SYS.DEBUG(?, ?)';
@@ -36,10 +36,14 @@ export interface BreakpointState {
 
 export type DebugVariable = { readonly name: string; readonly category: string } & (
   | { readonly kind: 'scalar'; readonly type: string; readonly value: string | null; readonly isCut: boolean }
-  | { readonly kind: 'table'; readonly handle: number; readonly rows: number }
+  | { readonly kind: 'table' | 'array'; readonly handle: number; readonly rows: number }
+  /** Of a row type, for which the database has no value. */
+  | { readonly kind: 'row' }
 );
 
 export interface DebugFrame {
+  /** The procedure or function of a library. */
+  readonly member?: string;
   readonly location: DebugLocation;
   readonly variables: readonly DebugVariable[];
 }
@@ -60,6 +64,8 @@ export type DebugEvent =
   | { readonly type: 'attached'; readonly context: DebugContext }
   | { readonly type: 'detached'; readonly contextId: string }
   | { readonly type: 'stopped'; readonly contextId: string; readonly cause: string; readonly handle?: number }
+  /** The outermost procedure has ended. */
+  | { readonly type: 'finished'; readonly contextId: string }
   | { readonly type: 'warning'; readonly message: string }
   /** The debug session is over. `error`: nobody asked for it. */
   | { readonly type: 'ended'; readonly error?: Error };
@@ -104,8 +110,9 @@ function breakpointOf(raw: Json): BreakpointState {
 
 function variableOf(raw: Json): DebugVariable {
   const common = { name: textOf(raw.name), category: textOf(raw.category) };
-  return raw.type === 'table'
-    ? { ...common, kind: 'table', handle: numberOf(raw.handle) ?? -1, rows: numberOf(raw.rowCount) ?? 0 }
+  if (raw.type === 'table' || raw.type === 'array') return { ...common, kind: raw.type, handle: numberOf(raw.handle) ?? -1, rows: numberOf(raw.rowCount) ?? 0 };
+  return raw.type === '<STRUCTURED TYPE>'
+    ? { ...common, kind: 'row' }
     : { ...common, kind: 'scalar', type: textOf(raw.type), value: raw.value === null || raw.value === undefined ? null : String(raw.value), isCut: raw.trimmed === true };
 }
 
@@ -121,6 +128,8 @@ function eventOf(raw: Json): DebugEvent | undefined {
       return { type: 'detached', contextId };
     case 'onBreak':
       return { type: 'stopped', contextId, cause: textOf(body.cause), handle: numberOf(body.handle) };
+    case 'onExecutionEnd':
+      return { type: 'finished', contextId };
     case 'onWarning':
       return { type: 'warning', message: textOf(record(body.value).message) };
     case 'onTerm':
@@ -133,10 +142,10 @@ function eventOf(raw: Json): DebugEvent | undefined {
 }
 
 /** One connection of the debug session. */
-class Channel {
+class Channel<T extends SqlConnection = SqlConnection> {
   private seq = 0;
 
-  constructor(readonly connection: SqlConnection) {}
+  constructor(readonly connection: T) {}
 
   /** Sends one request and gives the answers as they are. */
   async send(command: string, args: Json = {}, contextId?: string): Promise<readonly Json[]> {
@@ -183,7 +192,7 @@ export class DebugClient {
   private isOver = false;
 
   private constructor(
-    private readonly main: Channel,
+    private readonly main: Channel<SqlSession>,
     private readonly events: Channel,
   ) {
     this.timer = setInterval(() => void main.ask('ping', { resetTimeout: true }).catch(() => undefined), PING_MS);
@@ -191,9 +200,10 @@ export class DebugClient {
   }
 
   /** Starts a debug session with two connections of the same user. The client closes both at its end, also when it cannot start. */
-  static async start(main: SqlConnection, events: SqlConnection): Promise<DebugClient> {
+  static async start(main: SqlSession, events: SqlConnection): Promise<DebugClient> {
     try {
-      const [first, second] = [new Channel(main), new Channel(events)];
+      const first = new Channel(main);
+      const second = new Channel(events);
       const { clientVersion, sessionId } = await begin(first);
       await second.ask('init', { clientVersion, sessionId, connectionType: 'event' });
       return new DebugClient(first, second);
@@ -204,7 +214,7 @@ export class DebugClient {
   }
 
   /** The connection for other statements of the debugger. */
-  get connection(): SqlConnection {
+  get connection(): SqlSession {
     return this.main.connection;
   }
 
@@ -282,7 +292,11 @@ export class DebugClient {
   async frames(contextId: string): Promise<DebugFrame[]> {
     const { frames } = await this.main.ask('backtrace', {}, contextId);
     return records(frames)
-      .map(({ location, scopes }) => ({ location: locationOf(location), variables: records(scopes).map(variableOf) }))
+      .map(({ location, scopes, functionName }) => ({
+        location: locationOf(location),
+        variables: records(scopes).map(variableOf),
+        ...(record(record(location).resourceIdentifier).type === 'library' ? { member: textOf(functionName) } : {}),
+      }))
       .reverse();
   }
 
@@ -291,7 +305,7 @@ export class DebugClient {
     await this.main.ask('continue', step === undefined ? {} : { stepAction: step }, contextId);
   }
 
-  /** Writes a table variable to a new table. */
+  /** Writes a table variable or an array to a new table. */
   async saveTable(handle: number, schema: string, table: string): Promise<void> {
     await this.main.ask('saveTable', { handle, target: { schema, table } });
   }

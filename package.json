@@ -3570,6 +3570,9 @@
       },
       {
         "language": "hdbscalarfunction"
+      },
+      {
+        "language": "hdblibrary"
       }
     ],
     "debuggers": [
@@ -3581,7 +3584,8 @@
           "hdbprocedure",
           "hdbfunction",
           "hdbtablefunction",
-          "hdbscalarfunction"
+          "hdbscalarfunction",
+          "hdblibrary"
         ],
         "configurationAttributes": {
           "attach": {
@@ -3765,7 +3769,8 @@
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
       },
       "[hdblibrary]": {
-        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+        "debug.saveBeforeStart": "nonUntitledEditorsInActiveGroup"
       },
       "[hdbdropcreatetable]": {
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
