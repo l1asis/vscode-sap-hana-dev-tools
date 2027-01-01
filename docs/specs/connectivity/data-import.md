@@ -134,10 +134,12 @@ The whole file is read before anything is sent, also before a login for the impo
 
 - **Add all** is the `INSERT`. **Replace those with the same key** is the `UPSERT`: a replaced row keeps the values of the columns that are left out, and the last of several rows with the same key counts.
 - **A session of its own** without auto-commit, which ends with the import. Several imports can run at the same time.
-- **Batches:** up to 5,000 rows and 4,000,000 characters, or 500,000 characters when a column has a large type. The driver sends large values in many small requests.
+- **Batches:** up to 5,000 rows and 4,000,000 characters, or 500,000 characters when a column has a large type. Each value counts 8 characters more than it has, so that a table with many columns gets smaller batches, also when most of them are empty. The driver sends large values in many small requests.
 - **No limit for the transaction.** The database keeps its undo data in its storage.
 - After the last row, `COMMIT`. After a failure, `ROLLBACK` before the message: the database keeps the other rows of a batch until then.
-- **Cancelling** closes the session, and the database takes the rows back. A `COMMIT` cannot be cancelled.
+- **Cancelling** closes the session, and the database takes the rows back. A `COMMIT` cannot be cancelled: its answer is still taken for 5 seconds, and then the import ends like one whose connection is lost during the `COMMIT`.
+- **Locks:** the database waits for a row or a table that another session has locked, by default for 30 minutes (`lock_wait_timeout`). The import waits with it, and can be cancelled.
+- **Triggers** run for each row, also for the rows of a batch that is sent again in halves (§4.1). The `ROLLBACK` takes back what they did.
 
 ### 4.1 Refused rows
 
@@ -147,12 +149,15 @@ The error of the database does not name a row. Its answer to a batch has a resul
 | :--- | :--- |
 | A result for each row, such as for 301 | Those of the refused rows: the first five, and the number of others |
 | None, such as for 274, 287 and 314, or a batch in several requests | The batch is sent again in halves after the `ROLLBACK`, each part with one of its own, until one row is left. When no row fails alone, or a part fails with another error, the first and the last line of the batch |
+| Errors that no row causes: 4 (memory), 129, 131, 132, 133, 138, 139 and 146 (transactions and locks) | The first and the last line of the batch. Nothing is sent again: each part could wait for the same lock |
 
 | What happens | Message |
 | :--- | :--- |
 | All rows are there | Their number and the table, with **Preview Data** |
 | 258 | The privileges that the user needs: `INSERT`, and `UPDATE` to replace rows |
-| 301 | The lines, and that a row with the same key is in the table or earlier in the file |
+| 301 | The lines. When rows are added, that a row with the same key, or with the same values in a unique index, is in the table or earlier in the file. When they are replaced, that another row has the same values in a unique index |
+| 131 | That another session has changed the rows or locked the table |
+| 133 | That another session changes the same rows, and that the import can be repeated |
 | Any other error | The lines and the message of the database |
 | The connection is lost before the `COMMIT` | The reason. Nothing was imported |
 | The connection is lost during the `COMMIT` | That the table has to be looked at: the rows can be there or not |
@@ -172,7 +177,7 @@ The command asks for the file first. Each table has one tab. Another file takes 
 | :--- | :--- |
 | Header | Connection with its role, and the number of rows that are checked or sent |
 | Options | Delimiter, encoding, header, text for `NULL`, and whether rows are added or replaced. The last one needs a primary key |
-| Columns | For each column of the table: name, key, type, a list with the columns of the file, and the first three values |
+| Columns | For each column of the table: name, key, type, a list with the columns of the file, and the first three values. A list gets its entries when it gets the focus: with 1,000 columns, all lists together would have a million |
 | Below | The columns of the file that nothing takes, and those of the table that no file can fill |
 | **Import** | Checks the file and sends it |
 | **Cancel** | Ends the check or the import. Otherwise it closes the tab |
