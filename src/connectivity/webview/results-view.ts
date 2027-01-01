@@ -1,10 +1,10 @@
 /**
  * The script of the view SAP HANA Results (docs/specs/connectivity/run-sql.md §3, §4) and of a data preview
  * (docs/specs/connectivity/data-preview.md §4): the messages, the forms for values and conditions, and a grid that draws
- * only the cells in sight. Runs in the webview, not in Node.js: it imports types
- * only, and the page defines `exports` for the module marker that the compiler writes.
+ * only the cells in sight. An export of a table or view has only its form (docs/specs/connectivity/data-export.md §2).
+ * Runs in the webview, not in Node.js: it imports types only, and the page defines `exports` for the module marker that the compiler writes.
  */
-import type { CellView, FilterOperator, FilterView, FormView, FromResults, PreviewView, ResultsRequest, ResultView, SortView, StatementView, ToResults } from '../results-protocol';
+import type { CellView, ExportView, FieldView, FilterOperator, FilterView, FormView, FromResults, PreviewView, ResultsRequest, ResultView, SortView, StatementView, ToResults } from '../results-protocol';
 import type { ExportOptions } from '../export-formats';
 import type { CellRange, CopyForm } from '../sql-run';
 
@@ -56,6 +56,8 @@ import type { CellRange, CopyForm } from '../sql-run';
   const filterForm = $<HTMLFormElement>('filter-form');
   /** The page of a data preview: one result, without tabs and messages. */
   const isPreview = $('head').getAttribute('data-kind') === 'preview';
+  /** The page of an export: only the forms for the input parameters and the options. */
+  const isExport = $('head').getAttribute('data-kind') === 'export';
 
   let run = 0;
   let running = false;
@@ -536,19 +538,32 @@ import type { CellRange, CopyForm } from '../sql-run';
     showExport(false);
     grid.focus();
   };
-  $('export-dismiss').addEventListener('click', leaveExport);
+  const dismissExport = (): void => (isExport ? post({ type: 'cancel' }) : leaveExport());
+  $('export-dismiss').addEventListener('click', dismissExport);
   exportForm.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    leaveExport();
+    dismissExport();
   });
-  exportForm.addEventListener('submit', (event) => {
-    event.preventDefault();
+  for (const list of [choice('format'), choice('delimiter')]) {
+    list.addEventListener('keydown', (event) => {
+      if (!isExport || event.key !== 'Enter') return;
+      // the list would open. An open one gets its keys itself
+      event.preventDefault();
+      submitExport();
+    });
+  }
+  const submitExport = (): void => {
+    const options = { format: choice('format').value, delimiter: choice('delimiter').value, nullText: box('null').value, header: box('header').checked, mark: box('mark').checked } as ExportOptions;
+    if (isExport) return post({ type: 'exportData', options, values: typedValues() });
     const result = shown();
     if (!result) return;
-    const options = { format: choice('format').value, delimiter: choice('delimiter').value, nullText: box('null').value, header: box('header').checked, mark: box('mark').checked } as ExportOptions;
     post({ type: 'export', result: tab as number, options, ...(choice('cells').value === 'selected' ? { range: rangeOf(result) } : {}) });
     leaveExport();
+  };
+  exportForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitExport();
   });
 
   // ---- form for the values of `?` (§3) --------------------------------------------------------------------------------
@@ -576,9 +591,14 @@ import type { CellRange, CopyForm } from '../sql-run';
       $('form-hint').textContent = 'Enter shows the rows, Shift+Enter starts a new line.';
       showFilter(false);
     }
+    showFields(view.fields);
+    firstField?.focus();
+  }
+
+  function showFields(views: readonly FieldView[]): void {
     fields = [];
     $('fields').replaceChildren(
-      ...view.fields.map(({ name, type, value, problem, box, note }, i) => {
+      ...views.map(({ name, type, value, problem, box, note }, i) => {
         const field = create('div', problem ? 'field wrong' : 'field');
         const label = create('label', '', name);
         label.setAttribute('for', `value-${i}`);
@@ -613,22 +633,25 @@ import type { CellRange, CopyForm } from '../sql-run';
         return field;
       }),
     );
-    firstField = fields[Math.max(0, view.fields.findIndex(({ problem }) => problem))]?.input;
-    firstField?.focus();
+    firstField = fields[Math.max(0, views.findIndex(({ problem }) => problem))]?.input;
   }
+
+  const typedValues = (): (string | null)[] => fields.map(({ input, isNull }) => (isNull.checked ? null : input.value));
 
   const isUnfocused = (): boolean => !document.activeElement || document.activeElement === document.body;
 
   // A browser ignores a call of focus() while the focus is outside of this page: the field or grid gets it together with the page.
   addEventListener('focus', () => {
     if (!isUnfocused()) return;
-    if (asksValues) firstField?.focus();
+    if (isExport) startExport();
+    else if (asksValues) firstField?.focus();
     else if (isPreview && shown()) grid.focus();
   });
 
   const submit = (): void => {
+    if (isExport) return submitExport();
     focusNext = true;
-    post({ type: 'values', values: fields.map(({ input, isNull }) => (isNull.checked ? null : input.value)) });
+    post({ type: 'values', values: typedValues() });
   };
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -641,6 +664,22 @@ import type { CellRange, CopyForm } from '../sql-run';
     else return;
     event.preventDefault();
   });
+
+  // ---- export of a table or view (data-export.md §2) ---------------------------------------------------------------------
+
+  /** A default can have disabled the first field. */
+  const startExport = (): void => (firstField && !firstField.disabled ? firstField : choice('format')).focus();
+
+  function takeExport({ object, options, fields: views, ...message }: ExportView): void {
+    showConnection(message);
+    $('form-title').textContent = `Export all rows of ${object}`;
+    for (const id of ['form-statement', 'form-buttons', 'empty']) $(id).hidden = true;
+    form.hidden = false;
+    exportForm.hidden = false;
+    showFields(views);
+    takeOptions(options);
+    startExport();
+  }
 
   // ---- data preview (data-preview.md §4) --------------------------------------------------------------------------------
 
@@ -702,11 +741,8 @@ import type { CellRange, CopyForm } from '../sql-run';
     const isRunning = message.state === 'running';
     if (isRunning && !running) since = Date.now();
     running = isRunning;
-    $('connection').textContent = message.connection;
-    $('role').textContent = roles[message.role];
-    $('role').setAttribute('class', `role-${message.role}`);
+    showConnection(message);
     $('object').textContent = message.object;
-    $('head').hidden = false;
     $('empty').hidden = true;
     $('tools').hidden = false;
     $('parameters').hidden = !message.parameters;
@@ -907,6 +943,13 @@ import type { CellRange, CopyForm } from '../sql-run';
 
   const roles = { development: 'Development', test: 'Test', productive: 'Productive' } as const;
 
+  function showConnection({ connection, role }: Pick<ExportView, 'connection' | 'role'>): void {
+    $('connection').textContent = connection;
+    $('role').textContent = roles[role];
+    $('role').setAttribute('class', `role-${role}`);
+    $('head').hidden = false;
+  }
+
   function startRun(message: Extract<ToResults, { type: 'run' }>): void {
     ({ run } = message);
     if (isPreview) {
@@ -917,11 +960,8 @@ import type { CellRange, CopyForm } from '../sql-run';
       return;
     }
     [running, open, chosen, asksValues, statements, results, tab] = [true, true, false, false, [], [], 'messages'];
-    $('connection').textContent = message.connection;
+    showConnection(message);
     $('connection').title = message.file;
-    $('role').textContent = roles[message.role];
-    $('role').setAttribute('class', `role-${message.role}`);
-    $('head').hidden = false;
     $('empty').hidden = true;
     takeOptions(message.options);
     showExport(false);
@@ -988,6 +1028,7 @@ import type { CellRange, CopyForm } from '../sql-run';
     else if (data.type === 'rows') takeRows(data);
     else if (data.type === 'copy') copy(data.form);
     else if (data.type === 'preview') takePreview(data);
+    else if (data.type === 'export') takeExport(data);
     else if (data.type === 'problems') showProblems(data.problems);
     else {
       showForm(data.form);

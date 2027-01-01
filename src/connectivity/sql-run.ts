@@ -126,7 +126,7 @@ export interface RunHost {
 }
 
 /** What `work` gives, or `undefined` as soon as `signal` stops it. The work itself goes on: nobody can take a request back. */
-async function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined> {
+export async function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T | undefined> {
   if (!signal) return work;
   let stop = (): void => undefined;
   const stopped = new Promise<undefined>((resolve) => (stop = () => resolve(undefined)));
@@ -161,6 +161,8 @@ export class SqlRun {
     statements: readonly RunStatement[],
     private readonly host: RunHost,
     private readonly idle = IDLE_MS,
+    /** The most rows that are kept. With 0, one export gets all of them. */
+    private readonly keeps = MAX_ROWS,
   ) {
     this.reports = statements.map((statement) => ({ statement, state: 'waiting' }));
   }
@@ -266,7 +268,7 @@ export class SqlRun {
     }
     source.isEnded = !page.more;
     const rows = page.rows.map((row) => row.map((value, i) => this.cellOf(value, result.columns[i])));
-    const most = Math.min(MAX_ROWS, Math.floor(MAX_VALUES / Math.max(result.columns.length, 1)));
+    const most = Math.min(this.keeps, Math.floor(MAX_VALUES / Math.max(result.columns.length, 1)));
     const hasRoom = (): boolean => result.rows.length < most && source.length < MAX_LENGTH;
     let kept = 0;
     for (; !result.full && kept < rows.length && hasRoom(); kept++) {

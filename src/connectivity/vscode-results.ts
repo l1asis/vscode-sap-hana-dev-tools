@@ -2,30 +2,24 @@
  * The results of a run in a webview (`docs/specs/connectivity/run-sql.md` §4): sends the state and the rows, copies,
  * opens values and writes files. The view SAP HANA Results and each data preview have one.
  */
-import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { CODICONS_PATH, pageNonce } from '../diagram/page';
 import type { Connection } from './connection-settings';
 import { isSortable, operatorsFor } from './data-preview';
-import { exportWriter, FORMATS, isTableName, readOptions, type ExportOptions, type ExportWriter } from './export-formats';
+import { readOptions, type ExportOptions } from './export-formats';
 import { resultsPage, type ResultsKind } from './results-page';
 import type { CellView, FromResults, ResultsRequest, ToResults } from './results-protocol';
 import { sourceOf } from './run-statements';
-import { isCut, type Cell, type CellRange, type CopyForm, type ExportRequest, type Missing, type Result, type SqlRun } from './sql-run';
+import { isCut, type Cell, type CellRange, type CopyForm, type Missing, type Result, type SqlRun } from './sql-run';
 import { isNumeric, typeName } from './sql-values';
+import { chooseTarget, keepOptions, lastOptions, showWritten, stopWith, writeTarget, type Written } from './vscode-export-file';
 import type { RepositoryDocuments } from './vscode-repository-documents';
-import type { Sink } from './zip';
 
 /** The most characters of a cell that the view gets. */
 const CELL_LENGTH = 300;
 /** The most rows of one message to the view, and the number of characters that ends it earlier. */
 const MESSAGE_ROWS = 1000;
 const MESSAGE_LENGTH = 8_000_000;
-
-/** The key of the last options of an export. */
-const EXPORT_OPTIONS = 'results.export';
 
 function cellView(cell: Cell): CellView {
   const text = isCut(cell) ? cell.text : cell;
@@ -44,8 +38,6 @@ function nextRows(rows: readonly Cell[][], from: number): (readonly CellView[])[
   return next;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 const cutValues = (count: number): string => (count === 1 ? 'One large value has only its beginning.' : `${count.toLocaleString('en-US')} large values have only their beginning.`);
 
 /** What an export would lack, as sentences. */
@@ -60,39 +52,6 @@ const WHY_CUT = {
   size: 'It is too large for an editor. The export has all of it.',
   output: 'It is an output parameter, of which only the first 50 MB are read.',
 } as const;
-
-/** Lets `token` stop `controller` as well, and gives its signal. */
-function stopWith(token: vscode.CancellationToken, controller: AbortController): AbortSignal {
-  if (token.isCancellationRequested) controller.abort();
-  token.onCancellationRequested(() => controller.abort());
-  return controller.signal;
-}
-
-/** Runs a step that Windows refuses while another program has the file open, or when it is read-only. */
-async function replacing(step: () => Promise<void>): Promise<void> {
-  try {
-    await step();
-  } catch (error) {
-    const isInUse = ['EBUSY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '');
-    throw isInUse ? new Error('the file cannot be replaced. Close it in other programs, or choose another name.', { cause: error }) : error;
-  }
-}
-
-/** Fails when `file` could not be replaced at the end, and leaves it as it is. Other systems than Windows replace open files. */
-async function checkReplaceable(file: string): Promise<void> {
-  if (process.platform !== 'win32' || !fs.existsSync(file)) return;
-  await replacing(async () => {
-    // each of the two finds locks that the other one misses
-    await (await fs.promises.open(file, 'r+')).close();
-    await fs.promises.rename(file, file);
-  });
-}
-
-interface Written {
-  readonly rows: number;
-  /** How the file differs from the result. */
-  readonly notes: readonly string[];
-}
 
 /** A run with what its view needs to know. */
 export interface ShownRun {
@@ -144,6 +103,17 @@ export interface ResultsHost {
   posted?(message: ToResults): void;
 }
 
+/** Puts the page into a webview, and gives what it sends to `receive`. */
+export function openPage(webview: vscode.Webview, extensionUri: vscode.Uri, kind: ResultsKind, receive: (message: FromResults) => Promise<void>): void {
+  const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
+  webview.options = {
+    enableScripts: true,
+    localResourceRoots: [at('resources/diagram'), at('resources/results'), at('out/src/connectivity/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
+  };
+  webview.onDidReceiveMessage(receive);
+  webview.html = resultsPage({ cspSource: webview.cspSource, nonce: pageNonce(), resource: (p) => webview.asWebviewUri(at(p)).toString() }, kind);
+}
+
 /** Shows one run in a webview. */
 export class ResultsView {
   private webview: vscode.Webview | undefined;
@@ -159,15 +129,9 @@ export class ResultsView {
 
   /** Puts the page into a webview. `report` handles the errors of a request. */
   attach(webview: vscode.Webview, report: (run: () => Promise<void>) => Promise<void>): void {
-    const at = (p: string): vscode.Uri => vscode.Uri.joinPath(this.host.extensionUri, ...p.split('/'));
     this.webview = webview;
     this.isReady = false;
-    webview.options = {
-      enableScripts: true,
-      localResourceRoots: [at('resources/diagram'), at('resources/results'), at('out/src/connectivity/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
-    };
-    webview.onDidReceiveMessage((message: FromResults) => report(() => this.receive(message)));
-    webview.html = resultsPage({ cspSource: webview.cspSource, nonce: pageNonce(), resource: (p) => webview.asWebviewUri(at(p)).toString() }, this.host.kind);
+    openPage(webview, this.host.extensionUri, this.host.kind, (message) => report(() => this.receive(message)));
   }
 
   detach(webview: vscode.Webview): void {
@@ -238,7 +202,7 @@ export class ResultsView {
     if (!run) return;
     const { id, name, source, connection } = run;
     run.sent = [];
-    this.post({ type: 'run', run: id, connection: name, role: connection.role, file: source, options: readOptions(this.host.memory.get(EXPORT_OPTIONS)) });
+    this.post({ type: 'run', run: id, connection: name, role: connection.role, file: source, options: lastOptions(this.host.memory) });
     this.sendState();
   }
 
@@ -304,95 +268,28 @@ export class ResultsView {
     if (missing) void vscode.window.showWarningMessage(`SAP HANA: only the beginning of the value is shown. ${missing === 'session' ? `${this.host.again} to get the whole of it.` : WHY_CUT[missing]}`);
   }
 
-  /** Asks for the table of `INSERT` statements, and starts with the one that the query reads. */
-  private async tableFor({ sql }: ShownRun, { statement }: Result): Promise<string | undefined> {
-    const source = sourceOf(sql.reports[statement].statement);
-    const table = await vscode.window.showInputBox({
-      title: 'SAP HANA: Export as INSERT Statements',
-      prompt: 'The table to insert into, as SQL writes it',
-      placeHolder: 'MY_TABLE or "MY_SCHEMA"."MyTable"',
-      ...(source === undefined ? {} : { value: source }),
-      validateInput: (text) => (isTableName(text.trim()) ? undefined : 'Enter the name of a table, such as MY_TABLE or "MY_SCHEMA"."MyTable".'),
-    });
-    return table?.trim();
-  }
-
   private async exportResult(run: ShownRun, result: Result, chosen: ExportOptions, range: CellRange | undefined): Promise<void> {
     const { title } = result;
     const options = readOptions(chosen);
-    const { format } = options;
-    await this.host.memory.update(EXPORT_OPTIONS, options);
+    await keepOptions(this.host.memory, options);
     const lost = run.sql.missing(result.id, range);
     const missing = missingIn(lost);
     const anyway = 'Export Anyway';
     if (missing && (await vscode.window.showWarningMessage(`${title} is not complete.`, { modal: true, detail: `${missing}${lost.rows || lost.values ? ` ${this.host.again} to export all of it.` : ''}` }, anyway)) !== anyway) return;
-    const table = format === 'sql' ? await this.tableFor(run, result) : undefined;
-    if (format === 'sql' && table === undefined) return;
-    const folder = run.folder ?? vscode.workspace.workspaceFolders?.[0]?.uri;
-    const suggested = `${run.fileName(result)}.${format}`;
-    const target = await vscode.window.showSaveDialog({
-      title: `SAP HANA: Export as ${FORMATS[format]}`,
-      filters: { [FORMATS[format]]: [format] },
-      ...(folder?.scheme === 'file' ? { defaultUri: vscode.Uri.joinPath(folder, suggested) } : {}),
-    });
+    const target = await chooseTarget(options.format, { fileName: run.fileName(result), folder: run.folder, source: sourceOf(run.sql.reports[result.statement].statement) });
     if (!target) return;
-    if (target.scheme !== 'file') throw new Error('the file has to be in a folder of this computer or of the remote host.');
-    const name = path.basename(target.fsPath);
     // before the progress starts: another run has to know of it
     const state = new AbortController();
     run.exports.add(state);
     let written: Written | undefined;
     try {
-      written = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting ${title}\u2026`, cancellable: true }, (progress, token) => {
-        stopWith(token, state);
-        const columns = range ? result.columns.slice(range.left, range.right + 1) : result.columns;
-        const request = { range, accepted: lost, signal: state.signal, progress: (rows: number) => progress.report({ message: `${rows.toLocaleString('en-US')} rows` }) };
-        return writeResult(run.sql, result, target.fsPath, (sink) => exportWriter(options, { title, columns, table }, sink), request);
-      });
-    } catch (error) {
-      throw new Error(`the export of ${title} failed, and ${name} was not written: ${messageOf(error)}`, { cause: error });
+      const columns = range ? result.columns.slice(range.left, range.right + 1) : result.columns;
+      written = await writeTarget(target, options, title, state, (begin, request) => run.sql.export(result.id, begin({ title, columns }), { range, accepted: lost, ...request }));
     } finally {
       run.exports.delete(state);
       this.host.exported?.();
     }
-    if (written === undefined) return;
-    const { rows, notes } = written;
-    const isText = format !== 'xlsx' && format !== 'csv.gz';
-    const open = isText ? 'Open File' : 'Show in Folder';
-    const text = [`SAP HANA: ${rows.toLocaleString('en-US')} ${rows === 1 ? 'row was' : 'rows were'} exported to ${name}.`, missing, ...notes].filter((part) => part).join(' ');
-    // not awaited: the message can stay for a long time
-    void (missing || notes.length ? vscode.window.showWarningMessage(text, open) : vscode.window.showInformationMessage(text, open)).then((picked) =>
-      picked !== open ? undefined : isText ? vscode.window.showTextDocument(target) : vscode.commands.executeCommand('revealFileInOS', target),
-    );
-  }
-}
-
-/** Writes an export to `file`, which stays as it was until the last row is there. `undefined` when it is stopped. */
-async function writeResult(run: SqlRun, { id }: Result, file: string, start: (sink: Sink) => ExportWriter, request: ExportRequest & { readonly signal: AbortSignal }): Promise<Written | undefined> {
-  const { signal } = request;
-  await checkReplaceable(file);
-  const part = `${file}.${randomUUID()}.part`;
-  const output = await fs.promises.open(part, 'wx');
-  let isDone = false;
-  try {
-    let written: Written | undefined;
-    try {
-      const writer = start(async (data) => {
-        // the file is closed then
-        signal.throwIfAborted();
-        await output.appendFile(data);
-      });
-      const rows = await run.export(id, writer, request);
-      if (rows !== undefined) written = { rows, notes: writer.notes() };
-    } finally {
-      await output.close();
-    }
-    if (!written || signal.aborted) return undefined;
-    await replacing(() => fs.promises.rename(part, file));
-    isDone = true;
-    return written;
-  } finally {
-    if (!isDone) await fs.promises.rm(part, { force: true });
+    if (written) showWritten(target, options, written, missing);
   }
 }
 
