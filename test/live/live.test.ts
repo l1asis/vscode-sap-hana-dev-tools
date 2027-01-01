@@ -2035,7 +2035,7 @@ for (const probe of HDI_PROBES) {
     const file = (path: string, text: string) => ({ path: `${name}/src/${path}`, content: Buffer.from(text.replace(/\$(?=::|;)/g, name)) });
     const plugin = (id: string) => ({ plugin_name: `com.sap.hana.di.${id}` });
     const configuration = [
-      file('.hdiconfig', JSON.stringify({ plugin_version: '2.0.0.0', file_suffixes: { hdbtable: plugin('table'), hdbcds: plugin('cds'), hdbcalculationview: plugin('calculationview') } })),
+      file('.hdiconfig', JSON.stringify({ plugin_version: '2.0.0.0', file_suffixes: { hdbtable: plugin('table'), hdbdropcreatetable: plugin('dropcreatetable'), hdbmigrationtable: plugin('table.migration'), hdbview: plugin('view'), hdbcds: plugin('cds'), hdbcalculationview: plugin('calculationview') } })),
       file('.hdinamespace', JSON.stringify({ name, subfolder: 'ignore' })),
     ];
     const files = probe.files.map(([path, text]) => file(path, text));

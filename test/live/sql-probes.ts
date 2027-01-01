@@ -861,4 +861,33 @@ export const SQL_PROBES: readonly Probe[] = [
       ["SELECT PARAMETER_NAME AS P, PARAMETER_TYPE AS I, DATA_TYPE_NAME AS T FROM SYS.PROCEDURE_PARAMETERS WHERE SCHEMA_NAME = 'SYS' AND PROCEDURE_NAME = 'DEBUG' ORDER BY POSITION", [{ P: 'INPUT', I: 'IN', T: 'NCLOB' }, { P: 'OUTPUT', I: 'OUT', T: 'NCLOB' }]],
     ],
   },
+  {
+    name: 'the cardinality of an association that is written without one',
+    spec: 'database-diagram.md §2.5',
+    statements: [
+      ['CREATE COLUMN TABLE @TARGET (ID INTEGER PRIMARY KEY)', 'ok'],
+      [
+        `CREATE COLUMN TABLE @COLUMNS (ID INTEGER) WITH ASSOCIATIONS (JOIN @TARGET AS A_PLAIN ON A_PLAIN.ID = ID, ${['MANY TO MANY', 'MANY TO ONE', 'ONE TO MANY', 'ONE TO ONE'].map((c, i) => `${c} JOIN @TARGET AS B_${i} ON B_${i}.ID = ID`).join(', ')})`,
+        'ok',
+      ],
+      ['CREATE ROW TABLE @ROWS (ID INTEGER) WITH ASSOCIATIONS (JOIN @TARGET AS A_PLAIN ON A_PLAIN.ID = ID)', 'ok'],
+      ['CREATE COLUMN TABLE @ALTERED (ID INTEGER)', 'ok'],
+      ['ALTER TABLE @ALTERED ADD ASSOCIATION (JOIN @TARGET AS A_PLAIN ON A_PLAIN.ID = ID)', 'ok'],
+      ['CREATE VIEW @VIEWED AS SELECT ID FROM @COLUMNS WITH ASSOCIATIONS (JOIN @TARGET AS A_PLAIN ON A_PLAIN.ID = ID, MANY TO MANY JOIN @TARGET AS B_0 ON B_0.ID = ID)', 'ok'],
+      [
+        "SELECT SUBSTR_AFTER(OBJECT_NAME, LEFT('@X', LENGTH('@X') - 1)) AS O, ASSOCIATION_NAME AS A, JOIN_CARDINALITY AS C FROM SYS.ASSOCIATIONS WHERE SCHEMA_NAME = CURRENT_SCHEMA AND LEFT(OBJECT_NAME, LENGTH('@X') - 1) = LEFT('@X', LENGTH('@X') - 1) ORDER BY O, A",
+        [
+          { O: 'ALTERED', A: 'A_PLAIN', C: 'MANY TO ONE' },
+          { O: 'COLUMNS', A: 'A_PLAIN', C: 'MANY TO ONE' },
+          { O: 'COLUMNS', A: 'B_0', C: 'MANY TO MANY' },
+          { O: 'COLUMNS', A: 'B_1', C: 'MANY TO ONE' },
+          { O: 'COLUMNS', A: 'B_2', C: 'ONE TO MANY' },
+          { O: 'COLUMNS', A: 'B_3', C: 'ONE TO ONE' },
+          { O: 'ROWS', A: 'A_PLAIN', C: 'MANY TO ONE' },
+          { O: 'VIEWED', A: 'A_PLAIN', C: 'MANY TO ONE' },
+          { O: 'VIEWED', A: 'B_0', C: 'MANY TO MANY' },
+        ],
+      ],
+    ],
+  },
 ];
