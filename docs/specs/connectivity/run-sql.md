@@ -2,8 +2,8 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/run-statements.ts` (statements and their class), `src/connectivity/sql-values.ts` (types and values), `src/connectivity/sql-run.ts` (a run), `src/connectivity/finding-position.ts` (places of errors), `src/connectivity/hdb-driver.ts` (`execute`), `src/connectivity/vscode-run-sql.ts` (commands, view, errors), `src/connectivity/results-page.ts`, `src/connectivity/results-protocol.ts` and `src/connectivity/webview/results-view.ts` (page of the view)
-**Tests:** `test/run-statements.test.ts`, `test/sql-values.test.ts`, `test/sql-run.test.ts`, `test/results-view.test.ts`, `test/host/run-sql.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
+**Implementation:** `src/connectivity/run-statements.ts` (statements and their class), `src/connectivity/sql-values.ts` (types and values), `src/connectivity/sql-run.ts` (a run), `src/connectivity/export-formats.ts`, `src/connectivity/xlsx.ts` and `src/connectivity/zip.ts` (files of an export), `src/connectivity/finding-position.ts` (places of errors), `src/connectivity/hdb-driver.ts` (`execute`), `src/connectivity/vscode-run-sql.ts` (commands, view, errors), `src/connectivity/results-page.ts`, `src/connectivity/results-protocol.ts` and `src/connectivity/webview/results-view.ts` (page of the view)
+**Tests:** `test/run-statements.test.ts`, `test/sql-values.test.ts`, `test/sql-run.test.ts`, `test/export-formats.test.ts`, `test/results-view.test.ts`, `test/host/run-sql.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
 
 Runs SQL of an editor on the connection of its file (`connections.md` §5). An SQL console runs its statements in the same way, in a session that stays: [sql-console.md](sql-console.md) has the differences. The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
 
@@ -51,6 +51,7 @@ The question is modal, names the connection and shows the statement. It is asked
 - **Each run has a session of its own.** Its statements share it, so a `SET SCHEMA` or a local temporary table of one counts for the next. Every statement is committed on its own.
 - The statements run in order. The run stops at the first error, and the rest is marked as not run.
 - **One run at a time** for all files, and one for each console. A new one during a run asks whether to cancel it, and during an export whether to stop the export. A new run replaces the results of the last one and ends its session.
+- **Size of a statement:** up to 1 GB. By default, the driver refuses one with more than 128 KB, which an `INSERT` with a large value can have (`packetSizeLimit`).
 - The session stays open only while a result has more rows, or a large value that is not read to its end. After 10 minutes without a request it is closed, but never during an export: an open cursor keeps old versions of rows alive in the database. The rows stay, and the view says that the rest needs another run.
 
 `SqlSession.execute(sql, bind?)` (`live-access.md` §1) runs one statement and leaves its result sets open.
@@ -170,20 +171,88 @@ The driver is asked for its data format 8 (`dataFormatSupport`), only for these 
 | Action | Format |
 | :--- | :--- |
 | Copy (`Ctrl+C`), Copy with Headers, also in the context menu of the grid | One cell goes as it is. Several have a tab between the columns. A value with a tab, a line break or `"` is in quotes. `NULL` is empty |
-| Export to CSV | All rows of the result, also those that are not in the grid yet: UTF-8 with a byte order mark, `,`, CRLF, a header. A value with `,`, `"`, a line break or a space at an end is in quotes, and so is an empty string. `NULL` is empty without quotes |
+| Copy as Markdown, in the context menu of the grid | A table with a header, also for one cell. Numbers stand at the right. `NULL` is the word, a line break is `<br>`, and the characters that Markdown would read have a `\` before them |
+| Export… | A file in a format of §4.3: all rows of the result, also those that are not in the grid yet, or the selected cells |
 
 **Copying** stops at 50,000,000 characters, and with a value that is too large to be read as a whole. The clipboard then stays as it was, and the message leads to the export. It can be cancelled while it reads large values, and then ends at once.
 
+**The form of the export** opens between the toolbar and the grid, so that the selection stays in sight and can still change.
+
+- It starts with **All rows** each time: a selection that was forgotten must not leave rows out. **Selected cells** names their number.
+- It starts with the format and the options of the last export, in any window. They are kept in the `globalState` of the extension.
+- For `INSERT` statements, an input box asks for the table. It starts with the first name after the `FROM` of the query, if that is one, and takes only a name with up to three parts.
+- `Escape` closes the form.
+
 **The export is complete, or leaves the file as it was:**
 
-- It writes text in parts of about 1,000,000 characters, and a large value part by part as it arrives (§4.1), so its memory depends neither on the number of rows nor on the size of a value. A value that is not complete in its row is always in quotes, because the rest is not known when it starts.
+- It writes text in parts of about 1,000,000 characters, and a large value part by part as it arrives (§4.1), so its memory depends neither on the number of rows nor on the size of a value.
 - The rows go to a temporary file next to the chosen one, which takes its place at the end. An export that is cancelled or fails deletes the temporary file. A session that ends meanwhile is such a failure.
 - **Cancelling ends it at once**, also when the network is silent and the database never answers. A page of rows that is still on its way stays available for the next export.
 - **Windows can refuse to replace the chosen file**, because another program has it open or it is read-only. This is checked before the first row is read: the rows that the grid does not keep can be read only once.
+- **The selected cells** are all in the grid, so only the rest of a large value can be missing.
 - **Something is missing before it starts:** the session has ended before the last row or before the end of a large value, an earlier export has read rows that the grid did not keep, or an `OUT` parameter is larger than what was read. A modal question says what is missing, and only a clear yes exports the rest. When more was lost by the time the export really starts, it fails: the dialog for the file can stay open for a long time, and a second export of a result waits for the first.
 - The rows that it reads stay in the grid up to its limit, so that the user can still scroll.
 
 **Nothing else writes results to disk.**
+
+### 4.3 Formats of an export
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Typed Constants
+> Source: SAP HANA Spatial Reference for SAP HANA Platform, "ST_GeomFromWKB Method"
+> Source: SAP HANA Cloud, SAP HANA Database Vector Engine Guide, "Constructing and Serializing Vectors"
+
+All files are in UTF-8. A value has the text of the grid (§4.1), and the type of its column decides how the file writes it.
+
+| Format | File |
+| :--- | :--- |
+| CSV (`.csv`) | Lines end with CRLF. Options: the delimiter (`,`, `;`, a tab or `\|`), a header, a byte order mark, and the text for `NULL`. The default is `,` with a header and a mark, and nothing for `NULL` |
+| Compressed CSV (`.csv.gz`) | The same file, compressed with gzip |
+| Excel Workbook (`.xlsx`) | §4.4 |
+| JSON (`.json`) | An array with one object for each row, on a line of its own |
+| JSON Lines (`.jsonl`) | One object on each line |
+| SQL INSERT Statements (`.sql`) | One statement for each row, with the names of the columns in quotes. SAP HANA takes only one row in `VALUES` |
+
+| Value | CSV | JSON, JSON Lines | SQL |
+| :--- | :--- | :--- | :--- |
+| `NULL` | The text of the option | `null` | `NULL` |
+| Empty string | `""` | `""` | `''` |
+| Whole number, `DECIMAL` | As it is | A number with all digits | As it is |
+| `REAL`, `DOUBLE` | As it is | A number with all digits | With an exponent when it is very large or small: `1e+300` |
+| `BOOLEAN` | `TRUE`, `FALSE` | `true`, `false` | `TRUE`, `FALSE` |
+| `DATE`, `TIME` | As it is | Text | `DATE'…'`, `TIME'…'` |
+| `TIMESTAMP`, `SECONDDATE` | As it is | Text | `TIMESTAMP'…'` |
+| `VARBINARY`, `BLOB` | Hexadecimal digits | Text with hexadecimal digits | `X'…'` |
+| `ST_GEOMETRY`, `ST_POINT` | Hexadecimal digits | Text with hexadecimal digits | `ST_GeomFromWKB(X'…')` |
+| `REAL_VECTOR` | As it is | An array | `TO_REAL_VECTOR('…')` |
+| Any other, also `NCLOB`, `CLOB` and `TEXT` | As it is | Text | `'…'` with `''` for a quote |
+
+- **CSV:** a value with the delimiter, `"`, a line break or a space at an end is in quotes, and so is a text that is the one for `NULL`. A large value that arrives in parts is always in quotes, because its rest is not known when it starts.
+- **JSON** has each name once in an object: a second column `A` is `A_2`, or the next number that no column has. Many programs read a number as `DOUBLE`, and lose digits after the 15th.
+- **SQL:** a NUL ends the text of a statement for SAP HANA (257), so it becomes `' || CHAR(0) || '`. The names of the columns are those of the result, which the table has to have.
+- **Geometries in SQL:** the database gives them as well-known binary, which has no coordinate system. `ST_GeomFromWKB` then takes the system 0, also for a column with another one. The message after the export says so.
+
+### 4.4 Excel workbooks
+
+> Source: https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3 § Worksheet and workbook specifications and limits, § Calculation specifications and limits
+
+A writer of our own gives the parts of the ZIP file one after the other, without a dependency. The texts stand in their cells and not in a shared table, which would need the memory for all of them.
+
+| Value | Cell |
+| :--- | :--- |
+| `NULL` | No cell |
+| Empty string | An empty text |
+| Whole number, `DECIMAL` | A number with the digits of its type after the point. With more than 15 digits, a text: Excel would change the others to 0 |
+| `REAL`, `DOUBLE` | A number. A text outside of `2.2250738585072014e-308` to `9.99999999999999e307` |
+| `BOOLEAN` | A Boolean |
+| `DATE`, `TIME`, `SECONDDATE` | A date or time. A text for what Excel does not have: days before 1 March 1900, because Excel counts a 29 February 1900, and the time `24:00:00` |
+| `TIMESTAMP` | As above, to the millisecond |
+| Any other | A text, never a formula. A character that XML does not have is written as `_x0001_`, which Excel reads |
+
+- The first row has the names of the columns. It is bold and stays in sight. The first width of a column follows its type.
+- **Rows:** a sheet has 1,048,576 rows with its header. More rows go on in a next sheet, which has the header again. The same happens after 1,000,000,000 characters, because the size of a part of a ZIP file is limited to 4 GB.
+- **Columns:** with more than 16,384, the export fails before it writes anything.
+- **Characters:** a text is cut after 32,767. Of a large value, only so much is read.
+- The message after the export names the number of sheets, of values that were cut, and of numbers that are texts.
 
 ---
 
@@ -194,7 +263,7 @@ The driver is asked for its data format 8 (`dataFormatSupport`), only for these 
 | `hanasql.runStatement` | SAP HANA: Run Statement or Selection | `Ctrl+Alt+Enter` (`Cmd+Alt+Enter`) and the context menu, for the language `hanasql` and for a selection in the languages `hdb…`; the run button of the editor for `hanasql` |
 | `hanasql.runFile` | SAP HANA: Run All Statements of File | Menu of the run button, for the language `hanasql` |
 | `hanasql.cancelRun` | SAP HANA: Cancel Running SQL | Command Palette during a run. The view has a button of its own |
-| `hanasql.copyCells`, `hanasql.copyCellsWithHeaders` | Copy, Copy with Headers | Context menu of the grid |
+| `hanasql.copyCells`, `hanasql.copyCellsWithHeaders`, `hanasql.copyCellsAsMarkdown` | Copy, Copy with Headers, Copy as Markdown | Context menu of the grid |
 
 - The button, the key and the entries of the menus and of the Command Palette need a connection in the settings.
 - A file without a connection asks for one, as the other features do.
