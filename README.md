@@ -100,7 +100,7 @@ The extension reads the database objects of your files in the background, withou
 * **Light bulb:** expand `*` into columns, name the arguments of a `CALL`, generate statements for a table or routine, and split or join strings.
 * **Folding and Expand Selection:** by the structure of the code, whatever the indentation.
 * **XSJS:** JavaScript features from VS Code's own TypeScript service, with types for the `$` API, XSDS and XSUnit, and with your libraries and CDS entities.
-* **Database diagram:** **SAP HANA: Open Database Diagram** draws the workspace or a folder. Arrange, save and export it.
+* **Database diagram:** **SAP HANA: Open Database Diagram** draws the workspace or a folder. Arrange, save and export it. With a connection, it also draws a schema of the database.
 * **Calculation view graph:** **SAP HANA: Open Calculation View Graph** draws a view beside its XML and follows a column to its sources.
 
 ![Database diagram of a shop: five tables with their keys and column types, joined by foreign keys with crow's foot marks, and a view with lines to the tables that it reads](docs/media/database-diagram.png)
@@ -180,7 +180,7 @@ The extension recognizes 116 file extensions across XS Classic, HDI, and SAP HAN
 
 ## Roadmap & Feedback
 
-Coming next: a database diagram drawn from the connected database. See the [roadmap](./ROADMAP.md) for all plans.
+Coming next: more performance checks, and a tutorial for SQLScript. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 

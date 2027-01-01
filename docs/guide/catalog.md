@@ -40,6 +40,7 @@ Right-click an object, or press `Shift+F10`:
 | **Preview Data** | Shows the rows of a table or view, which you can filter and sort. See [Data preview](data-preview.md) |
 | **Export Data…** | Writes all rows of a table or view to a file. See [Export data](export-data.md) |
 | **Import Data…** | Writes the rows of a CSV file into a table. See [Import data](import-data.md) |
+| **Show in Database Diagram** | Draws the object with everything that it is related to. On a schema, it draws the whole schema. See [Database diagram](database-diagram.md#draw-a-connected-database) |
 | **Generate SQL Statement…** | Writes a `SELECT`, `INSERT`, `CALL`, `GRANT` or another statement into a new file, as for [objects of the workspace](intellisense.md#generate-statements) |
 | **Copy Name** | Copies the schema and the name, with quotes where SQL needs them |
 

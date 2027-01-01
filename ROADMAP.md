@@ -11,16 +11,9 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 * **User guide:** a getting started page, every rule explained, troubleshooting, and the migration of an example project from XS Classic to HDI.
 * **Tutorial:** learn SQLScript and SAP HANA in chapters with exercises and solutions. It uses the extension to run them.
 
-### Phase 4: Live Connection to SAP HANA (in progress)
-
-Everything that works offline today keeps working without a connection.
-
-* **Live database diagram:** draw the diagram from the connected database, to see what is really deployed.
-
 ### Phase 3: Offline Features (ongoing)
 
 * **More performance checks:** find assigned values that are never read, `HAVING` conditions that belong in `WHERE`, and more slow patterns in loops and joins.
-* **Columns in the database diagram:** see which columns a procedure or function reads and writes.
 * **Command-line analyzer for CI:** check SAP HANA files in a pipeline without VS Code. On hold until a team needs it. A standalone language server for other editors is not planned.
 
 ### Under Consideration
@@ -64,15 +57,18 @@ These ideas are looked into first and may not be built:
 * [IntelliSense](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense) for SQL and SQLScript, CDS, OData services and classic roles, and for the objects of your workspace.
 * [Navigation and renames](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/navigation-and-rename) of variables, database objects, columns and files, with a call hierarchy.
 * [XSJS](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xsjs) with the JavaScript features of VS Code and types for the `$` API.
-* [Database diagram](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram) of tables, views and code, to arrange, save and export.
+* [Database diagram](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram) of tables, views and code with the columns that it reads and writes, to arrange, save and export.
 * [Calculation view graph](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/calculation-view-graph) with the path of each column.
 * [Migration](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/migration) between XS Classic and HDI, and hints for SAP HANA Cloud.
 * [New artifacts and snippets](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/new-artifacts) from templates.
 
 ### Phase 4: Live Connection to SAP HANA
 
+Everything that works offline keeps working without a connection.
+
 * [Connections](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/connections) to SAP HANA databases and HDI containers, also from service bindings and service keys, with a role, encryption and the password in the secret storage of VS Code.
 * [Database catalog](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/catalog): browse schemas and objects, open definitions, generate SQL, and go from an object to its file and back.
+* [Diagram of a connected database](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/database-diagram#draw-a-connected-database): see what is really deployed, next to the diagram of your files.
 * [Database objects in the editor](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/intellisense#objects-of-the-connected-database): completion, hover, parameter hints and the check for unknown columns also know the objects that exist only in the database.
 * [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview): see the rows of a table or view, filter and sort them in the database, and enter input parameters. [Export](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data) all of them to a file, or [import](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data) a CSV file.
 * [Running SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql): run a statement, selection or file, read the results in a grid, export them, and see the [plan of a query](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/query-plan). An [SQL console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console) keeps its session, and the [debugger](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/debugger) stops in the procedures that it calls.
