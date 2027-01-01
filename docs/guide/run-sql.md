@@ -4,7 +4,7 @@ Run a statement, a selection or a whole file on a connected database, and read t
 
 ![Running a query from the editor, moving through its result, and entering the values of a statement with placeholders](../media/run-sql.gif)
 
-To see the rows of one table or view, you don't need SQL: use the [data preview](data-preview.md). To write all of them to a file, [export them](export-data.md). To fill a table from a CSV file, [import it](import-data.md).
+To see the rows of one table or view, you don't need SQL: use the [data preview](data-preview.md). To write all of them to a file, [export them](export-data.md). To fill a table from a CSV file, [import it](import-data.md). To see how the database would run a query, [explain it](query-plan.md).
 
 ## Run a statement
 

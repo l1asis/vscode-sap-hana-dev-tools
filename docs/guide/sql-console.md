@@ -6,7 +6,7 @@ An SQL console is an editor that belongs to one connection and keeps its session
 
 Click **Open SQL Console** next to a connection in the **SAP HANA** view, or run **SAP HANA: Open SQL Console** in the Command Palette. You can open several consoles for one connection. Each has its own session.
 
-Write SQL as in a `.sql` file, with completion and checks. [Running statements](run-sql.md) works the same way: `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) runs the statement at the cursor or the selection. The results, the form for `?` and the questions on productive systems are the same too.
+Write SQL as in a `.sql` file, with completion and checks. [Running statements](run-sql.md) works the same way: `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) runs the statement at the cursor or the selection. The results, the form for `?` and the questions on productive systems are the same too, and so are the [plans](query-plan.md).
 
 The status bar shows the connection with its role. Next to it are the current schema and the state of the console. Click it for the actions that are possible.
 

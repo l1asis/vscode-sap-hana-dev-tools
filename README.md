@@ -148,7 +148,9 @@ An SQL console keeps its session for temporary tables, and lets you commit or ro
 
 To see the rows of a table or view without writing SQL, right-click its name and choose **Preview Data**. The database filters and sorts them. **Export Data…** writes all of them to a file, and **Import Data…** fills a table from a CSV file.
 
-More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview), [Export data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data), [Import data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console)
+**Explain Plan** shows how SAP HANA would run a query, as a tree with the estimated rows and costs. Cross products stand out.
+
+More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview), [Export data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data), [Import data](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data), [Explain a query](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/query-plan), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console)
 
 ## Working with the XS Classic Repository
 
@@ -176,7 +178,7 @@ The extension recognizes 116 file extensions across XS Classic, HDI, and SAP HAN
 
 ## Roadmap & Feedback
 
-Coming next: import a CSV file into a table, and see the plan of a query. See the [roadmap](./ROADMAP.md) for all plans.
+Coming next: a database diagram drawn from the connected database. See the [roadmap](./ROADMAP.md) for all plans.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 
