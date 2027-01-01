@@ -125,6 +125,7 @@ What the statement replies, and what happens to earlier changes, differs with au
 
 - **DDL commits**, also the changes before it, unless `SET TRANSACTION AUTOCOMMIT DDL OFF` ran.
 - A statement that fails leaves the changes before it open.
+- The command for a plan adds no changes of its own in either mode (`query-plan.md` §2.1).
 - The driver sends the mode with each statement, so a `SELECT` after turning auto-commit on would commit earlier changes. Turning it on with changes therefore asks first: **Commit** or **Roll Back**.
 - The question on a productive system (`run-sql.md` §1.1) comes for each statement, not for the commit.
 
