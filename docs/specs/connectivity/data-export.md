@@ -52,11 +52,13 @@ Each object has a tab for its form. The command shows the tab that is there alre
 
 ```ebnf
 <export_query> ::= SELECT '*' FROM <object> [ '(' <arguments> ')' ]
+<count_query>  ::= SELECT COUNT '(' '*' ')' AS N FROM <object> [ '(' <arguments> ')' ]
 ```
 
 - **No limit and no order.** The setting `hanasql.preview.rowLimit` does not count. `*` leaves hidden columns out.
 - **A session of its own** for each export, which starts with a login before the file is touched, and ends with the export. Several exports can run at the same time, also next to previews and SQL consoles.
 - **The rows go to the file page by page** and are not kept. The size of a page, large values, and the temporary file that takes the place of the chosen one at the end are those of `run-sql.md` §2.1 and §4.2.
+- **The rows are counted** only for a workbook that has grown to 64 MB (`run-sql.md` §4.4). The count runs in the same session while the query is open. When the database refuses it, the export goes on without it.
 - **Before the query runs,** the chosen file is checked: a file that cannot be replaced ends the export.
 - **Progress:** a notification with the number of rows, and a button that cancels. Cancelling ends the session, and with it a query that has not given a row yet.
 - **A cancelled or failed export leaves an old file as it was.** A session that the database ends is a failure.

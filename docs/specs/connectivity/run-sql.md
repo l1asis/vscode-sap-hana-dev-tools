@@ -251,6 +251,8 @@ A writer of our own gives the parts of the ZIP file one after the other, without
 - The first row has the names of the columns. It is bold and stays in sight. The first width of a column follows its type.
 - **Rows:** a sheet has 1,048,576 rows with its header. More rows go on in a next sheet, which has the header again. The same happens after 1,000,000,000 characters, because the size of a part of a ZIP file is limited to 4 GB.
 - **Columns:** with more than 16,384, the export fails before it writes anything.
+- **Size:** the file has at most 4 GB, because it is written without the extension of the ZIP format for larger ones. An export that reaches this size fails.
+- **A workbook that will not fit** ends early in the export of a table or view, where the rows can be counted (`data-export.md` §3). From 64 MB on, its final size is estimated after each part, as `<size> × <all rows> / <rows so far>`. The export fails when the estimate is more than `2 − <size> / 4 GB` times the limit: twice the limit at first, when the first rows say little about the others, and the limit itself at the end.
 - **Characters:** a text is cut after 32,767. Of a large value, only so much is read.
 - The message after the export names the number of sheets, of values that were cut, and of numbers that are texts.
 
