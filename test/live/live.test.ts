@@ -731,6 +731,63 @@ test('live: a console cancels a statement and keeps its session, but not the cha
   });
 });
 
+test('live: what a console says about a cancelled change is what the database did', { skip: missing('sql', 'developer') }, async (t) => {
+  const table = `CON${randomBytes(4).toString('hex').toUpperCase()}`;
+  await withConsoles(async (open) => {
+    const [other, ...consoles] = await Promise.all(Array.from({ length: 3 }, open));
+    await other.run(`CREATE TABLE ${table} (C INTEGER, N INTEGER, A INTEGER)`);
+    try {
+      const seen = { done: 0, cancelled: 0 };
+      await Promise.all(
+        consoles.map(async ({ sql, run }, c) => {
+          const wanted: number[] = [];
+          for (let n = 0; n < 15; n++) {
+            // the request comes before, during and after the statement; a busy system would hold up its login
+            const values = 'SERIES_GENERATE_INTEGER(1, 0, 1500)';
+            const slow = `SELECT ${c}, ${n}, MOD(X.GENERATED_PERIOD_START * Y.GENERATED_PERIOD_START, 100) FROM ${values} X, ${values} Y GROUP BY MOD(X.GENERATED_PERIOD_START * Y.GENERATED_PERIOD_START, 100)`;
+            const first = await run(`INSERT INTO ${table} ${slow}`, Math.random() * 1000);
+            const [state] = statesOf(first);
+            assert.ok(state === 'done' || state === 'cancelled', `${state}: ${first.reports[0].error?.message}`);
+            seen[state]++;
+            if (state === 'done') wanted.push(n);
+            // the request does not reach the next statement
+            assert.deepEqual(statesOf(await run(`INSERT INTO ${table} VALUES (${c}, ${1000 + n}, 0)`)), ['done']);
+            wanted.push(1000 + n);
+          }
+          const { rows } = (await run(`SELECT N, COUNT(*) FROM ${table} WHERE C = ${c} GROUP BY N ORDER BY N`)).results[0];
+          assert.deepEqual(rows, wanted.sort((a, b) => a - b).map((n) => [String(n), n < 1000 ? '100' : '1']));
+          assert.equal(sql.state, 'open');
+        }),
+      );
+      t.diagnostic(`${seen.done} done, ${seen.cancelled} cancelled`);
+      assert.ok(seen.done && seen.cancelled);
+    } finally {
+      await other.run(`DROP TABLE ${table}`);
+    }
+  });
+});
+
+test('live: a console that lost its session with an open result goes on with a new one', { skip: missing('sql', 'developer') }, async () => {
+  const many = 'SELECT GENERATED_PERIOD_START AS N FROM SERIES_GENERATE_INTEGER(1, 0, 200000)';
+  await withConsoles(async (open) => {
+    const { sql, run, lost } = await open();
+    sql.setAutoCommit(false);
+    await run('CREATE LOCAL TEMPORARY TABLE #T (A INTEGER)');
+    await run('INSERT INTO #T VALUES (1)');
+    const [[ID]] = (await run('SELECT CURRENT_CONNECTION FROM DUMMY')).results[0].rows;
+    const read = await run(many);
+    assert.equal(read.results[0].more, true);
+    await (await session(settings.developer!)).query(`ALTER SYSTEM DISCONNECT SESSION '${ID}'`);
+    for (let i = 0; sql.state === 'open' && i < 50; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual([sql.state, lost], ['lost', [true]]);
+    await read.loadMore(0);
+    assert.ok(read.results[0].rows.length < 200_000);
+    await read.close();
+    await sql.connect();
+    assert.deepEqual([sql.autoCommit, statesOf(await run('SELECT A FROM #T')), statesOf(await run(many))], [false, ['failed 259'], ['done']]);
+  });
+});
+
 test('live: the REST Info API refuses an unknown user', { skip: missing('xscUrl') }, async (t) => {
   // a name that no system has: a wrong password for a real user could lock that user
   const unknown = { user: 'VSC_LIVE_TEST_NO_SUCH_USER', password: 'none' };

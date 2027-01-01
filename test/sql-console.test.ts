@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openSession, type HdbClient } from '../src/connectivity/hdb-driver';
 import { selectedStatements } from '../src/connectivity/run-statements';
-import { KeptTexts, SqlConsole, type ConsoleHost } from '../src/connectivity/sql-console';
+import { gapAfter, KeptTexts, SqlConsole, type ConsoleHost } from '../src/connectivity/sql-console';
 import { SqlRun, type RunHost } from '../src/connectivity/sql-run';
 import { fakeResult, hdbClient, type RunStandIn, type SessionStandIn } from './helpers/hdb-client';
 
@@ -63,6 +63,38 @@ test('console: a login that the user leaves, and one that fails, open nothing', 
   await assert.rejects(retried.sql.connect(), /refused/);
   assert.equal(await retried.sql.connect(), false);
   await assert.rejects(retried.sql.endTransaction('COMMIT'), /no session/);
+});
+
+test('console: closed during the login, it gets no session, and the next one has a login of its own', async () => {
+  const logins: (() => void)[] = [];
+  const sessions: SessionStandIn[] = [];
+  const createClient = hdbClient({ runs: { execute: async () => [1], login: () => new Promise((resolve) => void logins.push(resolve)) }, sessions });
+  const { sql, told } = consoleWith(undefined, { open: async () => openSession(createClient({ user: 'TESTER', password: 'x', host: 'unit.test', port: 30015 }) as HdbClient) });
+  const first = sql.connect();
+  await pause(5);
+  await sql.close();
+  const second = sql.connect();
+  await pause(5);
+  logins.reverse().forEach((login) => login());
+  assert.deepEqual(await Promise.all([first, second, sql.connect()]), [false, true, true]);
+  assert.deepEqual([sql.state, sessions.map(({ isClosed }) => isClosed), told], ['open', [false, true], []]);
+  await sql.close();
+  assert.equal(sessions[0].isClosed, true);
+});
+
+test('console: a network that does not answer holds up neither its end nor the next statement', async () => {
+  let asked = 0;
+  const createClient = hdbClient({ runs: { execute: async (text) => (text.startsWith('SELECT') ? [{ ...fakeResult(['A'], 5000, () => ['1']), close: () => void asked++ }] : [1]) } });
+  const client = createClient({ user: 'TESTER', password: 'x', host: 'unit.test', port: 30015 }) as HdbClient & { disconnect: unknown };
+  client.disconnect = () => void asked++;
+  const { sql, run } = consoleWith(undefined, { open: async () => openSession(client) });
+  await sql.connect();
+  const read = await run('SELECT A FROM T');
+  await read.close();
+  assert.deepEqual([states(await run('DELETE FROM T')), asked], [['done'], 1]);
+  const start = Date.now();
+  await sql.close();
+  assert.ok(asked === 2 && Date.now() - start < 8000, `${Date.now() - start} ms`);
 });
 
 test('transaction: changes stay open until a commit or a rollback, by the button or as a statement', async () => {
@@ -193,6 +225,26 @@ test('cancel: nothing else is sent until the request is answered', async () => {
   await sql.close();
 });
 
+test('cancel: a statement that still waits for the request before it is not sent', async () => {
+  let answer: (rows: []) => void = () => undefined;
+  const { sql, sessions, run } = consoleWith((text) => (text.startsWith('CALL') ? pause(10).then(() => []) : Promise.resolve([1])), { openSecond: async () => ({ query: () => new Promise((resolve) => (answer = resolve)), call: never, close: async () => undefined }) });
+  await sql.connect();
+  const first = new SqlRun(sql.forRun(), selectedStatements('CALL SLOW()'), RUN);
+  const firstOver = first.start();
+  await pause(5);
+  const cancelled = first.cancel();
+  await firstOver;
+  const second = new SqlRun(sql.forRun(), selectedStatements('DELETE FROM T; DELETE FROM U'), RUN);
+  const secondOver = second.start();
+  await pause(5);
+  const again = second.cancel();
+  answer([]);
+  await Promise.all([cancelled, again, secondOver]);
+  assert.deepEqual([states(second), sessions[0].sent], [['cancelled', 'skipped'], ['CALL SLOW()']]);
+  assert.deepEqual(states(await run('DELETE FROM T')), ['done']);
+  await sql.close();
+});
+
 test('cancel: it is sent again, and then the user decides about the session', async () => {
   const reasons: string[] = [];
   let sent = 0;
@@ -242,6 +294,75 @@ test('idle: a session that nobody uses is closed, but not one that runs or has c
   }
 });
 
+/** Numbers between 0 and 1, the same for the same `seed`. */
+function randomFrom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+test('console: no order of runs, requests to cancel, commits and ends breaks its rules', async () => {
+  const texts = ['SELECT 1 FROM T', 'DELETE FROM T', 'CALL P()', 'DELETE FROM T; SELECT 1 FROM T; UPDATE T SET A = 1', 'DROP TABLE NOPE'];
+  await Promise.all(
+    Array.from({ length: 150 }, async (_, seed) => {
+      const random = randomFrom(seed);
+      const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)];
+      const wait = (): Promise<void> => pause(random() * 6);
+      const cancelledByNobody: string[] = [];
+      const { sql, sessions } = consoleWith(
+        async (text) => {
+          await wait();
+          if (text.startsWith('DROP')) throw Object.assign(new Error('invalid table name'), { code: 259 });
+          return text.startsWith('SELECT') ? [fakeResult(['A'], 2500, () => ['1'])] : [1];
+        },
+        { mayEnd: async () => random() < 0.5 },
+        { idle: 60_000, cancel: 20 },
+      );
+      let isCancelled = false;
+      let current: SqlRun | undefined;
+      let over: Promise<void> = Promise.resolve();
+      const steps = {
+        run: async () => {
+          // as the editor does: the last run ends first
+          await over;
+          await current?.close();
+          if (!(await sql.connect())) return;
+          isCancelled = false;
+          const run = (current = new SqlRun(sql.forRun(), selectedStatements(pick(texts)), RUN));
+          over = run.start().then(() => {
+            if (!isCancelled && run.reports.some(({ error }) => error?.code === 139)) cancelledByNobody.push(run.reports[0].statement.text);
+          });
+        },
+        cancel: async () => {
+          isCancelled = current?.running ?? false;
+          void current?.cancel();
+        },
+        more: async () => void current?.loadMore(0),
+        lose: async () => sessions.filter(({ isClosed }) => !isClosed).forEach((session) => void (random() < 0.3 && session.end())),
+        commit: async () => void sql.endTransaction(pick(['COMMIT', 'ROLLBACK'] as const)).catch(() => undefined),
+        mode: async () => {
+          if (!current?.running && !sql.hasChanges) sql.setAutoCommit(!sql.autoCommit);
+        },
+        close: async () => void sql.close(),
+        wait,
+      };
+      for (let i = 0; i < 25; i++) {
+        await steps[pick(['run', 'run', 'run', 'cancel', 'more', 'lose', 'commit', 'mode', 'close', 'wait', 'wait'] as const)]();
+        if (sql.state !== 'open') assert.deepEqual([sql.hasChanges, sql.schema], [false, undefined]);
+      }
+      // everything comes to an end
+      await over;
+      await sql.close();
+      await pause(30);
+      assert.deepEqual([current?.running ?? false, sessions.filter(({ isClosed }) => !isClosed).length, cancelledByNobody, sql.state], [false, 0, [], 'new'], `seed ${seed}`);
+    }),
+  );
+});
+
 test('schema: read again after a run', async () => {
   const { sql, sessions } = consoleWith();
   await sql.connect();
@@ -264,6 +385,21 @@ test('history: the newest first, each text once, without what did not run', asyn
   // it is there as long as the console, not as long as the session
   await sql.close();
   assert.equal(sql.history.length, 200);
+});
+
+test('history: a statement at the end is separated from the one before', () => {
+  const cases: [string, string][] = [
+    ['', ''],
+    [' \n', ''],
+    ['SELECT 1 FROM T;', '\n\n'],
+    ['SELECT 1 FROM T', ';\n\n'],
+    ['SELECT 1 FROM T; -- one', '\n\n'],
+    ['SELECT 1 FROM T -- one;', '\n;\n\n'],
+    ['SELECT 1 FROM T /* one */', '\n;\n\n'],
+    ['-- only a comment', '\n\n'],
+    ["SELECT ';' FROM T WHERE A = ';'", ';\n\n'],
+  ];
+  for (const [text, gap] of cases) assert.equal(gapAfter(text), gap, text);
 });
 
 test('texts: stored only while the setting is on', () => {
