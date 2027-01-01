@@ -123,7 +123,7 @@ A statement with a `?` outside of strings and comments is prepared, and the data
 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | A whole number in the range of the type | Text of the number |
 | `DECIMAL`, `REAL`, `DOUBLE` | A number with `.`, also with an exponent | Text of the number |
 | `BOOLEAN` | `true`, `false`, `1`, `0` | `true` or `false` |
-| `DATE` | `YYYY-MM-DD` | Text |
+| `DATE` | `YYYY-MM-DD`, a day of the calendar from the year 1 | Text |
 | `TIME` | `HH:MM:SS` | Text |
 | `TIMESTAMP`, `SECONDDATE` | `YYYY-MM-DD HH:MM:SS`, with a fraction for the first; `T` instead of the space; a date alone means midnight | Text |
 | `VARBINARY`, `BLOB`, `ST_GEOMETRY`, `ST_POINT` | Hexadecimal digits | Bytes |
