@@ -73,7 +73,8 @@ export class DataObjects {
   /** The columns that show the user masks instead of values (`catalog.md` §6). Asks for nothing, and never fails: nothing waits for the answer. */
   async masksOf({ entry, object }: DataObject, log: (line: string) => void): Promise<readonly string[]> {
     try {
-      return (await this.access.useQuietly(entry, (catalog) => catalog.masksFor(object))) ?? [];
+      const unfinished = (asked: number, all: number): void => log(`Masks of ${catalogName(object)}: only ${asked} of ${all} columns were checked for masks below the view, the likely ones first.`);
+      return (await this.access.useQuietly(entry, (catalog) => catalog.masksFor(object, unfinished))) ?? [];
     } catch (error) {
       log(`Masks of ${catalogName(object)}: ${messageOf(error)}`);
       return [];
