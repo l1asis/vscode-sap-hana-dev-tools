@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as net from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { Catalog } from '../../src/connectivity/catalog';
 import { analyzeDocument } from '../../src/analyzer/dispatch';
@@ -827,7 +828,7 @@ test('live: an import that fails or is cancelled leaves the table as it was, and
     const rows = (last: string): string => `ID,NAME\n${Array.from({ length: 7000 }, (_, i) => `${i + 2},a`).join('\n')}\n${last}\n`;
     const failed = await plan(rows('1,x\n9000,b\n5,y'));
     assert.deepEqual(failed.table.others, ['TWICE']);
-    await assert.rejects(importAs(settings.developer!, failed), /^Error: Lines 7002, 7004: .*\(301\)\. A row with the same key .* Nothing was imported\.$/);
+    await assert.rejects(importAs(settings.developer!, failed), /^Error: Lines 7002, 7004: .*\(301\)\. A row with the same key, .* Nothing was imported\.$/);
     assert.equal(await count(), 1);
     // on SAP HANA 2.0 a VARCHAR counts bytes, which only the database can tell
     await assert.rejects(importAs(settings.developer!, await plan(rows('9000,\u00fc\u00fc\u00fc\u00fc'))), /^Error: Line 7002: .*\(274\)/);
@@ -843,6 +844,79 @@ test('live: an import that fails or is cancelled leaves the table as it was, and
     t.diagnostic(`a small import: ${Math.round(performance.now() - start)} ms with its login`);
     assert.deepEqual(await connection.query(`SELECT * FROM ${name} ORDER BY ID`), [{ ID: 1, NAME: 'new', KEPT: 1, TWICE: 2 }, { ID: 2, NAME: 'last', KEPT: 7, TWICE: 4 }]);
     if (settings.unprivileged) await assert.rejects(importAs(settings.unprivileged, await plan('ID\n3\n')), /^Error: The user needs the INSERT privilege on .* Nothing was imported\.$/);
+  }));
+
+/** A way to the database that a test can cut. `isDeaf`: requests go through, and answers do not. */
+async function withCutter(run: (way: { readonly port: number; isDeaf: boolean; cut(): void }) => Promise<void>): Promise<void> {
+  const sockets: net.Socket[] = [];
+  const server = net.createServer((near) => {
+    const far = net.connect(settings.sql!.port, settings.sql!.host);
+    sockets.push(near, far);
+    near.on('data', (data) => far.write(data));
+    far.on('data', (data) => way.isDeaf || near.write(data));
+    for (const socket of [near, far]) socket.on('error', () => undefined).on('close', () => (near.destroy(), far.destroy()));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const way = { port: (server.address() as net.AddressInfo).port, isDeaf: false, cut: () => sockets.forEach((socket) => socket.resetAndDestroy()) };
+  try {
+    await run(way);
+  } finally {
+    way.cut();
+    server.close();
+  }
+}
+
+test('live: an import whose connection is cut ends with the truth about its rows', { skip: missing('sql', 'developer') }, () =>
+  withImports(async ({ connection, name, plan }) => {
+    await connection.query(`CREATE COLUMN TABLE ${name} (ID INTEGER PRIMARY KEY)`);
+    const planned = await plan(`ID\n${Array.from({ length: 12_000 }, (_, i) => i).join('\n')}\n`);
+    const check = (await checkFile(planned, never))!;
+    const cases: [string, RegExp, number][] = [
+      ['batch', /Nothing was imported\.$/, 0],
+      ['before the commit', /^Error: The connection was lost during the commit: /, 0],
+      ['after the commit', /^Error: The connection was lost during the commit: /, 12_000],
+    ];
+    for (const [when, message, rows] of cases) {
+      await withCutter(async (way) => {
+        const own = await connectHdb({ ...settings.sql!, ...settings.developer!, host: '127.0.0.1', port: way.port, tls: settings.sql!.tls && { ca, certificateHost: settings.sql!.host } });
+        const query = async (sql: string) => {
+          if (sql === 'COMMIT' && when === 'before the commit') way.cut();
+          if (sql === 'COMMIT' && when === 'after the commit') {
+            // the answer to the request before it
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            way.isDeaf = true;
+            setTimeout(() => way.cut(), 1500);
+          }
+          return own.query(sql);
+        };
+        await assert.rejects(sendRows({ setAutoCommit: own.setAutoCommit, prepare: own.prepare, query }, planned, check, never, () => when === 'batch' && way.cut()), message, when);
+      });
+      // a change waits until the rows are taken back
+      await connection.query(`LOCK TABLE ${name} IN EXCLUSIVE MODE`);
+      assert.equal(Number((await connection.query(`SELECT COUNT(*) AS N FROM ${name}`))[0].N), rows, when);
+    }
+  }));
+
+test('live: an import that waits too long for a lock is not sent again', { skip: missing('sql', 'developer') }, () =>
+  withImports(async ({ connection, name, plan }) => {
+    await connection.query(`CREATE COLUMN TABLE ${name} (ID INTEGER PRIMARY KEY)`);
+    const planned = await plan('ID\n1\n2\n3\n');
+    const [other, own] = await Promise.all([ownSession(settings.developer!), ownSession(settings.developer!)]);
+    try {
+      other.setAutoCommit(false);
+      await other.query(`LOCK TABLE ${name} IN EXCLUSIVE MODE`);
+      await own.query('SET TRANSACTION LOCK WAIT TIMEOUT 1000');
+      let batches = 0;
+      const prepare = async (sql: string) => {
+        const { run, close } = await own.prepare(sql);
+        return { close, run: (rows: readonly (readonly unknown[])[]) => (batches++, run(rows)) };
+      };
+      const check = (await checkFile(planned, never))!;
+      await assert.rejects(sendRows({ setAutoCommit: own.setAutoCommit, query: own.query, prepare }, planned, check, never), /^Error: In lines 2 to 4: .*\(131\)\. Another session /);
+      assert.equal(batches, 1);
+    } finally {
+      await Promise.all([other.close(), own.close()]);
+    }
   }));
 
 test('live: an error ends a run, and its position is the one of the statement', { skip: missing('sql', 'developer') }, async () => {
@@ -1551,6 +1625,13 @@ test('live: a console explains without committing, and keeps its changes', { ski
       await sql.endTransaction('COMMIT');
       const { results } = await run(`SELECT COUNT(*) AS N, (SELECT COUNT(*) FROM #T) AS T FROM ${table}`);
       assert.deepEqual([results[0].rows, await plansLeft()], [[['2001', '1']], 0]);
+      await sql.endTransaction('ROLLBACK');
+      // a transaction that keeps its view of the data goes on
+      const count = async (): Promise<unknown> => (await run(`SELECT COUNT(*) AS N FROM ${table}`)).results[0].rows[0][0];
+      await run('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      assert.equal(await count(), '2001');
+      await (await session(settings.developer!)).query(`INSERT INTO ${table} VALUES (9001, 1)`);
+      assert.deepEqual([await explain(`SELECT * FROM ${table}`), await count(), await plansLeft()], [['done'], '2001', 0]);
       await sql.endTransaction('ROLLBACK');
     });
   });
