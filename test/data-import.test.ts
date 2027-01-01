@@ -52,6 +52,12 @@ test('import: what keeps it from starting', () => {
   const wide = { ...ORDERS, columns: [...ORDERS.columns, col('POS', 'INTEGER', { key: true, notNull: true, hasDefault: true })] };
   assert.match(problem([0, null, null, null, null], 'upsert', wide)!, /whole primary key\. Missing: POS\.$/);
   assert.match(problem([0], 'upsert', { ...ORDERS, columns: [col('A', 'DATE')] })!, /no primary key/);
+  const many = Array.from({ length: 32_768 }, (_, i) => i);
+  const widest = { ...ORDERS, columns: many.map((i) => col(`C${i}`, 'TINYINT', { key: i === 0 })) };
+  for (const mode of ['insert', 'upsert'] as const) {
+    assert.match(problem(many, mode, widest)!, /at most 32,767 columns, and this one would fill 32,768\./);
+    assert.equal(problem([...many.slice(0, -1), null], mode, widest), undefined);
+  }
 });
 
 // ---- values --------------------------------------------------------------------------------------------------------------

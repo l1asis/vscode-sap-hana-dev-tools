@@ -207,6 +207,9 @@ export interface ImportCheck {
   readonly stamp: FileStamp;
 }
 
+/** The most parameters of a statement. The database needs a long time before it refuses more. */
+const MOST_COLUMNS = 32_767;
+
 /** What keeps the import from starting, apart from the rows. */
 export function planProblem({ table, matches, options }: Pick<ImportPlan, 'table' | 'matches' | 'options'>): string | undefined {
   const listed = (columns: readonly ImportColumn[]): string => columns.map(({ name }) => name).join(', ');
@@ -214,6 +217,8 @@ export function planProblem({ table, matches, options }: Pick<ImportPlan, 'table
   if (left.length === table.columns.length) return 'Choose the values for at least one column.';
   const needed = left.filter(isNeeded);
   if (needed.length) return `${needed.length === 1 ? 'This column needs' : 'These columns need'} a value: ${listed(needed)}.`;
+  const count = table.columns.length - left.length;
+  if (count > MOST_COLUMNS) return `An import can fill at most ${MOST_COLUMNS.toLocaleString('en-US')} columns, and this one would fill ${count.toLocaleString('en-US')}. Remove columns from the file, or leave them out.`;
   if (options.mode === 'insert') return undefined;
   if (!table.columns.some(({ key }) => key)) return 'The table has no primary key that tells which rows to replace.';
   const keys = left.filter(({ key }) => key);
