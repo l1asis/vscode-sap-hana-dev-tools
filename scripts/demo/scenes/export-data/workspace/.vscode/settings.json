@@ -1,0 +1,6 @@
+{
+  "workbench.activityBar.location": "default",
+  "hanasql.connections": [
+    { "name": "DEV", "host": "hana-dev.example.com", "port": 30015, "user": "DEVELOPER", "role": "development" }
+  ]
+}
