@@ -1311,6 +1311,12 @@ The name of the connection for files that have [none of their own](connections.m
 
 With `true`, the text of open [SQL consoles](sql-console.md#what-is-stored) is there again after a restart of VS Code. It is stored **without encryption** in the storage of the workspace, and statements can contain passwords and personal data. Closing a console deletes its text, and turning the setting off deletes all of them. You can set it only in your user settings.
 
+### `hanasql.preview.rowLimit`
+
+**Type:** integer · **Default:** `1000` · **Values:** `1` to `100000`
+
+How many rows a [data preview](data-preview.md) reads. Its filters and sort order are applied before, so they work on all rows of the table or view. A new value counts from the next refresh on.
+
 ### `hanasql.git.askAfterSwitch`
 
 **Type:** boolean · **Default:** `true`

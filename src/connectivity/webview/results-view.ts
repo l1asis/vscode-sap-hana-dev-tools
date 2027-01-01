@@ -1,9 +1,10 @@
 /**
- * The script of the view SAP HANA Results (docs/specs/connectivity/run-sql.md §3, §4): the messages, the form for the
- * values of `?`, and a grid that draws only the cells in sight. Runs in the webview, not in Node.js: it imports types
+ * The script of the view SAP HANA Results (docs/specs/connectivity/run-sql.md §3, §4) and of a data preview
+ * (docs/specs/connectivity/data-preview.md §4): the messages, the forms for values and conditions, and a grid that draws
+ * only the cells in sight. Runs in the webview, not in Node.js: it imports types
  * only, and the page defines `exports` for the module marker that the compiler writes.
  */
-import type { CellView, FormView, FromResults, ResultsRequest, ResultView, StatementView, ToResults } from '../results-protocol';
+import type { CellView, FilterOperator, FilterView, FormView, FromResults, PreviewView, ResultsRequest, ResultView, SortView, StatementView, ToResults } from '../results-protocol';
 import type { ExportOptions } from '../export-formats';
 import type { CellRange, CopyForm } from '../sql-run';
 
@@ -30,6 +31,8 @@ import type { CellRange, CopyForm } from '../sql-run';
   const ROW = 22;
   const MIN_WIDTH = 60;
   const MAX_WIDTH = 360;
+  /** What the arrow for the sort order needs in a header, in pixels. */
+  const ARROW_WIDTH = 20;
   /** Rows that are drawn above and below those in sight. */
   const MARGIN = 5;
   /** The next page is read when fewer rows are left below, or less than a fifth of all: wide rows come in small pages. */
@@ -50,13 +53,19 @@ import type { CellRange, CopyForm } from '../sql-run';
   const clock = $('clock');
   const form = $<HTMLFormElement>('form');
   const exportForm = $<HTMLFormElement>('export-form');
+  const filterForm = $<HTMLFormElement>('filter-form');
+  /** The page of a data preview: one result, without tabs and messages. */
+  const isPreview = $('head').getAttribute('data-kind') === 'preview';
 
   let run = 0;
   let running = false;
   let open = false;
   let statements: readonly StatementView[] = [];
   let results: Shown[] = [];
-  let tab: Tab = 'messages';
+  let tab: Tab = isPreview ? 0 : 'messages';
+  let preview: PreviewView | undefined;
+  /** The rows before, whose columns can be the same. */
+  let before: Shown | undefined;
   /** The user chose a tab during the run. */
   let chosen = false;
   let asksValues = false;
@@ -92,6 +101,7 @@ import type { CellRange, CopyForm } from '../sql-run';
   };
 
   function showStatus(): void {
+    if (isPreview) return showPreviewStatus();
     const at = statements.findIndex(({ state }) => state === 'running');
     const total = statements.reduce((sum, { time = 0 }) => sum + time, 0);
     const failed = statements.find(({ state }) => state === 'failed');
@@ -174,11 +184,11 @@ import type { CellRange, CopyForm } from '../sql-run';
   function show(which: Tab): void {
     tab = which;
     const result = shown();
-    $('messages').hidden = result !== undefined;
+    $('messages').hidden = isPreview || result !== undefined;
     $('result').hidden = result === undefined;
     showTabs();
     if (!result) return;
-    grid.setAttribute('aria-label', result.view.title);
+    grid.setAttribute('aria-label', preview?.object ?? result.view.title);
     layOut();
     grid.scrollTop = result.top;
     grid.scrollLeft = result.left;
@@ -203,9 +213,11 @@ import type { CellRange, CopyForm } from '../sql-run';
   function firstWidths({ columns }: ResultView, rows: readonly (readonly CellView[])[]): number[] {
     const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(grid);
     measure.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
-    return columns.map(({ name }, i) => {
-      const texts = [name, ...rows.slice(0, MEASURED).map((row) => oneLine(textOf(row[i])).slice(0, 100))];
-      const widest = Math.max(...texts.map((text) => measure.measureText(text).width));
+    const widthOf = (text: string): number => measure.measureText(text).width;
+    return columns.map(({ name, sortable }, i) => {
+      const texts = rows.slice(0, MEASURED).map((row) => oneLine(textOf(row[i])).slice(0, 100));
+      // the arrow stands next to the name
+      const widest = Math.max(widthOf(name) + (sortable ? ARROW_WIDTH : 0), ...texts.map(widthOf));
       return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.ceil(widest) + 20));
     });
   }
@@ -237,7 +249,9 @@ import type { CellRange, CopyForm } from '../sql-run';
     grid.setAttribute('aria-rowcount', String(result.view.more || result.view.waiting ? -1 : result.rows.length + 1));
     grid.setAttribute('aria-colcount', String(result.view.columns.length));
     const { rows, view } = result;
-    const known = `${view.more || view.waiting ? 'First ' : ''}${count(rows.length, 'row')}`;
+    const isLimited = preview !== undefined && !view.more && !view.waiting && rows.length >= preview.limit;
+    $('limit').hidden = !isLimited;
+    const known = `${view.more || view.waiting || isLimited ? 'First ' : ''}${count(rows.length, 'row')}`;
     $('count').textContent = view.waiting
       ? known
       : view.problem
@@ -245,7 +259,7 @@ import type { CellRange, CopyForm } from '../sql-run';
         : view.more && view.full
           ? `${known}: the view takes no more. The export gets all rows.`
           : view.more && !open
-            ? `${known}. The result is closed: run the statement again for the rest.`
+            ? `${known}. The result is closed: ${isPreview ? 'refresh the preview' : 'run the statement again'} for the rest.`
             : known;
   }
 
@@ -283,11 +297,12 @@ import type { CellRange, CopyForm } from '../sql-run';
     columnsRow.replaceChildren(
       number('', 'presentation'),
       ...columns.map(({ index, left }) => {
-        const { name, type, numeric } = view.columns[index];
+        const { name, type, numeric, sortable } = view.columns[index];
         const header = place(create('div', numeric ? 'header numeric' : 'header', name), left, widths[index]);
+        if (sortable) addSort(header, name);
         header.setAttribute('role', 'columnheader');
         header.setAttribute('aria-colindex', String(index + 1));
-        header.title = `${name}\n${type}`;
+        header.title = `${name}\n${type}${sortable ? '\nS sorts by the column of the active cell' : ''}`;
         return header;
       }),
     );
@@ -401,6 +416,8 @@ import type { CellRange, CopyForm } from '../sql-run';
     else if (control && key.toLowerCase() === 'a') select(result, { row: 0, column: 0 }, { row: lastRow, column: lastColumn });
     else if (control && key.toLowerCase() === 'c') copy('cells');
     else if (key === 'Enter' && !control) openValue(result);
+    else if (isPreview && !control && key.toLowerCase() === 's') sortBy(result.view.columns[column]?.name, shiftKey);
+    else if (isPreview && !control && key.toLowerCase() === 'f') openFilter();
     else return;
     event.preventDefault();
   });
@@ -428,6 +445,8 @@ import type { CellRange, CopyForm } from '../sql-run';
     const result = shown();
     if (!result) return;
     const box = grid.getBoundingClientRect();
+    // its click sorts
+    if ((event.target as HTMLElement).closest('.sort')) return;
     // the scroll bars
     if (event.clientX - box.left >= grid.clientWidth || event.clientY - box.top >= grid.clientHeight) return;
     const at = cellAt(result, event);
@@ -546,21 +565,27 @@ import type { CellRange, CopyForm } from '../sql-run';
     for (const id of ['tabs', 'messages', 'result']) $(id).hidden = asksValues;
     if (!view) {
       show(tab);
-      tabs.hidden = false;
+      tabs.hidden = isPreview;
       return;
     }
-    $('form-title').textContent = `Values for the statement in line ${view.line}`;
-    $('form-statement').textContent = view.statement;
+    $('form-title').textContent = isPreview ? `Input parameters of ${view.object}` : `Values for the statement in line ${view.line}`;
+    $('form-statement').hidden = view.statement === undefined;
+    $('form-statement').textContent = view.statement ?? '';
+    if (isPreview) {
+      $('submit').textContent = 'Show Rows';
+      $('form-hint').textContent = 'Enter shows the rows, Shift+Enter starts a new line.';
+      showFilter(false);
+    }
     fields = [];
     $('fields').replaceChildren(
-      ...view.fields.map(({ name, type, value, problem }, i) => {
+      ...view.fields.map(({ name, type, value, problem, box, note }, i) => {
         const field = create('div', problem ? 'field wrong' : 'field');
         const label = create('label', '', name);
         label.setAttribute('for', `value-${i}`);
         label.appendChild(create('span', 'type', type));
         const input = create('textarea') as HTMLTextAreaElement;
         input.setAttribute('id', `value-${i}`);
-        input.setAttribute('rows', '1');
+        input.setAttribute('rows', String(Math.min(6, (value ?? '').split('\n').length)));
         input.setAttribute('spellcheck', 'false');
         input.value = value ?? '';
         const isNull = create('input') as HTMLInputElement;
@@ -570,11 +595,12 @@ import type { CellRange, CopyForm } from '../sql-run';
         isNull.addEventListener('change', () => (input.disabled = isNull.checked));
         const nullLabel = create('label', 'null-box');
         nullLabel.appendChild(isNull);
-        nullLabel.appendChild(create('span', '', 'NULL'));
-        nullLabel.title = `Send NULL for ${name}`;
+        nullLabel.appendChild(create('span', '', box === 'default' ? 'Default' : 'NULL'));
+        nullLabel.title = box === 'default' ? `Use the default of ${name}` : `Send NULL for ${name}`;
         field.appendChild(label);
         field.appendChild(input);
-        field.appendChild(nullLabel);
+        if (box !== 'none') field.appendChild(nullLabel);
+        if (note) field.appendChild(create('div', 'note', note));
         if (problem) {
           const text = create('div', 'problem', problem);
           text.setAttribute('id', `problem-${i}`);
@@ -591,9 +617,13 @@ import type { CellRange, CopyForm } from '../sql-run';
     firstField?.focus();
   }
 
-  // A browser ignores a call of focus() while the focus is outside of this page: the field gets it together with the page.
+  const isUnfocused = (): boolean => !document.activeElement || document.activeElement === document.body;
+
+  // A browser ignores a call of focus() while the focus is outside of this page: the field or grid gets it together with the page.
   addEventListener('focus', () => {
-    if (asksValues && (!document.activeElement || document.activeElement === document.body)) firstField?.focus();
+    if (!isUnfocused()) return;
+    if (asksValues) firstField?.focus();
+    else if (isPreview && shown()) grid.focus();
   });
 
   const submit = (): void => {
@@ -612,12 +642,278 @@ import type { CellRange, CopyForm } from '../sql-run';
     event.preventDefault();
   });
 
+  // ---- data preview (data-preview.md §4) --------------------------------------------------------------------------------
+
+  const OPERATORS: Readonly<Record<FilterOperator, string>> = {
+    '=': 'equals',
+    '<>': 'does not equal',
+    '<': 'is less than',
+    '<=': 'is at most',
+    '>': 'is greater than',
+    '>=': 'is at least',
+    contains: 'contains',
+    starts: 'starts with',
+    null: 'is NULL',
+    notNull: 'is not NULL',
+  };
+  const ALL = Object.keys(OPERATORS) as FilterOperator[];
+  const needsValue = (operator: string): boolean => operator !== 'null' && operator !== 'notNull';
+
+  interface Condition {
+    readonly row: HTMLElement;
+    readonly column: HTMLSelectElement;
+    readonly operator: HTMLSelectElement;
+    readonly input: HTMLInputElement;
+    readonly problem: HTMLElement;
+  }
+  /** The rows of the form, also those that are not applied yet. */
+  let conditions: Condition[] = [];
+
+  const typed = (): FilterView[] => conditions.map(({ column, operator, input }) => ({ column: column.value, operator: operator.value as FilterOperator, value: needsValue(operator.value) ? input.value : '' }));
+  const isSameList = (a: readonly unknown[], b: readonly unknown[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+  function showPreviewStatus(): void {
+    if (!preview) return;
+    const { state, time } = preview;
+    status.textContent = asksValues
+      ? 'Waiting for the input parameters'
+      : running
+        ? 'Reading the rows'
+        : state === 'failed'
+          ? 'The query failed'
+          : state === 'cancelled'
+            ? 'Cancelled'
+            : state === 'done'
+              ? `Done in ${duration(time ?? 0)}`
+              : '';
+    $('busy').hidden = !running;
+    $('cancel').hidden = !running;
+    const hasColumns = shown() !== undefined || before !== undefined;
+    $<HTMLButtonElement>('refresh').disabled = running || asksValues;
+    $<HTMLButtonElement>('parameters').disabled = running || asksValues;
+    $<HTMLButtonElement>('filter').disabled = asksValues || !hasColumns;
+    for (const id of ['filter-apply', 'filter-clear']) $<HTMLButtonElement>(id).disabled = running;
+    tick();
+  }
+
+  function takePreview(message: PreviewView): void {
+    const last = preview;
+    preview = message;
+    const isRunning = message.state === 'running';
+    if (isRunning && !running) since = Date.now();
+    running = isRunning;
+    $('connection').textContent = message.connection;
+    $('role').textContent = roles[message.role];
+    $('role').setAttribute('class', `role-${message.role}`);
+    $('object').textContent = message.object;
+    $('head').hidden = false;
+    $('empty').hidden = true;
+    $('tools').hidden = false;
+    $('parameters').hidden = !message.parameters;
+    const { filters, problem } = message;
+    const hasRows = shown() !== undefined || before !== undefined;
+    $('problem').hidden = problem === undefined;
+    $('problem').textContent = problem === undefined ? '' : `${problem}${hasRows ? '\nThe rows below are those of the query before.' : ''}`;
+    $('filter').classList.toggle('active', filters.length > 0);
+    $('filter').children[1].textContent = filters.length ? `Filter (${filters.length})` : 'Filter';
+    // what the user is typing stays
+    if (!last || !isSameList(last.filters, filters)) {
+      if (!isSameList(typed(), filters)) showConditions(filters);
+      else showProblems([]);
+    }
+    showPreviewStatus();
+    if (!last) layOut();
+    if (!isSameList(last?.order ?? [], message.order)) drawSoon();
+  }
+
+  /** Reads the rows again, with the conditions as they are in the form. */
+  function query(order: readonly SortView[] = preview?.order ?? []): void {
+    if (running || asksValues) return;
+    showProblems([]);
+    post({ type: 'query', filters: typed(), order });
+  }
+
+  // ---- sorting
+
+  function addSort(header: HTMLElement, column: string): void {
+    const order = preview?.order ?? [];
+    const at = order.findIndex((by) => by.column === column);
+    const descending = order[at]?.descending;
+    const sort = create('span', 'sort');
+    sort.appendChild(create('span', `codicon codicon-${at < 0 ? 'arrow-up' : descending ? 'arrow-down' : 'arrow-up'}`));
+    if (at >= 0 && order.length > 1) sort.appendChild(create('span', 'place', String(at + 1)));
+    sort.title = at < 0 ? 'Sort ascending. With Shift, in addition to the other columns' : descending ? 'Do not sort by this column' : 'Sort descending';
+    sort.addEventListener('click', (event) => sortBy(column, event.shiftKey));
+    header.classList.add(at < 0 ? 'sortable' : 'sorted');
+    header.setAttribute('aria-sort', at < 0 ? 'none' : descending ? 'descending' : 'ascending');
+    header.appendChild(sort);
+  }
+
+  /** The next order of a column: ascending, descending, none. `also`: the other columns keep theirs. */
+  function sortBy(column: string | undefined, also: boolean): void {
+    const result = shown();
+    if (column === undefined || !result?.view.columns.find(({ name }) => name === column)?.sortable) return;
+    const order = preview?.order ?? [];
+    const own = order.find((by) => by.column === column);
+    const next = !own ? { column, descending: false } : own.descending ? undefined : { column, descending: true };
+    if (!also) return query(next ? [next] : []);
+    query(own ? order.flatMap((by) => (by !== own ? [by] : next ? [next] : [])) : [...order, next!]);
+  }
+
+  // ---- conditions
+
+  function showFilter(isOpen: boolean): void {
+    filterForm.hidden = !isOpen;
+    $('filter').setAttribute('aria-expanded', String(isOpen));
+    // the grid has another height
+    draw();
+  }
+
+  const fill = (select: HTMLSelectElement, options: readonly (readonly [string, string])[], value: string): void => {
+    select.replaceChildren(
+      ...options.map(([id, text]) => {
+        const option = create('option', '', text) as HTMLOptionElement;
+        option.value = id;
+        return option;
+      }),
+    );
+    select.value = value;
+  };
+
+  const columnsNow = (): ResultView['columns'] => (shown() ?? before)?.view.columns ?? [];
+  const operatorsOf = (column: string): readonly FilterOperator[] => columnsNow().find(({ name }) => name === column)?.operators ?? ALL;
+
+  function addCondition({ column: name, operator, value }: FilterView): Condition {
+    const number = conditions.length + 1;
+    const row = create('div', 'condition');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', `Condition ${number}`);
+    const column = create('select') as HTMLSelectElement;
+    const names = columnsNow().map((c) => c.name);
+    // a column that the object does not have any more
+    fill(column, (names.includes(name) ? names : [name, ...names]).map((n) => [n, n]), name);
+    column.setAttribute('aria-label', 'Column');
+    const operators = create('select') as HTMLSelectElement;
+    operators.setAttribute('aria-label', 'Comparison');
+    const input = create('input') as HTMLInputElement;
+    input.setAttribute('type', 'text');
+    input.setAttribute('spellcheck', 'false');
+    input.setAttribute('aria-label', 'Value');
+    input.value = value;
+    const problem = create('div', 'problem');
+    problem.setAttribute('role', 'alert');
+    problem.hidden = true;
+    const choose = (wanted: string): void => {
+      const possible = operatorsOf(column.value);
+      fill(operators, possible.map((one) => [one, OPERATORS[one]]), possible.some((one) => one === wanted) ? wanted : possible[0]);
+      input.hidden = !needsValue(operators.value);
+    };
+    choose(operator);
+    column.addEventListener('change', () => choose(operators.value));
+    operators.addEventListener('change', () => void (input.hidden = !needsValue(operators.value)));
+    const remove = create('button', 'remove');
+    remove.setAttribute('type', 'button');
+    remove.setAttribute('aria-label', `Remove condition ${number}`);
+    remove.title = 'Remove this condition';
+    remove.appendChild(create('span', 'codicon codicon-close'));
+    const condition: Condition = { row, column, operator: operators, input, problem };
+    remove.addEventListener('click', () => {
+      showConditions(typed().filter((_, i) => conditions[i] !== condition));
+      (conditions[0]?.input ?? $('filter-add')).focus();
+    });
+    for (const part of [column, operators, input, remove, problem]) row.appendChild(part);
+    conditions.push(condition);
+    $('conditions').appendChild(row);
+    return condition;
+  }
+
+  function showConditions(filters: readonly FilterView[]): void {
+    conditions = [];
+    $('conditions').replaceChildren();
+    for (const filter of filters) addCondition(filter);
+  }
+
+  function showProblems(problems: readonly (string | null)[]): void {
+    conditions.forEach(({ row, input, problem }, i) => {
+      const text = problems[i] ?? null;
+      row.classList.toggle('wrong', text !== null);
+      problem.hidden = text === null;
+      problem.textContent = text ?? '';
+      if (text === null) input.removeAttribute('aria-invalid');
+      else input.setAttribute('aria-invalid', 'true');
+    });
+    const first = problems.findIndex((problem) => problem !== null);
+    if (first < 0) return;
+    showFilter(true);
+    conditions[first]?.input.focus();
+  }
+
+  /** A condition that the active cell fits. */
+  function fromCell(): FilterView {
+    const result = shown();
+    const index = result?.active.column ?? 0;
+    const column = columnsNow()[index]?.name ?? '';
+    const operators = operatorsOf(column);
+    const cell = result?.rows[result.active.row]?.[index];
+    if (cell === null) return { column, operator: 'null', value: '' };
+    const [whole] = (typeof cell === 'string' ? cell : cell?.[0] ?? '').split(/\r\n|\r|\n/);
+    const wanted: FilterOperator = typeof cell === 'string' && whole === cell ? '=' : cell === undefined ? operators[0] : 'starts';
+    const operator = operators.includes(wanted) ? wanted : operators.includes('starts') ? 'starts' : operators[0] ?? '=';
+    return { column, operator, value: needsValue(operator) ? whole : '' };
+  }
+
+  function openFilter(): void {
+    if ($<HTMLButtonElement>('filter').disabled) return;
+    const condition = conditions[0] ?? addCondition(fromCell());
+    showFilter(true);
+    (condition.input.hidden ? condition.operator : condition.input).focus();
+    condition.input.select();
+  }
+
+  function closeFilter(): void {
+    showConditions(preview?.filters ?? []);
+    showFilter(false);
+    grid.focus();
+  }
+
+  $('refresh').addEventListener('click', () => query());
+  $('filter').addEventListener('click', () => (filterForm.hidden ? openFilter() : closeFilter()));
+  $('parameters').addEventListener('click', () => post({ type: 'parameters' }));
+  $('open-query').addEventListener('click', () => post({ type: 'openQuery' }));
+  $('limit').addEventListener('click', () => post({ type: 'limit' }));
+  $('filter-add').addEventListener('click', () => {
+    const { input } = addCondition(fromCell());
+    input.focus();
+    input.select();
+  });
+  $('filter-clear').addEventListener('click', () => {
+    showConditions([]);
+    query();
+  });
+  $('filter-dismiss').addEventListener('click', closeFilter);
+  filterForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    query();
+  });
+  filterForm.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    closeFilter();
+  });
+
   // ---- messages of the extension --------------------------------------------------------------------------------------
 
   const roles = { development: 'Development', test: 'Test', productive: 'Productive' } as const;
 
   function startRun(message: Extract<ToResults, { type: 'run' }>): void {
     ({ run } = message);
+    if (isPreview) {
+      // the rows before stay until the next ones are there
+      before = shown() ?? before;
+      [running, open, results, tab] = [false, true, [], 0];
+      takeOptions(message.options);
+      return;
+    }
     [running, open, chosen, asksValues, statements, results, tab] = [true, true, false, false, [], [], 'messages'];
     $('connection').textContent = message.connection;
     $('connection').title = message.file;
@@ -636,11 +932,22 @@ import type { CellRange, CopyForm } from '../sql-run';
     const at = message.statements.findIndex(({ state }) => state === 'running');
     if (at !== current) since = Date.now();
     current = at;
-    ({ running, open, statements } = message);
+    ({ open, statements } = message);
+    // a preview says so itself: the next query runs while the rows before are shown
+    if (!isPreview) ({ running } = message);
     message.results.forEach((view, i) => {
       if (results[i]) Object.assign(results[i], { view, asked: false });
-      else results.push({ view, rows: [], widths: [], anchor: { row: 0, column: 0 }, active: { row: 0, column: 0 }, asked: false, top: 0, left: 0 });
+      else {
+        const isSame = before !== undefined && JSON.stringify(before.view.columns) === JSON.stringify(view.columns);
+        const active = { row: 0, column: isSame ? before!.active.column : 0 };
+        results.push({ view, rows: [], widths: isSame ? before!.widths : [], anchor: active, active, asked: false, top: 0, left: isSame ? before!.left : 0 });
+      }
     });
+    if (isPreview) {
+      // the first rows come right after this
+      if (shown()?.rows.length) show(tab);
+      return;
+    }
     showStatus();
     showMessages();
     if (asksValues) return;
@@ -655,6 +962,17 @@ import type { CellRange, CopyForm } from '../sql-run';
     const result = results[index];
     if (!result) return;
     result.rows.splice(from, Infinity, ...rows);
+    if (isPreview && from === 0) {
+      if (!result.widths.length) result.widths.push(...firstWidths(result.view, result.rows));
+      if (asksValues) return;
+      // now there are columns to filter
+      showPreviewStatus();
+      show(0);
+      // the tab has opened for these rows, or the button that was pressed is disabled while they are read
+      if (focusNext || isUnfocused()) grid.focus();
+      focusNext = false;
+      return;
+    }
     if (!result.widths.length) result.widths.push(...firstWidths(result.view, result.rows));
     showMessages();
     if (index !== tab) return;
@@ -667,6 +985,8 @@ import type { CellRange, CopyForm } from '../sql-run';
     else if (data.type === 'state') takeState(data);
     else if (data.type === 'rows') takeRows(data);
     else if (data.type === 'copy') copy(data.form);
+    else if (data.type === 'preview') takePreview(data);
+    else if (data.type === 'problems') showProblems(data.problems);
     else {
       showForm(data.form);
       showStatus();

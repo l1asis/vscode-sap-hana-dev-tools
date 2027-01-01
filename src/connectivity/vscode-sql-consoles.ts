@@ -179,7 +179,7 @@ export class SqlConsoles implements vscode.Disposable {
     this.disposables = [
       this.status,
       vscode.workspace.registerFileSystemProvider(CONSOLE_SCHEME, this.files, { isCaseSensitive: true }),
-      connections.forEntry('openConsole', 'Open SQL Console', (entry) => this.open(entry)),
+      connections.forEntry('openConsole', 'Open SQL Console', (entry) => this.openWith(entry)),
       command('commitConsole', (entry) => this.endTransaction(entry, 'COMMIT')),
       command('rollBackConsole', (entry) => this.endTransaction(entry, 'ROLLBACK')),
       command('toggleAutoCommit', (entry) => this.toggleAutoCommit(entry)),
@@ -269,7 +269,8 @@ export class SqlConsoles implements vscode.Disposable {
     return entry;
   }
 
-  private async open(connection: PickedConnection): Promise<void> {
+  /** Opens a console of the connection with `text` in it. */
+  async openWith(connection: PickedConnection, text = ''): Promise<void> {
     const { name } = connection.connection;
     const pathOf = (n: number): vscode.Uri => vscode.Uri.from({ scheme: CONSOLE_SCHEME, path: `/${name.replace(/[\\/]/g, '_')} ${n}.sql`, query: name });
     let n = 1;
@@ -277,7 +278,7 @@ export class SqlConsoles implements vscode.Disposable {
     while (this.files.has(pathOf(n)) || consoleTabs().some(({ uri }) => uri.toString() === pathOf(n).toString())) n++;
     const uri = pathOf(n);
     // from now on, the name is taken
-    this.files.set(uri, '');
+    this.files.set(uri, text);
     const entry = this.of(uri)!;
     let isOpen = false;
     try {

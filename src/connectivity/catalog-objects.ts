@@ -36,6 +36,9 @@ export interface CatalogObject {
   readonly table?: string;
 }
 
+/** Whether a query can read rows from the object, as far as the catalog says. */
+export const canPreview = ({ kind, target }: Pick<CatalogObject, 'kind' | 'target'>): boolean => kind === 'table' || kind === 'view' || (kind === 'synonym' && target !== undefined && ['TABLE', 'VIEW', 'SYNONYM'].includes(target.type));
+
 /** A key or an index of a table. */
 export interface CatalogIndex {
   readonly name: string;

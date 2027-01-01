@@ -146,7 +146,9 @@ Placeholders get a form for their values, errors appear on their lines, and a pr
 
 An SQL console keeps its session for temporary tables, and lets you commit or roll back yourself.
 
-More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console)
+To see the rows of a table or view without writing SQL, right-click its name and choose **Preview Data**. The database filters and sorts them.
+
+More in the guide: [Run SQL](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql), [Data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview), [SQL Console](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console)
 
 ## Working with the XS Classic Repository
 

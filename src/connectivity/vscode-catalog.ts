@@ -32,6 +32,37 @@ export function definitionsOf(index: SchemaIndex, { kind, schema, name }: Catalo
   return [];
 }
 
+/** The objects of the catalog that a definition can stand for: the one of the schema that wins, or all. */
+export async function findDefined(catalog: Catalog, { kind, schema }: Pick<IndexedObject, 'kind' | 'schema'>, name: string): Promise<CatalogObject[]> {
+  const found = await catalog.find(kind, name, schema ?? undefined);
+  if (found.length < 2) return found;
+  const own = await catalog.ownSchemas();
+  const first = own.map((s) => found.find((o) => o.schema === s.name)).find((o) => o !== undefined);
+  return first ? [first] : found;
+}
+
+/** `null` when there is none, `undefined` when the user cancels. */
+export async function pickSchema(found: readonly CatalogObject[], name: string): Promise<CatalogObject | null | undefined> {
+  if (found.length < 2) return found[0] ?? null;
+  const items = found.map((object) => ({ label: object.schema, description: object.comment, object }));
+  return (await vscode.window.showQuickPick(items, { title: `SAP HANA: Schemas With ${name}`, placeHolder: 'The schema' }))?.object;
+}
+
+/** One of the objects that a file defines. */
+export async function pickDefined(index: SchemaIndex, objects: readonly IndexedObject[], title: string): Promise<IndexedObject | undefined> {
+  if (objects.length < 2) return objects[0];
+  const items = objects.map((object) => ({ label: fullNameOf(object, index.namespaceOf(object)), description: KIND_LABELS[object.kind], object }));
+  return (await vscode.window.showQuickPick(items, { title: `SAP HANA: ${title}`, placeHolder: 'The database object', matchOnDescription: true }))?.object;
+}
+
+/** The workspace index when it is on, once it is built. */
+export async function builtIndex(host: WorkspaceSchemaIndex | undefined): Promise<WorkspaceSchemaIndex | undefined> {
+  if (!host?.isEnabled()) return undefined;
+  host.readOpenDocuments();
+  await host.whenBuilt();
+  return host;
+}
+
 export class CatalogCommands implements vscode.Disposable {
   private readonly documents = new RepositoryDocuments('hanasql-catalog');
   private readonly disposables: vscode.Disposable[];
@@ -133,13 +164,8 @@ export class CatalogCommands implements vscode.Disposable {
 
   /** The workspace index when it is on, once it is built. */
   private async readIndex(): Promise<WorkspaceSchemaIndex | undefined> {
-    const host = this.workspaceIndex();
-    if (!host?.isEnabled()) {
-      info('this needs the workspace index (hanasql.sql.workspaceIndex and hanasql.sql.enableIntelliSense).');
-      return undefined;
-    }
-    host.readOpenDocuments();
-    await host.whenBuilt();
+    const host = await builtIndex(this.workspaceIndex());
+    if (!host) info('this needs the workspace index (hanasql.sql.workspaceIndex and hanasql.sql.enableIntelliSense).');
     return host;
   }
 
@@ -158,9 +184,9 @@ export class CatalogCommands implements vscode.Disposable {
     const entry = await this.connections.anyFor([uri]);
     if (!entry) return;
     const name = fullNameOf(object, index.namespaceOf(object));
-    const found = await this.ask(entry, (catalog) => this.search(catalog, object, name));
+    const found = await this.ask(entry, (catalog) => findDefined(catalog, object, name));
     if (!found) return;
-    const shown = await this.pickSchema(found, name);
+    const shown = await pickSchema(found, name);
     if (shown === null) return info(`${object.schema === null ? name : `${object.schema}.${name}`} is not in the catalog of ${entry.connection.name}, or ${entry.connection.user} may not see it.`);
     if (!shown) return;
     await this.busy(async () => this.view.reveal(await this.tree.nodeFor(entry, await this.view.nodeOf(entry), shown)));
@@ -168,24 +194,6 @@ export class CatalogCommands implements vscode.Disposable {
 
   private async pickObject(index: SchemaIndex, objects: readonly IndexedObject[], uri: vscode.Uri): Promise<IndexedObject | undefined> {
     if (!objects.length) return void info(`${uri.path.split('/').pop()} defines no database object of the workspace index.`);
-    if (objects.length === 1) return objects[0];
-    const items = objects.map((object) => ({ label: fullNameOf(object, index.namespaceOf(object)), description: KIND_LABELS[object.kind], object }));
-    return (await vscode.window.showQuickPick(items, { title: 'SAP HANA: Show in Catalog', placeHolder: 'The database object', matchOnDescription: true }))?.object;
-  }
-
-  /** The objects of the catalog that a definition can stand for: the one of the schema that wins, or all. */
-  private async search(catalog: Catalog, { kind, schema }: IndexedObject, name: string): Promise<CatalogObject[]> {
-    const found = await catalog.find(kind, name, schema ?? undefined);
-    if (found.length < 2) return found;
-    const own = await catalog.ownSchemas();
-    const first = own.map((s) => found.find((o) => o.schema === s.name)).find((o) => o !== undefined);
-    return first ? [first] : found;
-  }
-
-  /** `null` when there is none, `undefined` when the user cancels. */
-  private async pickSchema(found: readonly CatalogObject[], name: string): Promise<CatalogObject | null | undefined> {
-    if (found.length < 2) return found[0] ?? null;
-    const items = found.map((object) => ({ label: object.schema, description: object.comment, object }));
-    return (await vscode.window.showQuickPick(items, { title: `SAP HANA: Schemas With ${name}`, placeHolder: 'The schema' }))?.object;
+    return pickDefined(index, objects, 'Show in Catalog');
   }
 }

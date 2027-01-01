@@ -237,6 +237,13 @@ function literalMarks(type: SqlType): readonly [string, string] | undefined {
   }
 }
 
+/** A value as the grid shows it, as SQL writes it. */
+export function sqlLiteral(text: string, type: SqlType): string {
+  const [open, close] = literalMarks(type) ?? ['', ''];
+  // the grid shows 1e300 with all of its zeros
+  return ['real', 'double'].includes(kindOf(type)) ? String(Number(text)) : open + inLiteral(text) + close;
+}
+
 function sqlForm(columns: readonly SqlColumn[], table: string): FileForm {
   return {
     start: '',
@@ -246,10 +253,7 @@ function sqlForm(columns: readonly SqlColumn[], table: string): FileForm {
     end: '',
     columns: columns.map(({ type }, i) => {
       const [open, close] = literalMarks(type) ?? ['', ''];
-      const isFloat = ['real', 'double'].includes(kindOf(type));
-      // the grid shows 1e300 with all of its zeros
-      const whole = (text: string): string => (isFloat ? String(Number(text)) : open + inLiteral(text) + close);
-      return { before: i ? ', ' : '', whole: (text) => (text === null ? 'NULL' : whole(text)), open, part: inLiteral, close };
+      return { before: i ? ', ' : '', whole: (text) => (text === null ? 'NULL' : sqlLiteral(text, type)), open, part: inLiteral, close };
     }),
     notes: columns.some(({ type }) => isGeometry(type)) ? ['The geometries have no coordinate system, because the database does not give it with them.'] : [],
   };

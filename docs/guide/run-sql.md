@@ -4,6 +4,8 @@ Run a statement, a selection or a whole file on a connected database, and read t
 
 ![Running a query from the editor, moving through its result, and entering the values of a statement with placeholders](../media/run-sql.gif)
 
+To see the rows of one table or view, you don't need SQL: use the [data preview](data-preview.md).
+
 ## Run a statement
 
 1. [Add a connection](connections.md#add-a-connection), if you have none, and [select it for the file](connections.md#select-a-connection-for-a-file). If the file has none, the command asks.

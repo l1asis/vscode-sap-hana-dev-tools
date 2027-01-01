@@ -37,6 +37,7 @@ Right-click an object, or press `Shift+F10`:
 | :--- | :--- |
 | **Open Definition** | Opens the statement that creates the object, read-only, with highlighting and hover |
 | **Go to Workspace File** | Opens the file that defines the object |
+| **Preview Data** | Shows the rows of a table or view, which you can filter and sort. See [Data preview](data-preview.md) |
 | **Generate SQL Statement…** | Writes a `SELECT`, `INSERT`, `CALL`, `GRANT` or another statement into a new file, as for [objects of the workspace](intellisense.md#generate-statements) |
 | **Copy Name** | Copies the schema and the name, with quotes where SQL needs them |
 

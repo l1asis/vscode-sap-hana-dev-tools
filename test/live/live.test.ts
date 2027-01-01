@@ -50,6 +50,9 @@ import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/
 import { SqlConsole } from '../../src/connectivity/sql-console';
 import { isCut, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
+import { isSortable, operatorsFor, PreviewSession, previewSql } from '../../src/connectivity/data-preview';
+import type { FilterOperator, FilterView, SortView } from '../../src/connectivity/results-protocol';
+import { parameterArguments, parameterFields } from '../../src/connectivity/view-parameters';
 import { REPO_ROOT } from '../helpers/conformance';
 import {
   DOUBLE_BLOCK_FORMS, ETAG_FORMS, KEYWORD_TEXTS, NO_KEYWORD_FORMS, REJECTED_BLOCK_FORMS, RETAIN_ORDER_FORMS, VALID_BLOCK_FORMS, WRONG_CASE_FORMS,
@@ -479,6 +482,97 @@ DELETE FROM EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = 'LIVE_RUN';`,
     assert.deepEqual([first.columns.map(({ name }) => name), first.rows, second.rows], [['A', 'A'], [['1', '2']], [['3']]]);
   } finally {
     await run.close();
+  }
+});
+
+/** The columns of the preview test: the type, and three values in their order, as SQL writes them. */
+const PREVIEW_COLUMNS: Readonly<Record<string, readonly [type: string, ...values: string[]]>> = {
+  ID: ['INTEGER', '1', '2', '3'],
+  B: ['BIGINT', '-9223372036854775808', '0', '9223372036854775807'],
+  D: ['DECIMAL(10,2)', '-0.50', '0', '12345678.90'],
+  F: ['DECIMAL', '-1.5', '0.001', '1e10'],
+  R: ['REAL', '-2.5', '0.1', '3.4e10'],
+  X: ['DOUBLE', '-1e-300', '0.1', '1e300'],
+  S: ['NVARCHAR(40)', "'50% off_\\ it''s'", "'Ab'", "'gr\u00fcn'"],
+  V: ['VARCHAR(10)', "'a'", "'b'", "'c'"],
+  DD: ['DATE', "'0001-01-01'", "'2026-02-28'", "'9999-12-31'"],
+  TT: ['TIME', "'00:00:00'", "'08:30:00'", "'23:59:59'"],
+  SD: ['SECONDDATE', "'2026-01-01 00:00:00'", "'2026-01-01 08:30:00'", "'2027-01-01 00:00:00'"],
+  TS: ['TIMESTAMP', "'2026-01-01 00:00:00'", "'2026-01-01 08:30:00.1234567'", "'2027-01-01 00:00:00.1'"],
+  O: ['BOOLEAN', 'FALSE', 'TRUE', 'TRUE'],
+  Y: ['VARBINARY(4)', "X'00'", "X'0AFF'", "X'FF'"],
+  'n "q"': ['NCLOB', "'first text'", "'Second text'", "'third'"],
+  L: ['BLOB', "X'00'", "X'01'", "X'02'"],
+};
+
+test('live: a preview filters and sorts every type in the database, and says what is missing', { skip: missing('sql', 'developer') }, async (t) => {
+  const connection = await session(settings.developer!);
+  const prefix = `PRE_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const made: string[] = [];
+  const preview = new PreviewSession(() => connectHdb({ ...settings.sql!, ...settings.developer!, tls: settings.sql!.tls && { ca }, exactValues: true }));
+  /** The rows of one query of a preview, which has to be one that the form can make. */
+  const rowsOf = async (name: string, schema: string, own: { readonly filters?: readonly FilterView[]; readonly order?: readonly SortView[]; readonly arguments?: readonly string[]; readonly limit?: number } = {}, columns: SqlRun['results'][number]['columns'] = []): Promise<SqlRun> => {
+    const query = previewSql({ object: { schema, name }, arguments: [], filters: [], order: [], limit: 100, ...own }, columns);
+    if (!('sql' in query)) return assert.fail(query.problems.join(' '));
+    const run = new SqlRun(preview.forQuery(), findStatements(query.sql).statements, { ask: async () => undefined, confirm: async () => false, changed: () => undefined });
+    await run.start();
+    assert.deepEqual(statesOf(run), ['done'], `${query.sql} ${run.reports[0].error?.message ?? ''}`);
+    return run;
+  };
+  try {
+    const catalog = new Catalog(connection);
+    const schema = (await catalog.ownSchemas())[0].name;
+    const names = Object.keys(PREVIEW_COLUMNS);
+    await connection.query(`CREATE COLUMN TABLE "${prefix}a ""T""" (${names.map((name) => `${delimited(name)} ${PREVIEW_COLUMNS[name][0]}`).join(', ')})`);
+    made.push(`TABLE "${prefix}a ""T"""`);
+    for (const i of [2, 3, 1]) await connection.query(`INSERT INTO "${prefix}a ""T""" VALUES (${names.map((name) => PREVIEW_COLUMNS[name][i]).join(', ')})`);
+    await connection.query(`INSERT INTO "${prefix}a ""T""" (ID) VALUES (4)`);
+    const table = `${prefix}a "T"`;
+    const all = await rowsOf(table, schema, { order: [{ column: 'ID', descending: false }] });
+    const [{ columns, rows }] = all.results;
+    assert.deepEqual([columns.map(({ name }) => name), rows.length], [names, 4]);
+
+    /** The IDs of the rows that fit one condition, which the value of the grid is for. */
+    const fitting = async (column: string, operator: FilterOperator, value = ''): Promise<string> => {
+      const run = await rowsOf(table, schema, { filters: [{ column, operator, value }], order: [{ column: 'ID', descending: false }] }, columns);
+      return run.results[0].rows.map(([id]) => id).join('');
+    };
+    for (const [at, { name, type }] of columns.entries()) {
+      const middle = rows[1][at];
+      const text = isCut(middle) ? middle.text : String(middle);
+      // FALSE, TRUE, TRUE
+      const expected: Readonly<Record<FilterOperator, string>> = { '=': name === 'O' ? '23' : '2', '<>': name === 'O' ? '1' : '13', '<': '1', '<=': '12', '>': '3', '>=': '23', contains: '2', starts: '2', null: name === 'ID' ? '' : '4', notNull: name === 'ID' ? '1234' : '123' };
+      const possible = operatorsFor(type).filter((operator) => name !== 'ID' || operator === 'null' || operator === 'notNull');
+      for (const operator of possible) assert.equal(await fitting(name, operator, operator === 'null' || operator === 'notNull' ? '' : text), expected[operator], `${name} ${operator} ${text}`);
+      if (!isSortable(type)) continue;
+      const sorted = await rowsOf(table, schema, { filters: [{ column: name, operator: 'notNull', value: '' }], order: [{ column: name, descending: true }, { column: 'ID', descending: true }] }, columns);
+      assert.equal(sorted.results[0].rows.map(([id]) => id).join(''), name === 'ID' ? '4321' : '321', `${name} sorted`);
+    }
+    // the value of every row finds its row again, also at the ends of a type
+    for (const name of ['B', 'D', 'F', 'R', 'X', 'S', 'DD', 'TT', 'SD', 'TS', 'Y']) for (const i of [0, 2]) assert.equal(await fitting(name, '=', String(rows[i][names.indexOf(name)])), String(i + 1), `${name} row ${i + 1}`);
+    for (const [value, ids] of [['% OFF_', '1'], ["_\\ IT'S", '1'], ['%', '1'], ['_', '1'], ['GR\u00dcN', '3']]) assert.equal(await fitting('S', 'contains', value), ids, value);
+    assert.equal(await fitting('n "q"', 'contains', 'TEXT'), '12');
+    assert.equal((await rowsOf(table, schema, { order: [{ column: 'B', descending: true }], limit: 1 }, columns)).results[0].rows[0][0], '3', 'the limit comes after the order');
+
+    await connection.query(`CREATE VIEW "${prefix}V" (IN P_FROM DATE, IN "Most" INTEGER DEFAULT 2) AS SELECT ID FROM "${prefix}a ""T""" WHERE DD >= :P_FROM AND ID <= :"Most"`);
+    made.unshift(`VIEW "${prefix}V"`);
+    const [view] = await catalog.named([{ schema, name: `${prefix}V` }]);
+    const parameters = await catalog.previewParameters(view);
+    assert.deepEqual(parameterFields(parameters), [{ name: 'P_FROM', type: 'DATE', value: '' }, { name: 'Most', type: 'INTEGER', value: null, box: 'default' }]);
+    const given = async (...values: (string | null)[]): Promise<string> => {
+      const passed = parameterArguments(parameters, values);
+      assert.ok('arguments' in passed);
+      const run = await rowsOf(`${prefix}V`, schema, { arguments: passed.arguments, order: [{ column: 'ID', descending: false }] });
+      return run.results[0].rows.map(([id]) => id).join('');
+    };
+    assert.deepEqual([await given('2026-01-01', null), await given('2026-01-01', '3'), await given('0001-01-01', null)], ['2', '23', '12']);
+
+    assert.deepEqual([await catalog.accessTo({ schema, name: table }), await catalog.accessTo({ schema, name: `${prefix}V` }), await catalog.accessTo({ schema, name: `${prefix}GONE` }), await catalog.accessTo({ schema: `${prefix}S`, name: 'T' })], ['allowed', 'allowed', 'missing', 'missing']);
+    if (settings.unprivileged) assert.equal(await new Catalog(await session(settings.unprivileged)).accessTo({ schema, name: table }), 'denied');
+    else t.diagnostic(`not checked without ${NAMES.unprivileged}`);
+  } finally {
+    await preview.close();
+    for (const object of made) await connection.query(`DROP ${object}`);
   }
 });
 
@@ -1372,7 +1466,7 @@ for (const probe of REPOSITORY_PROBES) {
   test(`live: probe: ${probe.name}`, { skip: missing('xscUrl', 'xscUser', 'xscPackage', 'sql', 'developer', 'probes') }, async () => {
     const connection = await session(settings.developer!);
     await withPackage(async ({ name, local, activate }) => {
-      const file = (path: string, text: string) => local(path, text.replace(/\$(?=::)/g, name).replaceAll('@SCHEMA', settings.xscUser!.user.toUpperCase()));
+      const file = (path: string, text: string) => local(path, text.replace(/(?<!\$)\$(?=::|\/)/g, name).replaceAll('@SCHEMA', settings.xscUser!.user.toUpperCase()));
       for (const [path, text] of probe.files) assert.deepEqual([path, await activate([file(path, text)])], [path, OK]);
       for (const [path, text, code] of probe.rejected) {
         const { ok, findings } = await activate([file(path, text)]);
@@ -1380,9 +1474,15 @@ for (const probe of REPOSITORY_PROBES) {
         assert.ok(!ok && codes.includes(code), `${path}: ${codes.join(', ') || 'activated'} instead of ${code}, unlike ${probe.spec}`);
       }
       const answers: unknown[] = [];
-      for (const [sql] of probe.statements) {
-        const rows = await connection.query(sql.replace(/\$(?=::|\/)/g, name));
-        answers.push(JSON.parse(JSON.stringify(rows).replaceAll(name, '$')));
+      for (const [sql, expected] of probe.statements) {
+        const answer = await connection.query(sql.replace(/(?<!\$)\$(?=::|\/|')/g, name)).then(
+          (rows): Answer => (expected === 'ok' ? 'ok' : JSON.parse(JSON.stringify(rows).replaceAll(name, '$'))),
+          (error: unknown): Answer => {
+            if (error instanceof SqlError) return error.code;
+            throw error;
+          },
+        );
+        answers.push(answer);
       }
       assert.deepEqual(answers, probe.statements.map(([, expected]) => expected), `This system answers otherwise than ${probe.spec} says`);
     });

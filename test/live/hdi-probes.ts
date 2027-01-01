@@ -33,6 +33,8 @@ interface View {
   readonly calculated?: Readonly<Record<string, string>>;
   /** A measure and the join to a dimension view, for a star join. */
   readonly star?: { readonly measure: string; readonly key: string; readonly dimension: string; readonly dimensionKey: string; readonly features?: string };
+  /** The variable that filters a column, by the column. */
+  readonly filters?: Readonly<Record<string, string>>;
   readonly schemaVersion?: string;
   readonly reference?: string;
 }
@@ -42,7 +44,7 @@ function calculationView(id: string, view: View): [string, string] {
   const calculated = Object.entries(view.calculated ?? {});
   const { star } = view;
   const attribute = (name: string, stored = name): string =>
-    `<attribute id="${stored}"${view.hidden?.includes(name) ? ' hidden="true"' : ''}><descriptions/><keyMapping columnObjectName="P" columnName="${name}"/></attribute>`;
+    `<attribute id="${stored}"${view.hidden?.includes(name) ? ' hidden="true"' : ''}><descriptions/><keyMapping columnObjectName="P" columnName="${name}"/>${view.filters?.[name] ? `<localVariable>#${view.filters[name]}</localVariable>` : ''}</attribute>`;
   const attributes = [...view.columns.filter((name) => name !== star?.measure).map((name) => attribute(name, name === star?.key ? `${name}$local` : name)), ...calculated.map(([name]) => attribute(name))];
   const joined = star
     ? `<baseMeasures><measure id="${star.measure}" aggregationType="sum" measureType="simple"><descriptions/><measureMapping columnObjectName="P" columnName="${star.measure}"/></measure></baseMeasures><calculatedMeasures/><restrictedMeasures/>
@@ -78,6 +80,43 @@ const older = (name: string, value: string): string => `'PLACEHOLDER' = ('$$${na
 const passed = (view: string, ...values: string[]): string => `SELECT ID, A, B FROM "$::${view}"${values.length ? ` (${values.join(', ')})` : ''}`;
 
 export const HDI_PROBES: readonly HdiProbe[] = [
+  {
+    name: 'the metadata of input parameters',
+    spec: 'data-preview.md §3',
+    files: [
+      TREES,
+      calculationView('CV_ASKED', {
+        source: 'TREES',
+        columns: ALL,
+        variables: [
+          parameter('IP_MUST', 'mandatory="true" defaultValue="oak"'),
+          parameter('IP_MAY', 'mandatory="false"'),
+          parameter('IP_YEAR', 'mandatory="true" defaultExpressionLanguage="SQL"').replace('<valueDomain', '<defaultExpression>1999 + 1</defaultExpression><valueDomain'),
+          parameter('IP_MANY', 'mandatory="false"').replace('multiLine="false"', 'multiLine="true"'),
+          parameter('IP_TWO', 'mandatory="false"').replace('multiLine="false"', 'multiLine="true"').replace('<valueDomain', '<defaultRange lowValue="oak"/><defaultRange lowValue="elm"/><valueDomain'),
+          parameter('VAR_NAME', 'mandatory="false"').replace(' parameter="true"', ''),
+        ].join(''),
+        filters: { NAME: 'VAR_NAME' },
+        calculated: { A: "'$$IP_MUST$$'", B: "'$$IP_MAY$$'" },
+      }),
+    ],
+    statements: [
+      [`SELECT VARIABLE_NAME AS V, VARIABLE_TYPE AS K, COLUMN_SQL_TYPE AS T, MULTILINE AS MANY, MANDATORY AS M, DEFAULT_VALUE AS D FROM _SYS_BI.BIMC_ALL_VARIABLES_VIEW WHERE SCHEMA_NAME = CURRENT_SCHEMA AND QUALIFIED_NAME = '$::CV_ASKED' ORDER BY "ORDER", VARIABLE_NAME`, [
+        { V: 'IP_MUST', K: 'IP', T: 'NVARCHAR(20)', MANY: 0, M: 1, D: 'oak' },
+        { V: 'IP_MAY', K: 'IP', T: 'NVARCHAR(20)', MANY: 0, M: 0, D: '' },
+        { V: 'IP_YEAR', K: 'IP', T: 'NVARCHAR(20)', MANY: 0, M: 1, D: '2000' },
+        { V: 'IP_MANY', K: 'IP', T: 'NVARCHAR(20)', MANY: 1, M: 0, D: '' },
+        // long enough for the text of the whole list
+        { V: 'IP_TWO', K: 'IP', T: 'NVARCHAR(51)', MANY: 1, M: 0, D: "'oak','elm'" },
+        { V: 'VAR_NAME', K: 'VAR', T: 'NVARCHAR(20)', MANY: 0, M: 0, D: '' },
+      ]],
+      [`SELECT VARIABLE_NAME AS V, PLACEHOLDER_NAME AS P FROM _SYS_BI.BIMC_VARIABLE_VIEW WHERE SCHEMA_NAME = CURRENT_SCHEMA AND QUALIFIED_NAME = '$::CV_ASKED' ORDER BY VARIABLE_NAME`, [
+        { V: 'IP_MAY', P: '$$IP_MAY$$' },
+        { V: 'IP_MUST', P: '$$IP_MUST$$' },
+      ]],
+      ["SELECT COUNT(*) AS N FROM SYS.VIEW_PARAMETERS WHERE SCHEMA_NAME = CURRENT_SCHEMA AND VIEW_NAME = '$::CV_ASKED'", [{ N: 0 }]],
+    ],
+  },
   {
     name: 'the columns of managed associations and of elements with an enumeration',
     spec: 'workspace-index.md §2.4, §3.7',

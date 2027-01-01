@@ -23,6 +23,8 @@ import { registerNewArtifact } from './artifacts/vscode-new-artifact';
 import { registerCalculationViewGraph } from './diagram/vscode-calculation-view-graph';
 import { ConnectionView } from './connectivity/vscode-connection-view';
 import { CatalogCommands } from './connectivity/vscode-catalog';
+import { DataPreviews } from './connectivity/vscode-data-preview';
+import { PREVIEW_VIEW } from './connectivity/vscode-preview-tab';
 import { CatalogAccess } from './connectivity/vscode-catalog-access';
 import { CatalogTree } from './connectivity/vscode-catalog-tree';
 import { EditorCatalog } from './connectivity/vscode-editor-catalog';
@@ -31,6 +33,7 @@ import { RepositoryCommands } from './connectivity/vscode-repository';
 import { RepositoryAccess } from './connectivity/vscode-repository-access';
 import { sessionComparison } from './connectivity/vscode-repository-comparison';
 import { RepositoryDocuments } from './connectivity/vscode-repository-documents';
+import { registerCopyCommands } from './connectivity/vscode-results';
 import { PendingDownload } from './connectivity/vscode-pending-download';
 import { PackageFinder } from './connectivity/vscode-repository-files';
 import { GitCommands } from './connectivity/vscode-git';
@@ -279,6 +282,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const catalogTree = new CatalogTree(context.extensionUri, catalog, connections);
   const editorCatalog = new EditorCatalog(connections, catalog, catalogTree, log);
   const consoles = new SqlConsoles(connections, context.workspaceState, log);
+  const values = new RepositoryDocuments('hanasql-value');
+  const runner = new SqlRunner(context.extensionUri, connections, consoles, context.globalState, values, log);
+  const previews = new DataPreviews(context.extensionUri, connections, catalog, consoles, sessionSchemaIndex, context.globalState, values, log);
   const packageFinder = new PackageFinder(sessionSchemaIndex);
   context.subscriptions.push(
     output,
@@ -319,7 +325,10 @@ export function activate(context: vscode.ExtensionContext): void {
     catalogTree,
     new CatalogCommands(connections, catalog, catalogTree, connectionView, sessionSchemaIndex, log),
     consoles,
-    new SqlRunner(context.extensionUri, connections, consoles, context.globalState, log),
+    values,
+    runner,
+    previews,
+    registerCopyCommands((webview) => (webview === PREVIEW_VIEW ? previews.activeView : runner.view)),
     sessionComparison().register(),
     repositoryCommands,
     hdiCommands,
