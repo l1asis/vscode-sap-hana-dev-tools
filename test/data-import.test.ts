@@ -209,8 +209,15 @@ test('import: all rows go in batches of one transaction', async () => {
   await withPlan(`a"b\n${`${'x'.repeat(5000)}\n`.repeat(1000)}`, async (plan) => {
     const { session, log } = database();
     await sendRows(session, plan, (await checkFile(plan, never))!, never);
-    assert.deepEqual(log.slice(1, -2), ['INSERT INTO SHOP.ORDERS ("a""b") VALUES (?)', 'batch 800', 'batch 200']);
+    assert.deepEqual(log.slice(1, -2), ['INSERT INTO SHOP.ORDERS ("a""b") VALUES (?)', 'batch 799', 'batch 201']);
   }, {}, texts);
+  // and so do many empty ones
+  const wide: ImportTable = { ...ORDERS, columns: Array.from({ length: 1000 }, (_, i) => col(`C${i}`, 'INTEGER')) };
+  await withPlan(`${wide.columns.map(({ name }) => name).join()}\n${`${','.repeat(999)}\n`.repeat(600)}`, async (plan) => {
+    const { session, log } = database();
+    await sendRows(session, plan, (await checkFile(plan, never))!, never);
+    assert.deepEqual(log.slice(2, -2), ['batch 500', 'batch 100']);
+  }, {}, wide);
   // large values take requests of their own
   const notes: ImportTable = { ...ORDERS, columns: [col('NOTE', 'NCLOB')] };
   for (const [length, count, sizes] of [[4, 6000, ['batch 5000', 'batch 1000']], [5000, 150, ['batch 100', 'batch 50']]] as const) {
@@ -234,8 +241,11 @@ test('import: a refused row is named with its line, and everything is taken back
       assert.deepEqual(log.slice(-4), ['batch 5000', 'batch 1000', 'ROLLBACK', 'drop']);
       return failure;
     };
-    assert.equal(await failing(new BatchError(301, 'unique constraint violated', [3])), 'Line 5005: unique constraint violated (301). A row with the same key is in the table or earlier in the file. Nothing was imported.');
+    assert.equal(await failing(new BatchError(301, 'unique constraint violated', [3])), 'Line 5005: unique constraint violated (301). A row with the same key, or with the same values in a unique index, is in the table or earlier in the file. Nothing was imported.');
     assert.match(await failing(new BatchError(461, 'refused', [0, 1, 2, 3, 4, 5, 999])), /^Lines 5002, 5003, 5004, 5005, 5006 and 2 more: refused \(461\)\. Nothing/);
+    // no row causes these, and each further try would wait for the lock again
+    assert.equal(await failing(new BatchError(131, 'lock wait timeout')), 'In lines 5002 to 6001: lock wait timeout (131). Another session has changed these rows or locked the table, and did not end its transaction in time. Nothing was imported.');
+    assert.match(await failing(new BatchError(133, 'deadlock')), /^In lines 5002 to 6001: deadlock \(133\)\. Another session changes the same rows\. Import the file again once it is done\. Nothing/);
     assert.match(await failing(new Error('Connection closed')), /^Connection closed\. Nothing was imported\.$/);
     const denied = database(undefined, (sql) => {
       if (sql.startsWith('INSERT')) throw new SqlError(258, 'insufficient privilege');
@@ -302,6 +312,18 @@ test('import: a stopped one sends no commit, and a commit cannot be stopped', ()
       if (sql === 'COMMIT') throw new SqlError(1, 'refused');
     });
     await assert.rejects(sendRows(refused.session, plan, check, never), /^Error: refused \(1\)\. Nothing was imported\.$/);
+  }));
+
+test('import: a stopped one does not wait forever for the answer to its commit', () =>
+  withPlan('ID\n1\n', async (plan) => {
+    const check = (await checkFile(plan, never))!;
+    for (const isEarly of [true, false]) {
+      const stop = new AbortController();
+      const { session, log } = database();
+      const silent: ImportSession = { ...session, query: (sql) => (log.push(sql), isEarly ? stop.abort() : setTimeout(() => stop.abort(), 5), new Promise(() => undefined)) };
+      await assert.rejects(sendRows(silent, plan, check, stop.signal, undefined, 20), /^Error: The connection was lost during the commit: the database does not answer\. Look into the table to see whether the rows are there\.$/);
+      assert.equal(log.at(-1), 'COMMIT');
+    }
   }));
 
 test('import: a file that changed after the check is not imported', async () => {

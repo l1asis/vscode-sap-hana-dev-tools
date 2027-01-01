@@ -72,14 +72,21 @@ import type { FromImport, ImportRequest, ImportView, ToImport } from '../import-
         if (key) names.appendChild(create('span', 'mark', 'key'));
         const list = create<HTMLSelectElement>('select');
         list.setAttribute('id', `match-${i}`);
-        list.replaceChildren(
-          ...[NOTHING, ...sources.keys()].map((at) => {
-            const option = create<HTMLOptionElement>('option', '', at === NOTHING ? '(leave out)' : sources[Number(at)]);
-            option.value = String(at);
-            return option;
-          }),
-        );
+        const offer = (...places: (number | typeof NOTHING)[]): void => {
+          const { value } = list;
+          list.replaceChildren(
+            ...places.map((at) => {
+              const option = create<HTMLOptionElement>('option', '', at === NOTHING ? '(leave out)' : sources[at]);
+              option.value = String(at);
+              return option;
+            }),
+          );
+          list.value = value;
+        };
+        // all lists with all columns would be a million entries for a table with 1,000 columns
+        offer(chosen[i] ?? NOTHING);
         list.value = String(chosen[i] ?? NOTHING);
+        list.addEventListener('focus', () => list.children.length <= 1 && offer(NOTHING, ...sources.keys()));
         lists.push(list);
         const from = cell(list);
         const note = create('div', 'problem', 'Needs a value');
