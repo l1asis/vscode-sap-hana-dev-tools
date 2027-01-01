@@ -15,7 +15,7 @@ This page shows what comes next. The [user guide](https://l1asis.github.io/vscod
 
 Everything that works offline today keeps working without a connection.
 
-* **More for SQL:** preview the data of a table, keep a session open across runs, and see the plan of a query.
+* **More for SQL:** export the data of a table from its context menu, import a CSV file into a table, and see the plan of a query.
 * **Live database diagram:** draw the diagram from the connected database, to see what is really deployed.
 
 ### Phase 3: Offline Features (ongoing)

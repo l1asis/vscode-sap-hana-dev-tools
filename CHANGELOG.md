@@ -2,6 +2,38 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.50.0] - 2027-01-01
+
+You can now run SQL on a connected database and read the results in a grid. An SQL console keeps its session for transactions and temporary tables, and a preview shows the rows of a table or view without any SQL. For XS Classic, you can download all packages at once, and a new guide page leads from an existing system to Git.
+
+The new features were tried on SAP HANA 2.0 SPS 08, not yet on SAP HANA Cloud.
+
+### Added
+
+- **Run SQL:** `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) [runs](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql) the statement at the cursor or the selection in a `.sql` file. The menu of the run button runs the whole file.
+  - **Results:** they open in a grid in the panel, which loads more rows when you scroll. A selection of cells can be copied, also as a Markdown table.
+  - **Placeholders:** a form asks for the values of `?`, with the types from the database.
+  - **Errors:** they are marked on their line, and the statements after them don't run.
+  - **Safety:** a productive system asks before each statement that can change something. **Cancel** stops a statement, and the database rolls it back.
+- **Export of Results:** save all rows or the selected cells as an [Excel workbook, CSV, JSON or SQL `INSERT` statements](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/run-sql#export-a-result). An export that fails or is cancelled leaves the old file as it was.
+- **SQL Console:** an [editor for one connection](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/sql-console) that keeps its session, so temporary tables, session variables and the current schema last until you close it.
+  - **Transactions:** each statement is committed by default. Turn auto-commit off to commit or roll back yourself. The status bar shows whether changes are waiting.
+  - **History:** choose one of the last 200 statements to select it again.
+  - **Privacy:** the text is not written to disk. `hanasql.console.keepText` keeps it after a restart, without encryption.
+- **Data Preview:** **Preview Data** shows the [rows of a table, view or synonym](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview) in a tab. Open it from the catalog, from a name in the editor or from a file in the Explorer.
+  - **Filter and sort:** the database does both, so they work on all rows and not only on those in the tab.
+  - **Input parameters:** a form asks for the values of views that have them, also of calculation views.
+  - **Open Query:** continues with the same query in an SQL console.
+  - **Number of rows:** 1,000, or the value of `hanasql.preview.rowLimit`.
+- **Download of Several or All Packages:** select [packages and files](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository#download-packages) of an XS Classic system in the **SAP HANA** view, or choose **Download Packages…** for all of them. Without an open folder, the extension asks for one.
+- **Edit in Workspace:** opens a file of the XS Classic repository as a [local file](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/xs-classic-repository#edit-a-file) that you can change. It is downloaded if you don't have it yet, and a file that you have is never overwritten.
+- **User Guide:** a new page leads [from an XS Classic system to Git](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/from-system-to-git), step by step. The page about [file types](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/file-types) now also says what you get for each one.
+
+### Fixed
+
+- **Missing Files of XS Classic Packages:** when you may not read a package but may read packages below it, **Download**, **Compare**, **Update** and **Activate Inactive Files** left those out without a word. They are now included, and a download names the packages that you may not read.
+- **Slow Connections:** a login failed when the database took more than 5 seconds for its first answer, for example through a busy tunnel. The limit is now 15 seconds.
+
 ## [0.49.0] - 2026-12-29
 
 The checks no longer report several lengths, index sizes and `CLOB` values that SAP HANA accepts. Three file types of XS Classic also get better support: `.hdbviewcache`, `.procedure` and `.halmscenario`.
