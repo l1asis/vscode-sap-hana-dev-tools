@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Definitions, isSameLine, linesOf, offsetOf, routineAt, routinesOf } from '../src/connectivity/debug-sources';
+import { encodeText } from '../src/connectivity/sql-values';
 
 const BODY = 'BEGIN\n  a = 1;\n  b = 2;\nEND';
 
@@ -81,6 +82,11 @@ test('chooses the object by the schema of the file, else by the connection', asy
   assert.equal(await schemaOf(['A']), 'A');
   assert.equal(await schemaOf(['A', 'B']), undefined);
   assert.equal(await schemaOf(['A'], 'B'), undefined);
+});
+
+test('reads a definition with characters outside of the BMP as the driver gives them', async () => {
+  const reader = new Definitions({ query: async () => [{ SCHEMA: 'ME', NAME: 'P', DEFINITION: encodeText('-- \u{1f600}') }] }, ['ME']);
+  assert.deepEqual((await reader.of({ kind: 'procedure', name: 'P', line: 1 }))?.lines, ['-- \u{1f600}']);
 });
 
 test('knows an encrypted routine', async () => {

@@ -3,6 +3,7 @@ import { normalizeNamePart } from '../analyzer/schema-index';
 import { tokenize } from '../formatter/tokenizer';
 import type { DebugObject } from './debug-client';
 import type { SqlConnection } from './sql';
+import { decodeText } from './sql-values';
 
 /** A procedure, function or library that a file defines. */
 export interface FileRoutine {
@@ -99,7 +100,7 @@ const OBJECTS = {
   library: 'SELECT SCHEMA_NAME AS SCHEMA, LIBRARY_NAME AS NAME, DEFINITION FROM SYS.LIBRARIES WHERE LIBRARY_NAME = ?',
 } as const;
 
-const textOf = (value: unknown): string => (Buffer.isBuffer(value) ? value.toString('utf8') : typeof value === 'string' ? value : '');
+const textOf = (value: unknown): string => (Buffer.isBuffer(value) ? decodeText(value) : typeof value === 'string' ? value : '');
 
 /** Reads the definitions for one debug session, each once. */
 export class Definitions {
