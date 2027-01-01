@@ -52,9 +52,12 @@ interface HdbStatement {
 export interface HdbClient {
   on(event: 'error' | 'close', listener: (error: unknown) => void): void;
   setAutoCommit(on: boolean): void;
-  /** The driver has no public access to the flags of the transaction, nor to the reply that comes with an error. */
+  /** The driver has no public access to the flags of the transaction, to the reply that comes with an error, nor to what it sends. */
   readonly _connection: {
     readonly _transaction: { readonly kind: 'none' | 'read' | 'write' };
+    readonly readyState?: string;
+    /** Sends a request. `receive` gets the error and the reply. */
+    send?: (message: unknown, receive: (error: unknown) => void) => unknown;
     /** Reads a reply of the server. The last argument gets the error and the reply. */
     receive?: (...given: unknown[]) => unknown;
   };
@@ -345,15 +348,24 @@ export async function openSession(client: HdbClient): Promise<LastingSession> {
     throw error;
   }
 
+  // the driver packs the rows of a batch in several steps. When the session ends between them, it would throw where nobody can catch it
+  const { _connection: connection } = client;
+  const { send } = connection;
+  if (send) connection.send = (message, receive) => (connection.readyState === 'closed' ? receive(closed()) : send.call(connection, message, receive));
+
   let isAutoCommit = true;
-  /** The statements that wait for an answer. */
-  let running = 0;
+  /** What fails each request that waits for an answer. */
+  const running = new Set<(error: unknown) => void>();
+  // the driver forgets requests that it took from its queue while the socket closed
+  client.on('close', () => running.forEach((fail) => fail(closed())));
   const counted = async <T>(run: () => Promise<T>): Promise<T> => {
-    running++;
+    let fail: (error: unknown) => void = () => undefined;
+    const lost = new Promise<never>((_, reject) => (fail = reject));
+    running.add(fail);
     try {
-      return await run();
+      return await Promise.race([run(), lost]);
     } finally {
-      running--;
+      running.delete(fail);
     }
   };
   const answered = <T extends unknown[]>(run: (callback: Callback<T>) => void): Promise<T> => counted(() => promised(run));
@@ -455,13 +467,12 @@ export async function openSession(client: HdbClient): Promise<LastingSession> {
     try {
       return await answered((callback) => statement.exec(parameters, callback));
     } finally {
-      await promised((callback) => statement.drop(callback)).catch(() => undefined);
+      await answered<[]>((callback) => statement.drop(callback)).catch(() => undefined);
     }
   };
 
   /** Runs the statement for all rows, and finds out which ones were refused: the driver leaves that out of its error. */
   const runBatch = async (statement: HdbStatement, rows: readonly (readonly unknown[])[]): Promise<void> => {
-    const { _connection: connection } = client;
     const { receive } = connection;
     let results: unknown;
     if (receive) {
@@ -523,12 +534,12 @@ export async function openSession(client: HdbClient): Promise<LastingSession> {
       return !isAutoCommit && client._connection._transaction.kind === 'write';
     },
     get busy() {
-      return running > 0;
+      return running.size > 0;
     },
     onEnd: (listener) => client.on('close', listener),
     close: async () => {
       // a statement can wait for a long time, and the driver would wait with it
-      if (running) return client.destroy(closed());
+      if (running.size) return client.destroy(closed());
       let timer: ReturnType<typeof setTimeout> | undefined;
       const disconnected = promised((callback) => client.disconnect(callback)).catch(() => undefined);
       // nothing answers when the network is gone

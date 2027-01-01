@@ -129,6 +129,9 @@ interface PlannedRow {
   readonly size: number;
 }
 
+/** What a value takes besides its characters, so that many empty ones make a batch full as well. */
+const VALUE_SIZE = 8;
+
 /** The longest beginning of a value that a message shows. */
 const SHOWN = 100;
 const shown = (text: string): string => (text.length > SHOWN ? `${text.slice(0, SHOWN)}\u2026` : text);
@@ -164,7 +167,7 @@ async function* plannedRows(plan: ImportPlan, signal?: AbortSignal, read?: (byte
         const text = values[at];
         const fit = fitted(text, column);
         const found = (problem: string): ImportProblem => ({ line, column: column.name, ...(text === null ? {} : { value: shown(text) }), problem });
-        size += text?.length ?? 0;
+        size += (text?.length ?? 0) + VALUE_SIZE;
         if ('problem' in fit) problems.push(found(fit.problem));
         else {
           sent.push(fit.value);
@@ -259,8 +262,29 @@ export function importSql(plan: Pick<ImportPlan, 'table' | 'matches' | 'options'
 
 const isLarge = ({ type }: ImportColumn): boolean => /^(?:N?CLOB|BLOB|TEXT)$/.test(type);
 
+/** How long a stopped import waits for the answer to its commit, in milliseconds. */
+const COMMIT_MS = 5000;
+
 const NO_PRIVILEGE = 258;
 const NOT_UNIQUE = 301;
+const LOCKED = 131;
+const DEADLOCK = 133;
+/** Errors that no row causes: no memory, a transaction that the database ended, and locks. Another try would wait for a lock again. */
+const NOT_BY_ROWS: ReadonlySet<number> = new Set([4, 129, LOCKED, 132, DEADLOCK, 138, 139, 146]);
+
+/** What else a message about an error says. */
+function helpFor(code: number, mode: ImportMode): string {
+  switch (code) {
+    case NOT_UNIQUE:
+      return mode === 'insert' ? ' A row with the same key, or with the same values in a unique index, is in the table or earlier in the file.' : ' Another row has the same values in a unique index.';
+    case LOCKED:
+      return ' Another session has changed these rows or locked the table, and did not end its transaction in time.';
+    case DEADLOCK:
+      return ' Another session changes the same rows. Import the file again once it is done.';
+    default:
+      return '';
+  }
+}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -271,8 +295,7 @@ function refusal(error: unknown, lines: readonly number[], { table: { object }, 
   const rows = error instanceof BatchError ? error.rows?.map((i) => lines[i]) : undefined;
   const named = (all: readonly number[]): string => (all.length === 1 ? `Line ${all[0]}` : `Lines ${all.slice(0, 5).join(', ')}${all.length > 5 ? ` and ${(all.length - 5).toLocaleString('en-US')} more` : ''}`);
   const where = rows?.length ? `${named(rows)}: ` : lines.length ? `In lines ${lines[0]} to ${lines[lines.length - 1]}: ` : '';
-  const help = error.code === NOT_UNIQUE && mode === 'insert' ? ' A row with the same key is in the table or earlier in the file.' : '';
-  return `${where}${error.message} (${error.code}).${help}`;
+  return `${where}${error.message} (${error.code}).${helpFor(error.code, mode)}`;
 }
 
 /** The session of an import. */
@@ -300,11 +323,26 @@ async function refusedRow(session: ImportSession, batch: SqlBatch, rows: readonl
   return undefined;
 }
 
+/** Commits. Once it is stopped, it waits only a little longer for the answer: a network that is gone may never give one. */
+async function commit(session: ImportSession, signal: AbortSignal, patience: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wait = (): void => undefined;
+  const late = new Promise<never>((_, reject) => (wait = () => (timer = setTimeout(() => reject(new Error('the database does not answer')), patience))));
+  if (signal.aborted) wait();
+  else signal.addEventListener('abort', wait, { once: true });
+  try {
+    await Promise.race([session.query('COMMIT'), late]);
+  } finally {
+    signal.removeEventListener('abort', wait);
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Sends all rows in one transaction. Gives `false` when it is stopped: the caller closes the session, and the database
  * takes back what arrived. A failure takes it back before it is reported.
  */
-export async function sendRows(session: ImportSession, plan: ImportPlan, { rows: expected, stamp }: Pick<ImportCheck, 'rows' | 'stamp'>, signal: AbortSignal, progress: (rows: number) => void = () => undefined): Promise<boolean> {
+export async function sendRows(session: ImportSession, plan: ImportPlan, { rows: expected, stamp }: Pick<ImportCheck, 'rows' | 'stamp'>, signal: AbortSignal, progress: (rows: number) => void = () => undefined, patience = COMMIT_MS): Promise<boolean> {
   const most = filled(plan).some(({ column }) => isLarge(column)) ? BATCH_LOB_LENGTH : BATCH_LENGTH;
   let batch: SqlBatch | undefined;
   let [waiting, size, sent]: [PlannedRow[], number, number] = [[], 0, 0];
@@ -339,7 +377,7 @@ export async function sendRows(session: ImportSession, plan: ImportPlan, { rows:
     // a session that is lost is taken back by the database
     await session.query('ROLLBACK').catch(() => undefined);
     let reason = error;
-    if (error instanceof BatchError && !error.rows) {
+    if (error instanceof BatchError && !error.rows && !NOT_BY_ROWS.has(error.code)) {
       const rows = await refusedRow(session, batch!, waiting.map(({ values }) => values), error.code, signal);
       if (signal.aborted) return false;
       reason = new BatchError(error.code, error.message, rows);
@@ -350,7 +388,7 @@ export async function sendRows(session: ImportSession, plan: ImportPlan, { rows:
   }
   // from here on, nobody can stop it: the answer tells whether the rows are there
   try {
-    await session.query('COMMIT');
+    await commit(session, signal, patience);
   } catch (error) {
     if (error instanceof SqlError) throw new Error(`${refusal(error, [], plan)} Nothing was imported.`, { cause: error });
     throw new Error(`The connection was lost during the commit: ${messageOf(error)}. Look into the table to see whether the rows are there.`, { cause: error });

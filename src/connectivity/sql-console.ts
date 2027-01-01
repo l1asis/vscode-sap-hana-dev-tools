@@ -289,10 +289,17 @@ export class SqlConsole {
     };
   }
 
+  /** The open transaction sees the data as it was at its start, and a `ROLLBACK` would end that. */
+  private async keepsSnapshot(session: LastingSession): Promise<boolean> {
+    if (this.isAutoCommit) return false;
+    const [row] = await session.query('SELECT CURRENT_TRANSACTION_ISOLATION_LEVEL AS "LEVEL" FROM SYS.DUMMY').catch(() => []);
+    return row !== undefined && row.LEVEL !== 'READ COMMITTED';
+  }
+
   private async plan(sql: string): Promise<readonly PlanOperator[]> {
     const session = this.needed();
     const name = planName();
-    const isAlone = !session.hasChanges;
+    const isAlone = !session.hasChanges && !(await this.keepsSnapshot(session));
     /** Takes the plan away again, unless the session has ended, which does the same. */
     const clean = async (): Promise<void> => {
       // the request to cancel would end the next statement

@@ -71,6 +71,18 @@ test('tree: every operator at its level, with its estimates, and a sign for a cr
   assert.deepEqual([drawn[0].children[0].children.length, drawn[0].children[4].children.length], [2, 0]);
 });
 
+test('tree: a deep plan has smaller steps, so that its last operator stays in sight', () => {
+  const { page, byId } = open();
+  const indents = (levels: number): string[] => {
+    page.show({ ...PLAN, nodes: Array.from({ length: levels }, (_, depth) => node(depth, `OP ${depth}`)) });
+    return byId('plan-rows').children.map(({ children: [operator] }) => operator.style.paddingLeft);
+  };
+  assert.deepEqual(indents(3), ['8px', '22px', '36px']);
+  assert.equal(indents(31).at(-1), '428px');
+  const deep = indents(601);
+  assert.deepEqual([deep[1], deep.at(-1)], ['8.7px', '428px']);
+});
+
 test('tree: keys select, close and open', () => {
   const { page, press, byId } = open();
   page.show(PLAN);

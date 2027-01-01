@@ -98,6 +98,10 @@ test('import form: shows the file, the columns and the first rows', () => {
   assert.deepEqual(['connection', 'role', 'title', 'unused', 'others'].map((id) => page.byId(id).textContent), ['DEV', 'Productive', 'Import orders.csv into SHOP.ORDERS', 'Not imported from the file: NOTE', 'Not filled by an import: TOTAL']);
   assert.deepEqual(['head', 'import-form', 'busy', 'problem', 'problems'].map((id) => page.byId(id).hidden), [false, false, true, true, true]);
   assert.deepEqual(page.table(), [['ID', 'INTEGER', '1', '2', ''], ['NAME', 'NVARCHAR(20)', 'NULL', 'two\u21b5lines', '']]);
+  // a list gets all columns only when somebody uses it
+  assert.deepEqual(page.byId('match-1').children.map(({ textContent }) => textContent), ['NAME']);
+  page.byId('match-1').send('focus');
+  assert.equal(page.byId('match-1').value, '1');
   assert.deepEqual(page.byId('match-1').children.map(({ textContent }) => textContent), ['(leave out)', 'ID', 'NAME', 'NOTE']);
   assert.equal(page.focused(), 'delimiter');
   page.enter();

@@ -62,6 +62,7 @@ export interface SessionStandIn {
   /** The statements that the user runs, with commits, rollbacks and cancellations. */
   readonly sent: string[];
   schema: string;
+  isolation: string;
   /** The names of the plans that are in the table, and of those that a commit left there. */
   readonly plans: { readonly open: readonly string[]; readonly committed: readonly string[] };
   /** A commit or a rollback fails with this message. */
@@ -127,6 +128,7 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
       id,
       sent: [],
       schema: options.user,
+      isolation: 'READ COMMITTED',
       get plans() {
         return { open: [...plans.keys()], committed };
       },
@@ -167,6 +169,7 @@ export function hdbClient({ database, runs, sessions, info = { SYSTEM_ID: 'TST',
     /** What a console sends besides the statements of the user. `false`: it is another statement. */
     const own = (sql: string, callback: Done): boolean => {
       if (sql.includes('CURRENT_CONNECTION')) callback(null, [{ ID: id, SCHEMA: session.schema }]);
+      else if (sql.includes('CURRENT_TRANSACTION_ISOLATION_LEVEL')) callback(null, [{ LEVEL: session.isolation }]);
       else if (/^(?:COMMIT|ROLLBACK)$/.test(sql)) {
         session.sent.push(sql);
         if (session.refuse !== undefined) return callback(Object.assign(new Error(session.refuse), { code: 1 })), true;
