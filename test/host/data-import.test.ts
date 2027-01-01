@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readConnections } from '../../src/connectivity/connection-settings';
@@ -77,8 +78,8 @@ async function withImport(connection: string, { answers = [], runs = {}, session
   await settings().update('defaultConnection', connection, vscode.ConfigurationTarget.Global);
   const [read] = readConnections({ user: [setting], workspace: undefined }, true);
   const entry = { ...read, connection: read.connection! };
-  const source = path.join(root.fsPath, `imports-${connection}`);
-  fs.mkdirSync(source);
+  // outside of the workspace, where VS Code does not watch the file
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), 'hanasql-import-'));
   const rows: (readonly unknown[])[] = [];
   const views: ImportView[] = [];
   const listener = onImportMessage((message) => message.type === 'import' && views.push(message));
