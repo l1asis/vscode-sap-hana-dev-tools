@@ -68,6 +68,8 @@ The toolbar filters by:
 Check **Routines** to add procedures, functions and libraries. Each has a line to every object that it reads, writes or calls, and to the types of its parameters.
 
 - A thick red line marks what a routine writes. A routine that reads and writes a table has one line that says both.
+- Point at a line to see the columns that the routine reads and writes in the table: in the tooltip, and marked in the box of the table. Columns that are written have a red bar on the left, columns that are read a dashed green one on the right. The tooltip says so when the list may miss columns.
+- Point at a column of a table to highlight the lines of the routines that use it.
 - The box of a routine lists its parameters, that of a library its public members. Click the header to unfold it, and double-click it to open the file.
 - `dynamic SQL` says that the routine builds SQL at run time, so the diagram may miss objects that it uses.
 
