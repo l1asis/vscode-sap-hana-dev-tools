@@ -1,19 +1,21 @@
 /**
  * The compiled script of the view SAP HANA Results, on a small stand-in for its page: the messages, the tabs, the grid
- * with its keys and clicks, and the form for the values. Spec: docs/specs/connectivity/run-sql.md §3, §4.
+ * with its keys and clicks, and the form for the values. Spec: docs/specs/connectivity/run-sql.md §3, §4. The same script
+ * shows a data preview: docs/specs/connectivity/data-preview.md §3.1, §4.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import { resultsPage, RESULTS_STYLES, RESULTS_VIEW_PATH } from '../src/connectivity/results-page';
+import { resultsPage, RESULTS_STYLES, RESULTS_VIEW_PATH, type ResultsKind } from '../src/connectivity/results-page';
 import { readOptions } from '../src/connectivity/export-formats';
-import type { CellView, FromResults, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
+import type { CellView, FilterView, FromResults, PreviewView, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
 import { REPO_ROOT } from './helpers/conformance';
 import { FakeElement } from './helpers/fake-page';
 
-const PAGE = resultsPage({ cspSource: 'https://csp.test', nonce: 'N0NCE', resource: (p) => `https://res.test/${p}` });
+const OPTIONS = { cspSource: 'https://csp.test', nonce: 'N0NCE', resource: (p: string) => `https://res.test/${p}` };
+const PAGE = resultsPage(OPTIONS);
 /** The elements of the page with an id, and whether each is hidden at the start. */
 const IDS = new Map([...PAGE.matchAll(/<[^>]*\sid="([\w-]+)"[^>]*>/g)].map(([tag, id]) => [id, / hidden>/.test(tag)]));
 const ROW = 22;
@@ -32,11 +34,12 @@ interface Page {
   readonly press: (row: number, x: number, init?: Record<string, unknown>) => void;
 }
 
-function openPage(): Page {
+function openPage(kind: ResultsKind = 'results'): Page {
   let active: FakeElement | undefined;
   const create = (tag: string): FakeElement => {
     const element = new FakeElement(tag);
     element.focus = () => void (active = element);
+    Object.assign(element, { select: () => undefined });
     return element;
   };
   const elements = new Map(
@@ -48,6 +51,8 @@ function openPage(): Page {
     }),
   );
   const byId = (id: string): FakeElement => elements.get(id) ?? find(id) ?? assert.fail(`the page has no ${id}`);
+  byId('head').setAttribute('data-kind', kind);
+  for (let i = 0; i < 2; i++) byId('filter').appendChild(create('span'));
   const find = (id: string): FakeElement | null => ['tabs', 'fields'].map((parent) => elements.get(parent)!.querySelector(`#${id}`)).find((e) => e) ?? null;
   byId('form').appendChild(byId('fields'));
   Object.assign(byId('grid'), { clientWidth: 400, clientHeight: ROW * 5 });
@@ -321,4 +326,197 @@ test('form: sends the values with NULL apart from an empty text, and shows the p
   page.send(state());
   page.send({ type: 'rows', result: 0, from: 0, rows: ROWS });
   assert.deepEqual([page.byId('form').hidden, page.byId('result').hidden, page.focused()], [true, false, 'grid']);
+});
+
+// ---- data preview (data-preview.md) --------------------------------------------------------------------------------------
+
+const preview = (own: Partial<PreviewView> = {}): ToResults => ({ type: 'preview', object: 'SHOP.ORDERS', connection: 'DEV', role: 'test', state: 'done', time: 5, filters: [], order: [], limit: 100, parameters: false, ...own });
+const PREVIEWED = view({
+  columns: [
+    { name: 'ID', type: 'INTEGER', numeric: true, operators: ['=', '<>', '<', '<=', '>', '>=', 'null', 'notNull'], sortable: true },
+    { name: 'NAME', type: 'NVARCHAR(20)', numeric: false, operators: ['=', '<>', 'contains', 'starts', 'null', 'notNull'], sortable: true },
+    { name: 'NOTE', type: 'NCLOB', numeric: false, operators: ['contains', 'starts', 'null', 'notNull'], sortable: false },
+  ],
+});
+const PREVIEW_ROWS: CellView[][] = [['1', 'a', ['long']], ['2', null, 'x'], ['3', '', 'two\nlines']];
+
+/** The messages of one query, as a tab sends them. */
+function reads(page: Page, run: number, own: Partial<PreviewView> = {}, rows = PREVIEW_ROWS, result = PREVIEWED): void {
+  page.send(preview({ ...own, state: 'running', time: undefined }));
+  page.send(preview(own));
+  page.send({ ...RUN, run } as ToResults);
+  page.send(state({ results: [result] }));
+  page.send({ type: 'rows', result: 0, from: 0, rows });
+}
+function previewed(own: Partial<PreviewView> = {}): Page {
+  const page = openPage('preview');
+  page.send(preview({ ...own, state: 'waiting', time: undefined }));
+  reads(page, 1, own);
+  return page;
+}
+/** The texts of the conditions in the form, as `<column> <operator> <value>`. */
+const conditionsOf = (page: Page): string[] => page.byId('conditions').children.map((row) => row.children.slice(0, 3).filter(({ hidden }) => !hidden).map(({ value }) => value).join(' '));
+const headers = (page: Page): (string | null)[] => page.byId('columns').children.slice(1).map((header) => header.getAttribute('aria-sort'));
+
+test('data preview: its page has the parts of the results, and words of its own', () => {
+  const page = resultsPage(OPTIONS, 'preview');
+  assert.deepEqual([...page.matchAll(/\sid="([\w-]+)"/g)].map(([, id]) => id), [...IDS.keys()]);
+  assert.match(page, /<title>Data Preview<\/title>/);
+  assert.doesNotMatch(page, /Run a statement of a SQL file/);
+});
+
+test('data preview: the object, its rows and the limit are shown, without tabs and messages', () => {
+  const page = previewed();
+  assert.deepEqual([page.byId('object').textContent, page.byId('connection').textContent, page.byId('role').textContent, page.byId('status').textContent], ['SHOP.ORDERS', 'DEV', 'Test', 'Done in 5 ms']);
+  assert.deepEqual(['tabs', 'messages', 'problem', 'parameters', 'filter-form', 'limit', 'tools', 'result'].map((id) => page.byId(id).hidden), [true, true, true, true, true, true, false, false]);
+  assert.deepEqual([page.cells().map((row) => row[0]), page.byId('count').textContent, page.byId('grid').getAttribute('aria-label')], [['1*!', '2', '3'], '3 rows', 'SHOP.ORDERS']);
+  // the keys of the grid work without a click
+  assert.equal(page.focused(), 'grid');
+  page.enter();
+  assert.equal(page.focused(), 'grid');
+  reads(page, 2, { limit: 3 });
+  assert.deepEqual([page.byId('count').textContent, page.byId('limit').hidden], ['First 3 rows', false]);
+  page.byId('limit').send('click');
+  page.byId('open-query').send('click');
+  page.byId('refresh').send('click');
+  assert.deepEqual(requests(page), [{ type: 'limit', run: 2 }, { type: 'openQuery', run: 2 }, { type: 'query', filters: [], order: [], run: 2 }]);
+});
+
+test('data preview: the rows stay while the next query runs, and when it fails', () => {
+  const page = previewed();
+  page.key('ArrowRight');
+  page.send(preview({ state: 'running', time: undefined }));
+  assert.deepEqual([page.byId('status').textContent, page.byId('cancel').hidden, page.byId('refresh').disabled, page.byId('result').hidden, page.cells().length], ['Reading the rows', false, true, false, 3]);
+  // no second query
+  page.key('s');
+  page.byId('cancel').send('click');
+  assert.deepEqual(requests(page), [{ type: 'cancel', run: 1 }]);
+  page.send(preview({ state: 'failed', problem: 'invalid (7)' }));
+  assert.deepEqual([page.byId('status').textContent, page.byId('problem').hidden, page.byId('problem').textContent, page.cells().length], ['The query failed', false, 'invalid (7)\nThe rows below are those of the query before.', 3]);
+  reads(page, 2);
+  assert.deepEqual([page.byId('problem').hidden, page.cells()[0][1]], [true, 'a*!'], 'the active cell keeps its column');
+
+  const first = openPage('preview');
+  first.send(preview({ state: 'failed', problem: 'The user TESTER of DEV has no SELECT privilege on SHOP.ORDERS.' }));
+  assert.deepEqual([first.byId('problem').textContent, first.byId('filter').disabled, first.byId('refresh').disabled], ['The user TESTER of DEV has no SELECT privilege on SHOP.ORDERS.', true, false]);
+});
+
+test('data preview: a header sorts ascending, descending and not at all, with Shift in addition to the others', () => {
+  const page = previewed();
+  assert.deepEqual(headers(page), ['none', 'none', null]);
+  const sort = (column: number, init = {}): void => void page.byId('columns').children[column + 1].querySelector('.sort')!.send('click', init);
+  const sent = (): unknown => {
+    const last = requests(page).at(-1)!;
+    return last.type === 'query' && last.order.map(({ column, descending }) => `${column}${descending ? ' DESC' : ''}`).join(', ');
+  };
+  sort(0);
+  assert.equal(sent(), 'ID');
+  reads(page, 2, { order: [{ column: 'ID', descending: false }] });
+  assert.deepEqual(headers(page), ['ascending', 'none', null]);
+  sort(1, { shiftKey: true });
+  assert.equal(sent(), 'ID, NAME');
+  sort(1);
+  assert.equal(sent(), 'NAME');
+  // the key does it for the column of the active cell
+  page.key('s');
+  assert.equal(sent(), 'ID DESC');
+  reads(page, 3, { order: [{ column: 'ID', descending: true }, { column: 'NAME', descending: false }] });
+  assert.deepEqual([headers(page), page.byId('columns').children[2].querySelector('.place')!.textContent], [['descending', 'ascending', null], '2']);
+  page.key('S', { shiftKey: true });
+  assert.equal(sent(), 'NAME');
+  page.key('s');
+  assert.equal(sent(), '');
+  // a large object cannot be sorted
+  const count = requests(page).length;
+  page.key('End');
+  page.key('s');
+  assert.equal(requests(page).length, count);
+});
+
+test('data preview: a condition starts with the active cell, and applies with Enter', () => {
+  const page = previewed();
+  const open = (...keys: string[]): string[] => {
+    for (const key of keys) page.key(key);
+    page.key('f');
+    const shownNow = conditionsOf(page);
+    page.byId('filter-form').send('keydown', { key: 'Escape' });
+    return shownNow;
+  };
+  assert.deepEqual(open(), ['ID = 1']);
+  assert.deepEqual([page.byId('filter-form').hidden, conditionsOf(page), page.focused()], [true, [], 'grid'], 'Escape drops what was not applied');
+  assert.deepEqual(open('ArrowRight', 'ArrowDown'), ['NAME null']);
+  assert.deepEqual(open('ArrowDown'), ['NAME = ']);
+  // no equals for a large object, and only the first line of a longer value
+  assert.deepEqual(open('ArrowRight'), ['NOTE starts two']);
+
+  page.key('Home');
+  page.byId('filter').send('click');
+  assert.equal(page.byId('filter').getAttribute('aria-expanded'), 'true');
+  const [row] = page.byId('conditions').children;
+  const [column, operator, value] = row.children;
+  // another column offers other comparisons
+  column.value = 'NOTE';
+  column.send('change');
+  assert.deepEqual([operator.value, operator.children.map((option) => option.textContent)], ['contains', ['contains', 'starts with', 'is NULL', 'is not NULL']]);
+  operator.value = 'notNull';
+  operator.send('change');
+  assert.equal(value.hidden, true);
+  page.byId('filter-add').send('click');
+  page.byId('filter-form').send('submit');
+  const filters: FilterView[] = [{ column: 'NOTE', operator: 'notNull', value: '' }, { column: 'ID', operator: '=', value: '3' }];
+  assert.deepEqual(requests(page).at(-1), { type: 'query', filters, order: [], run: 1 });
+  reads(page, 2, { filters }, []);
+  assert.deepEqual([page.byId('filter').children[1].textContent, conditionsOf(page), page.byId('count').textContent], ['Filter (2)', ['NOTE notNull', 'ID = 3'], '0 rows']);
+  // the sort order takes what is typed along
+  page.byId('conditions').children[0].querySelector('.remove')!.send('click');
+  page.key('s');
+  assert.deepEqual(requests(page).at(-1), { type: 'query', filters: [filters[1]], order: [{ column: 'ID', descending: false }], run: 2 });
+  page.byId('filter-clear').send('click');
+  assert.deepEqual(requests(page).at(-1), { type: 'query', filters: [], order: [], run: 2 });
+});
+
+test('data preview: a wrong value is marked in its condition', () => {
+  const page = previewed();
+  page.byId('filter').send('click');
+  page.byId('filter-add').send('click');
+  page.send({ type: 'problems', problems: [null, 'Enter a whole number for INTEGER.'] });
+  const [first, second] = page.byId('conditions').children;
+  assert.deepEqual([first.classList.contains('wrong'), second.classList.contains('wrong'), second.querySelector('.problem')!.textContent, second.children[2].getAttribute('aria-invalid')], [false, true, 'Enter a whole number for INTEGER.', 'true']);
+  page.byId('filter-form').send('submit');
+  assert.equal(second.classList.contains('wrong'), false);
+});
+
+test('data preview: the input parameters are asked for before the rows, and a default can stay', () => {
+  const page = openPage('preview');
+  page.send(preview({ state: 'waiting', time: undefined, parameters: true }));
+  const form: ToResults = {
+    type: 'form',
+    form: {
+      object: 'SHOP.CV',
+      fields: [
+        { name: 'P', type: 'INTEGER', value: '4' },
+        { name: 'Q', type: 'DATE', value: null, box: 'default' },
+        { name: 'R', type: 'NVARCHAR(9)', value: 'oak\nelm', box: 'none', note: 'One value on each line' },
+      ],
+    },
+  };
+  page.send(form);
+  assert.deepEqual([page.byId('form-title').textContent, page.byId('form-statement').hidden, page.byId('submit').textContent, page.byId('status').textContent, page.byId('filter').disabled], ['Input parameters of SHOP.CV', true, 'Show Rows', 'Waiting for the input parameters', true]);
+  const fields = page.byId('fields').children;
+  assert.deepEqual(fields.map((field) => field.querySelector('.null-box')?.children[1].textContent), ['NULL', 'Default', undefined]);
+  assert.deepEqual([page.byId('value-1').disabled, page.byId('value-2').getAttribute('rows'), fields[2].querySelector('.note')!.textContent], [true, '2', 'One value on each line']);
+  page.byId('form').send('submit');
+  assert.deepEqual(requests(page), [{ type: 'values', values: ['4', null, 'oak\nelm'], run: 0 }]);
+  page.send({ type: 'form' });
+  reads(page, 1, { parameters: true });
+  assert.deepEqual([page.byId('form').hidden, page.byId('result').hidden, page.byId('parameters').hidden, page.cells().length], [true, false, false, 3]);
+
+  // back to the rows without a change
+  page.byId('parameters').send('click');
+  page.send(form);
+  assert.equal(page.byId('result').hidden, true);
+  page.byId('form').send('keydown', { key: 'Escape' });
+  page.send({ type: 'form' });
+  page.send(preview({ parameters: true }));
+  assert.deepEqual([requests(page).slice(1), page.byId('result').hidden, page.byId('status').textContent], [[{ type: 'parameters', run: 1 }, { type: 'cancel', run: 1 }], false, 'Done in 5 ms']);
 });

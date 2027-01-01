@@ -2371,6 +2371,16 @@
         "title": "SAP HANA: Show in Catalog"
       },
       {
+        "command": "hanasql.previewData",
+        "title": "SAP HANA: Preview Data"
+      },
+      {
+        "command": "hanasql.previewCatalogData",
+        "title": "Preview Data",
+        "category": "SAP HANA Catalog",
+        "icon": "$(table)"
+      },
+      {
         "command": "hanasql.openCalculationViewGraph",
         "title": "SAP HANA: Open Calculation View Graph",
         "icon": "$(type-hierarchy)"
@@ -2979,6 +2989,10 @@
           "when": "false"
         },
         {
+          "command": "hanasql.previewCatalogData",
+          "when": "false"
+        },
+        {
           "command": "hanasql.filterCatalog",
           "when": "false"
         },
@@ -3001,6 +3015,10 @@
         {
           "command": "hanasql.showInCatalog",
           "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/"
+        },
+        {
+          "command": "hanasql.previewData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbcds|hdbdd|hdbsynonym)$/"
         }
       ],
       "editor/title/run": [
@@ -3018,17 +3036,17 @@
       "webview/context": [
         {
           "command": "hanasql.copyCells",
-          "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
+          "when": "webviewId =~ /^hanasql\\.(results|preview)$/ && webviewSection == 'grid'",
           "group": "9_cutcopypaste@1"
         },
         {
           "command": "hanasql.copyCellsWithHeaders",
-          "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
+          "when": "webviewId =~ /^hanasql\\.(results|preview)$/ && webviewSection == 'grid'",
           "group": "9_cutcopypaste@2"
         },
         {
           "command": "hanasql.copyCellsAsMarkdown",
-          "when": "webviewId == 'hanasql.results' && webviewSection == 'grid'",
+          "when": "webviewId =~ /^hanasql\\.(results|preview)$/ && webviewSection == 'grid'",
           "group": "9_cutcopypaste@3"
         }
       ],
@@ -3062,6 +3080,11 @@
           "command": "hanasql.showInCatalog",
           "when": "config.hanasql.connections =~ /\"name\"/ && resourceScheme != hanasql-catalog && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
           "group": "navigation@94"
+        },
+        {
+          "command": "hanasql.previewData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && resourceScheme != hanasql-catalog && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "navigation@95"
         }
       ],
       "editor/title": [
@@ -3156,6 +3179,11 @@
           "command": "hanasql.showInCatalog",
           "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|analyticview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
           "group": "7_modification@95"
+        },
+        {
+          "command": "hanasql.previewData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "7_modification@96"
         }
       ],
       "file/newFile": [
@@ -3378,33 +3406,43 @@
           "group": "1_filter@2"
         },
         {
+          "command": "hanasql.previewCatalogData",
+          "when": "view == hanasql.connections && viewItem == catalogObjectRows",
+          "group": "inline@0"
+        },
+        {
           "command": "hanasql.openCatalogDefinition",
-          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object|Trigger)$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object(Rows)?|Trigger)$/",
           "group": "inline@1"
         },
         {
           "command": "hanasql.openCatalogSource",
-          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
           "group": "inline@2"
         },
         {
+          "command": "hanasql.previewCatalogData",
+          "when": "view == hanasql.connections && viewItem == catalogObjectRows",
+          "group": "1_open@0"
+        },
+        {
           "command": "hanasql.openCatalogDefinition",
-          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object|Trigger)$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Object(Rows)?|Trigger)$/",
           "group": "1_open@1"
         },
         {
           "command": "hanasql.openCatalogSource",
-          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
           "group": "1_open@2"
         },
         {
           "command": "hanasql.generateCatalogStatement",
-          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
           "group": "2_generate@1"
         },
         {
           "command": "hanasql.copyCatalogName",
-          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema(Filtered)?|Object|Trigger|Part)$/",
+          "when": "view == hanasql.connections && viewItem =~ /^catalog(Schema(Filtered)?|Object(Rows)?|Trigger|Part)$/",
           "group": "3_copy@1"
         },
         {
@@ -3414,7 +3452,7 @@
         },
         {
           "command": "hanasql.refreshCatalog",
-          "when": "view == hanasql.connections && viewItem == catalogObject",
+          "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
           "group": "4_view@1"
         }
       ]
@@ -4596,6 +4634,13 @@
             "scope": "application",
             "default": false,
             "markdownDescription": "Keep the text of open SQL consoles after a restart. It is stored unencrypted in the workspace storage of VS Code, and statements can contain passwords. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlconsolekeeptext)"
+          },
+          "hanasql.preview.rowLimit": {
+            "type": "integer",
+            "default": 1000,
+            "minimum": 1,
+            "maximum": 100000,
+            "markdownDescription": "How many rows a data preview reads. Its filters and sort order still apply to all rows. [Learn more](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/settings#hanasqlpreviewrowlimit)"
           },
           "hanasql.git.askAfterSwitch": {
             "type": "boolean",

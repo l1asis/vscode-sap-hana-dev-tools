@@ -3,6 +3,7 @@ import { PUBLIC_SCHEMA, REPOSITORY_SCHEMA, type IndexedObjectKind } from '../ana
 import { sqlName } from '../sql/statement-generator';
 import { detailsOf, textOf, type CatalogDetails, type CatalogKind, type CatalogObject, type CatalogRows } from './catalog-objects';
 import { SqlError, type SqlConnection, type SqlRow } from './sql';
+import { namedParameters, placeholderParameters, type ViewParameter } from './view-parameters';
 
 /** The most rows of a page. */
 export const PAGE_SIZE = 500;
@@ -129,8 +130,13 @@ const LIST_COLUMNS = ['COMMENTS', 'TYPE', 'OBJECT_SCHEMA', 'OBJECT_NAME', 'OBJEC
 const MOST_NAMES = 100;
 /** The most schemas that the editor offers. */
 const MOST_SCHEMAS = 5000;
+const NO_PRIVILEGE = 258;
+const NO_OBJECT = 259;
 /** The error code for a column that does not exist. */
 const NO_COLUMN = 260;
+const NO_SCHEMA = 362;
+/** The most synonyms between a name and its object. */
+const MOST_STEPS = 10;
 
 const marks = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
 const parted = <T>(items: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
@@ -143,6 +149,9 @@ export const keyOf = ({ schema, name }: CatalogKey): string => JSON.stringify([s
 const asIs = (text: string): string => text.replace(/[\\%_]/g, '\\$&');
 /** A filter as a pattern for `LIKE ... ESCAPE '\'`. */
 export const patternOf = (filter: string): string => `%${asIs(filter).replace(/\*/g, '%')}%`;
+
+/** The name of a view in `QUALIFIED_NAME` of the views in `_SYS_BI`. A part of a view, such as `<package>/<view>/olap`, has the one of its view. */
+const qualifiedName = ({ schema, name }: CatalogKey): string => (schema === REPOSITORY_SCHEMA ? name.split('/').slice(0, 2).join('::') : /^[^/]*::[^/]+/.exec(name)?.[0] ?? name);
 
 /** `<schema>.<name>` as SQL writes it. A public synonym has no schema. */
 export const catalogName = ({ schema, name }: Pick<CatalogObject, 'schema' | 'name'>): string => (schema === PUBLIC_SCHEMA ? sqlName(name) : `${sqlName(schema)}.${sqlName(name)}`);
@@ -242,6 +251,37 @@ export class Catalog {
       if (found) return found;
     }
     return undefined;
+  }
+
+  // ---- for a preview (`data-preview.md` §1, §3) ------------------------------------------------------------------------
+
+  /** The input parameters of a view, or of the one that a synonym stands for. */
+  async previewParameters(listed: CatalogObject): Promise<readonly ViewParameter[]> {
+    let object: CatalogObject | undefined = listed;
+    for (let step = 0; object?.kind === 'synonym' && step < MOST_STEPS; step++) object = await this.targetOf(object);
+    if (object?.kind !== 'view') return [];
+    const { schema, name, type } = object;
+    if (type === 'ROW') return namedParameters(await this.connection.query(`SELECT ${PARTS.viewParameters.columns} FROM SYS.VIEW_PARAMETERS WHERE SCHEMA_NAME = ? AND VIEW_NAME = ? ORDER BY POSITION`, [schema, name]));
+    const read = (view: string): Promise<readonly SqlRow[]> => this.connection.query(`SELECT * FROM _SYS_BI.${view} WHERE SCHEMA_NAME = ? AND QUALIFIED_NAME = ?`, [schema, qualifiedName({ schema, name })]);
+    try {
+      return placeholderParameters(...(await Promise.all([read('BIMC_ALL_VARIABLES_VIEW'), read('BIMC_VARIABLE_VIEW')])));
+    } catch (error) {
+      if (hasCode(error, NO_PRIVILEGE, NO_OBJECT, NO_COLUMN, NO_SCHEMA)) return [];
+      throw error;
+    }
+  }
+
+  /** Whether the user may read rows of an object that the catalog does not show. */
+  async accessTo(key: CatalogKey): Promise<'allowed' | 'denied' | 'missing'> {
+    try {
+      await this.connection.query(`SELECT * FROM ${catalogName(key)} LIMIT 0`);
+    } catch (error) {
+      if (hasCode(error, NO_PRIVILEGE)) return 'denied';
+      if (hasCode(error, NO_OBJECT, NO_SCHEMA)) return 'missing';
+      if (!(error instanceof SqlError)) throw error;
+    }
+    // another error is one of the object itself, such as a parameter without a value
+    return 'allowed';
   }
 
   /** The object with its parts. */
@@ -384,7 +424,7 @@ export class Catalog {
       if (text.trim()) return { text, generated: GENERATED.has(kind) };
     } catch (error) {
       if (hasCode(error, 397)) throw new Error(`${label} does not exist any more, or you may not see it. Refresh the catalog.`, { cause: error });
-      if (!hasCode(error, 258, 328)) throw error;
+      if (!hasCode(error, NO_PRIVILEGE, 328)) throw error;
     }
     const text = await this.definitionColumn(object);
     if (!text.trim()) throw new Error(`the database does not show the definition of ${label}. You need more privileges for the object, or the system privilege CATALOG READ.`);

@@ -77,6 +77,13 @@ export function typeName(type: SqlType): string {
   return sized && type.length > 0 ? `${name}(${type.length})` : name;
 }
 
+/** The type that {@link typeName} or the catalog writes as `name`. An unknown one is a text. */
+export function typeNamed(name: string): SqlType {
+  const [, word = '', length, scale] = /^(\w+)(?:\((\d+)(?:,\s*(\d+))?\))?$/.exec(name.trim()) ?? [];
+  const code = Object.keys(TYPES).find((key) => TYPES[Number(key)].name === word.toUpperCase());
+  return { code: Number(code ?? 0), length: Number(length ?? 0), fraction: length === undefined ? MAX_SCALE + 1 : Number(scale ?? 0) };
+}
+
 export const kindOf = (type: SqlType): Kind => infoOf(type).kind;
 
 export const isNumeric = (type: SqlType): boolean => ['integer', 'decimal', 'real', 'double'].includes(kindOf(type));

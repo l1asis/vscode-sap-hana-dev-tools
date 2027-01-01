@@ -174,6 +174,14 @@ function refAround(code: readonly Token[], k: number): RefTokens {
   return { first, parts };
 }
 
+/** The name around `offset`, which can be that of any object or column. */
+export function nameAround(text: string, offset: number): ObjectReference | undefined {
+  const code = codeOf(text);
+  // after a quoted name, the next token can start at the same place
+  const k = code.findIndex((t) => isName(t) && offset >= t.start && offset <= t.end);
+  return k < 0 ? undefined : refOf(refAround(code, k).parts);
+}
+
 function refOf(parts: readonly Token[]): ObjectReference {
   const norm = parts.map((p) => normalizeNamePart(p.text));
   return { schema: norm.length >= 2 ? norm[norm.length - 2] : undefined, name: norm[norm.length - 1] };

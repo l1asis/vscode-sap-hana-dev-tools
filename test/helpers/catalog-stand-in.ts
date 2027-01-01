@@ -9,10 +9,12 @@ import { SqlError, type SqlConnection, type SqlRow } from '../../src/connectivit
 export interface CatalogContent {
   readonly database?: string;
   readonly currentSchema: string;
-  /** The rows of the views in `SYS`, in any order. */
+  /** The rows of the views in `SYS` and `_SYS_BI`, in any order. */
   readonly views: Readonly<Record<string, readonly SqlRow[]>>;
   /** The definitions by `<schema>.<name>`, or the error code for them. */
   readonly definitions?: Readonly<Record<string, string | number>>;
+  /** The error codes of queries for the rows of an object, by its name in SQL. Without one, the object is missing. */
+  readonly access?: Readonly<Record<string, number | undefined>>;
   /** Columns that the database does not have, such as `HAS_SCHEMA_FLEXIBILITY` in SAP HANA Cloud. */
   readonly unknownColumns?: readonly string[];
 }
@@ -24,7 +26,7 @@ export interface CatalogStandIn extends SqlConnection {
   failure?: Error;
 }
 
-const QUERY = /^SELECT (.+?) FROM SYS\.([A-Z_]+)(?: WHERE (.+?))?(?: ORDER BY ([A-Z_, ]+?))?(?: LIMIT (\d+))?$/;
+const QUERY = /^SELECT (.+?) FROM (?:SYS|_SYS_BI)\.([A-Z_]+)(?: WHERE (.+?))?(?: ORDER BY ([A-Z_, ]+?))?(?: LIMIT (\d+))?$/;
 const TARGET_DATABASE = 'CASE WHEN OBJECT_DATABASE <> (SELECT DATABASE_NAME FROM SYS.M_DATABASE) THEN OBJECT_DATABASE END AS TARGET_DATABASE';
 
 /** A pattern of `LIKE` with `\` as the escape character. */
@@ -64,7 +66,7 @@ function conditionOf(text: string, next: () => unknown): (row: SqlRow) => boolea
 }
 
 export function catalogStandIn(content: CatalogContent): CatalogStandIn {
-  const { database = 'UNIT', currentSchema, views, definitions = {}, unknownColumns = [] } = content;
+  const { database = 'UNIT', currentSchema, views, definitions = {}, access = {}, unknownColumns = [] } = content;
   const valueOf = (row: SqlRow, item: string): [string, unknown] => {
     if (item === TARGET_DATABASE) return ['TARGET_DATABASE', row.OBJECT_DATABASE === database ? null : row.OBJECT_DATABASE];
     const constant = /^'([^']*)' AS ([A-Z_]+)$/.exec(item);
@@ -82,6 +84,7 @@ export function catalogStandIn(content: CatalogContent): CatalogStandIn {
     const rows = view === 'DUMMY' ? [{ CURRENT_SCHEMA: currentSchema }] : (views[view] ?? []).filter((row) => conditions.every((holds) => holds(row)));
     const by = order?.split(', ') ?? [];
     const sorted = [...rows].sort((a, b) => by.reduce((found, column) => found || before(a[column], b[column]), 0));
+    if (columns === '*') return sorted;
     const items = columns.replace(TARGET_DATABASE, '@').split(', ').map((item) => (item === '@' ? TARGET_DATABASE : item));
     return sorted.slice(0, limit === undefined ? undefined : Number(limit)).map((row) => Object.fromEntries(items.map((item) => valueOf(row, item))));
   };
@@ -91,6 +94,12 @@ export function catalogStandIn(content: CatalogContent): CatalogStandIn {
       standIn.statements.push({ sql, parameters });
       if (standIn.failure) throw standIn.failure;
       if (sql.startsWith('SET SCHEMA ')) return [];
+      const probe = /^SELECT \* FROM (.+) LIMIT 0$/.exec(sql)?.[1];
+      if (probe !== undefined) {
+        const code = probe in access ? access[probe] : 259;
+        if (code !== undefined) throw new SqlError(code, `error ${code} of the stand-in`);
+        return [];
+      }
       const unknown = unknownColumns.find((name) => sql.includes(name));
       if (unknown) throw new SqlError(260, `invalid column name: ${unknown}`);
       const values = [...parameters];

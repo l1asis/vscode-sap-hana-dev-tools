@@ -22,6 +22,10 @@ export interface ColumnView {
   readonly name: string;
   readonly type: string;
   readonly numeric: boolean;
+  /** In a preview: what its values can be compared with. */
+  readonly operators?: readonly FilterOperator[];
+  /** In a preview: the database can sort by it. */
+  readonly sortable?: boolean;
 }
 
 export interface ResultView {
@@ -46,13 +50,53 @@ export interface FieldView {
   readonly type: string;
   readonly value: string | null;
   readonly problem?: string;
+  /** What the box of the field does instead of sending `NULL`: the default of the database counts, or there is no box. */
+  readonly box?: 'default' | 'none';
+  /** What else to know about the value. */
+  readonly note?: string;
 }
 
 export interface FormView {
-  /** The statement that waits for the values. */
-  readonly statement: string;
-  readonly line: number;
+  /** The statement that waits for the values, and its line. */
+  readonly statement?: string;
+  readonly line?: number;
+  /** In a preview, the view that waits for them. */
+  readonly object?: string;
   readonly fields: readonly FieldView[];
+}
+
+/** `starts`: starts with; `null` and `notNull` need no value. */
+export type FilterOperator = '=' | '<>' | '<' | '<=' | '>' | '>=' | 'contains' | 'starts' | 'null' | 'notNull';
+
+/** A condition of a preview (docs/specs/connectivity/data-preview.md §2.1). */
+export interface FilterView {
+  readonly column: string;
+  readonly operator: FilterOperator;
+  readonly value: string;
+}
+
+export interface SortView {
+  readonly column: string;
+  readonly descending: boolean;
+}
+
+/** What a preview shows besides its rows (docs/specs/connectivity/data-preview.md §4). */
+export interface PreviewView {
+  readonly object: string;
+  readonly connection: string;
+  readonly role: ConnectionRole;
+  /** What the last query does. `waiting`: none was sent yet. */
+  readonly state: StatementState;
+  /** In milliseconds. */
+  readonly time?: number;
+  /** Why the last query gave no rows. */
+  readonly problem?: string;
+  readonly filters: readonly FilterView[];
+  readonly order: readonly SortView[];
+  /** The most rows that the query gives. */
+  readonly limit: number;
+  /** The view has input parameters. */
+  readonly parameters: boolean;
 }
 
 /** From the extension to the view. */
@@ -71,6 +115,9 @@ export type ToResults =
   | { readonly type: 'rows'; readonly result: number; readonly from: number; readonly rows: readonly (readonly CellView[])[] }
   /** The form for the values of `?`, or none. */
   | { readonly type: 'form'; readonly form?: FormView }
+  | ({ readonly type: 'preview' } & PreviewView)
+  /** What is wrong with the conditions that the view sent, in their order. */
+  | { readonly type: 'problems'; readonly problems: readonly (string | null)[] }
   /** Asks for the selected cells: the menu of the grid was used. */
   | { readonly type: 'copy'; readonly form: CopyForm };
 
@@ -84,7 +131,19 @@ export type ResultsRequest =
   | { readonly type: 'open'; readonly result: number; readonly row: number; readonly column: number }
   /** Selects the statement in the editor. */
   | { readonly type: 'reveal'; readonly statement: number }
-  | { readonly type: 'values'; readonly values: readonly (string | null)[] };
+  | { readonly type: 'values'; readonly values: readonly (string | null)[] }
+  | PreviewRequest;
+
+/** What the user does with a preview, also before it has rows. */
+export type PreviewRequest =
+  /** Reads the rows again, with these conditions. */
+  | { readonly type: 'query'; readonly filters: readonly FilterView[]; readonly order: readonly SortView[] }
+  /** Shows the form with the input parameters. */
+  | { readonly type: 'parameters' }
+  /** Opens the query in an editor. */
+  | { readonly type: 'openQuery' }
+  /** Opens the setting for the number of rows. */
+  | { readonly type: 'limit' };
 
 /** From the view to the extension. `run`: the one that the view shows, which another one can have replaced. */
 export type FromResults = { readonly type: 'ready' } | (ResultsRequest & { readonly run: number });
