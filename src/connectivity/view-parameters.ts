@@ -74,6 +74,14 @@ export function parameterFields(parameters: readonly ViewParameter[], entered?: 
   });
 }
 
+/** The fields with what was typed and what is wrong with it. */
+export const markedFields = (parameters: readonly ViewParameter[], values: readonly (string | null)[], problems: readonly (string | undefined)[]): FieldView[] =>
+  parameterFields(parameters, values).map((field, i) => ({ ...field, ...(problems[i] === undefined ? {} : { problem: problems[i] }) }));
+
+/** What was typed for the one parameters fits the others as well. */
+export const isSameForm = (one: readonly ViewParameter[], other: readonly ViewParameter[]): boolean =>
+  one.length === other.length && one.every(({ name, type }, i) => name === other[i].name && type === other[i].type);
+
 /** What was typed in the form of the database, or what is wrong with it. */
 export function checkedText(typed: string, type: SqlType): { readonly text: string } | { readonly problem: string } {
   const text = typed.trim();

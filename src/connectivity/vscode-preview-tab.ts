@@ -4,17 +4,17 @@ import { format } from '../formatter/formatter';
 import { formatOptions } from '../sql/vscode-statement-generator';
 import { catalogName } from './catalog';
 import type { CatalogObject } from './catalog-objects';
-import { previewProblem, PreviewSession, previewSql } from './data-preview';
-import type { FieldView, FilterView, FormView, SortView, ToResults } from './results-protocol';
-import type { RunStatement } from './run-statements';
+import { previewProblem, PreviewSession, previewSql, queryStatement } from './data-preview';
+import type { FilterView, FormView, SortView, ToResults } from './results-protocol';
 import type { SqlColumn } from './sql';
 import { SqlRun, type StatementReport } from './sql-run';
-import { FILE_ICONS, labelOf } from './vscode-catalog-tree';
+import { iconOf, labelOf } from './vscode-catalog-tree';
 import type { Connections, PickedConnection } from './vscode-connections';
+import { fileNameOf } from './vscode-data-object';
 import type { RepositoryDocuments } from './vscode-repository-documents';
 import { ResultsView, stopExports, type OtherRequest, type ShownRun } from './vscode-results';
 import type { SqlConsoles } from './vscode-sql-consoles';
-import { parameterArguments, parameterFields, type ViewParameter } from './view-parameters';
+import { isSameForm, markedFields, parameterArguments, parameterFields, type ViewParameter } from './view-parameters';
 
 export const PREVIEW_VIEW = 'hanasql.preview';
 export const ROW_LIMIT = 'preview.rowLimit';
@@ -69,8 +69,7 @@ export class PreviewTab {
     const { extensionUri, connections, memory, values } = host;
     this.session = new PreviewSession(async () => (await connections.sessionToRun(entry))?.session);
     this.panel = vscode.window.createWebviewPanel(PREVIEW_VIEW, labelOf(object).label, vscode.ViewColumn.Active, { retainContextWhenHidden: true });
-    const icon = (...folder: string[]): vscode.Uri => vscode.Uri.joinPath(extensionUri, 'images', 'icons', ...folder, `${FILE_ICONS[object.kind]}.svg`);
-    this.panel.iconPath = { light: icon(), dark: icon('dark') };
+    this.panel.iconPath = iconOf(extensionUri, object.kind);
     this.view = new ResultsView({
       kind: 'preview',
       extensionUri,
@@ -116,7 +115,7 @@ export class PreviewTab {
   async show(parameters: readonly ViewParameter[]): Promise<void> {
     this.panel.reveal();
     if (this.isBusy) return;
-    const isSame = JSON.stringify(parameters.map(({ name, type }) => [name, type])) === JSON.stringify(this.parameters.map(({ name, type }) => [name, type]));
+    const isSame = isSameForm(parameters, this.parameters);
     this.parameters = parameters;
     if (!isSame) [this.entered, this.arguments] = [undefined, undefined];
     if (parameters.length && !this.arguments) this.openForm();
@@ -171,8 +170,7 @@ export class PreviewTab {
     if (!form || values.length !== parameters.length) return;
     const passed = parameterArguments(parameters, values);
     if ('problems' in passed) {
-      const fields = parameterFields(parameters, values).map((field, i): FieldView => ({ ...field, ...(passed.problems[i] === undefined ? {} : { problem: passed.problems[i] }) }));
-      this.form = { ...form, fields };
+      this.form = { ...form, fields: markedFields(parameters, values, passed.problems) };
       return this.sendForm();
     }
     this.entered = values;
@@ -209,8 +207,7 @@ export class PreviewTab {
   private async run(text: string): Promise<void> {
     const { object } = this;
     const { connection } = this.entry;
-    const statement: RunStatement = { text, start: 0, end: text.length, kind: 'read', verb: 'SELECT', placeholders: [] };
-    const sql = new SqlRun(this.session.forQuery(), [statement], { ask: async () => undefined, confirm: async () => false, changed: () => this.view.changed(run) });
+    const sql = new SqlRun(this.session.forQuery(), [queryStatement(text)], { ask: async () => undefined, confirm: async () => false, changed: () => this.view.changed(run) });
     const run: ShownRun = {
       id: ++this.runs,
       sql,
@@ -221,7 +218,7 @@ export class PreviewTab {
       sent: [],
       asked: new Set(),
       exports: new Set(),
-      fileName: () => labelOf(object).label.replace(/[\\/:*?"<>|]+/g, '_'),
+      fileName: () => fileNameOf(object),
     };
     this.running = sql;
     this.last = { state: 'running' };

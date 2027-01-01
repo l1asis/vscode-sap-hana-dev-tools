@@ -4,6 +4,7 @@ import { catalogName } from './catalog';
 import type { CatalogObject } from './catalog-objects';
 import { sqlLiteral } from './export-formats';
 import type { FilterOperator, FilterView, SortView } from './results-protocol';
+import type { RunStatement } from './run-statements';
 import type { SqlColumn, SqlResultSet, SqlSession, SqlType } from './sql';
 import type { RunAccess } from './sql-run';
 import { kindOf, typeName, typeNamed } from './sql-values';
@@ -61,6 +62,12 @@ export interface PreviewQuery {
   readonly limit: number;
 }
 
+/** The query for all rows. `values`: the arguments for the parameters, as SQL writes them. */
+export const allRowsSql = (object: Pick<CatalogObject, 'schema' | 'name'>, values: readonly string[]): string => `SELECT * FROM ${catalogName(object)}${values.length ? `(${values.join(', ')})` : ''}`;
+
+/** A query of the extension, for a run. */
+export const queryStatement = (text: string): RunStatement => ({ text, start: 0, end: text.length, kind: 'read', verb: 'SELECT', placeholders: [] });
+
 /** The query, or what is wrong with each condition. `columns`: those of the rows before. */
 export function previewSql({ object, arguments: values, filters, order, limit }: PreviewQuery, columns: readonly SqlColumn[]): { readonly sql: string } | { readonly problems: readonly (string | null)[] } {
   const conditions = filters.map((filter) => conditionOf(filter, columns.find(({ name }) => name === filter.column)?.type ?? UNKNOWN));
@@ -68,7 +75,7 @@ export function previewSql({ object, arguments: values, filters, order, limit }:
   const where = conditions.map((one) => ('text' in one ? one.text : '')).join(' AND ');
   const by = order.map(({ column, descending }) => `${sqlName(column)}${descending ? ' DESC' : ''}`).join(', ');
   return {
-    sql: [`SELECT * FROM ${catalogName(object)}${values.length ? `(${values.join(', ')})` : ''}`, ...(where ? [`WHERE ${where}`] : []), ...(by ? [`ORDER BY ${by}`] : []), `LIMIT ${limit}`].join(' '),
+    sql: [allRowsSql(object, values), ...(where ? [`WHERE ${where}`] : []), ...(by ? [`ORDER BY ${by}`] : []), `LIMIT ${limit}`].join(' '),
   };
 }
 
@@ -78,15 +85,15 @@ const NO_PRIVILEGE = 258;
 
 export const noPrivilege = (user: string, connection: string, object: Pick<CatalogObject, 'schema' | 'name'>): string => `the user ${user} of ${connection} has no SELECT privilege on ${catalogName(object)}.`;
 
-/** Why a query gave no rows. */
-export function previewProblem({ message, code }: { readonly message: string; readonly code?: number }, object: CatalogObject, { name, user }: { readonly name: string; readonly user: string }): string {
+/** Why a query gave no rows. `instead`: what helps with an analytic view. */
+export function previewProblem({ message, code }: { readonly message: string; readonly code?: number }, object: CatalogObject, { name, user }: { readonly name: string; readonly user: string }, instead = 'Open the query to add them.'): string {
   const isModeled = object.type !== undefined && ['CALC', 'OLAP', 'JOIN', 'HIERARCHY'].includes(object.type);
   if (code === NO_PRIVILEGE) {
     const text = noPrivilege(user, name, object);
     return `${text[0].toUpperCase()}${text.slice(1)}${isModeled ? ' The view can also need an analytic privilege.' : ''}`;
   }
   const text = code === undefined ? message : `${message} (${code})`;
-  return object.type === 'OLAP' ? `${text}. An analytic view needs an aggregate function for each measure. Open the query to add them.` : text;
+  return object.type === 'OLAP' ? `${text}. An analytic view needs an aggregate function for each measure. ${instead}` : text;
 }
 
 // ---- session (§4.1) ------------------------------------------------------------------------------------------------------

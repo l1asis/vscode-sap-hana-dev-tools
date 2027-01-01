@@ -99,6 +99,16 @@ export interface PreviewView {
   readonly parameters: boolean;
 }
 
+/** The form for the export of a table or view (docs/specs/connectivity/data-export.md §2). */
+export interface ExportView {
+  readonly object: string;
+  readonly connection: string;
+  readonly role: ConnectionRole;
+  readonly options: ExportOptions;
+  /** The input parameters of a view. */
+  readonly fields: readonly FieldView[];
+}
+
 /** From the extension to the view. */
 export type ToResults =
   /** Another run: the view starts afresh. */
@@ -116,6 +126,7 @@ export type ToResults =
   /** The form for the values of `?`, or none. */
   | { readonly type: 'form'; readonly form?: FormView }
   | ({ readonly type: 'preview' } & PreviewView)
+  | ({ readonly type: 'export' } & ExportView)
   /** What is wrong with the conditions that the view sent, in their order. */
   | { readonly type: 'problems'; readonly problems: readonly (string | null)[] }
   /** Asks for the selected cells: the menu of the grid was used. */
@@ -128,6 +139,8 @@ export type ResultsRequest =
   | { readonly type: 'copy'; readonly result: number; readonly range: CellRange; readonly form: CopyForm }
   /** `range`: only these cells. */
   | { readonly type: 'export'; readonly result: number; readonly options: ExportOptions; readonly range?: CellRange }
+  /** All rows of a table or view, which the page does not have. */
+  | { readonly type: 'exportData'; readonly options: ExportOptions; readonly values: readonly (string | null)[] }
   | { readonly type: 'open'; readonly result: number; readonly row: number; readonly column: number }
   /** Selects the statement in the editor. */
   | { readonly type: 'reveal'; readonly statement: number }

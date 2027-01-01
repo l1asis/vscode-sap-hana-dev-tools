@@ -1,7 +1,8 @@
 /**
  * The compiled script of the view SAP HANA Results, on a small stand-in for its page: the messages, the tabs, the grid
  * with its keys and clicks, and the form for the values. Spec: docs/specs/connectivity/run-sql.md §3, §4. The same script
- * shows a data preview: docs/specs/connectivity/data-preview.md §3.1, §4.
+ * shows a data preview (docs/specs/connectivity/data-preview.md §3.1, §4) and the form for the export of a table or view
+ * (docs/specs/connectivity/data-export.md §2).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { resultsPage, RESULTS_STYLES, RESULTS_VIEW_PATH, type ResultsKind } from '../src/connectivity/results-page';
 import { readOptions } from '../src/connectivity/export-formats';
-import type { CellView, FilterView, FromResults, PreviewView, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
+import type { CellView, ExportView, FilterView, FromResults, PreviewView, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
 import { REPO_ROOT } from './helpers/conformance';
 import { FakeElement } from './helpers/fake-page';
 
@@ -550,4 +551,53 @@ test('data preview: the input parameters are asked for before the rows, and a de
   page.send({ type: 'form' });
   page.send(preview({ parameters: true }));
   assert.deepEqual([requests(page).slice(1), page.byId('result').hidden, page.byId('status').textContent], [[{ type: 'parameters', run: 1 }, { type: 'cancel', run: 1 }], false, 'Done in 5 ms']);
+});
+
+// ---- export of a table or view (data-export.md) ----------------------------------------------------------------------------
+
+const exported = (own: Partial<ExportView> = {}): ToResults => ({ type: 'export', object: 'SHOP.ORDERS', connection: 'DEV', role: 'productive', options: readOptions({ format: 'jsonl', delimiter: ';' }), fields: [], ...own });
+const TYPED_OPTIONS = { format: 'jsonl', delimiter: ';', mark: true, header: true, nullText: '' };
+
+test('data export: its page has the same parts, with the options after the input parameters', () => {
+  const page = resultsPage(OPTIONS, 'export');
+  const ids = [...page.matchAll(/\sid="([\w-]+)"/g)].map(([, id]) => id);
+  assert.deepEqual([...ids].sort(), [...IDS.keys()].sort());
+  assert.ok(ids.indexOf('fields') < ids.indexOf('export-form') && ids.indexOf('export-form') < ids.indexOf('result'));
+  assert.match(page, /<title>Export Data<\/title>/);
+  assert.match(page, /<label hidden>Cells /);
+  assert.doesNotMatch(PAGE, /<label hidden>Cells /);
+});
+
+test('data export: a table has only the options, and Enter and Escape end the form', () => {
+  const page = openPage('export');
+  page.send(exported());
+  assert.deepEqual(['connection', 'role', 'form-title'].map((id) => page.byId(id).textContent), ['DEV', 'Productive', 'Export all rows of SHOP.ORDERS']);
+  assert.deepEqual(['head', 'form', 'export-form'].map((id) => page.byId(id).hidden), [false, false, false]);
+  assert.deepEqual(['form-buttons', 'form-statement', 'result', 'messages', 'tools', 'cancel', 'export-csv'].map((id) => page.byId(id).hidden), Array(7).fill(true));
+  assert.deepEqual([page.focused(), page.byId('export-format').value], ['export-format', 'jsonl']);
+  page.enter();
+  assert.equal(page.focused(), 'export-format');
+  page.byId('export-form').send('submit');
+  assert.equal(page.byId('export-format').send('keydown', { key: 'Enter' }).defaultPrevented, true);
+  assert.equal(page.byId('export-null').send('keydown', { key: 'Enter' }).defaultPrevented, false, 'the browser does it');
+  page.byId('export-form').send('keydown', { key: 'Escape' });
+  page.byId('export-dismiss').send('click');
+  const request = { type: 'exportData' as const, options: TYPED_OPTIONS, values: [], run: 0 };
+  assert.deepEqual(requests(page), [request, request, { type: 'cancel', run: 0 }, { type: 'cancel', run: 0 }]);
+});
+
+test('data export: the input parameters go with the options, and a wrong one is marked', () => {
+  const page = openPage('export');
+  const fields = [{ name: 'Q', type: 'DATE', value: null, box: 'default' as const }, { name: 'P', type: 'INTEGER', value: '4' }];
+  page.send(exported({ fields }));
+  assert.equal(page.focused(), 'export-format', 'the first field is off');
+  page.byId('value-1').value = 'x';
+  assert.equal(page.byId('value-1').send('keydown', { key: 'Enter', shiftKey: true }).defaultPrevented, false);
+  assert.equal(page.byId('value-1').send('keydown', { key: 'Enter' }).defaultPrevented, true);
+  page.send(exported({ options: readOptions({ format: 'csv' }), fields: [fields[0], { ...fields[1], value: 'x', problem: 'Enter a whole number.' }] }));
+  assert.deepEqual([page.focused(), page.byId('value-1').value, page.byId('value-1').getAttribute('aria-describedby'), page.byId('export-csv').hidden], ['value-1', 'x', 'problem-1', false]);
+  page.enter();
+  assert.equal(page.focused(), 'value-1');
+  page.byId('value-1').send('keydown', { key: 'Escape' });
+  assert.deepEqual(requests(page), [{ type: 'exportData', options: TYPED_OPTIONS, values: [null, 'x'], run: 0 }, { type: 'cancel', run: 0 }]);
 });

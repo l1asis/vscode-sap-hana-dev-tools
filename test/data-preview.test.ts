@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Catalog } from '../src/connectivity/catalog';
 import type { CatalogObject } from '../src/connectivity/catalog-objects';
-import { isSortable, operatorsFor, previewProblem, PreviewSession, previewSql, type PreviewQuery } from '../src/connectivity/data-preview';
+import { allRowsSql, isSortable, operatorsFor, previewProblem, PreviewSession, previewSql, type PreviewQuery } from '../src/connectivity/data-preview';
 import type { FilterOperator, FilterView } from '../src/connectivity/results-protocol';
 import type { SqlColumn, SqlExecution, SqlRow, SqlSession } from '../src/connectivity/sql';
 import { typeNamed } from '../src/connectivity/sql-values';
@@ -42,6 +42,11 @@ test('data preview: parameters, conditions, order and limit have their places', 
     limit: 7,
   });
   assert.deepEqual(query, { sql: `SELECT * FROM SHOP.ORDERS(P => 1, Q => 'x') WHERE ID > 5 AND "a ""b""" IS NULL ORDER BY "Price" DESC, ID LIMIT 7` });
+});
+
+test('data export: all rows, without a limit, with the quotes and the parameters', () => {
+  assert.equal(allRowsSql({ schema: 'SHOP', name: 'ORDERS' }, []), 'SELECT * FROM SHOP.ORDERS');
+  assert.equal(allRowsSql({ schema: 'PUBLIC', name: 'a "b"' }, ['P => 1', "Q => 'x'"]), `SELECT * FROM "a ""b"""(P => 1, Q => 'x')`);
 });
 
 test('data preview: each type has its literal', () => {
@@ -206,7 +211,8 @@ test('data preview: an error names the missing privilege, the user and the conne
   assert.equal(problem({ message: 'insufficient privilege', code: 258 }, 'ROW'), 'The user TESTER of DEV has no SELECT privilege on SHOP."app::V".');
   assert.match(problem({ message: 'insufficient privilege', code: 258 }, 'CALC'), /analytic privilege/);
   assert.equal(problem({ message: 'feature not supported', code: 7 }), 'feature not supported (7)');
-  assert.match(problem({ message: 'not supported', code: 7 }, 'OLAP'), /aggregate function/);
+  assert.match(problem({ message: 'not supported', code: 7 }, 'OLAP'), /aggregate function for each measure\. Open the query/);
+  assert.match(previewProblem({ message: 'not supported' }, object('view', 'SHOP', 'V', { type: 'OLAP' }), { name: 'DEV', user: 'TESTER' }, 'Do this.'), /^not supported\. .* for each measure\. Do this\.$/);
   assert.equal(problem({ message: 'the connection was lost' }), 'the connection was lost');
 });
 

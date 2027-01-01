@@ -1,6 +1,7 @@
 /*
- * The view SAP HANA Results (docs/specs/connectivity/run-sql.md §4) and the tab of a data preview
- * (docs/specs/connectivity/data-preview.md §4), after the styles of the database diagram.
+ * The view SAP HANA Results (docs/specs/connectivity/run-sql.md §4), the tab of a data preview
+ * (docs/specs/connectivity/data-preview.md §4) and the tab for an export (docs/specs/connectivity/data-export.md §2), after
+ * the styles of the database diagram.
  */
 
 :root {
@@ -14,7 +15,7 @@ body {
 }
 
 /* an editor tab, not the panel */
-body:has([data-kind='preview']) {
+body:has([data-kind='preview'], [data-kind='export']) {
   --surface: var(--vscode-editor-background);
 }
 
@@ -520,6 +521,22 @@ body.vscode-high-contrast-light .cell.active {
 
 #form #submit:hover {
   background: var(--vscode-button-hoverBackground);
+}
+
+/* the options come right after the fields, and both scroll together */
+body:has([data-kind='export']) {
+  overflow: auto;
+}
+
+body:has([data-kind='export']) #form {
+  flex: none;
+  overflow: visible;
+}
+
+body:has([data-kind='export']) > #export-form {
+  flex: none;
+  padding: 4px 10px;
+  border-bottom: 0;
 }
 
 .field {

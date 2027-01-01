@@ -43,6 +43,11 @@ export const FILE_ICONS: Readonly<Record<CatalogKind, string>> = {
   trigger: 'hdbtrigger',
 };
 
+export function iconOf(extensionUri: vscode.Uri, kind: CatalogKind): { readonly light: vscode.Uri; readonly dark: vscode.Uri } {
+  const iconIn = (...folder: string[]): vscode.Uri => vscode.Uri.joinPath(extensionUri, 'images', 'icons', ...folder, `${FILE_ICONS[kind]}.svg`);
+  return { light: iconIn(), dark: iconIn('dark') };
+}
+
 /** Members of a library are no objects with a file of their own. */
 const MEMBER_ICONS = { procedure: 'symbol-method', function: 'symbol-function', variable: 'symbol-variable' } as const;
 
@@ -397,12 +402,11 @@ export class CatalogTree implements ConnectionSource, vscode.Disposable {
 
   private objectNode(entry: PickedConnection, parent: CatalogNode, object: CatalogObject, segment = segmentOf(object.name)): CatalogNode {
     const { kind } = object;
-    const iconIn = (...folder: string[]): vscode.Uri => vscode.Uri.joinPath(this.extensionUri, 'images', 'icons', ...folder, `${FILE_ICONS[kind]}.svg`);
     const node: CatalogNode = new CatalogNode(
       entry,
       parent,
       segment,
-      { ...objectText(object), icon: { light: iconIn(), dark: iconIn('dark') } },
+      { ...objectText(object), icon: iconOf(this.extensionUri, kind) },
       { schema: object.schema, object },
       hasParts(kind)
         ? () =>

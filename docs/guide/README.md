@@ -61,6 +61,7 @@ Each page below explains one feature: what it covers, when it stays silent, and 
 | [Connections to SAP HANA](connections.md) | Add, test and select connections, service bindings of HDI containers, the view in the activity bar, passwords, encryption and error messages |
 | [Database catalog](catalog.md) | Browse schemas and objects, open their definitions, go to the file of an object and back, generate SQL |
 | [Data preview](data-preview.md) | See the rows of a table or view without writing SQL, filter and sort them, enter input parameters |
+| [Export data](export-data.md) | Write all rows of a table or view to a CSV, Excel, JSON or SQL file |
 | [Run SQL](run-sql.md) | Run a statement, a selection or a file, read, copy and export the results, enter values for placeholders, cancel |
 | [SQL Console](sql-console.md) | Keep one session for temporary tables and variables, commit and roll back, run earlier statements again |
 | [XS Classic repository](xs-classic-repository.md) | Browse, download and compare packages, check and activate files with the errors on their lines, change lists |

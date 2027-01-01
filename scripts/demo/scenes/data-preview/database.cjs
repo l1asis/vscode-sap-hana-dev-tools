@@ -19,7 +19,8 @@ const query = (sql) => {
   const rows = ORDERS.filter((row) => country === undefined || row[3] === country);
   const amount = /ORDER BY AMOUNT( DESC)?/.exec(sql);
   if (amount) rows.sort((a, b) => (a[4] - b[4]) * (amount[1] ? -1 : 1));
-  const result = fakeResult(Object.keys(COLUMNS), Math.min(1000, rows.length), (i) => rows[i]);
+  const limit = Number(/LIMIT (\d+)/.exec(sql)?.[1] ?? rows.length);
+  const result = fakeResult(Object.keys(COLUMNS), Math.min(limit, rows.length), (i) => rows[i]);
   return { ...result, metadata: result.metadata.map((one, i) => ({ ...one, ...TYPES[i] })) };
 };
 

@@ -61,7 +61,7 @@ Filter variables of a calculation view are not asked for. Use **Filter** for the
 
 ## Copy and export
 
-The grid is the one of [Run SQL](run-sql.md#read-the-results): copy cells, open long values, and export the rows as Excel, CSV, JSON or SQL. An export has the rows of the preview. For more, raise the limit, or export from an SQL console.
+The grid is the one of [Run SQL](run-sql.md#read-the-results): copy cells, open long values, and export the rows as Excel, CSV, JSON or SQL. An export has the rows of the preview. For all rows of the table or view, use [**Export Data…**](export-data.md).
 
 ## If no rows come
 

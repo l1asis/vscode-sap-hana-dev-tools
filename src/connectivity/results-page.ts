@@ -1,7 +1,7 @@
 /**
- * The page of the view SAP HANA Results (docs/specs/connectivity/run-sql.md §4) and of a data preview
- * (docs/specs/connectivity/data-preview.md §4), with the head and the toolbar styles of the database diagram. Pure: the
- * view passes the webview's URIs.
+ * The page of the view SAP HANA Results (docs/specs/connectivity/run-sql.md §4), of a data preview
+ * (docs/specs/connectivity/data-preview.md §4) and of the form for an export (docs/specs/connectivity/data-export.md §2),
+ * with the head and the toolbar styles of the database diagram. Pure: the view passes the webview's URIs.
  */
 import { icon, iconButton, pageHead, type PageOptions } from '../diagram/page';
 import { FORMATS } from './export-formats';
@@ -9,8 +9,10 @@ import { FORMATS } from './export-formats';
 export const RESULTS_VIEW_PATH = 'out/src/connectivity/webview/results-view.js';
 export const RESULTS_STYLES = ['resources/diagram/diagram.css', 'resources/results/results.css'] as const;
 
-/** What shows the results: the view for the runs of SQL, or the tab of a preview. */
-export type ResultsKind = 'results' | 'preview';
+/** What shows the page: the view for the runs of SQL, the tab of a preview, or the tab for an export. */
+export type ResultsKind = 'results' | 'preview' | 'export';
+
+const TITLES: Readonly<Record<ResultsKind, string>> = { results: 'SAP HANA Results', preview: 'Data Preview', export: 'Export Data' };
 
 const button = (id: string, name: string, words: string, title: string, attrs = ''): string =>
   `<button id="${id}" title="${title}"${attrs}>${icon(name)}<span class="label">${words}</span></button>`;
@@ -19,8 +21,9 @@ const option = (value: string, text: string, attrs = ''): string => `<option val
 
 const DELIMITER_NAMES = [option(',', 'Comma'), option(';', 'Semicolon'), option('&#9;', 'Tab'), option('|', 'Vertical bar')];
 
-const EXPORT_FORM = `<form id="export-form" class="toolbar" aria-label="Export" hidden>
-    <label>Cells <select id="export-cells">${option('all', 'All rows')}${option('selected', 'Selected cells', ' id="export-selected"')}</select></label>
+/** An export of a table or view has all rows. */
+const exportForm = (kind: ResultsKind): string => `<form id="export-form" class="toolbar" aria-label="Export" hidden>
+    <label${kind === 'export' ? ' hidden' : ''}>Cells <select id="export-cells">${option('all', 'All rows')}${option('selected', 'Selected cells', ' id="export-selected"')}</select></label>
     <label>Format <select id="export-format">${Object.entries(FORMATS).map(([value, name]) => option(value, name)).join('')}</select></label>
     <div id="export-csv" class="group">
       <label>Delimiter <select id="export-delimiter">${DELIMITER_NAMES.join('')}</select></label>
@@ -28,7 +31,7 @@ const EXPORT_FORM = `<form id="export-form" class="toolbar" aria-label="Export" 
       <label><input id="export-header" type="checkbox">Header</label>
       <label title="Lets Excel read the file as UTF-8"><input id="export-mark" type="checkbox">Byte order mark</label>
     </div>
-    <div class="group"><button id="export-submit" type="submit">Export&#8230;</button><button id="export-dismiss" type="button">Cancel</button></div>
+    <div class="group"><button id="export-submit" type="submit">Export&#8230;</button><button id="export-dismiss" type="button">Cancel</button></div>${kind === 'export' ? '\n    <span class="hint">Enter exports, Escape closes the form.</span>' : ''}
   </form>`;
 
 const PREVIEW_TOOLS = `<div id="tools" class="group" role="toolbar" aria-label="Data preview" hidden>
@@ -53,7 +56,7 @@ export function resultsPage(options: PageOptions, kind: ResultsKind = 'results')
   const { nonce: n, resource } = options;
   return `<!DOCTYPE html>
 <html lang="en">
-${pageHead(options, kind === 'preview' ? 'Data Preview' : 'SAP HANA Results', RESULTS_STYLES)}
+${pageHead(options, TITLES[kind], RESULTS_STYLES)}
 <body>
 <header id="head" class="toolbar" data-kind="${kind}" hidden>
   <div class="group"><span id="connection"></span><span id="role"></span><span id="object"></span></div>
@@ -64,17 +67,18 @@ ${pageHead(options, kind === 'preview' ? 'Data Preview' : 'SAP HANA Results', RE
 </header>
 ${FILTER_FORM}
 <p id="problem" role="alert" hidden></p>
-<p id="empty">${kind === 'preview' ? '' : 'Run a statement of a SQL file with Ctrl+Alt+Enter (Cmd+Alt+Enter on macOS). Its results show here.'}</p>
+<p id="empty">${kind !== 'results' ? '' : 'Run a statement of a SQL file with Ctrl+Alt+Enter (Cmd+Alt+Enter on macOS). Its results show here.'}</p>
 <form id="form" aria-labelledby="form-title" hidden>
   <h2 id="form-title"></h2>
   <pre id="form-statement"></pre>
   <div id="fields"></div>
-  <div class="toolbar">
+  <div id="form-buttons" class="toolbar">
     <button id="submit" type="submit">Run</button>
     <button id="dismiss" type="button">Cancel</button>
     <span class="hint" id="form-hint">Enter runs the statement, Shift+Enter starts a new line.</span>
   </div>
 </form>
+${kind === 'export' ? exportForm(kind) : ''}
 <div id="tabs" role="tablist" aria-label="Results" hidden></div>
 <section id="messages" role="tabpanel" aria-label="Messages" hidden>
   <table>
@@ -90,7 +94,7 @@ ${FILTER_FORM}
     <span id="count" aria-live="polite"></span>
     ${button('limit', 'settings-gear', 'Change the Limit', 'Open the setting hanasql.preview.rowLimit', ' hidden')}
   </div>
-  ${EXPORT_FORM}
+  ${kind === 'export' ? '' : exportForm(kind)}
   <div id="grid" role="grid" tabindex="0" aria-label="Rows" aria-multiselectable="true" aria-describedby="help" data-vscode-context='{"webviewSection":"grid","preventDefaultContextMenuItems":true}'>
     <div id="space" role="presentation"><div id="columns" role="row" aria-rowindex="1"></div><div id="rows" role="presentation"></div></div>
   </div>

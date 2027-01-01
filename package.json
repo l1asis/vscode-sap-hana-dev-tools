@@ -2381,6 +2381,15 @@
         "icon": "$(table)"
       },
       {
+        "command": "hanasql.exportData",
+        "title": "SAP HANA: Export Data…"
+      },
+      {
+        "command": "hanasql.exportCatalogData",
+        "title": "Export Data…",
+        "category": "SAP HANA Catalog"
+      },
+      {
         "command": "hanasql.openCalculationViewGraph",
         "title": "SAP HANA: Open Calculation View Graph",
         "icon": "$(type-hierarchy)"
@@ -2993,6 +3002,10 @@
           "when": "false"
         },
         {
+          "command": "hanasql.exportCatalogData",
+          "when": "false"
+        },
+        {
           "command": "hanasql.filterCatalog",
           "when": "false"
         },
@@ -3018,6 +3031,10 @@
         },
         {
           "command": "hanasql.previewData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbcds|hdbdd|hdbsynonym)$/"
+        },
+        {
+          "command": "hanasql.exportData",
           "when": "config.hanasql.connections =~ /\"name\"/ && editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbcds|hdbdd|hdbsynonym)$/"
         }
       ],
@@ -3184,6 +3201,11 @@
           "command": "hanasql.previewData",
           "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbcds|hdbdd|hdbsynonym)$/",
           "group": "7_modification@96"
+        },
+        {
+          "command": "hanasql.exportData",
+          "when": "config.hanasql.connections =~ /\"name\"/ && !explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|attributeview|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "7_modification@97"
         }
       ],
       "file/newFile": [
@@ -3434,6 +3456,11 @@
           "command": "hanasql.openCatalogSource",
           "when": "view == hanasql.connections && viewItem =~ /^catalogObject(Rows)?$/",
           "group": "1_open@2"
+        },
+        {
+          "command": "hanasql.exportCatalogData",
+          "when": "view == hanasql.connections && viewItem == catalogObjectRows",
+          "group": "2_data@1"
         },
         {
           "command": "hanasql.generateCatalogStatement",
