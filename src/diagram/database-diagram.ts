@@ -151,6 +151,8 @@ export interface DiagramEdge {
 export interface SchemaGraph {
   readonly nodes: readonly DiagramNode[];
   readonly edges: readonly DiagramEdge[];
+  /** The names by which a routine reads or writes an object, by `<from>-><to>`: its columns are found by them (§2.7). */
+  readonly usedNames?: ReadonlyMap<string, readonly ObjectReference[]>;
 }
 
 export interface ShownNode extends DiagramNode {
@@ -422,6 +424,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
 
   const edges: DiagramEdge[] = [];
   const edgeIds = new Set<string>();
+  const usedNames = new Map<string, ObjectReference[]>();
   const addEdge = (r: ResolvedRelation): void => {
     const kind = r.relation.kind as DiagramRelationKind;
     const code = isCodeRelation(kind);
@@ -430,6 +433,11 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     const external = 'source' in r.relation ? (r.relation as ExternalRelation) : undefined;
     const from = endOf(r.source, external?.source ?? r.relation.target, external ? refText(external.source) : r.relation.written, kind);
     const to = endOf(r.target, r.relation.target, r.relation.written, kind);
+    if (kind === 'reads' || kind === 'writes') {
+      const names = usedNames.get(`${from}->${to}`);
+      if (names) names.push(r.relation.target);
+      else usedNames.set(`${from}->${to}`, [r.relation.target]);
+    }
     if (code) {
       // an object that a routine names in two ways: the first (§2.4)
       const key = `${from}->${to}#${kind}`;
@@ -479,7 +487,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     else addObject(o, 'routine');
   }
   for (const r of relations) if (isCodeRelation(r.relation.kind)) addEdge(r);
-  return { nodes: [...nodes.values()], edges };
+  return { nodes: [...nodes.values()], edges, usedNames };
 }
 
 /** One line from a routine to an object for all that it does with it (§2.4); the edges of the data model as they are. */

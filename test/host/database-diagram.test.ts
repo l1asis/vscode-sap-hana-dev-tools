@@ -12,6 +12,7 @@ import type { Diagram } from '../../src/diagram/database-diagram';
 // the module the extension runs: the test hands its panel the messages of a click, and hears what its views send
 import { onDiagramMessage, panelMessage } from '../../src/diagram/vscode-diagram';
 import type { ToWebview } from '../../src/diagram/protocol';
+import { sessionSchemaIndex } from '../../src/sql/providers';
 import { eventually, remove, test } from './harness';
 
 const root = (): vscode.Uri => {
@@ -465,6 +466,51 @@ test('database diagram: Show in Database Diagram on a procedure shows it with th
     heard.dispose();
     // the panel goes, and its filters with it
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
+test('database diagram: the panel answers with the columns that a procedure uses, also in a file that is not saved', async () => {
+  // a file of its own: a document stays open after its editor closes, unless its file is deleted (as above)
+  const procedure = fileUri('db/columns/P_STATUS.hdbprocedure');
+  fs.mkdirSync(path.dirname(procedure.fsPath), { recursive: true });
+  fs.writeFileSync(procedure.fsPath, 'PROCEDURE P_STATUS (IN IV_ORDER INTEGER, OUT EV_STATUS NVARCHAR(10))\nLANGUAGE SQLSCRIPT AS BEGIN\n  SELECT STATUS INTO EV_STATUS FROM ORDERS WHERE ORDER_ID = :IV_ORDER;\nEND\n');
+  await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
+  const titles: string[] = [];
+  let drawings = 0;
+  const heard = onDiagramMessage((m) => {
+    if (m.type === 'columns') titles.push(m.columns.title);
+    if (m.type === 'diagram') drawings++;
+  });
+  const show = (): Thenable<Diagram | undefined> => vscode.commands.executeCommand<Diagram | undefined>('hanasql.showInDatabaseDiagram', procedure);
+  /** Asks for the columns of the line from the procedure, as the webview does when the pointer comes to it. */
+  const ask = async (d: Diagram | undefined): Promise<void> => {
+    const edge = d?.edges.find((e) => e.kind === 'reads');
+    assert.ok(edge, 'the line from the procedure');
+    assert.ok(await panelMessage({ type: 'columns', ids: [edge.id, 'no such line'] }), 'the panel takes the message');
+  };
+  try {
+    const d = await show();
+    await eventually(() => assert.ok(drawings > 0, 'the webview has the diagram'));
+    await ask(d);
+    await eventually(() => assert.deepEqual(titles, ['P_STATUS reads ORDERS\nReads the columns STATUS, ORDER_ID']));
+
+    const document = await vscode.workspace.openTextDocument(procedure);
+    const editor = await vscode.window.showTextDocument(document);
+    await editor.edit((e) => e.insert(document.positionAt(document.getText().indexOf(' WHERE')), ' AS o JOIN ORDERS AS p ON p.CUSTOMER_ID = 1'));
+    titles.length = 0;
+    await ask(await show());
+    await eventually(() => assert.match(titles.at(-1) ?? '', /\nReads the column[^\n]* CUSTOMER_ID/));
+  } finally {
+    heard.dispose();
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(procedure));
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    const edit = new vscode.WorkspaceEdit();
+    edit.deleteFile(procedure, { ignoreIfNotExists: true });
+    await vscode.workspace.applyEdit(edit);
+    remove(path.dirname(procedure.fsPath), { force: true });
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((doc) => doc.uri.toString() === procedure.toString()), 'the procedure is closed'));
+    await eventually(() => assert.deepEqual(sessionSchemaIndex()!.index.keysUnder(fileUri('db/columns').toString()), [], 'the index has forgotten it'));
   }
 });
 

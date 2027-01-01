@@ -593,6 +593,94 @@ test('routines: each line of the code has its label and arrowhead, and no cardin
   assert.equal(line('w').querySelector('.end-symbol'), null);
 });
 
+/** Draws `A`, a routine that writes `C` and reads `B`; `C` has the columns C1 to C14, the first ten of them shown. */
+const drawUses = async (page: Page, change: Partial<DiagramArrangement> = {}): Promise<void> => {
+  const message = withRoutines(page.message, change);
+  const columns = Array.from({ length: 14 }, (_, i) => ({ name: `C${i + 1}`, type: 'INTEGER' }));
+  const nodes = message.diagram.nodes.map((n) => (n.id === 'C' ? { ...n, columns } : n));
+  page.byId('nodes').replaceChildren();
+  page.send({ ...message, diagram: { ...message.diagram, nodes } });
+  for (let i = 0; i < 100 && !page.byId('nodes').querySelector('.kind-routine'); i++) await new Promise((r) => setImmediate(r));
+};
+const pointAt = (page: Page, target: FakeElement): void => void page.byId('canvas').send('pointerover', {}, target);
+const lineOf = (page: Page, id: string): FakeElement => page.byId('edges').querySelector(`[data-id="${id}"]`)!;
+/** The marks of the rows of a box, in their order: `C1 reads`; `▸` is the row of the hidden columns. */
+const marksOf = (page: Page, id: string): string[] =>
+  page.box(id).querySelectorAll('.use').map((mark) => `${mark.parentElement!.getAttribute('data-column') ?? '▸'} ${mark.classList.contains('use-writes') ? 'writes' : 'reads'}`);
+const asked = (page: Page): unknown[] => plain(page.posted.filter((m) => m.type === 'columns')) as unknown[];
+
+test('columns: a line of a routine asks for its columns once, and marks their rows and its tooltip with the answer', async () => {
+  const page = await openPage();
+  await drawUses(page);
+  assert.deepEqual(asked(page), [], 'nothing until the pointer is on a line');
+  pointAt(page, lineOf(page, 'w').querySelector('.edge-line')!);
+  assert.deepEqual(asked(page), [{ type: 'columns', ids: ['w'] }]);
+  assert.deepEqual(marksOf(page, 'C'), []);
+  page.send({ type: 'columns', id: 'w', columns: { title: 'A writes C\nmore', reads: ['C1', 'C2'], writes: ['C2', 'C12'] } });
+  assert.deepEqual(marksOf(page, 'C'), ['C1 reads', 'C2 reads', 'C2 writes', '▸ writes']);
+  assert.equal(page.box('C').querySelectorAll('.used').length, 3);
+  assert.equal(lineOf(page, 'w').querySelector('title')!.textContent, 'A writes C\nmore');
+  // the marks tell reads and writes apart by their side, too
+  const [read, , written] = page.box('C').querySelectorAll('.use').map((mark) => Number(mark.getAttribute('x1')));
+  assert.ok(written < 10 && read > 100, `${written}, ${read}`);
+
+  page.byId('canvas').send('pointerleave');
+  assert.deepEqual([marksOf(page, 'C'), page.box('C').querySelectorAll('.used').length], [[], 0]);
+  pointAt(page, lineOf(page, 'w'));
+  assert.equal(marksOf(page, 'C').length, 4, 'known by now');
+  assert.equal(asked(page).length, 1);
+  pointAt(page, page.box('B'));
+  assert.deepEqual(marksOf(page, 'C'), []);
+
+  // another diagram may come from another state of the index
+  await drawUses(page);
+  assert.equal(lineOf(page, 'w').querySelector('title')!.textContent, 'A writes C');
+  pointAt(page, lineOf(page, 'w'));
+  assert.equal(asked(page).length, 2);
+});
+
+test('columns: rows that come after the answer get their marks, and a box without rows has none', async () => {
+  const page = await openPage();
+  await drawUses(page);
+  zoomTo(page, 0.1);
+  pointAt(page, lineOf(page, 'w'));
+  page.send({ type: 'columns', id: 'w', columns: { title: 'A writes C', reads: [], writes: ['C3'] } });
+  assert.deepEqual(marksOf(page, 'C'), []);
+  zoomTo(page, 1);
+  assert.deepEqual(marksOf(page, 'C'), ['C3 writes']);
+});
+
+test('columns: a column row marks the lines of the routines that use it, and a writing line that only reads it as a reading one', async () => {
+  const page = await openPage();
+  await drawUses(page);
+  const row = (name: string): FakeElement => page.box('C').querySelector(`[data-column="${name}"]`)!;
+  const end = (): string | null => lineOf(page, 'w').querySelector('.edge-line')!.getAttribute('marker-end');
+  const look = (): string[] => ['uses', 'as-reads'].filter((c) => lineOf(page, 'w').classList.contains(c));
+  pointAt(page, row('C1'));
+  assert.deepEqual(asked(page), [{ type: 'columns', ids: ['w'] }], 'the lines of this box alone');
+  page.send({ type: 'columns', id: 'w', columns: { title: 'A writes C', reads: ['C1'], writes: ['C2'] } });
+  assert.deepEqual([look(), end()], [['uses', 'as-reads'], 'url(#end-reads)']);
+  pointAt(page, row('C2'));
+  assert.deepEqual([look(), end()], [['uses'], 'url(#end-writes)']);
+  pointAt(page, row('C3'));
+  assert.deepEqual([look(), end()], [[], 'url(#end-writes)']);
+  assert.equal(asked(page).length, 1);
+  // the parameters of a routine are no columns of a table
+  await drawUses(page, { columns: { A: 'all' } });
+  pointAt(page, page.box('A').querySelector('[data-column="IV_ID"]')!);
+  assert.equal(asked(page).length, 1);
+});
+
+test('columns: an export has no marks, and the drawing keeps them', async () => {
+  const page = await openPage();
+  await drawUses(page);
+  pointAt(page, lineOf(page, 'w'));
+  page.send({ type: 'columns', id: 'w', columns: { title: 'A writes C', reads: ['C1'], writes: [] } });
+  page.byId('export').send('click');
+  assert.equal(serialized!.querySelectorAll('.use').length + serialized!.querySelectorAll('.used').length, 0);
+  assert.deepEqual(marksOf(page, 'C'), ['C1 reads']);
+});
+
 test('routines: the checkboxes of their relations wait for Routines and keep their state', async () => {
   const page = await openPage();
   const [routines, reads] = [page.checkbox('routine'), page.checkbox('reads')];
