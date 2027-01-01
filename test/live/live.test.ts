@@ -40,6 +40,7 @@ import {
 } from '../../src/connectivity/repository-sync';
 import type { VersionRecord } from '../../src/connectivity/version-store';
 import { comparePackages, downloadPlan, localSystem, withLineEnds, type LocalPackages } from '../../src/connectivity/repository-packages';
+import { exportWriter, readOptions, type ExportOptions } from '../../src/connectivity/export-formats';
 import { rangeOfFinding, rangeOfHdiMessage, rangeOfSqlError } from '../../src/connectivity/finding-position';
 import { RestError } from '../../src/connectivity/rest-error';
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
@@ -47,7 +48,7 @@ import { RestSession } from '../../src/connectivity/rest-session';
 import { findStatements } from '../../src/connectivity/run-statements';
 import { delimited, SqlError, type SqlConnection } from '../../src/connectivity/sql';
 import { SqlConsole } from '../../src/connectivity/sql-console';
-import { isCut, SqlRun, type RunHost } from '../../src/connectivity/sql-run';
+import { isCut, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
 import { REPO_ROOT } from '../helpers/conformance';
 import {
@@ -494,11 +495,15 @@ test('live: a query with a million rows shows its first page without the rest', 
   }
 });
 
+/** Exports the first result of `run`. */
+const exporting = (run: SqlRun, write: (part: string) => Promise<void>, options: Partial<ExportOptions> = {}, request: ExportRequest = {}, table?: string): Promise<number | undefined> =>
+  run.export(0, exportWriter({ ...readOptions(undefined), ...options }, { title: 'Result 1', columns: run.results[0].columns, table }, (part) => write(String(part))), request);
+
 /** The export of the first result, its hash without the mark and the header, and the longest part that was written. */
 async function exportOf(run: SqlRun): Promise<{ readonly rows: number | undefined; readonly hash: string; readonly longest: number }> {
   const hash = createHash('sha256');
   let [longest, isFirst] = [0, true];
-  const rows = await run.exportCsv(0, async (text) => {
+  const rows = await exporting(run, async (text) => {
     longest = Math.max(longest, text.length);
     hash.update(isFirst ? text.slice(text.indexOf('\r\n') + 2) : text);
     isFirst = false;
@@ -546,10 +551,50 @@ INSERT INTO #A VALUES (?); INSERT INTO #B SELECT ${doubled} FROM #A; INSERT INTO
     const { rows, hash } = await exportOf(run);
     assert.deepEqual([rows, hash], [1, hashOf(`1,"xyz${word.repeat(count * 512).replace(/"/g, '""')}"\r\n`)]);
     // the first write comes in the middle of the value
-    await assert.rejects(run.exportCsv(0, () => run.close()));
+    await assert.rejects(exporting(run, () => run.close()));
     assert.equal(run.missing(0).values, 1);
   } finally {
     await run.close();
+  }
+});
+
+test('live: INSERT statements of an export give the same rows in another session', { skip: missing('sql', 'developer') }, async () => {
+  const table = (name: string): string =>
+    `CREATE LOCAL TEMPORARY COLUMN TABLE ${name} (ID INTEGER, "b""c" BIGINT, D1 DECIMAL(38,10), D2 DECIMAL, F1 REAL, F2 DOUBLE, OK BOOLEAN, DA DATE, TI TIME, TS TIMESTAMP, SD SECONDDATE, T1 VARCHAR(20), T2 NVARCHAR(5000), B1 VARBINARY(4), L1 NCLOB, L2 BLOB, L3 CLOB, GE ST_GEOMETRY)`;
+  const row = (...values: string[]): string => `INSERT INTO #SOURCE VALUES (${values.join(', ')})`;
+  // longer than a request of the driver is by default
+  const long = `'${"\u{1f600}''a".repeat(70_000)}'`;
+  const first = await runSql(
+    [
+      table('#SOURCE'),
+      row('1', '-9223372036854775808', '-1234567890123456789012345678.0123456789', '1.234567890123456789012345678901234E60', '1.1', '1.7976931348623157e+308', 'TRUE', "'0001-01-01'", "'24:00:00'", "'9999-12-31 23:59:59.9999999'", "'2024-02-03 04:05:06'", "'it''s'", "'gr\u00fcn \u{1f600}\r\n\t; -- ?'", "X'00FF'", "'\u{1f600}'", "X'00FF10'", "'abc'", "ST_GeomFromText('LINESTRING(1 2,3 4)')"),
+      row('2', ...Array<string>(17).fill('NULL')),
+      row('3', '9223372036854775807', '0', '1E-60', '-16777216', '5e-324', 'FALSE', "'9999-12-31'", "'00:00:00'", "'0001-01-01 00:00:00'", 'NULL', "''", "'a' || CHAR(0) || 'b'", "X''", long, `X'${'00FF'.repeat(2000)}'`, "''", 'NULL'),
+      'SELECT * FROM #SOURCE ORDER BY ID',
+    ].join(';\n'),
+  );
+  let text = '';
+  try {
+    assert.deepEqual(statesOf(first), Array(5).fill('done'));
+    assert.equal(await exporting(first, async (part) => void (text += part), { format: 'sql' }, {}, '#COPY'), 3);
+    const second = await runSql(`${table('#COPY')};\n${text}SELECT * FROM #COPY ORDER BY ID`);
+    try {
+      assert.deepEqual(statesOf(second), Array(5).fill('done'));
+      const all = { top: 0, bottom: 2, left: 0, right: 17 };
+      const copied = (run: SqlRun) => run.copy(0, all, 'headers');
+      assert.deepEqual(await copied(second), await copied(first));
+      assert.ok(text.length > 300_000);
+    } finally {
+      await second.close();
+    }
+    // numbers of JSON with all of their digits
+    let json = '';
+    await exporting(first, async (part) => void (json += part), { format: 'jsonl' });
+    const lines = json.trimEnd().split('\n');
+    assert.match(lines[0], /^\{"ID":1,"b\\"c":-9223372036854775808,"D1":-1234567890123456789012345678\.0123456789,"D2":12345678901234567890123456789012340{27},"F1":1\.1,/);
+    assert.deepEqual(lines.map((line) => Object.keys(JSON.parse(line) as object).length), [18, 18, 18]);
+  } finally {
+    await first.close();
   }
 });
 

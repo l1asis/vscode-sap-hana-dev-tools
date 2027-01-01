@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
 import { resultsPage, RESULTS_STYLES, RESULTS_VIEW_PATH } from '../src/connectivity/results-page';
+import { readOptions } from '../src/connectivity/export-formats';
 import type { CellView, FromResults, ResultView, StatementView, ToResults } from '../src/connectivity/results-protocol';
 import { REPO_ROOT } from './helpers/conformance';
 import { FakeElement } from './helpers/fake-page';
@@ -88,7 +89,7 @@ function openPage(): Page {
   };
 }
 
-const RUN: ToResults = { type: 'run', run: 4, connection: 'DEV', role: 'development', file: 'a.sql' };
+const RUN: ToResults = { type: 'run', run: 4, connection: 'DEV', role: 'development', file: 'a.sql', options: readOptions({ format: 'json', delimiter: ';', nullText: '-', mark: false }) };
 const statement = (own: Partial<StatementView> = {}): StatementView => ({ title: 'SELECT * FROM T', line: 3, state: 'done', time: 12, ...own });
 const view = (own: Partial<ResultView> = {}): ResultView => ({
   title: 'Result 1', statement: 0, columns: [{ name: 'ID', type: 'INTEGER', numeric: true }, { name: 'NAME', type: 'NVARCHAR(20)', numeric: false }], more: false, waiting: false, full: false, ...own,
@@ -187,14 +188,14 @@ test('grid: keys move the active cell, select, copy and open', () => {
   page.key('c', { ctrlKey: true });
   page.key('a', { ctrlKey: true });
   page.byId('copy-headers').send('click');
-  page.send({ type: 'copy', headers: false });
+  page.send({ type: 'copy', form: 'markdown' });
   page.key('Home', { ctrlKey: true });
   page.key('Enter');
   const whole = { top: 0, bottom: 4, left: 0, right: 1 };
   assert.deepEqual(requests(page), [
-    { type: 'copy', result: 0, range: { top: 0, bottom: 1, left: 0, right: 1 }, headers: false, run: 4 },
-    { type: 'copy', result: 0, range: whole, headers: true, run: 4 },
-    { type: 'copy', result: 0, range: whole, headers: false, run: 4 },
+    { type: 'copy', result: 0, range: { top: 0, bottom: 1, left: 0, right: 1 }, form: 'cells', run: 4 },
+    { type: 'copy', result: 0, range: whole, form: 'headers', run: 4 },
+    { type: 'copy', result: 0, range: whole, form: 'markdown', run: 4 },
     { type: 'open', result: 0, row: 0, column: 0, run: 4 },
   ]);
   assert.equal(page.key('Tab'), false);
@@ -262,6 +263,37 @@ test('grid: asks for rows that the extension has, also when the result is closed
   page.send(state({ results: [view({ more: true, full: true })] }));
   assert.match(page.byId('count').textContent, /^First 51 rows: the view takes no more/);
   assert.equal(requests(page).length, 1);
+});
+
+test('export: a form with the last options, for all rows or the selected cells', () => {
+  const page = shown();
+  const at = (id: string): FakeElement => page.byId(`export-${id}`);
+  const click = (id: string): unknown => page.byId(id).send('click');
+  assert.deepEqual([at('form').hidden, page.byId('export').getAttribute('aria-expanded')], [true, 'false']);
+  at('cells').value = 'selected';
+  click('export');
+  // the last options, but not the last choice of cells
+  assert.deepEqual([at('form').hidden, page.byId('export').getAttribute('aria-expanded'), page.focused(), at('cells').value, at('format').value, at('csv').hidden], [false, 'true', 'export-format', 'all', 'json', true]);
+  assert.deepEqual([at('delimiter').value, at('null').value, at('header').checked, at('mark').checked], [';', '-', true, false]);
+  at('form').send('submit');
+  assert.deepEqual([at('form').hidden, page.focused()], [true, 'grid']);
+  page.key('ArrowDown', { shiftKey: true });
+  click('export');
+  assert.equal(at('selected').textContent, 'Selected cells (2 rows, 1 column)');
+  Object.assign(at('format'), { value: 'csv.gz' }).send('change');
+  assert.equal(at('csv').hidden, false);
+  at('cells').value = 'selected';
+  at('form').send('submit');
+  click('export');
+  assert.equal(at('form').send('keydown', { key: 'Escape' }).defaultPrevented, true);
+  click('export');
+  click('export-dismiss');
+  assert.equal(at('form').hidden, true);
+  const options = { format: 'json', delimiter: ';', mark: false, header: true, nullText: '-' };
+  assert.deepEqual(requests(page), [
+    { type: 'export', result: 0, options, run: 4 },
+    { type: 'export', result: 0, options: { ...options, format: 'csv.gz' }, range: { top: 0, bottom: 1, left: 0, right: 0 }, run: 4 },
+  ]);
 });
 
 test('form: sends the values with NULL apart from an empty text, and shows the problems', () => {

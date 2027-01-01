@@ -1,7 +1,7 @@
-/** Types and values as text, text as values, and rows as CSV. Spec: docs/specs/connectivity/run-sql.md §3, §4. */
+/** Types and values as text, text as values, and rows for the clipboard. Spec: docs/specs/connectivity/run-sql.md §3, §4. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { csvLine, decodeText, encodeText, isNumeric, lobText, tabbed, typedValue, typeName, valueText } from '../src/connectivity/sql-values';
+import { decodeText, encodeText, isNumeric, lobText, tabbed, typedValue, typeName, valueText } from '../src/connectivity/sql-values';
 import type { SqlType } from '../src/connectivity/sql';
 
 const type = (code: number, length = 0, fraction = 0): SqlType => ({ code, length, fraction });
@@ -60,10 +60,6 @@ test('typed values: checked against the type', () => {
     ['2024-02-03 04:05', TIMESTAMP], ['2024-02-03 04:05:06.12345678', TIMESTAMP], ['2024-02-03 04:05:06.1', SECONDDATE], ['abc', VARBINARY],
   ];
   for (const [typed, kind] of bad) assert.ok('problem' in typedValue(typed, kind), `${typed} as ${typeName(kind)}`);
-});
-
-test('CSV: quotes where they are needed, and NULL differs from an empty string', () => {
-  assert.equal(csvLine(['a', null, '', 'b,c', 'say "x"', 'two\nlines', ' space', '1.5']), 'a,,"","b,c","say ""x""","two\nlines"," space",1.5');
 });
 
 test('clipboard: tabs between the columns, quotes only around tabs, line breaks and quotes', () => {

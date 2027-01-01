@@ -323,8 +323,9 @@ test('hdb: a large value has its beginning, and the rest is read when it is need
   const read = async (limit: number): Promise<unknown[]> => [String((await large.read(limit)).bytes), (await large.read(limit)).complete];
   // never more than the limit, also when a part goes beyond it
   assert.deepEqual([await read(6), await read(11), await read(12), await read(100)], [['beginm', false], ['beginmoreen', false], ['beginmoreend', true], ['beginmoreend', true]]);
-  // the driver would ask for about 200 KB at once
-  assert.deepEqual([...sizes], [4 * 1024 * 1024]);
+  // the beginning of a long value does not cost a large reply
+  assert.deepEqual([...sizes], [6, 11, 12, 100]);
+  sizes.clear();
   assert.equal(String((await small.read(1)).bytes), 'all');
   const parts: string[] = [];
   let isWriting = false;
@@ -338,6 +339,9 @@ test('hdb: a large value has its beginning, and the rest is read when it is need
   await large.stream(write);
   await small.stream(write);
   assert.deepEqual(parts, ['begin', 'more', 'end', 'all']);
+  // the driver would ask for about 200 KB at once
+  await large.read(50 * 1024 * 1024);
+  assert.deepEqual([...sizes], [4 * 1024 * 1024]);
   await assert.rejects(large.stream(async () => Promise.reject(new Error('disk full'))), /disk full/);
 });
 
