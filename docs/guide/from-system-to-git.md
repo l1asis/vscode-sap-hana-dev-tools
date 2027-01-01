@@ -73,7 +73,7 @@ You can also do steps 3 and 4 together: [**Commit & Activate**](git.md#commit-an
 | **Systems > Catalog** | **Catalog** below the connection | The objects of the database, such as tables and procedures |
 | **Project Explorer** | **Explorer** | The files on your computer |
 
-The extension has nothing for **Security** and **Provisioning** in the view **Systems**.
+The extension has nothing for **Security** and **Provisioning** in the view **Systems**, and no SQLScript debugger. [Debug a procedure](sql-console.md#debug-a-procedure) says how to use one from SAP.
 
 **Source file and object:** the repository has the file `ORDERS.hdbtable`. Its activation creates the table, which is in the catalog. To change the table, change the file and activate it again. Objects that someone created with an SQL statement have no file, so a download doesn't get them. **Open Definition** in the [catalog](catalog.md#work-with-an-object) shows how they are built.
 

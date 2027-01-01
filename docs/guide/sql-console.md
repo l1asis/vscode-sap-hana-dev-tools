@@ -50,6 +50,20 @@ The status bar then shows **Session Ended**. Temporary tables and session variab
 
 **Open New Session for Console** in the menu of the editor title starts with a clean session whenever you want one.
 
+## Debug a procedure
+
+This extension has no SQLScript debugger, because SAP has not published the interface for one. You can use a debugger from SAP next to it, such as the one in the extension **SAP HANA Database Explorer** for VS Code (from version 1.39). It can attach to the session of a console:
+
+1. Run `SET 'DEBUG_TOKEN' = 'my-token';` in the console. Choose any token of up to 32 characters.
+2. In the debugger, attach to connections with this debug token, and set breakpoints in the procedure.
+3. Run the `CALL` in the console. It waits at the breakpoint until you go on in the debugger.
+
+You need the privileges `EXECUTE` and `DEBUG` for the procedure. To debug in the session of another user, that user must also grant you `ATTACH DEBUGGER`.
+
+If the debugger asks for a connection ID instead, run `SELECT SESSION_CONTEXT('CONN_ID') FROM DUMMY;` in the console. After a [new session](#when-the-session-ends), set the token again. In a `.sql` file, this doesn't work, because each run has its own session.
+
+The steps follow the documentation of SAP. They are not tested with a debugger from SAP yet.
+
 ## What is stored
 
 Statements can contain passwords and personal data, so a console writes nothing to disk. Its text and its history are gone when you close VS Code. To keep SQL, save it in a `.sql` file.
