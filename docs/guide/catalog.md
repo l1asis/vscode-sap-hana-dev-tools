@@ -13,7 +13,7 @@ The catalog shows how the objects are built. It doesn't show their data, and it 
 
 The schema of the HDI container comes first, then your current schema, then the others by name. The last entry has the public synonyms.
 
-Expand an object to see its columns with their types, its parameters, keys, indexes and triggers. Below a synonym is the object that it stands for.
+Expand an object to see its columns with their types, its parameters, keys, indexes and triggers. Below a synonym is the object that it stands for. A column with a mask is marked as **masked** for everyone. [Data preview](data-preview.md#masked-columns) tells whether you see its real values.
 
 **A connection from a service binding** reads the catalog with the application user, who sees the schema of the container.
 

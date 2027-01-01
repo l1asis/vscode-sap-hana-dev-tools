@@ -58,10 +58,11 @@ Before anything is sent, the extension checks the whole file. If values don't fi
 
 The rows then go to the table in one transaction. If the database refuses one, or if you cancel, it takes all of them back. The message names the line.
 
-Two things are asked first:
+Some things are asked first:
 
 - **On a productive system,** whether the number of rows should go into this table.
 - **When numbers have more digits than their column keeps,** whether the database may cut them. It does so without an error.
+- **When you replace rows and see only masks in a column that gets values,** whether the import should go on. Masks in the file would overwrite the real values.
 
 You can go on working while an import runs, also with its tab closed.
 
@@ -82,7 +83,7 @@ The tables of an **HDI container** take rows from its application user. Use a [c
 - **There is no limit** for the size of a file. 100,000 rows took about 15 seconds on a test system. Large texts and files in a column take much longer.
 - **Very wide tables:** an import can fill at most 32,767 columns. With more than 10,000, it can take up to a minute before the first row is sent.
 - **Triggers** of the table run for each row.
-- **Masked columns:** if you may not see the real values of a column, an export has masks such as `XXXX` instead. Leave such a column out when you import the file and replace rows. Otherwise the masks overwrite the real values. The extension does not warn you yet.
+- **Masked columns:** if you may not see the real values of a column, an export has masks such as `XXXX` instead. The form marks such a column as **masked**. Leave it out when you import such a file and replace rows: the real values then stay.
 
 ## If it fails
 

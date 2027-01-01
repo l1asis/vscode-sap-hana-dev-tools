@@ -55,6 +55,19 @@ For a view with input parameters, a form asks for the values first. Its fields s
 
 Filter variables of a calculation view are not asked for. Use **Filter** for them.
 
+## Masked columns
+
+A table or view can hide the values of a column behind a mask, such as `XXXX`. Only its owner, the owner of its schema and users with the `UNMASKED` privilege see the real values.
+
+If you get masks, the tab names the columns, and their headers have a closed eye. If you see the real values, nothing is marked.
+
+- **Filters and the order** use the masks, not the real values. A filter by a real value finds nothing.
+- **Exports** have the masks too.
+- **A view over a table with masks** can also show them. The database tells this only to users with the `CATALOG READ` privilege. Without it, the extension knows only the masks of the view itself.
+- **Queries that you write yourself** have no such marks, in an SQL console or elsewhere.
+
+Anonymized views are not marked. They give changed values to everyone, also to their owner.
+
 ## Go on in SQL
 
 **Open Query** opens the query of the preview in a new [SQL console](sql-console.md), with your conditions, sort order and parameters. With **contains** or **starts with** on a table, the query has a hint (`NO_USE_HEX_PLAN`) that makes such a search faster. Change the query there, and run it with `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS).
