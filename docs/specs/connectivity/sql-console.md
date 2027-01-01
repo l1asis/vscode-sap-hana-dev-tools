@@ -169,7 +169,7 @@ Choosing one does not run it: it is selected in the console, or added at its end
 
 | Command | Title | Where |
 | :--- | :--- | :--- |
-| `hanasql.openConsole` | SAP HANA: Open SQL Console | Row and context menu of a connection; the Command Palette asks for the connection |
+| `hanasql.openConsole` | SAP HANA: Open SQL Console | Row and context menu of a connection; the Command Palette asks for the connection. **Open Query** of a data preview opens one with the query (`data-preview.md` §4) |
 | `hanasql.commitConsole` | SAP HANA: Commit | Title of the editor while auto-commit is off |
 | `hanasql.rollBackConsole` | SAP HANA: Roll Back | As above |
 | `hanasql.toggleAutoCommit` | SAP HANA: Turn Auto-Commit On or Off | Menu of the title |

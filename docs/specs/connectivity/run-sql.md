@@ -2,10 +2,10 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Implementation:** `src/connectivity/run-statements.ts` (statements and their class), `src/connectivity/sql-values.ts` (types and values), `src/connectivity/sql-run.ts` (a run), `src/connectivity/export-formats.ts`, `src/connectivity/xlsx.ts` and `src/connectivity/zip.ts` (files of an export), `src/connectivity/finding-position.ts` (places of errors), `src/connectivity/hdb-driver.ts` (`execute`), `src/connectivity/vscode-run-sql.ts` (commands, view, errors), `src/connectivity/results-page.ts`, `src/connectivity/results-protocol.ts` and `src/connectivity/webview/results-view.ts` (page of the view)
+**Implementation:** `src/connectivity/run-statements.ts` (statements and their class), `src/connectivity/sql-values.ts` (types and values), `src/connectivity/sql-run.ts` (a run), `src/connectivity/export-formats.ts`, `src/connectivity/xlsx.ts` and `src/connectivity/zip.ts` (files of an export), `src/connectivity/finding-position.ts` (places of errors), `src/connectivity/hdb-driver.ts` (`execute`), `src/connectivity/vscode-run-sql.ts` (commands, view, errors), `src/connectivity/vscode-results.ts` (rows, copies and exports of a webview), `src/connectivity/results-page.ts`, `src/connectivity/results-protocol.ts` and `src/connectivity/webview/results-view.ts` (page of the view)
 **Tests:** `test/run-statements.test.ts`, `test/sql-values.test.ts`, `test/sql-run.test.ts`, `test/export-formats.test.ts`, `test/results-view.test.ts`, `test/host/run-sql.test.ts`, `test/live/live.test.ts` (`live-access.md` §6)
 
-Runs SQL of an editor on the connection of its file (`connections.md` §5). An SQL console runs its statements in the same way, in a session that stays: [sql-console.md](sql-console.md) has the differences. The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
+Runs SQL of an editor on the connection of its file (`connections.md` §5). An SQL console runs its statements in the same way, in a session that stays: [sql-console.md](sql-console.md) has the differences. A data preview shows its rows in the grid of §4: [data-preview.md](data-preview.md). The answers of a system in this file are those of SAP HANA 2.0 SPS 08 (2.00.089.06).
 
 ---
 
@@ -263,7 +263,7 @@ A writer of our own gives the parts of the ZIP file one after the other, without
 | `hanasql.runStatement` | SAP HANA: Run Statement or Selection | `Ctrl+Alt+Enter` (`Cmd+Alt+Enter`) and the context menu, for the language `hanasql` and for a selection in the languages `hdb…`; the run button of the editor for `hanasql` |
 | `hanasql.runFile` | SAP HANA: Run All Statements of File | Menu of the run button, for the language `hanasql` |
 | `hanasql.cancelRun` | SAP HANA: Cancel Running SQL | Command Palette during a run. The view has a button of its own |
-| `hanasql.copyCells`, `hanasql.copyCellsWithHeaders`, `hanasql.copyCellsAsMarkdown` | Copy, Copy with Headers, Copy as Markdown | Context menu of the grid |
+| `hanasql.copyCells`, `hanasql.copyCellsWithHeaders`, `hanasql.copyCellsAsMarkdown` | Copy, Copy with Headers, Copy as Markdown | Context menu of the grid, also of a data preview |
 
 - The button, the key and the entries of the menus and of the Command Palette need a connection in the settings.
 - A file without a connection asks for one, as the other features do.

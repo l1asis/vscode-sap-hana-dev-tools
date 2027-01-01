@@ -210,6 +210,7 @@ A user of the REST API or of the container counts only together with its passwor
 | Catalog | The queries and the mapping of [catalog.md](catalog.md) on objects of every kind, their definitions, what a user without privileges sees, and the statements of [editor-catalog.md](editor-catalog.md) §3 with the same result |
 | Editor | What names stand for (`editor-catalog.md` §2): the current schema, a synonym, a public synonym, a flexible table |
 | Running SQL | The statements, values and results of [run-sql.md](run-sql.md): values of the main types from placeholders, the rest of a large value, the first page of a million rows, the places of errors, and a cancelled statement that ends in the database |
+| Data preview | The queries of [data-preview.md](data-preview.md) on a table with a column of each type: every comparison and order that the filter offers, the literals, `LIKE` with its escape character, the types without an order. The parameters of an SQL view, the missing privilege and the missing object |
 | SQL consoles | The sessions and transactions of [sql-console.md](sql-console.md): temporary tables, variables and the schema stay for the next run, two consoles share nothing, the database ends a session, uncommitted changes, and a cancelled statement that leaves the session |
 | Deployment to the HDI container | Files are deployed, and skipped when they did not change. Errors have the positions of `hdi-deployment.md` §5.2, also in a dependent file. The plan of an undeployment has the dependent files and the objects. Skipped without a user of the container |
 | Changed files on the HDI container | A simulated make finds the errors, also of a dependent file, and changes nothing. A removed and a new table with the view between them go in one make. The hashes of the deployed files are those of the bytes (`git-changes.md` §3.1, §4.2, §5.1) |
@@ -239,7 +240,7 @@ A probe answers a question that the guides leave open, or answer in two ways. `t
 
 ### 6.2 Probes of the repository
 
-`test/live/repository-probes.ts` asks what the repository of XS Classic activates `[XSC]`, for file formats that the guides do not print: the XML of `.procedure`, the JSON of `.hdbviewcache`, the schema of `.textminingconfig`, and which suffixes are stored with any content. They need `HANA_TEST_PROBES=true`, a user of the REST API and `HANA_TEST_XSC_PACKAGE`.
+`test/live/repository-probes.ts` asks what the repository of XS Classic activates `[XSC]`, for file formats that the guides do not print: the XML of `.procedure`, the JSON of `.hdbviewcache`, the schema of `.textminingconfig`, and which suffixes are stored with any content. They also ask how `_SYS_BI` describes the input parameters and variables of a calculation view, and which queries an analytic view refuses (`data-preview.md` §2, §3). They need `HANA_TEST_PROBES=true`, a user of the REST API and `HANA_TEST_XSC_PACKAGE`.
 
 - Each probe has a package with a random name, which the test deletes at the end with everything in it.
 - Its files are activated one after the other. Then the test tries those that have to fail, each alone: one of the errors has the expected code. An error may bring others along, such as the SQL error behind it.
