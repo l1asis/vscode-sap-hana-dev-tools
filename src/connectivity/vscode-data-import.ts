@@ -55,6 +55,8 @@ class ImportForm {
   private problems: readonly ImportProblem[] = [];
   /** The page listens. */
   private isReady = false;
+  /** What the form shows, for a page that listens only later. */
+  private shown: ToImport | undefined;
   private isClosed = false;
   /** Ends the check or the import that runs. */
   private running: AbortController | undefined;
@@ -138,7 +140,7 @@ class ImportForm {
   private async receive(message: FromImport): Promise<void> {
     if (message.type !== 'ready') return this.answer(message);
     this.isReady = true;
-    this.send();
+    if (this.shown) void this.panel.webview.postMessage(this.shown);
   }
 
   async answer(request: ImportRequest): Promise<void> {
@@ -262,7 +264,7 @@ class ImportForm {
     const { options, rows, matches } = chosen;
     const { name, role } = entry.connection;
     const first = rows.slice(options.header ? 1 : 0).slice(0, SHOWN_ROWS);
-    this.post({
+    this.shown = {
       type: 'import',
       object: catalogName(table.object),
       connection: name,
@@ -278,7 +280,8 @@ class ImportForm {
       state,
       ...(problem === undefined ? {} : { problem }),
       problems,
-    });
+    };
+    this.post(this.shown);
   }
 }
 
