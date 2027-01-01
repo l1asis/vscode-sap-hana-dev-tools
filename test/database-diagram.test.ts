@@ -404,7 +404,7 @@ test('graph: the cardinality at both ends of each kind of relation, and identify
       'l.hdbtable': ['hdbtable', 'COLUMN TABLE L (P_ID INTEGER, POS INTEGER, PRIMARY KEY (P_ID, POS), FOREIGN KEY (P_ID) REFERENCES P)'],
       'x.hdbtable': ['hdbtable', 'COLUMN TABLE X (ID INTEGER PRIMARY KEY, FOREIGN KEY (ID) REFERENCES P)'],
       'a.hdbtable': ['hdbtable', 'COLUMN TABLE A (ID INTEGER) WITH ASSOCIATIONS (JOIN P AS plain ON plain.ID = ID, ONE TO MANY JOIN P AS many ON many.ID = ID, MANY TO ONE JOIN P AS single ON single.ID = ID)'],
-      'v.hdbview': ['hdbview', 'VIEW V AS SELECT * FROM P'],
+      'v.hdbview': ['hdbview', 'VIEW V AS SELECT * FROM P WITH ASSOCIATIONS (JOIN P AS plain ON plain.ID = ID, MANY TO MANY JOIN P AS many ON many.ID = ID)'],
       'm.hdbcds': [
         'hdbcds',
         'namespace n; context M { entity T { key id : Integer; }; entity S { key id : Integer; dflt : Association to T; req : Association[1..1] to T; key k : Association to T; many : Association[*, 0..*] to T on many.id = id; }; };',
@@ -422,11 +422,13 @@ test('graph: the cardinality at both ends of each kind of relation, and identify
     // the columns are part of the primary key: identifying
     'L foreign-key: 0..* / 1 identifying',
     'X foreign-key: 0..1 / 1 identifying',
-    // SQL declares no minimum, and is MANY TO MANY without ONE / MANY
-    'A PLAIN: * / *',
+    // SQL declares no minimum, and is MANY TO ONE without ONE / MANY
+    'A PLAIN: * / 1',
     'A MANY: 1 / *',
     'A SINGLE: * / 1',
     'V view-source: - / -',
+    'V PLAIN: * / 1',
+    'V MANY: * / *',
     // CDS: no brackets is [0..1], a key element is never null
     'n::M.S dflt: - / 0..1',
     'n::M.S req: - / 1',
@@ -436,9 +438,9 @@ test('graph: the cardinality at both ends of each kind of relation, and identify
   assert.match(g.edges[4].title, /\nCardinality: 0\.\.1 to 1\nIdentifying: its columns are part of the key\.$/);
   // the default is no declaration: no brackets after the name
   assert.equal(g.edges[5].cardinality, undefined);
-  assert.equal(g.edges[5].title, 'Unmanaged association PLAIN\nA → P ON plain.ID = ID\nCardinality: * to *');
+  assert.equal(g.edges[5].title, 'Unmanaged association PLAIN\nA → P ON plain.ID = ID\nCardinality: * to 1');
   assert.match(g.edges[7].title, /^Unmanaged association SINGLE \[\*, 1\]\n[^]*\nCardinality: \* to 1$/);
-  assert.match(g.edges[9].title, /\nCardinality: not declared to 0\.\.1$/);
+  assert.match(g.edges[11].title, /\nCardinality: not declared to 0\.\.1$/);
 });
 
 test('graph: the cardinality text', () => {
@@ -1961,7 +1963,7 @@ test('Mermaid: the ends and lines of each relation kind', () => {
           view V as select from B { id };
         };`,
       ],
-      'k.hdbtable': ['hdbtable', 'COLUMN TABLE K (ID INTEGER PRIMARY KEY, A INTEGER REFERENCES L, B INTEGER NOT NULL REFERENCES L) WITH ASSOCIATIONS (JOIN L ON L.ID = A)'],
+      'k.hdbtable': ['hdbtable', 'COLUMN TABLE K (ID INTEGER PRIMARY KEY, A INTEGER REFERENCES L, B INTEGER NOT NULL REFERENCES L) WITH ASSOCIATIONS (JOIN L ON L.ID = A, MANY TO MANY JOIN L AS M ON M.ID = B)'],
       'l.hdbtable': ['hdbtable', 'COLUMN TABLE L (ID INTEGER PRIMARY KEY)'],
     })
   );
@@ -1979,7 +1981,9 @@ test('Mermaid: the ends and lines of each relation kind', () => {
     'n__M_V }o..o{ n__M_B : "reads"',
     'K }o..o| L : "foreign key"',
     'K }o..|| L : "foreign key"',
-    'K }o..o{ L : "L"',
+    // SQL without a cardinality is MANY TO ONE
+    'K }o..o| L : "L"',
+    'K }o..o{ L : "M"',
   ]);
   // a source maximum of one; ONE TO ONE gives no minimum
   const one = schemaGraph(indexOf({ 'k.hdbtable': ['hdbtable', 'COLUMN TABLE K (ID INTEGER) WITH ASSOCIATIONS (ONE TO ONE JOIN K AS self ON self.ID = ID)'] }));

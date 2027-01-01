@@ -564,10 +564,13 @@ export function endText(min: number | undefined, max: number | '*'): string {
 
 const relationEnd = (min: number | undefined, max: number | '*'): RelationEnd => ({ ...(min !== undefined ? { min } : {}), max, text: endText(min, max) });
 
+/** An SQL association without a join cardinality is MANY TO ONE, unlike a join of a SELECT (§2.5). */
+const SQL_ASSOCIATION: RelationCardinality = { sourceMax: '*', targetMax: 1 };
+
 /** The cardinality at both ends of a relation, from what its files declare and the defaults of CDS and SQL (§2.5). */
 function relationEnds(
   kind: DiagramRelationKind,
-  cardinality: RelationCardinality | undefined,
+  declared: RelationCardinality | undefined,
   from: DiagramNode,
   sourceColumns: readonly string[] | undefined,
   key: boolean
@@ -580,8 +583,7 @@ function relationEnds(
     const unique = !!sourceColumns?.length && (from.keys ?? []).some((k) => k.length > 0 && k.every((c) => sourceColumns.includes(c)));
     return { source: relationEnd(0, unique ? 1 : '*'), target: relationEnd(required ? 1 : 0, 1) };
   }
-  // SQL without a join cardinality is MANY TO MANY
-  if (!cardinality && !from.cds) return { source: relationEnd(undefined, '*'), target: relationEnd(undefined, '*') };
+  const cardinality = declared ?? (from.cds ? undefined : SQL_ASSOCIATION);
   // CDS writes no minimum as 0 and no brackets as [0..1]; SQL associations declare no minimum; a key element is never null
   const cdsMin = key ? 1 : from.cds ? 0 : undefined;
   return {

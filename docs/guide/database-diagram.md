@@ -28,7 +28,7 @@ Foreign keys, managed and unmanaged associations of CDS and SQL, and the objects
 
 ### Cardinality
 
-The cardinality sits at both ends of a relation, as crow's foot marks or as text such as `0..1`. It shows only where the files declare it, or where CDS or SQL has a default: a foreign key column that can be `NULL` references zero or one row, a `NOT NULL` one exactly one.
+The cardinality sits at both ends of a relation, as crow's foot marks or as text such as `0..1`. It shows only where the files declare it, or where CDS or SQL has a default: a foreign key column that can be `NULL` references zero or one row, a `NOT NULL` one exactly one. An SQL association without a cardinality is many to one.
 
 ## Move around
 
