@@ -59,6 +59,7 @@ The query needs a schema: the one of the definition, or else the first one of §
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<limit_clause>`
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "LIKE Predicate"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "HINT Details" § Hints for HEX Engine Selection
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Typed Constants
 
 **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
@@ -66,6 +67,7 @@ The query needs a schema: the one of the definition, or else the first one of §
 ```ebnf
 <preview> ::= SELECT '*' FROM <object> [ '(' <arguments> ')' ] [ WHERE <condition> { AND <condition> } ]
               [ ORDER BY <column> [ DESC ] { ',' <column> [ DESC ] } ] LIMIT <rows>
+              [ WITH HINT '(' NO_USE_HEX_PLAN ')' ]
 ```
 
 - **The text that the user can see is the text that runs.** The values are literals, not placeholders.
@@ -98,7 +100,27 @@ SAP HANA refuses the other combinations:
 - **`ARRAY`** comes as `VARBINARY` with the bytes of the protocol, and nothing tells it from a real one. So the comparisons are offered, and the database refuses them. `IS NULL` and `ORDER BY` work.
 - **An empty date or time**, which the database makes of `''`, comes as `NULL`. `IS NULL` does not find it, and `= ''` does.
 
-### 2.2 Values
+### 2.2 Text conditions on large tables
+
+The HEX engine tests the condition of **contains** and **starts with** on each row, after it has read the row. Without the engine, the database tests the values of the column instead. So the query gets the hint `NO_USE_HEX_PLAN` when both are true:
+
+- The object is a table, or a synonym for one.
+- At least one condition is **contains** or **starts with**.
+
+Times for a query without a match, and for the cases that get no hint:
+
+| Query | Without the hint | With it |
+| :--- | ---: | ---: |
+| **contains**, 160,000,000 rows, 50 different values | 14.5 s | 0.1 s |
+| **contains**, 6,000,000 rows, all values different | 1.1 s | 0.25 s |
+| **starts with**, the same table | 0.7 s | 0.05 s |
+| Order without a condition, the same table | 0.2 s | 0.5 s |
+| **contains** on a view with `GROUP BY` | 0.15 s | 0.4 s |
+
+- The other operators are as fast with the engine.
+- **A system that does not know the hint** refuses the query with 468. It then runs once more without the hint, and so do the next queries of the tab and **Open Query**.
+
+### 2.3 Values
 
 A value is checked as the one for a `?` (`run-sql.md` §3) before anything is sent. A wrong one is marked in its row. A `TIME` can also be `24:00:00`: the database has this value and takes it in a literal, and only the driver refuses it for a `?`.
 

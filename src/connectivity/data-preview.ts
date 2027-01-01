@@ -5,7 +5,7 @@ import type { CatalogObject } from './catalog-objects';
 import { sqlLiteral } from './export-formats';
 import type { FilterOperator, FilterView, SortView } from './results-protocol';
 import type { RunStatement } from './run-statements';
-import type { SqlColumn, SqlResultSet, SqlSession, SqlType } from './sql';
+import { SqlError, type SqlColumn, type SqlResultSet, type SqlSession, type SqlType } from './sql';
 import type { RunAccess } from './sql-run';
 import { kindOf, typeName, typeNamed } from './sql-values';
 import { checkedText } from './view-parameters';
@@ -53,8 +53,15 @@ function conditionOf({ column, operator, value }: FilterView, type: SqlType): { 
 
 // ---- query (§2) ------------------------------------------------------------------------------------------------------
 
+/** Lets the database test the values of a column instead of each row (§2.2). */
+const TEXT_HINT = ' WITH HINT(NO_USE_HEX_PLAN)';
+/** The code of the error for a hint that the system does not know. */
+const UNKNOWN_HINT = 468;
+
+const isTable = ({ kind, target }: Pick<CatalogObject, 'kind' | 'target'>): boolean => kind === 'table' || (kind === 'synonym' && target?.type === 'TABLE');
+
 export interface PreviewQuery {
-  readonly object: Pick<CatalogObject, 'schema' | 'name'>;
+  readonly object: Pick<CatalogObject, 'kind' | 'schema' | 'name' | 'target'>;
   /** The arguments for its parameters, as SQL writes them. */
   readonly arguments: readonly string[];
   readonly filters: readonly FilterView[];
@@ -65,6 +72,9 @@ export interface PreviewQuery {
 /** The query for all rows. `values`: the arguments for the parameters, as SQL writes them. */
 export const allRowsSql = (object: Pick<CatalogObject, 'schema' | 'name'>, values: readonly string[]): string => `SELECT * FROM ${catalogName(object)}${values.length ? `(${values.join(', ')})` : ''}`;
 
+/** The number of these rows, as `N`. */
+export const countSql = (object: Pick<CatalogObject, 'schema' | 'name'>, values: readonly string[]): string => allRowsSql(object, values).replace('*', 'COUNT(*) AS N');
+
 /** A query of the extension, for a run. */
 export const queryStatement = (text: string): RunStatement => ({ text, start: 0, end: text.length, kind: 'read', verb: 'SELECT', placeholders: [] });
 
@@ -74,8 +84,9 @@ export function previewSql({ object, arguments: values, filters, order, limit }:
   if (conditions.some((one) => 'problem' in one)) return { problems: conditions.map((one) => ('problem' in one ? one.problem : null)) };
   const where = conditions.map((one) => ('text' in one ? one.text : '')).join(' AND ');
   const by = order.map(({ column, descending }) => `${sqlName(column)}${descending ? ' DESC' : ''}`).join(', ');
+  const hint = isTable(object) && filters.some(({ operator }) => PARTS.includes(operator)) ? TEXT_HINT : '';
   return {
-    sql: [allRowsSql(object, values), ...(where ? [`WHERE ${where}`] : []), ...(by ? [`ORDER BY ${by}`] : []), `LIMIT ${limit}`].join(' '),
+    sql: `${[allRowsSql(object, values), ...(where ? [`WHERE ${where}`] : []), ...(by ? [`ORDER BY ${by}`] : []), `LIMIT ${limit}`].join(' ')}${hint}`,
   };
 }
 
@@ -108,12 +119,19 @@ export class PreviewSession {
   private opening: Promise<SqlSession | undefined> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private usedAt = 0;
+  /** The system does not know the hint for text conditions. */
+  private refusesHint = false;
 
   /** `open` gives `undefined` when the user cancels the login. */
   constructor(
     private readonly open: () => Promise<SqlSession | undefined>,
     private readonly idle = IDLE_MS,
   ) {}
+
+  /** The query as this system takes it. */
+  textFor(sql: string): string {
+    return this.refusesHint && sql.endsWith(TEXT_HINT) ? sql.slice(0, -TEXT_HINT.length) : sql;
+  }
 
   /** The session for one query. Closing it frees the result, and leaves the session open for a while. */
   forQuery(): RunAccess {
@@ -127,11 +145,15 @@ export class PreviewSession {
           const session = await this.session();
           if (!session || isCancelled) return undefined;
           try {
-            const execution = await session.execute(sql);
+            const execution = await session.execute(this.textFor(sql));
             if (!execution) return undefined;
             results.push(...execution.results);
             return { ...execution, results: execution.results.map(used) };
           } catch (error) {
+            if (error instanceof SqlError && error.code === UNKNOWN_HINT && this.textFor(sql).endsWith(TEXT_HINT)) {
+              this.refusesHint = true;
+              continue;
+            }
             if (!isLost(error)) throw error;
             await this.close();
             // it ended since the last query

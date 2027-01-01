@@ -1,6 +1,7 @@
 /** The files of an export: each format with each type. Spec: docs/specs/connectivity/run-sql.md §4.3, §4.4. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as zlib from 'node:zlib';
 import { exportWriter, isTableName, readOptions, uniqueNames, type ExportOptions, type ExportWriter } from '../src/connectivity/export-formats';
 import { findStatements, sourceOf } from '../src/connectivity/run-statements';
@@ -149,7 +150,7 @@ test('Excel: more rows than a sheet has go on in the next one', async () => {
   // all at once, and with a part after each row
   for (const atOnce of [true, false]) {
     const { bytes, notes } = await written((sink) => {
-      const own = new XlsxWriter('A & B', [column('N', 3)], sink, 4);
+      const own = new XlsxWriter('A & B', [column('N', 3)], sink, undefined, { rows: 4 });
       return atOnce ? Object.assign(own, { flush: async () => undefined, end: () => (Reflect.deleteProperty(own, 'flush'), XlsxWriter.prototype.end.call(own)) }) : own;
     }, rows);
     const files = readZip(bytes);
@@ -158,6 +159,39 @@ test('Excel: more rows than a sheet has go on in the next one', async () => {
     assert.match(files.get('xl/workbook.xml')!, /name="A &amp; B" sheetId="1".*name="A &amp; B \(3\)" sheetId="3"/);
     assert.match(notes.join(), /^The rows are on 3 sheets/);
   }
+});
+
+test('Excel: a workbook that will be too large ends early, when somebody knows the number of its rows', async () => {
+  /** The number of rows that were written, and how often their number was asked for. The file takes about 15,000 bytes for 1,000 rows. */
+  const writing = async (rows: number, total: number | undefined): Promise<{ readonly done: number; readonly asked: number; readonly problem?: string }> => {
+    let [done, asked] = [0, 0];
+    const writer = new XlsxWriter('R', [TEXT], async () => undefined, async () => (asked++, total), { size: 1_000_000, large: 20_000 });
+    try {
+      for (; done < rows; done++) {
+        writer.startRow();
+        writer.value(createHash('md5').update(String(done)).digest('hex').slice(0, 12));
+        writer.endRow();
+        if (done % 100 === 99) await writer.flush();
+      }
+      await writer.end();
+      return { done, asked };
+    } catch (error) {
+      return { done, asked, problem: (error as Error).message };
+    }
+  };
+  const far = await writing(1_000_000, 1_000_000);
+  assert.match(far.problem!, /^a workbook with all 1,000,000 rows would have about [\d.]+ GB, and 4 GB is the most for this format\. Export them as CSV instead\.$/);
+  assert.ok(far.done < 5_000, String(far.done));
+  assert.equal(far.asked, 1);
+  // a small file costs no question, and one that fits goes on
+  assert.deepEqual(await writing(500, 500), { done: 500, asked: 0 });
+  assert.deepEqual(await writing(30_000, 30_000), { done: 30_000, asked: 1 });
+  // a little too large: it ends before the limit
+  const near = await writing(1_000_000, 100_000);
+  assert.match(near.problem!, /^a workbook with all/);
+  assert.ok(near.done > far.done && near.done < 90_000, String(near.done));
+  // nobody knows the number
+  assert.deepEqual(await writing(30_000, undefined), { done: 30_000, asked: 1 });
 });
 
 test('Excel: the names of the columns go on after Z', async () => {

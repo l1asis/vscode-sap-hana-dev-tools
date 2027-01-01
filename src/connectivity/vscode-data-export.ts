@@ -1,7 +1,7 @@
 /** Writes all rows of a table or view to a file (`docs/specs/connectivity/data-export.md`). */
 import * as vscode from 'vscode';
 import { catalogName, keyOf } from './catalog';
-import { allRowsSql, previewProblem, queryStatement } from './data-preview';
+import { allRowsSql, countSql, previewProblem, queryStatement } from './data-preview';
 import { readOptions, type ExportOptions } from './export-formats';
 import type { FieldView, FromResults, ResultsRequest, ToResults } from './results-protocol';
 import { SqlRun, unlessStopped, type RunHost } from './sql-run';
@@ -22,6 +22,8 @@ const NO_QUESTIONS: RunHost = { ask: async () => undefined, confirm: async () =>
 /** What the user wants to have in a file. */
 interface Wanted {
   readonly sql: string;
+  /** The query for the number of its rows. */
+  readonly count: string;
   readonly options: ExportOptions;
   readonly target: ExportTarget;
 }
@@ -128,7 +130,7 @@ class ExportForm {
     }
     if (!target || this.isClosed) return;
     this.dispose();
-    await host.start({ sql: allRowsSql(object, passed.arguments), options: this.options, target }, { parameters, values });
+    await host.start({ sql: allRowsSql(object, passed.arguments), count: countSql(object, passed.arguments), options: this.options, target }, { parameters, values });
   }
 }
 
@@ -204,11 +206,17 @@ export class DataExports implements vscode.Disposable {
   }
 
   /** Reads the rows in a session of their own, straight into the file (§3). */
-  private async write({ entry, object }: DataObject, { sql, options, target }: Wanted): Promise<void> {
+  private async write({ entry, object }: DataObject, { sql, count, options, target }: Wanted): Promise<void> {
     const opened = await this.connections.sessionToRun(entry);
     // the user left the login
     if (!opened) return;
     const { session } = opened;
+    const countRows = (): Promise<number | undefined> =>
+      session
+        .query(count)
+        .then(([row]) => Number(row.N))
+        // the export works without it as well
+        .catch(() => undefined);
     const state = new AbortController();
     this.running.add(state);
     try {
@@ -219,7 +227,7 @@ export class DataExports implements vscode.Disposable {
         const [{ error }] = run.reports;
         if (error) throw new Error(previewProblem(error, object, entry.connection, 'Write the query in an SQL console, and export its result.'));
         const [{ id, columns }] = run.results;
-        return run.export(id, begin({ title: labelOf(object).label, columns }), request);
+        return run.export(id, begin({ title: labelOf(object).label, columns, countRows }), request);
       });
       if (written) showWritten(target, options, written);
     } finally {

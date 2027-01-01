@@ -35,7 +35,7 @@ function crc32(bytes: Buffer, before: number): number {
 }
 
 /** The largest size and position of a ZIP file without its extension for larger ones. */
-const MAX_SIZE = 0xffffffff;
+export const MAX_SIZE = 0xffffffff;
 /** The names are in UTF-8, and the sizes of a file follow its content. */
 const FLAGS = 0x0808;
 const VERSION = 20;
@@ -72,6 +72,11 @@ export class ZipWriter {
   ) {
     const date = (Math.max(now.getFullYear() - 1980, 0) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
     this.time = [(now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), date];
+  }
+
+  /** The bytes that are written so far. */
+  get size(): number {
+    return this.position;
   }
 
   private readonly put = async (part: string | Buffer): Promise<void> => {

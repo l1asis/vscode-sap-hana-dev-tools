@@ -218,7 +218,7 @@ test('data preview: conditions and order go to the database, and the query goes 
       const filters: FilterView[] = [{ column: 'NAME', operator: 'contains', value: "50% o'" }];
       const order: SortView[] = [{ column: 'ID', descending: true }];
       await request({ type: 'query', filters, order });
-      const query = String.raw`SELECT * FROM SHOP.ORDERS WHERE UPPER(NAME) LIKE UPPER('%50\% o''%') ESCAPE '\' ORDER BY ID DESC LIMIT 2`;
+      const query = String.raw`SELECT * FROM SHOP.ORDERS WHERE UPPER(NAME) LIKE UPPER('%50\% o''%') ESCAPE '\' ORDER BY ID DESC LIMIT 2 WITH HINT(NO_USE_HEX_PLAN)`;
       assert.deepEqual([sent, shown().filters, shown().order, shown().limit], [['SELECT * FROM SHOP.ORDERS LIMIT 2', query], filters, order, 2]);
       await request({ type: 'query', filters: [{ column: 'NAME', operator: 'starts', value: '' }], order });
       assert.deepEqual([messages.at(-1)?.type, sent.length], ['problems', 2]);

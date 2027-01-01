@@ -2,7 +2,7 @@
 import type { ExportWriter } from './export-formats';
 import type { SqlColumn, SqlType } from './sql';
 import { kindOf, typeName } from './sql-values';
-import { ZipWriter, type Sink } from './zip';
+import { MAX_SIZE, ZipWriter, type Sink } from './zip';
 
 /** What a sheet and a cell can have. */
 const MAX_ROWS = 1_048_576;
@@ -13,6 +13,8 @@ const MAX_NUMBER = 9.99999999999999e307;
 const MIN_NUMBER = 2.2250738585072014e-308;
 /** The most characters of a sheet, so that its size in bytes fits into a ZIP file. */
 const MAX_LENGTH = 1_000_000_000;
+/** The size of a file from which on its rows are counted. */
+const LARGE_FILE = 64 * 1024 * 1024;
 /** The most digits after the point that a format of a cell shows. */
 const MAX_SCALE = 30;
 
@@ -101,6 +103,13 @@ function looksOf({ name, type }: SqlColumn): { readonly format?: string; readonl
   return { ...(format ? { format } : {}), width: Math.max(width, Math.min(name.length + 2, 40)) };
 }
 
+export interface WorkbookLimits {
+  readonly rows: number;
+  readonly size: number;
+  /** The size from which on the rows are counted. */
+  readonly large: number;
+}
+
 /** Rows as sheets of a workbook. A new sheet starts when the last one is full. */
 export class XlsxWriter implements ExportWriter {
   /** One more than fits says that a value is cut. */
@@ -118,6 +127,11 @@ export class XlsxWriter implements ExportWriter {
   /** The first sheet is in the file. */
   private isStarted = false;
   private row = 0;
+  /** The rows of all sheets, without their headers. */
+  private rows = 0;
+  /** The number of rows that the file gets, once it was asked for. */
+  private total: Promise<number | undefined> | undefined;
+  private readonly limits: WorkbookLimits;
   private column = 0;
   /** The characters of the sheet. */
   private length = 0;
@@ -128,8 +142,11 @@ export class XlsxWriter implements ExportWriter {
     private readonly title: string,
     private readonly columns: readonly SqlColumn[],
     sink: Sink,
-    private readonly maxRows = MAX_ROWS,
+    /** Gives the number of rows that the file gets, if somebody knows it. */
+    private readonly countRows?: () => Promise<number | undefined>,
+    limits: Partial<WorkbookLimits> = {},
   ) {
+    this.limits = { rows: MAX_ROWS, size: MAX_SIZE, large: LARGE_FILE, ...limits };
     if (columns.length > MAX_COLUMNS) throw new Error('Excel has at most 16,384 columns. Choose another format.');
     this.zip = new ZipWriter(sink);
     this.names = columns.map((_, i) => columnName(i));
@@ -167,12 +184,13 @@ export class XlsxWriter implements ExportWriter {
   }
 
   startRow(): void {
-    if (this.row === this.maxRows || this.length > MAX_LENGTH) {
+    if (this.row === this.limits.rows || this.length > MAX_LENGTH) {
       this.add('</sheetData></worksheet>');
       this.sheets.push('');
       this.startSheet();
     }
     this.row++;
+    this.rows++;
     this.column = 0;
     this.add(`<row r="${this.row}">`);
   }
@@ -210,6 +228,18 @@ export class XlsxWriter implements ExportWriter {
       this.isStarted = true;
       if (text) await this.zip.write(text);
     }
+    await this.checkSize();
+  }
+
+  /** Fails when the file will be too large. The estimate has to be the clearer, the less of the file is there. */
+  private async checkSize(): Promise<void> {
+    const { size } = this.zip;
+    const { size: most, large } = this.limits;
+    if (!this.countRows || size < large) return;
+    const total = await (this.total ??= this.countRows());
+    if (total === undefined) return;
+    const expected = (size / this.rows) * total;
+    if (expected > most * (2 - size / most)) throw new Error(`a workbook with all ${total.toLocaleString('en-US')} rows would have about ${(expected / 1e9).toLocaleString('en-US', { maximumSignificantDigits: 2 })} GB, and 4 GB is the most for this format. Export them as CSV instead.`);
   }
 
   async end(): Promise<void> {

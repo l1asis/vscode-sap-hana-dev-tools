@@ -154,7 +154,7 @@ export class PreviewTab {
   private async openQuery(): Promise<void> {
     const built = this.sql === undefined ? this.build([], []) : { sql: this.sql };
     if (!('sql' in built)) return;
-    await this.host.consoles.openWith(this.entry, `${format(built.sql, formatOptions(undefined), {}).trimEnd().replace(/;$/, '')};\n`);
+    await this.host.consoles.openWith(this.entry, `${format(this.session.textFor(built.sql), formatOptions(undefined), {}).trimEnd().replace(/;$/, '')};\n`);
   }
 
   // ---- input parameters (§3.1) --------------------------------------------------------------------------------------------
