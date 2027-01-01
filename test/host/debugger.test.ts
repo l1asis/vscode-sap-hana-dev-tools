@@ -24,12 +24,12 @@ interface Own {
 const consoleTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs).filter(({ input }) => input instanceof vscode.TabInputText && input.uri.scheme === 'hanasql-console');
 
 /** Runs `body` with a connection and the debugger of the stand-in, and ends what it left. */
-async function withDebugger(answers: Answer[], body: (own: Own) => Promise<void>, connection: object = CON): Promise<Prompts> {
+async function withDebugger(answers: Answer[], body: (own: Own) => Promise<void>, connection: object = CON, waitsIn = 'P'): Promise<Prompts> {
   await settings().update('connections', [connection], vscode.ConfigurationTarget.Global);
   await settings().update('sql.databaseCatalog', false, vscode.ConfigurationTarget.Global);
   const server = new DebuggerStandIn({
-    routines: { P: DEFINITION },
-    reply: ({ command }) => (command === 'backtrace' ? { body: { frames: [{ location: server.at('P', 3), scopes: [{ category: 'output', name: 'R', type: 'INTEGER', value: '5' }] }] } } : undefined),
+    routines: { P: DEFINITION, Q: DEFINITION.replace('P', 'Q') },
+    reply: ({ command }) => (command === 'backtrace' ? { body: { frames: [{ location: server.at(waitsIn, 3), scopes: [{ category: 'output', name: 'R', type: 'INTEGER', value: '5' }] }] } } : undefined),
   });
   const sessions: SessionStandIn[] = [];
   let seen: Prompts | undefined;
@@ -98,6 +98,36 @@ test('debugger: stops at a breakpoint in a file, and ends with the session of VS
     await eventually(() => assert.equal(server.commands().at(-1), 'term'));
     assert.ok(!sessions[0].isClosed, 'the console keeps its session');
   });
+});
+
+test('debugger: a breakpoint in a definition of the database stays for the next debug session', async () => {
+  await withDebugger(
+    ['DBG'],
+    async ({ server }) => {
+      const uri = await openConsole();
+      const attached = (times: number): Promise<void> => eventually(() => assert.equal(server.commands().filter((name) => name === 'attach').length, times));
+      const places = (): unknown[] => server.requests.filter(({ command: name }) => name === 'setBreakpoints').map(({ arguments: args }) => (args.breakpoints as { location: unknown }[])[0].location);
+      await command('debugConsole', uri);
+      const session = await active();
+      await attached(1);
+      server.stop('Q', 3);
+      const source = await eventually(() => {
+        const shown = vscode.window.activeTextEditor?.document.uri;
+        assert.equal(shown?.scheme, 'debug');
+        return shown!;
+      });
+      vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(source, new vscode.Position(2, 0)))]);
+      await eventually(() => assert.equal(places().length, 1));
+      await vscode.debug.stopDebugging(session);
+      await eventually(() => assert.equal(vscode.debug.activeDebugSession, undefined));
+      await command('debugConsole', uri);
+      await attached(2);
+      const place = { line: 3, resourceIdentifier: { namespace: SCHEMA, name: 'Q' } };
+      assert.deepEqual(places(), [place, place]);
+    },
+    CON,
+    'Q',
+  );
 });
 
 test('debugger: ends with the session of the console', async () => {

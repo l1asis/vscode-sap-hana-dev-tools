@@ -55,7 +55,7 @@ import { CROSS_PRODUCT_RULE, crossesOf, verdictOn } from '../../src/connectivity
 import { REST_INFO_PATH } from '../../src/connectivity/rest-info';
 import { RestSession } from '../../src/connectivity/rest-session';
 import { findStatements } from '../../src/connectivity/run-statements';
-import { delimited, SqlError, type SqlConnection, type SqlSession } from '../../src/connectivity/sql';
+import { delimited, SqlError, type LastingSession, type SqlConnection, type SqlSession } from '../../src/connectivity/sql';
 import { SqlConsole } from '../../src/connectivity/sql-console';
 import { isCut, planAccess, SqlRun, type ExportRequest, type RunHost } from '../../src/connectivity/sql-run';
 import { typedValue } from '../../src/connectivity/sql-values';
@@ -107,9 +107,9 @@ const session = (login: Login): Promise<SqlConnection> => {
 };
 
 /** A session that only the caller uses, once the login is known to work. */
-const ownSession = async (login: Login): Promise<SqlConnection> => {
+const ownSession = async (login: Login, more: { readonly exactValues?: boolean } = {}): Promise<LastingSession> => {
   await session(login);
-  return connectHdb({ ...settings.sql!, ...login, tls: settings.sql!.tls && { ca } });
+  return connectHdb({ ...settings.sql!, ...login, ...more, tls: settings.sql!.tls && { ca } });
 };
 
 after(async () => {
@@ -1634,12 +1634,12 @@ async function dropProbeObjects(connection: SqlConnection, prefix: string): Prom
   }
 }
 
-test('live: the debugger stops in a procedure, steps, and shows its variables', { skip: missing('sql', 'developer') }, async () => {
-  const own = await session(settings.developer!);
-  const [main, events] = await Promise.all([ownSession(settings.developer!), ownSession(settings.developer!)]);
+test('live: the debugger stops in a procedure and a library, steps, and shows their variables', { skip: missing('sql', 'developer') }, async () => {
+  const own = await ownSession(settings.developer!);
+  const [main, events] = await Promise.all([ownSession(settings.developer!, { exactValues: true }), ownSession(settings.developer!)]);
   const prefix = `DBG_${randomBytes(4).toString('hex').toUpperCase()}_`;
-  const inner = `CREATE PROCEDURE ${prefix}B (IN k INTEGER, OUT x INTEGER) LANGUAGE SQLSCRIPT READS SQL DATA AS\nBEGIN\n  x = :k * 2;\nEND`;
-  const outer = `CREATE PROCEDURE ${prefix}A (OUT r INTEGER) LANGUAGE SQLSCRIPT READS SQL DATA AS\nBEGIN\n  DECLARE s NVARCHAR(20) = 'é''s';\n  t = SELECT 7 AS N FROM DUMMY;\n  r = 1;\n  CALL ${prefix}B (:r, r);\n  r = :r + 1;\nEND`;
+  const inner = `CREATE LIBRARY ${prefix}B LANGUAGE SQLSCRIPT AS\nBEGIN\n  PUBLIC PROCEDURE M (IN k INTEGER, OUT x INTEGER) READS SQL DATA AS BEGIN\n    x = :k * 2;\n  END;\nEND`;
+  const outer = `CREATE PROCEDURE ${prefix}A (OUT r INTEGER) LANGUAGE SQLSCRIPT READS SQL DATA AS\nBEGIN\n  DECLARE s NVARCHAR(20) = 'é''s'; DECLARE a INTEGER ARRAY = ARRAY(5, 6);\n  t = SELECT 7 AS N, TO_NCLOB('é') AS L, 1.50 AS D FROM DUMMY;\n  r = 1;\n  CALL ${prefix}B:M (:r, r);\n  r = :r + 1;\nEND`;
   const file = `-- a script\n${inner};\n${outer};\n`;
   const messages: ProtocolMessage[] = [];
   const [{ ID, S }] = await own.query("SELECT SESSION_CONTEXT('CONN_ID') AS ID, CURRENT_SCHEMA AS S FROM DUMMY");
@@ -1676,27 +1676,34 @@ test('live: the debugger stops in a procedure, steps, and shows its variables', 
       made.unshift(name);
     }
     await ask('attach');
-    const { breakpoints } = await ask('setBreakpoints', { source: { path: '/script.sql' }, breakpoints: [{ line: 11 }, { line: 12, condition: ':r = 2' }, { line: 12, condition: ':r = 9' }, { line: 1, condition: '' }] });
+    const { breakpoints } = await ask('setBreakpoints', { source: { path: '/script.sql' }, breakpoints: [{ line: 13 }, { line: 14, condition: ':r = 2' }, { line: 14, condition: ':r = 9' }, { line: 5, condition: 'x = 1' }] });
     assert.equal(breakpoints.length, 4);
     await ask('configurationDone');
     const call = own.call(`CALL ${prefix}A (?)`);
-    assert.deepEqual(await stopped(), [['A', 11]]);
+    assert.deepEqual(await stopped(), [['A', 13]]);
     assert.deepEqual([await valueOf('r'), await valueOf('s'), await valueOf('t')], ['1', "'é''s'", '1 row']);
     const frameId = (await ask('stackTrace', { threadId: 1 })).stackFrames[0].id;
     const { variablesReference } = await ask('evaluate', { expression: 't', frameId });
-    assert.equal((await ask('variables', { variablesReference })).variables[0].value, 'N: 7');
+    assert.equal((await ask('variables', { variablesReference })).variables[0].value, "N: 7, L: 'é', D: 1.50");
+    const array = await ask('evaluate', { expression: 'a', frameId });
+    assert.deepEqual((await ask('variables', { variablesReference: array.variablesReference })).variables.map(({ name, value }: { name: string; value: string }) => `${name} ${value}`), ['[1] 5', '[2] 6']);
     await ask('stepIn', { threadId: 1 });
-    assert.deepEqual(await stopped(), [['B', 4], ['A', 11]]);
+    assert.deepEqual(await stopped(), [['B:M', 5], ['A', 13]]);
     await ask('continue', { threadId: 1 });
-    assert.deepEqual(await stopped(), [['A', 12]]);
+    assert.deepEqual(await stopped(), [['A', 14]]);
     assert.equal(await valueOf('r'), '2');
+    // the last line of the file has a semicolon that the definition does not have
+    await ask('next', { threadId: 1 });
+    assert.deepEqual(await stopped(), [['A', 15]]);
+    assert.equal((await ask('stackTrace', { threadId: 1 })).stackFrames[0].source.path, '/script.sql');
     // the call goes on when the debugger leaves
     await ask('disconnect');
     assert.deepEqual((await call).output, { R: 3 });
     assert.deepEqual(await own.query("SELECT TABLE_NAME FROM SYS.TABLES WHERE SCHEMA_NAME = CURRENT_SCHEMA AND TABLE_NAME LIKE 'VSCODE_DEBUG%'"), []);
   } finally {
     await adapter.end();
-    for (const name of made) await own.query(`DROP PROCEDURE ${prefix}${name}`);
+    for (const name of made) await own.query(`DROP ${name === 'A' ? 'PROCEDURE' : 'LIBRARY'} ${prefix}${name}`);
+    await own.close();
   }
 });
 

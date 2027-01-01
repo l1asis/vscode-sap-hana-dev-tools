@@ -31,14 +31,14 @@ interface Options {
   readonly files?: Readonly<Record<string, string>>;
   readonly routines?: Readonly<Record<string, string | null>>;
   readonly frames?: readonly object[];
-  readonly query?: (sql: string) => readonly Record<string, unknown>[];
+  readonly saved?: () => { readonly columns: Readonly<Record<string, number>>; readonly rows: readonly (readonly unknown[])[] };
   readonly refuse?: string;
 }
 
-async function start({ files = { '/p.sql': FILE }, routines = { P: DEFINITION }, frames, query, refuse }: Options = {}): Promise<Session> {
+async function start({ files = { '/p.sql': FILE }, routines = { P: DEFINITION }, frames, saved, refuse }: Options = {}): Promise<Session> {
   const server = new DebuggerStandIn({
     routines,
-    query,
+    saved,
     reply: ({ command }) =>
       command === refuse ? { status: { code: 3, internalMessage: `refused {${command}}` } } : command === 'backtrace' ? { body: { frames: frames ?? [{ location: server.at('P', 3), scopes: VARIABLES }] } } : undefined,
   });
@@ -138,7 +138,7 @@ test('says why a line has no breakpoint', async () => {
   const session = await start({ files: { '/p.sql': FILE.replace('r = 2', 'r = 3'), '/none.sql': 'SELECT 1 FROM DUMMY;', '/other.sql': 'CREATE PROCEDURE Q AS BEGIN END' } });
   const reason = async (line: number, path: string): Promise<string> => (await breakAt(session, [line], path))[0].message as string;
   assert.match(await reason(7, '/p.sql'), /The line differs from P in the database/);
-  assert.match(await reason(1, '/none.sql'), /no procedure or function/);
+  assert.match(await reason(1, '/none.sql'), /no procedure, function or library/);
   assert.match(await reason(1, '/other.sql'), /has no procedure Q/);
   assert.ok(!session.server.commands().includes('setBreakpoints'));
   await session.adapter.end();
@@ -173,6 +173,53 @@ test('shows a frame in its file, and another object with its definition', async 
   await session.adapter.end();
 });
 
+test('a breakpoint of a definition from an earlier debug session finds its object by the path', async () => {
+  const session = await start({ files: {}, routines: { Q: 'CREATE PROCEDURE Q AS BEGIN END', 'a.b::R': 'CREATE PROCEDURE "a.b::R" AS\nBEGIN\nEND' }, frames: [{ location: { line: 1, resourceIdentifier: { namespace: SCHEMA, name: 'Q' } } }] });
+  const breakIn = async (path: string): Promise<Body> => (await session.ask('setBreakpoints', { source: { path, sourceReference: 1 }, breakpoints: [{ line: 2 }] })).breakpoints[0];
+  assert.match((await breakIn('DEV.GONE.sql')).message as string, /has no DEV\.GONE that you can see/);
+  await stopped(session);
+  // the reference 1 is now Q
+  await breakIn('DEV.a.b::R.sql');
+  assert.deepEqual((session.server.requests.pop()!.arguments.breakpoints as Body[])[0].location, { line: 2, resourceIdentifier: { namespace: SCHEMA, name: 'a.b::R' } });
+  await session.adapter.end();
+});
+
+test('stays in the file at the last line, whose semicolon the definition does not have', async () => {
+  const session = await start({ frames: [{ location: { line: 6, resourceIdentifier: { namespace: SCHEMA, name: 'P' } } }] });
+  await breakAt(session, [8]);
+  assert.equal((session.server.requests.pop()!.arguments.breakpoints as Body[])[0].location.line, 6);
+  const { line, source } = await stopped(session);
+  assert.deepEqual([line, source.path], [8, '/p.sql']);
+  await session.adapter.end();
+});
+
+test('follows a file that changes while a call waits', async () => {
+  const files = { '/p.sql': FILE };
+  const session = await start({ files });
+  await breakAt(session, [5]);
+  assert.equal((await stopped(session)).line, 5);
+  files['/p.sql'] = `-- one more line\n${FILE}`;
+  const { line, source } = (await session.ask('stackTrace', { threadId: 1 })).stackFrames[0];
+  assert.deepEqual([line, source.path], [6, '/p.sql']);
+  await session.adapter.end();
+});
+
+test('without the right to read a definition, a frame has the file of its breakpoint or no source', async () => {
+  const frames = ['Q', 'P'].map((name) => ({ location: { line: 3, resourceIdentifier: { namespace: SCHEMA, name } } }));
+  const session = await start({ routines: { P: null, Q: null }, frames });
+  await breakAt(session, [3]);
+  await stopped(session);
+  const { stackFrames } = await session.ask('stackTrace', { threadId: 1 });
+  assert.deepEqual(stackFrames.map(({ name, line, source }: Body) => [name, line, source?.path]), [['P', 3, '/p.sql'], ['Q', 0, undefined]]);
+  await session.adapter.end();
+});
+
+test('names the member of a library', async () => {
+  const session = await start({ frames: [{ functionName: 'M', location: { line: 3, resourceIdentifier: { namespace: SCHEMA, name: 'P', type: 'library' } } }] });
+  assert.equal((await stopped(session)).name, 'P:M');
+  await session.adapter.end();
+});
+
 test('shows the definition when the line of the file is another one', async () => {
   const session = await start({ files: { '/p.sql': FILE.replace('r = 1', 'r = 9') } });
   assert.equal((await stopped(session)).source.sourceReference, 1);
@@ -193,11 +240,11 @@ test('shows the variables with their types', async () => {
 });
 
 test('reads the rows of a table variable once, and drops its table', async () => {
-  const session = await start({ query: (sql) => (sql.startsWith('SELECT TOP') ? [{ A: 1, B: 'x' }, { A: null, B: Buffer.from([171]) }] : []) });
+  const session = await start({ saved: () => ({ columns: { A: 3, B: 11 }, rows: [[1, 'x'], [null, "it's"]] }) });
   const { id } = await stopped(session);
   const { variablesReference } = await session.ask('evaluate', { expression: 'T', frameId: id });
   const rows = (await session.ask('variables', { variablesReference })).variables as Body[];
-  assert.deepEqual(rows.map(({ name, value }) => [name, value]), [['[1]', "A: 1, B: 'x'"], ['[2]', "A: NULL, B: X'AB'"], ['…', '1 more rows']]);
+  assert.deepEqual(rows.map(({ name, value }) => [name, value]), [['[1]', "A: 1, B: 'x'"], ['[2]', "A: NULL, B: 'it''s'"], ['…', '1 more row']]);
   assert.deepEqual((await session.ask('variables', { variablesReference: rows[0].variablesReference })).variables.map(({ name, value }: Body) => [name, value]), [['A', '1'], ['B', "'x'"]]);
   await session.ask('variables', { variablesReference });
   const { schema, table } = session.server.requests.filter(({ command }) => command === 'saveTable').map(({ arguments: args }) => args.target as Body)[0];
@@ -208,11 +255,66 @@ test('reads the rows of a table variable once, and drops its table', async () =>
 });
 
 test('drops the table also when its rows cannot be read', async () => {
-  const session = await start({ query: (sql) => (sql.startsWith('SELECT TOP') ? assert.fail('no rows') : []) });
+  const session = await start({ saved: () => assert.fail('no rows') });
   const { id } = await stopped(session);
   const { variablesReference } = await session.ask('evaluate', { expression: 'T', frameId: id });
   assert.match(await session.refused('variables', { variablesReference }), /no rows/);
   assert.match(session.server.statements.pop()!, /^DROP TABLE/);
+  await session.adapter.end();
+});
+
+test('shows the cells of a table variable by their types', async () => {
+  const text = (value: string, complete = true) => ({ start: Buffer.from(value), complete, read: () => assert.fail('only the start is needed') });
+  const cells: Readonly<Record<string, readonly [type: number, value: unknown, shown: string]>> = {
+    AMOUNT: [5, '1.50', '1.50'],
+    DAY: [14, '2027-01-01', "'2027-01-01'"],
+    IS_OPEN: [28, true, 'TRUE'],
+    RAW: [13, Buffer.from([0, 255]), "X'00FF'"],
+    NOTE: [26, text('é'), "'é'"],
+    LONG: [26, text('abc', false), "'abc'…"],
+    FILE: [27, text('a'), "X'61'"],
+    WIDE: [11, 'x'.repeat(2000), `'${'x'.repeat(1024)}'…`],
+  };
+  const session = await start({ saved: () => ({ columns: Object.fromEntries(Object.entries(cells).map(([name, [type]]) => [name, type])), rows: [Object.values(cells).map(([, value]) => value)] }) });
+  const { id } = await stopped(session);
+  const { variablesReference } = await session.ask('evaluate', { expression: 'T', frameId: id });
+  const [row] = (await session.ask('variables', { variablesReference })).variables as Body[];
+  const shown = (await session.ask('variables', { variablesReference: row.variablesReference })).variables as Body[];
+  assert.deepEqual(shown.map(({ name, value }) => [name, value]), Object.entries(cells).map(([name, [, , wanted]]) => [name, wanted]));
+  await session.adapter.end();
+});
+
+test('shows arrays, dates, binary values and variables of a row type', async () => {
+  const scopes = [
+    { category: 'local', name: 'A', type: 'array', handle: 9, rowCount: 2 },
+    { category: 'local', name: 'NONE', type: 'array', handle: 10, rowCount: 0 },
+    { category: 'local', name: 'RW', type: '<STRUCTURED TYPE>', value: 'not supported' },
+    { category: 'local', name: 'DAY', type: 'DAYDATE', value: '2027-01-01' },
+    { category: 'local', name: 'RAW', type: 'VARBINARY(10)', value: '00FF' },
+    { category: 'local', name: 'IS_OPEN', type: 'BOOLEAN', value: 'true' },
+    { category: 'local', name: 'CUT', type: 'NVARCHAR(50)', value: 'a\ud83d', trimmed: true },
+  ];
+  const session = await start({ frames: [{ location: { line: 3, resourceIdentifier: { namespace: SCHEMA, name: 'P' } }, scopes }], saved: () => ({ columns: { column: 3 }, rows: [[7], [null]] }) });
+  const { id } = await stopped(session);
+  const [{ variablesReference }] = (await session.ask('scopes', { frameId: id })).scopes;
+  const { variables } = await session.ask('variables', { variablesReference });
+  assert.deepEqual(variables.map(({ name, value }: Body) => [name, value]), [['A', '2 elements'], ['NONE', '0 elements'], ['RW', '(not shown by the database)'], ['DAY', "'2027-01-01'"], ['RAW', "X'00FF'"], ['IS_OPEN', 'TRUE'], ['CUT', "'a'…"]]);
+  assert.deepEqual((await session.ask('variables', { variablesReference: variables[0].variablesReference })).variables.map(({ name, value }: Body) => [name, value]), [['[1]', '7'], ['[2]', 'NULL']]);
+  await session.adapter.end();
+});
+
+test('a call that is cancelled while it waits goes on for VS Code', async () => {
+  const session = await start();
+  await stopped(session);
+  session.server.tell('onExecutionEnd', {}, CONTEXT);
+  await turn();
+  const { event, body } = session.events.pop()!;
+  assert.deepEqual({ event, body }, { event: 'continued', body: { threadId: 1, allThreadsContinued: false } });
+  assert.match(await session.refused('next', { threadId: 1 }), /does not wait/);
+  // the end of a call that did not wait says nothing
+  session.server.tell('onExecutionEnd', {}, CONTEXT);
+  await turn();
+  assert.ok(session.events.every(({ event: name }) => name !== 'continued'));
   await session.adapter.end();
 });
 
@@ -270,6 +372,7 @@ test('ends with VS Code, with the database, and when it may not attach', async (
   await turn();
   theirs.server.lose();
   await turn();
+  assert.deepEqual(theirs.events.find(({ event }) => event === 'output')?.body, { category: 'important', output: 'Connection closed\n' });
   const refused = await start({ refuse: 'attach' });
   assert.match(await refused.refused('configurationDone'), /refused/);
   for (const { events, server } of [mine, theirs, refused]) {
