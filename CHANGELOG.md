@@ -2,6 +2,46 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.51.0] - 2027-01-01
+
+You can now debug SQLScript: stop in a procedure, go on step by step and look at its variables. The plan of a query shows what makes it slow, without running it. All rows of a table or view can be written to a file, and a CSV file fills a table.
+
+The new features were tried on SAP HANA 2.0 SPS 08, not yet on SAP HANA Cloud.
+
+**Open VSX:** 0.50.0 and this version come there later, because Open VSX has a problem with its publisher agreements at the moment. Until that is fixed, you can install the VSIX file from the [release on GitHub](https://github.com/l1asis/vscode-sap-hana-dev-tools/releases/tag/v0.51.0).
+
+### Added
+
+- **SQLScript Debugger:** set a breakpoint in a procedure, function or library, choose **Debug SQL Console** in an SQL console, and run the `CALL`. It [waits at the breakpoint](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/debugger), and VS Code shows the line.
+  - **Code:** breakpoints work in your files and in definitions from the catalog, also with a condition. Step over, into and out of procedures.
+  - **Values:** see the variables, and the first 100 rows of a table variable.
+  - **Other programs:** with a configuration in `launch.json`, the debugger also stops in the calls of an application.
+  - **Undocumented interface:** SAP does not document how to debug SQLScript from other tools, so an update of the database can change it.
+- **Plan of a Query:** **Explain Plan of Statement or Selection** shows [how SAP HANA would run a statement](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/query-plan), as a tree with the estimated rows and costs. The statement is never executed.
+  - **What stands out:** cross products, and steps with a million rows or more.
+  - **Queries of a procedure:** they can be explained in its file, without changing them first.
+  - **Copy Plan:** copies the plan as text, for a ticket or a review.
+- **Export of Tables and Views:** **Export Data…** writes [all rows](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/export-data) to a CSV, Excel, JSON or SQL file. Start it from the catalog, from a file in the Explorer or from a name in the editor.
+- **Import of CSV Files:** **Import Data…** writes the [rows of a CSV file into a table](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/import-data), or replaces those with the same key.
+  - **Before the import:** the form matches the columns, and lists the values that don't fit with their lines.
+  - **All rows or none:** when the database refuses a row or you cancel, the table stays as it was.
+- **Masked Columns:** when you see only masks such as `XXXX` in a column, the [data preview](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/data-preview#masked-columns) and the forms for export and import say so. An import asks before it replaces rows with values in such a column. The catalog marks every column that has a mask.
+- **Cross Products and the Database (`HANA-PERF-023`):** with a connection, the check also knows the columns and keys of tables that only the database has, so findings can appear or go away. A QuickFix [looks for the cross product](https://l1asis.github.io/vscode-sap-hana-dev-tools/guide/query-plan#check-a-cross-product) in the plan of the query.
+
+### Changed
+
+- **Progress of Exports:** a longer export shows its share of the rows and the time that is left, when the number of rows is known. It ends early when the rest clearly does not fit on the disk.
+- **Unsaved Files and Debuggers:** when a debugger starts while an SQL or SQLScript file is active, VS Code no longer asks you to save scripts that have no file yet. Your own value of `debug.saveBeforeStart` still counts.
+
+### Fixed
+
+- **Filters of the Data Preview:**
+  - **Filter of a cell:** it did not find the row when the value was very long, a `BLOB` or a geometry. It now starts with **is not NULL** for such cells.
+  - **Large tables:** **contains** and **starts with** could take many seconds on a table with millions of rows. They are now much faster.
+  - **`24:00:00`:** this time is now accepted, also in the parameters of views.
+- **Lost Connections:** a query or export could wait forever when the connection was lost. It now ends with a message.
+- **Dates in the Form for `?`:** a day that does not exist, such as `2026-02-30`, now gets a clear message before the statement is sent.
+
 ## [0.50.0] - 2027-01-01
 
 You can now run SQL on a connected database and read the results in a grid. An SQL console keeps its session for transactions and temporary tables, and a preview shows the rows of a table or view without any SQL. For XS Classic, you can download all packages at once, and a new guide page leads from an existing system to Git.
