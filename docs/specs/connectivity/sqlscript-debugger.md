@@ -23,7 +23,7 @@ Whether a debug adapter of this extension can debug procedures and functions in 
 | Can the driver `hdb` reach it? | Yes, as far as its signature shows: a `CALL` with two `NCLOB` parameters. It was not called |
 | Is the interface documented? | No. No guide names the procedure or describes the two texts. The guides describe the tools, the privileges, and two views that list debug sessions |
 | Does the API policy of SAP allow it? | No, as we read it. Other tools may use the interfaces that SAP publishes or that its documentation identifies, and this one is neither |
-| What do users have instead? | The debuggers of SAP. SAP HANA Database Explorer for VS Code has one since version 1.39.0 (§2) |
+| What do users have instead? | The debuggers of SAP. SAP HANA Database Explorer for VS Code has one since version 1.39.0, which is no replacement for `[XSC]` (§2) |
 
 The decision is open again when SAP documents the two texts.
 
@@ -52,7 +52,7 @@ The decision is open again when SAP documents the two texts.
 | Anonymous blocks | The SQLScript References list them as not supported. Database Explorer debugs them when it stops at the start of the execution |
 | Table variables | Shown with their number of rows, and their content only on request. A debugger can also save one to a table |
 | Scalar values | Cut at 1,024 characters by default |
-| Platforms | The debugger in VS Code is documented for `[CLOUD]` only, but its extension also connects to SAP HANA on-premise. SAP HANA studio, the Web-based Development Workbench and Database Explorer debug on SAP HANA Platform |
+| Platforms | The debugger in VS Code is documented for `[CLOUD]` only. Its extension asks for a license or a trial of SAP HANA Cloud. It also connects to SAP HANA on-premise, where its debugger was not tried, and names no support for the files of the repository `[XSC]`. SAP HANA studio, the Web-based Development Workbench and Database Explorer debug on SAP HANA Platform |
 
 **Lines of a file and of its object:** not looked into. The answer depends on how the debugger names a position, which is part of the interface that is not public.
 

@@ -52,7 +52,12 @@ The status bar then shows **Session Ended**. Temporary tables and session variab
 
 ## Debug a procedure
 
-This extension has no SQLScript debugger, because SAP has not published the interface for one. You can use a debugger from SAP next to it, such as the one in the extension **SAP HANA Database Explorer** for VS Code (from version 1.39). It can attach to the session of a console:
+This extension has no SQLScript debugger, because SAP has not published the interface for one. You can use a debugger from SAP next to it:
+
+- **SAP HANA Database Explorer**, an extension for VS Code, has one from version 1.39. It needs a license or a trial of SAP HANA Cloud, and SAP describes its debugger for SAP HANA Cloud only.
+- **For XS Classic**, use SAP HANA studio or the SAP HANA Web-based Development Workbench.
+
+The debugger can attach to the session of a console:
 
 1. Run `SET 'DEBUG_TOKEN' = 'my-token';` in the console. Choose any token of up to 32 characters.
 2. In the debugger, attach to connections with this debug token, and set breakpoints in the procedure.
@@ -60,7 +65,7 @@ This extension has no SQLScript debugger, because SAP has not published the inte
 
 You need the privileges `EXECUTE` and `DEBUG` for the procedure. To debug in the session of another user, that user must also grant you `ATTACH DEBUGGER`.
 
-If the debugger asks for a connection ID instead, run `SELECT SESSION_CONTEXT('CONN_ID') FROM DUMMY;` in the console. After a [new session](#when-the-session-ends), set the token again. In a `.sql` file, this doesn't work, because each run has its own session.
+If the debugger takes a connection ID instead, as in studio, run `SELECT SESSION_CONTEXT('CONN_ID') FROM DUMMY;` in the console. After a [new session](#when-the-session-ends), set the token again. In a `.sql` file, this doesn't work, because each run has its own session.
 
 The steps follow the documentation of SAP. They are not tested with a debugger from SAP yet.
 

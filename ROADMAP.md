@@ -27,6 +27,7 @@ Everything that works offline today keeps working without a connection.
 
 These ideas are looked into first and may not be built:
 
+* **SQLScript debugger:** breakpoints, stepping and variables in the debug views of VS Code. It waits until SAP publishes the interface of the database debugger.
 * **Editing in the diagrams:** change calculation views in their graph, and tables in the database diagram.
 
 ## Feature Progress Matrix
