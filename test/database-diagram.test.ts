@@ -1526,6 +1526,15 @@ test('webview: every toolbar button has an icon; an icon button has an aria-labe
   assert.doesNotMatch(toolbar, /Export SVG|Export Mermaid/);
 });
 
+test('webview: the toolbar and each of its groups wrap, so that nothing leaves a narrow panel', () => {
+  const css = fs.readFileSync(path.join(REPO_ROOT, 'resources/diagram/diagram.css'), 'utf8');
+  for (const selector of ['.toolbar', '.toolbar .group']) {
+    const rule = new RegExp(`^${selector.replaceAll('.', '\\.')} \\{([^}]*)\\}`, 'm').exec(css)?.[1] ?? '';
+    assert.match(rule, /display: flex;/, selector);
+    assert.match(rule, /flex-wrap: wrap;/, selector);
+  }
+});
+
 test('webview: the compiled scripts load no module', () => {
   for (const file of ['out/src/diagram/webview/diagram-view.js', 'out/src/diagram/webview/graph-view.js']) {
     const text = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
