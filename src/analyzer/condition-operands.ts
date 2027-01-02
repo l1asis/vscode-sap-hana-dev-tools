@@ -1,10 +1,10 @@
 /**
- * The operands of a comparison in a condition, read from its operator back and forth. `=` also assigns, so a comparison
+ * The operands of an operator and the values of a `CASE`, read from the operator back and forth. `=` also assigns, so a comparison
  * counts only where its operand starts a condition (`startsCondition`), which needs no statement boundaries and stands a
  * missing `;`.
  *
- * Used by `HANA-LINT-011` (`docs/specs/diagnostics/performance-rules.md` §4) and `HANA-LINT-429`
- * (`docs/specs/diagnostics/type-rules.md` §30). Pure TypeScript, no `vscode` import.
+ * Used by `HANA-LINT-011` (`docs/specs/diagnostics/performance-rules.md` §4), `HANA-LINT-429` and
+ * `HANA-LINT-430` (`docs/specs/diagnostics/type-rules.md` §30, §31). Pure TypeScript, no `vscode` import.
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
@@ -69,7 +69,7 @@ const isCallee = (code: readonly Token[], k: number): boolean =>
 const isValueWord = (code: readonly Token[], k: number): boolean => code[k].type === 'qident' || !RESERVED.has(up(code[k])) || RESERVED_OPERANDS.has(up(code[k]));
 
 /** The start of the name, literal, call, `CASE` or parenthesis that ends before `end`; `-1` when none does. */
-function primaryStart(code: readonly Token[], end: number): number {
+export function primaryStart(code: readonly Token[], end: number): number {
   let k = end - 1;
   const t = code[k];
   if (!t) return -1;
@@ -105,7 +105,7 @@ export function operandStart(code: readonly Token[], end: number): number {
 }
 
 /** The end of the name, literal, call, `CASE` or parenthesis that starts at `k`; `-1` when none does. */
-function primaryEnd(code: readonly Token[], k: number): number {
+export function primaryEnd(code: readonly Token[], k: number): number {
   const t = code[k];
   if (!t) return -1;
   if (t.text === '(') return afterClose(code, k);
@@ -176,4 +176,20 @@ export function whenValues(code: readonly Token[], first: number, end: number): 
     }
   }
   return when < 0 ? out : undefined;
+}
+
+/** The results after each `THEN` and `ELSE` of the `CASE` at `start` with the `END` at `end`. */
+export function caseResults(code: readonly Token[], start: number, end: number): TokenRange[] {
+  const out: TokenRange[] = [];
+  let from = -1;
+  for (let k = start + 1; k <= end; k++) {
+    const w = code[k - 1].text === '.' ? '' : up(code[k]);
+    if (code[k].text === '(') k = closeOf(code, k);
+    else if (isCase(code, k)) k = caseEnd(code, k);
+    else if (w === 'WHEN' || w === 'ELSE' || k === end) {
+      if (from >= 0) out.push([from, k]);
+      from = w === 'ELSE' ? k + 1 : -1;
+    } else if (w === 'THEN') from = k + 1;
+  }
+  return out;
 }

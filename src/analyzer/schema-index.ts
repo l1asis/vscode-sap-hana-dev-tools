@@ -5,6 +5,8 @@
  */
 import { CDS_LANGUAGES, CdsTypeTable, contributesCdsTypes } from './cds-columns';
 import { PathMap } from './path-map';
+import { selectListTypes } from './sqlscript-types';
+import { ALL_PLATFORMS, type PlatformId } from './target-platforms';
 import {
   columnsOfObject,
   objectsRead,
@@ -634,6 +636,7 @@ export class SchemaIndex {
     comments?: Map<IndexedObject, Map<string, string>>;
   } | null = null;
   private systemViews: SystemViewReader | undefined;
+  private targets: readonly PlatformId[] = ALL_PLATFORMS;
   private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
   private factsCache: { version: number; dataFiles: readonly IndexedDataFile[]; roots: ReadonlySet<string>; hdiConfigs: ReadonlyMap<string, IndexedHdiConfig> } | null = null;
@@ -666,6 +669,19 @@ export class SchemaIndex {
     this.generation++;
   }
 
+  /** The target platforms, whose types the calculated columns of views have (§3.8). */
+  get platforms(): readonly PlatformId[] {
+    return this.targets;
+  }
+
+  /** Sets the target platforms; every platform without a call. */
+  usePlatforms(platforms: readonly PlatformId[]): void {
+    if (platforms.join() === this.targets.join()) return;
+    this.targets = platforms;
+    this.cache = null;
+    this.generation++;
+  }
+
   /**
    * This index with the catalog of a database behind it, to read from only: a name that no file defines, and the target of
    * a synonym, may be an object of the `catalog`. What the index works out for its files stays without it.
@@ -675,6 +691,7 @@ export class SchemaIndex {
     index.base = this;
     index.files = this.files;
     index.systemViews = this.systemViews;
+    index.targets = this.targets;
     index.catalog = catalog;
     return index;
   }
@@ -817,6 +834,7 @@ export class SchemaIndex {
       if (!contributesCdsTypes(content) && !content.objects.some(readsColumns)) return content.objects;
       const ahead = new SchemaIndex(this.packageRoots);
       ahead.useSystemViews(this.systemViews);
+      ahead.usePlatforms(this.targets);
       for (const [key, e] of this.files) ahead.set(key, e.content);
       ahead.set(file, content);
       return ahead.objectsOf(file);
@@ -894,7 +912,7 @@ export class SchemaIndex {
       }
       return;
     }
-    const result = queryColumns(query, new Map(), { object: (ref, source) => this.columnsRead(ref, o, source.call) });
+    const result = queryColumns(query, new Map(), { object: (ref, source) => this.columnsRead(ref, o, source.call), expression: selectListTypes(this.targets) });
     const cds = CDS_LANGUAGES.has(o.language);
     // a column list names the columns of the query by position
     const listed = o.columns && o.columnsComplete !== false && !cds ? withColumnList(result, o.columns.map((c) => c.name)) : undefined;

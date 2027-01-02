@@ -4,12 +4,15 @@
  * is bound to (docs/specs/diagnostics/type-rules.md §6.5).
  * Pure TypeScript, no `vscode` import.
  */
-import { queryColumns, type QueryShape, type QuerySource, type ResultColumn, type ResultColumns } from './query-columns';
+import { queryColumns, type QueryReader, type QueryShape, type QuerySource, type ResultColumn, type ResultColumns } from './query-columns';
 import { readQuery } from './query-shape';
 import type { ObjectReference } from './schema-index';
 import { closeOf, codeTokens, columnDefinitions, isName, readName, tokText, up, type NameRead } from './schema-tokens';
 import type { Callees } from './sqlscript-callees';
 import { symbolGuard, type SqlScriptCallArgument, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
+import { tokenRange } from './sql-lexical';
+import { parseSqlType, selectListTypes, UNKNOWN_TYPE, type SqlType } from './sqlscript-types';
+import { ALL_PLATFORMS } from './target-platforms';
 import type { Token } from '../formatter/tokenizer';
 
 /** The columns of the database objects that a routine names; `undefined` when they are not known. */
@@ -37,8 +40,15 @@ interface Bound {
 const NOTHING: Bound = { columns: undefined, reads: new Set() };
 const isArgument = (value: SqlScriptSpan | SqlScriptCallArgument): value is SqlScriptCallArgument => 'callee' in value;
 
-/** What decides whether two bindings give a variable the same columns. */
-const columnsKey = (r: ResultColumns): string => JSON.stringify([r.complete, r.ordered, r.columns.map((c) => [c.name, c.sqlType ?? null])]);
+/** `true` when two bindings give a variable the same columns. The types of expressions may differ: the column has none then. */
+const sameColumns = (a: ResultColumns, b: ResultColumns): boolean =>
+  a === b ||
+  (a.complete === b.complete &&
+    a.ordered === b.ordered &&
+    a.columns.length === b.columns.length &&
+    a.columns.every((c, i) => c.name === b.columns[i].name && (c.calculated || b.columns[i].calculated || c.sqlType === b.columns[i].sqlType)));
+
+const withoutType = (c: ResultColumn): ResultColumn => ({ ...c, type: '', sqlType: '', ...(c.certainType === undefined ? {} : { certainType: '' }) });
 
 export class TableVariableColumns {
   private readonly code: readonly Token[];
@@ -47,7 +57,12 @@ export class TableVariableColumns {
   private bindings: ReadonlyMap<SqlScriptSymbol, readonly Binding[]> | undefined;
   private readonly bound = new Map<Binding, Bound>();
   private readonly declared = new Map<SqlScriptSymbol, Bound>();
-  private settled: ReadonlySet<SqlScriptSymbol> | undefined;
+  /** The columns of the symbols whose columns are certain. */
+  private settled: ReadonlyMap<SqlScriptSymbol, ResultColumns> | undefined;
+  private readonly scalars = new Map<SqlScriptSymbol, SqlType | undefined>();
+  private certainSymbol: ((symbol: SqlScriptSymbol) => boolean) | undefined;
+  /** The types of the expressions in the queries of the file. */
+  readonly expression: QueryReader['expression'];
 
   constructor(
     private readonly table: SqlScriptSymbolTable,
@@ -56,6 +71,7 @@ export class TableVariableColumns {
   ) {
     this.code = table.tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
     for (const o of table.occurrences) if (o.kind === 'definite') this.references.set(o.tokenStart, o.symbol);
+    this.expression = selectListTypes(callees?.platforms ?? ALL_PLATFORMS, this.code, (tok) => this.scalarAt(tok));
   }
 
   /** The symbol that the reference starting at `start` (`:lt`, `:"Lt"`, `lt`) names. */
@@ -74,12 +90,12 @@ export class TableVariableColumns {
    */
   certain(symbol: SqlScriptSymbol): ResultColumns | undefined {
     this.settled ??= this.settle();
-    return this.settled.has(symbol) ? this.at(symbol, Infinity) : undefined;
+    return this.settled.get(symbol);
   }
 
   /** The columns of the table type that the file writes at `span`: after `RETURNS` of a table function. */
   declaredType(span: SqlScriptSpan): ResultColumns | undefined {
-    const [a, b] = this.range(span);
+    const [a, b] = tokenRange(this.code, span.start, span.end);
     return this.typeColumns(this.code, a, b, true, new Set());
   }
 
@@ -89,7 +105,7 @@ export class TableVariableColumns {
       const symbol = this.symbolAt(start);
       return symbol && this.certain(symbol);
     };
-    return queryColumns(query, new Map(), { object: (ref, source) => this.objects.columns(ref, source), variable });
+    return queryColumns(query, new Map(), { object: (ref, source) => this.objects.columns(ref, source), variable, expression: this.expression });
   }
 
   private boundAt(symbol: SqlScriptSymbol, offset: number): Bound {
@@ -101,6 +117,19 @@ export class TableVariableColumns {
     return last ? this.read(last) : NOTHING;
   }
 
+  /** The declared type of the variable that `tok` names, a table variable and `AUTO` apart: their types may need those of a query. */
+  private scalarAt(tok: Token): SqlType | undefined {
+    const symbol = this.symbolAt(tok.start);
+    if (!symbol) return undefined;
+    if (!this.scalars.has(symbol)) {
+      const { type } = symbol.detail;
+      this.certainSymbol ??= symbolGuard(this.table);
+      const declared = type && this.certainSymbol(symbol) ? parseSqlType(this.table.text.slice(type.start, type.end)) : UNKNOWN_TYPE;
+      this.scalars.set(symbol, declared.kind === 'table' ? UNKNOWN_TYPE : declared);
+    }
+    return this.scalars.get(symbol);
+  }
+
   private isAuto(symbol: SqlScriptSymbol): boolean {
     const { type } = symbol.detail;
     return !!type && /^AUTO$/i.test(this.table.text.slice(type.start, type.end));
@@ -110,7 +139,7 @@ export class TableVariableColumns {
   private transitionOf(symbol: SqlScriptSymbol, table: SqlScriptSpan): Bound {
     let hit = this.declared.get(symbol);
     if (!hit) {
-      const name = readName(this.code, this.range(table)[0]);
+      const name = readName(this.code, tokenRange(this.code, table.start, table.end)[0]);
       hit = { columns: name ? this.objects.columns(refOf(name)) : undefined, reads: new Set() };
       this.declared.set(symbol, hit);
     }
@@ -125,7 +154,7 @@ export class TableVariableColumns {
       // `DECLARE a TABLE LIKE :a`: the type being declared is not known yet
       this.declared.set(symbol, NOTHING);
       const type = symbol.detail.type!;
-      const [a, b] = this.range(type);
+      const [a, b] = tokenRange(this.code, type.start, type.end);
       const reads = new Set<SqlScriptSymbol>();
       hit = { columns: this.typeColumns(this.code, a, b, true, reads), reads };
       this.declared.set(symbol, hit);
@@ -223,7 +252,7 @@ export class TableVariableColumns {
 
   /** The columns of the value of an assignment whose statement starts at `offset`: a query, or another variable. */
   private valueColumns(value: SqlScriptSpan, offset: number): Bound {
-    let [a, b] = this.range(value);
+    let [a, b] = tokenRange(this.code, value.start, value.end);
     while (this.code[a]?.text === '(' && closeOf(this.code, a) === b - 1) {
       a++;
       b--;
@@ -238,7 +267,7 @@ export class TableVariableColumns {
     };
     if (this.variableAt(a) && (b === a + 1 || (b === a + 2 && this.code[a].text === ':'))) return { columns: variable(this.code[a].start), reads };
     const query = readQuery(this.code, a, b);
-    const columns = query && queryColumns(query, new Map(), { object: (ref, source) => this.objects.columns(ref, source), variable });
+    const columns = query && queryColumns(query, new Map(), { object: (ref, source) => this.objects.columns(ref, source), variable, expression: this.expression });
     return { columns: columns ?? undefined, reads };
   }
 
@@ -248,39 +277,41 @@ export class TableVariableColumns {
     return t && (t.type === 'var' || t.text === ':') ? this.symbolAt(t.start) : undefined;
   }
 
-  private range(span: SqlScriptSpan): [number, number] {
-    let lo = 0;
-    let hi = this.code.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.code[mid].start < span.start) lo = mid + 1;
-      else hi = mid;
-    }
-    let end = lo;
-    while (end < this.code.length && this.code[end].end <= span.end) end++;
-    return [lo, end];
-  }
-
   // ---- certainty ---------------------------------------------------------------------------------------------------
 
-  /** The symbols whose columns are certain. */
-  private settle(): ReadonlySet<SqlScriptSymbol> {
+  private settle(): ReadonlyMap<SqlScriptSymbol, ResultColumns> {
     const guard = symbolGuard(this.table);
     const reads = new Map<SqlScriptSymbol, ReadonlySet<SqlScriptSymbol>>();
+    const columns = new Map<SqlScriptSymbol, ResultColumns>();
+    /** The symbols of which the type of an expression is not certain. */
+    const open = new Set<SqlScriptSymbol>();
     for (const s of this.table.symbols) {
       const { transition } = s.detail;
       if (!guard(s) || transition?.shape === 'ROW') continue;
       const fixed = transition ? this.transitionOf(s, transition.table) : s.detail.type && !this.isAuto(s) ? this.declaredOf(s) : undefined;
       const all = fixed ? [fixed] : this.bindingsOf(s).map((b) => this.read(b));
       const [first] = all;
-      if (!first?.columns || !all.every((x) => x.columns && columnsKey(x.columns) === columnsKey(first.columns!))) continue;
+      if (!first?.columns || !all.every((x) => x.columns && sameColumns(x.columns, first.columns!))) continue;
+      const last = this.at(s, Infinity) ?? first.columns;
+      const differs = last.columns.map((c, i) => all.some((x) => x.columns!.columns[i].sqlType !== c.sqlType));
+      if (differs.includes(true)) open.add(s);
+      columns.set(s, { ...last, columns: last.columns.map((c, i) => (differs[i] ? withoutType(c) : c)) });
       reads.set(s, new Set(all.flatMap((x) => [...x.reads])));
     }
     for (let size = -1; size !== reads.size; ) {
       size = reads.size;
       for (const [s, used] of reads) if ([...used].some((u) => !reads.has(u))) reads.delete(s);
     }
-    return new Set(reads.keys());
+    // what is calculated from a column without a certain type has none either
+    for (let size = -1; size !== open.size; ) {
+      size = open.size;
+      for (const [s, used] of reads) if ([...used].some((u) => open.has(u))) open.add(s);
+    }
+    const typed = (s: SqlScriptSymbol): ResultColumns => {
+      const all = columns.get(s)!;
+      return open.has(s) && [...reads.get(s)!].some((u) => open.has(u)) ? { ...all, columns: all.columns.map((c) => (c.calculated ? withoutType(c) : c)) } : all;
+    };
+    return new Map([...reads.keys()].map((s) => [s, typed(s)]));
   }
 }
 

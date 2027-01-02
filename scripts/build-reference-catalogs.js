@@ -225,7 +225,7 @@ function buildSchemaObjectsTs(
 }
 
 const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
-const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'confirmedComparisons', 'confirmedLengths', 'cdsTypes', 'otherDatabaseTypes']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'confirmedComparisons', 'confirmedLengths', 'confirmedSizes', 'cdsTypes', 'otherDatabaseTypes']);
 const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
 const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
 const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
@@ -239,6 +239,7 @@ const CONFIRMED_LENGTH_FIELDS = new Set(['release', 'platforms', 'types', 'note'
 /** The positions of a type that have a largest length of their own (type-rules.md §18.2). */
 const LENGTH_PLACES = new Set(['variable', 'tableColumn', 'arrayElement', 'libraryVariable', 'cast']);
 const CDS_TYPE_FIELDS = new Set(['name', 'sqlType', 'arguments', 'optionalArguments', 'platforms', 'source', 'note']);
+const CONFIRMED_SIZE_FIELDS = new Set(['release', 'platforms', 'digits', 'characters', 'note']);
 const TYPE_PLATFORM_ORDER = ['XSC', 'XSA', 'HDI', 'CLOUD'];
 /** Cells of a conversion table (type-rules.md §7.2): a type name in a cell is the column's own target type. */
 const CELL_MODES = { OK: 'ok', CHK: 'check' };
@@ -396,6 +397,21 @@ function validateTypeConversions(catalog) {
       for (const p of l.platforms) {
         if (measured.has(`${name} ${p}`)) errors.push(`${id}: ${name} listed twice on ${p}`);
         measured.add(`${name} ${p}`);
+      }
+    }
+  }
+  for (const s of catalog.confirmedSizes) {
+    const id = `confirmed sizes ${s.release}`;
+    for (const k of Object.keys(s)) if (!CONFIRMED_SIZE_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (badPlatforms(s.platforms) || !s.release) {
+      errors.push(`${id}: platforms and release are required`);
+      continue;
+    }
+    const names = typeNamesOn(catalog, s.platforms);
+    for (const field of ['digits', 'characters']) {
+      for (const [name, size] of Object.entries(s[field])) {
+        if (!names.has(name)) errors.push(`${id}: unknown type ${name}`);
+        if (!Number.isInteger(size) || size < 1) errors.push(`${id}: ${name}: bad size ${size}`);
       }
     }
   }
@@ -578,6 +594,16 @@ export interface ConfirmedLengthEntry {
   readonly types: Readonly<Record<string, Readonly<Partial<Record<LengthPlace, number>>>>>;
 }
 
+/** The sizes that a value of a type has in an expression, as a system of the platforms gives them. */
+export interface ConfirmedSizeEntry {
+  readonly release: string;
+  readonly platforms: readonly TypePlatform[];
+  /** The digits of an integer type in the formulas for \`DECIMAL(p,s)\`. */
+  readonly digits: Readonly<Record<string, number>>;
+  /** The characters of a value that becomes a string. */
+  readonly characters: Readonly<Record<string, number>>;
+}
+
 /** A CDS element type and the SQL type its column is created with. */
 export interface CdsTypeEntry {
   /** \`<Name>\`, or \`hana.<NAME>\` for a SAP HANA type. */
@@ -610,6 +636,7 @@ function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-convers
     `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n\n` +
     `export const CONFIRMED_COMPARISONS: readonly ConfirmedComparisonEntry[] = [\n${rows(catalog.confirmedComparisons)}\n];\n\n` +
     `export const CONFIRMED_LENGTHS: readonly ConfirmedLengthEntry[] = [\n${rows(catalog.confirmedLengths)}\n];\n\n` +
+    `export const CONFIRMED_SIZES: readonly ConfirmedSizeEntry[] = [\n${rows(catalog.confirmedSizes)}\n];\n\n` +
     `export const CDS_TYPES: readonly CdsTypeEntry[] = [\n${rows(catalog.cdsTypes)}\n];\n\n` +
     '/** Types of other databases with exactly one counterpart in SAP HANA, by name (`syntax-rules.md` `HANA-SYN-046`). */\n' +
     'export const OTHER_DATABASE_TYPES: ReadonlyMap<string, string> = new Map([\n' +

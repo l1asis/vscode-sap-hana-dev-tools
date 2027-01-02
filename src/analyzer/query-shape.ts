@@ -11,7 +11,8 @@ import { SYS_FUNCTIONS } from './function-signatures';
 import { HIERARCHY_CLAUSE_FUNCTIONS, NON_ALIAS, QUERY_CLAUSES, SELECT_STOP_CLAUSES, SET_OPERATORS } from './keyword-sets';
 import type { QueryCte, QueryShape, QuerySource, SelectItem, SelectShape } from './query-columns';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
-import { closeOf, findTop, isName, readName, splitTop, up } from './schema-tokens';
+import { closeOf, findTop, isName, readName, splitTop, tokText, up } from './schema-tokens';
+import { tokenRange } from './sql-lexical';
 
 /** A part of a query with the index after it. */
 interface Read<T> {
@@ -196,6 +197,26 @@ export function readSelect(code: readonly Token[], i: number, end = code.length)
   return { value, next: k, list: [j, listEnd], ...(from >= 0 ? { from: [from + 1, stop] as const } : {}) };
 }
 
+/** The longest text of an expression that the index keeps. */
+const MAX_EXPRESSION = 2000;
+
+/** `query`, read from `code`, as the index keeps it: with the text of its expressions. */
+export function withExpressions(query: QueryShape, code: readonly Token[]): QueryShape {
+  const item = (x: SelectItem): SelectItem => {
+    if (x.kind !== 'column' || !x.expression) return x;
+    const { expression, ...rest } = x;
+    const [a, b] = tokenRange(code, expression.start!, expression.end!);
+    if (code[b - 1].end - code[a].start > MAX_EXPRESSION) return rest;
+    return { ...rest, expression: { text: tokText(code, a, b) } };
+  };
+  const source = (s: QuerySource): QuerySource => (s.query ? { ...s, query: withExpressions(s.query, code) } : s);
+  return {
+    ...query,
+    ...(query.ctes ? { ctes: query.ctes.map((c) => ({ ...c, query: withExpressions(c.query, code) })) } : {}),
+    branches: query.branches.map((b) => ('items' in b ? { ...b, items: b.items.map(item), sources: b.sources.map(source) } : withExpressions(b, code))),
+  };
+}
+
 /** The select item `[s, e)`. */
 function selectItem(code: readonly Token[], s: number, e: number): SelectItem {
   const last = e > s ? code[e - 1] : undefined;
@@ -212,11 +233,14 @@ function selectItem(code: readonly Token[], s: number, e: number): SelectItem {
     plain(b)
       ? { from: { ...(b - s > 1 ? { qualifier: normalizeNamePart(code[b - 3].text) } : {}), column: normalizeNamePart(code[b - 1].text) } }
       : {};
+  // `CURRENT_DATE` and `NULL` are values: no column has the name of a reserved word without quotes
+  const reads = (b: number): Pick<SelectItem & { kind: 'column' }, 'from' | 'expression'> =>
+    plain(b) && !(b === s + 1 && RESERVED.has(up(code[s]))) ? column(b) : b > s ? { expression: { start: code[s].start, end: code[b - 1].end } } : {};
   const named = { name: normalizeNamePart(last.text), start: last.start, end: last.end };
-  if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) return { kind: 'column', ...named, ...column(e - 2), aliased: true };
-  if (plain(e)) return { kind: 'column', ...named, ...column(e) };
-  if (e - s >= 2 && isAlias(code, e - 1) && endsOperand(code[e - 2])) return { kind: 'column', ...named, ...column(e - 1), aliased: true };
-  return { kind: 'column' };
+  if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) return { kind: 'column', ...named, ...reads(e - 2), aliased: true };
+  if (plain(e)) return { kind: 'column', ...named, ...reads(e) };
+  if (e - s >= 2 && isAlias(code, e - 1) && endsOperand(code[e - 2])) return { kind: 'column', ...named, ...reads(e - 1), aliased: true };
+  return { kind: 'column', ...reads(e) };
 }
 
 /**

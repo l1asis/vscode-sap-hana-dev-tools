@@ -501,6 +501,7 @@ export function visibleSources(
       const symbol = variables.symbolAt(start);
       return symbol && variables.at(symbol, at);
     },
+    expression: variables.expression,
   };
   const ctes = cteColumns(place.ctes, new Map(), read);
   return place.scopes.map(({ sources }) =>

@@ -536,3 +536,17 @@ export function dedupeLexicalCascade(diagnostics: AnalyzerDiagnostic[], fromInde
     if (spans.some(([s, e]) => (d.start >= s && d.start < e) || adjacent(e, d.start))) diagnostics.splice(k, 1);
   }
 }
+
+/** The indexes `[first, last)` of the tokens inside the offsets `[start, end)`. */
+export function tokenRange(code: readonly Token[], start: number, end: number): [number, number] {
+  let first = 0;
+  let hi = code.length;
+  while (first < hi) {
+    const mid = (first + hi) >> 1;
+    if (code[mid].start < start) first = mid + 1;
+    else hi = mid;
+  }
+  let last = first;
+  while (last < code.length && code[last].end <= end) last++;
+  return [first, last];
+}

@@ -1,4 +1,4 @@
-import { onlyPlatform, targetsPlatform, type TargetPlatforms } from './target-platforms';
+import { onlyPlatform, platformSet, targetsPlatform, type TargetPlatforms } from './target-platforms';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import {
   type AnalyzerContext,
@@ -47,9 +47,11 @@ import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
 import { checkLiteralValues } from './sqlscript-literals';
 import { checkDeclarations, checkReadOnlyWrites } from './sqlscript-writes';
+import { checkTypeCalculations } from './type-calculations';
 import { checkTypeComparisons } from './type-comparisons';
 import { checkTypeSizes } from './type-sizes';
 import { checkTypedLiterals } from './typed-literals';
+import { TypedOperands } from './typed-operands';
 import { checkVariableColon } from './variable-colon';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sysBicNameToHdi } from './sys-bic';
@@ -1850,7 +1852,12 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTableLimits(text, platforms, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
     checkNameLengths(text, platforms, diagnostics);
     checkCursors(text, diagnostics);
-    checkTypeComparisons(text, platforms, diagnostics, callees);
+    // SAP HANA Cloud has no confirmed types (docs/specs/diagnostics/type-rules.md §30, §31)
+    if (!onlyPlatform(platforms, 'cloud')) {
+      const operands = new TypedOperands(text, platformSet(platforms), callees);
+      checkTypeComparisons(operands, diagnostics);
+      checkTypeCalculations(operands, diagnostics);
+    }
     // after the rules that report a typed literal as a value of the wrong type
     checkTypedLiterals(text, platforms, diagnostics, callees);
   }

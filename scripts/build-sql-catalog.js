@@ -114,6 +114,7 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
         : {}),
       returnType: f.returnType || 'ANY',
       ...(f.returnTypes ? { returnTypes: f.returnTypes } : {}),
+      ...(f.confirmedReturnTypes ? { confirmedReturnTypes: f.confirmedReturnTypes } : {}),
       ...(f.returnDescription ? { returnDescription: f.returnDescription } : {}),
       description: f.description || '',
       ...(isConstant ? { isConstant: true } : {}),
@@ -202,6 +203,8 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     '  readonly returnType: string;\n' +
     "  /** The result type by the type of the first parameter; `DECIMAL(p',s)`: `p'` is the smallest of 18, 28 and 38 that holds `p`. */\n" +
     '  readonly returnTypes?: Readonly<Record<string, string>>;\n' +
+    '  /** The result types that SAP HANA 2.0 SPS 08 gives where the guides say something else: by the type of the first parameter, `*` for every one. Empty: more than that type decides. */\n' +
+    '  readonly confirmedReturnTypes?: Readonly<Record<string, string>>;\n' +
     '  readonly returnDescription?: string;\n' +
     '  readonly description: string;\n' +
     '  readonly isConstant?: boolean;\n' +

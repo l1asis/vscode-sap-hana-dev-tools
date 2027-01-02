@@ -658,6 +658,7 @@ export class ColumnReferences {
     if (after.size === 0) return undefined;
     const index = new SchemaIndex();
     index.useSystemViews((ref) => this.index.systemView(ref));
+    index.usePlatforms(this.index.platforms);
     for (const key of this.index.keys()) index.set(key, this.index.contentOf(key)!);
     for (const file of files) {
       const changed = after.get(file.file);

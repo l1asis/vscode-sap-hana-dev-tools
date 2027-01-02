@@ -180,6 +180,7 @@ function withSystemViews(index: SchemaIndex): SchemaIndex {
   const key = `${target.join()} ${mode}`;
   if (systemViews?.key !== key) systemViews = { key, reader: systemViewReader(target, mode) };
   index.useSystemViews(systemViews.reader);
+  index.usePlatforms(target);
   return index;
 }
 
