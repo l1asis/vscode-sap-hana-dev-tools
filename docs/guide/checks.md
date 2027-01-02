@@ -16,7 +16,7 @@ The checks run on open files. To check a whole project, see [Analyze a whole wor
 | [Reliability of SQLScript](#reliability-of-sqlscript) | `HANA-LINT-001` – `009`, `011`, `012` | `hanasql.analyze.performance` |
 | [Names, types and values in SQLScript](#names-types-and-values-in-sqlscript) | `HANA-LINT-401` – `409`, `413`, `428` | `hanasql.analyze.syntax` |
 | [Calls](#calls) | `HANA-LINT-410`, `411`, `416` | `hanasql.analyze.syntax` |
-| [Queries](#queries) | `HANA-LINT-414`, `415`, `419` – `421`, `429` | `hanasql.analyze.syntax` |
+| [Queries](#queries) | `HANA-LINT-414`, `415`, `419` – `421`, `429`, `430` | `hanasql.analyze.syntax` |
 | [Inserts, updates and merges](#inserts-updates-and-merges) | `HANA-LINT-412`, `427` | `hanasql.analyze.syntax` |
 | [Table definitions](#table-definitions) | `HANA-LINT-417`, `418`, `422` – `424` | `hanasql.analyze.syntax` |
 | [Cursors](#cursors) | `HANA-LINT-425`, `426` | `hanasql.analyze.syntax` |
@@ -235,7 +235,7 @@ A function of the same file comes before one of another file. Functions are also
 
 ## Queries
 
-`HANA-LINT-414`, `415`, `419` – `421`, `429` · `hanasql.analyze.syntax`
+`HANA-LINT-414`, `415`, `419` – `421`, `429`, `430` · `hanasql.analyze.syntax`
 
 ### Columns that a routine returns
 
@@ -302,6 +302,24 @@ SELECT id FROM visits WHERE note = 'late';        -- reported when note is a CLO
 ```
 
 Strings compare with every type, except in a LOB column. It covers the comparison operators, `BETWEEN`, a list after `IN`, and `CASE ... WHEN`. The types of the columns come from the workspace index or the script.
+
+### Calculations and CASE
+
+`HANA-LINT-430` reports expressions whose values have types that don't go together, in queries and in SQLScript. SAP HANA doesn't calculate with dates, times and `BOOLEAN` values. It has functions for that, and the message names the one to use:
+
+```sql
+SELECT lent + 14 FROM loans;                  -- reported: write ADD_DAYS(lent, 14)
+SELECT CURRENT_DATE - lent FROM loans;        -- reported: write DAYS_BETWEEN(lent, CURRENT_DATE)
+```
+
+The values of a `CASE` need one type, and so do those of `COALESCE`, `IFNULL`, `MAP`, `GREATEST` and `LEAST`:
+
+```sql
+SELECT COALESCE(lent, 0) FROM loans;          -- reported: a DATE and a number
+SELECT COALESCE(lent, '1900-01-01') FROM loans;  -- fine: the string becomes a date
+```
+
+This check and the one for comparisons are for SAP HANA 2.0. They are off when SAP HANA Cloud is the only [target platform](#target-platforms).
 
 ## Inserts, updates and merges
 

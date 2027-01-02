@@ -7,6 +7,13 @@ import type { IndexedColumn, IndexedObject, ObjectReference } from './schema-ind
 
 // ---- the shape of a query ------------------------------------------------------------------------------------------
 
+/** An expression of a select list: its offsets in the text of the query, or in the index its own text. */
+export interface SelectExpression {
+  readonly text?: string;
+  readonly start?: number;
+  readonly end?: number;
+}
+
 /** One item of a select list, or of the projection list of a CDS view. */
 export type SelectItem =
   /** `*` or `<qualifier>.*`. */
@@ -17,6 +24,8 @@ export type SelectItem =
       readonly name?: string;
       /** The column that an item without an expression reads. */
       readonly from?: { readonly qualifier?: string; readonly column: string };
+      /** What an SQL item without `from` calculates. */
+      readonly expression?: SelectExpression;
       /** The item writes an alias (`a AS a`): the name of the column does not come from `from`. */
       readonly aliased?: true;
       /** CDS: the item may stand for several columns or none, though it names no column (`office[...].address`). */
@@ -87,6 +96,8 @@ export interface ResultColumn {
    * revision of the database may differ from the catalog in the rest (type-rules.md §6.4).
    */
   readonly certainType?: string;
+  /** The type is that of an expression, here or in a query that the column comes through. */
+  readonly calculated?: true;
   readonly start?: number;
   readonly end?: number;
   /** A `*` does not give the column (`HIDDEN`, §2.1). */
@@ -144,6 +155,8 @@ export interface QueryReader {
   readonly object: (ref: ObjectReference, source: QuerySource) => ResultColumns | undefined;
   /** The table variable whose reference starts at an offset. */
   readonly variable?: (start: number) => ResultColumns | undefined;
+  /** The type of an expression, `''` when it is not known. `column` gives the type of a column that it names, both as SQL text. */
+  readonly expression?: (e: SelectExpression, column: (name: string, qualifier: string | undefined) => string | undefined) => string;
 }
 
 /** The columns of the `WITH` queries that are visible, by name; `undefined` for one whose columns are not known. */
@@ -222,6 +235,23 @@ function shown(column: ResultColumn): ResultColumn {
   return rest;
 }
 
+const BY_NAME = new WeakMap<ResultColumns, ReadonlyMap<string, ResultColumn[]>>();
+
+/** The columns of `result` with a name. A query with many expressions looks up many. */
+function columnsNamed(result: ResultColumns | undefined, name: string): readonly ResultColumn[] {
+  if (!result) return [];
+  const known = BY_NAME.get(result);
+  if (known) return known.get(name) ?? [];
+  const names = new Map<string, ResultColumn[]>();
+  for (const c of result.columns) {
+    const all = names.get(c.name);
+    if (all) all.push(c);
+    else names.set(c.name, [c]);
+  }
+  BY_NAME.set(result, names);
+  return names.get(name) ?? [];
+}
+
 function selectColumns(select: SelectShape, visible: CteColumns, read: QueryReader): ResultColumns | undefined {
   if (select.document) return undefined;
   const known = new Map<QuerySource, ResultColumns | undefined>();
@@ -235,6 +265,28 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
   let revisable = false;
   const missed = (): void => {
     if (leading < 0) leading = columns.length;
+  };
+  /** The column that a name of the select list reads. */
+  const columnNamed = (name: string, qualifier: string | undefined): ResultColumn | undefined => {
+    const sources = qualifier === undefined ? select.sources : sourcesNamed(select.sources, qualifier);
+    // a query that SAP HANA accepts has no ambiguous name, so one source with the column is the one that is read
+    const hits = sources.flatMap((s) => columnsNamed(columnsOf(s), name));
+    return hits.length === 1 ? shown(hits[0]) : undefined;
+  };
+  const typeOf = (e: SelectExpression): Pick<ResultColumn, 'type' | 'sqlType' | 'certainType' | 'calculated'> => {
+    if (!read.expression) return { type: '', sqlType: '', calculated: true };
+    let differs = false;
+    const type = read.expression(e, (name, qualifier) => {
+      const c = columnNamed(name, qualifier);
+      if (c?.certainType !== undefined) differs = true;
+      return c?.sqlType;
+    });
+    if (!differs) return { type, sqlType: type, calculated: true };
+    const certain = read.expression(e, (name, qualifier) => {
+      const c = columnNamed(name, qualifier);
+      return c?.certainType ?? c?.sqlType;
+    });
+    return { type, sqlType: type, certainType: certain, calculated: true };
   };
   for (const item of select.items) {
     const at = item.start !== undefined ? { start: item.start, end: item.end } : {};
@@ -251,15 +303,8 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
       }
       continue;
     }
-    let from: ResultColumn | undefined;
-    if (item.from) {
-      const { qualifier, column } = item.from;
-      const sources = qualifier === undefined ? select.sources : sourcesNamed(select.sources, qualifier);
-      // a query that SAP HANA accepts has no ambiguous name, so one source with the column is the one that is read
-      const hits = sources.flatMap((s) => (columnsOf(s)?.columns ?? []).filter((c) => c.name === column));
-      if (hits.length === 1) from = shown(hits[0]);
-    }
-    const single = !item.from && !item.uncertain ? { sqlType: '' } : {};
+    const from = item.from && columnNamed(item.from.column, item.from.qualifier);
+    const single = item.expression ? typeOf(item.expression) : !item.from && !item.uncertain ? { sqlType: '' } : {};
     columns.push({ type: '', ...single, ...from, name: item.name ?? '', ...(item.aliased && from ? { renamed: true as const } : {}), ...at });
   }
   return { columns, complete: leading < 0, leading: leading < 0 ? columns.length : leading, ordered, ...(revisable ? { revisable } : {}) };

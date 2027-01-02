@@ -21,6 +21,7 @@ interface FnJson {
   params?: Array<{ name: string; description: string; keyword?: string }>;
   returnType: string;
   returnTypes?: Record<string, string>;
+  confirmedReturnTypes?: Record<string, string>;
   returnDescription?: string;
   description: string;
   source?: string;
@@ -187,6 +188,19 @@ test('catalog: result types by input type name data types and have every numeric
     for (const type of Object.values(f.returnTypes!)) assert.match(type, /^(?:INTEGER|BIGINT|REAL|DOUBLE|DECIMAL(?:\((?:\d+,\d+|p'?,s)\))?)$/, f.name);
     assert.equal(/p'/.test(Object.values(f.returnTypes!).join()), /p'/.test(f.returnDescription ?? ''), f.name);
   }
+});
+
+test('catalog: the result types of a system name data types, and the card keeps those of the guides', () => {
+  const confirmed = catalog.functions.filter((f) => f.confirmedReturnTypes);
+  assert.ok(confirmed.length > 30, `${confirmed.length} functions`);
+  const types = new Set((JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/type-conversions.json'), 'utf8')) as { types: Array<{ name: string }> }).types.map((t) => t.name));
+  for (const f of confirmed) {
+    for (const [input, type] of Object.entries(f.confirmedReturnTypes!)) {
+      assert.ok(input === '*' || input === 'DECIMAL(p,s)' || types.has(input), `${f.name}: ${input}`);
+      assert.ok(types.has(type.replace(/\((?:\d+(?:,\d+)?|p,s)\)$/, '')), `${f.name}: ${type}`);
+    }
+  }
+  assert.match(hoverAt('SELECT ASCII(name) FROM t', 'ASCII')!, /\*\*Returns\*\* `INTEGER`/);
 });
 
 test('hover: niladic system values render without parentheses', () => {

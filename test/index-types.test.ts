@@ -22,7 +22,7 @@ const FILES: Record<string, [string, string]> = {
     'hdbtable',
     'COLUMN TABLE "app::orders" (id INTEGER PRIMARY KEY, amount DECIMAL(15, 2), created_at TIME, label NVARCHAR(20))',
   ],
-  'src/open_orders.hdbview': ['hdbview', 'VIEW "app::open_orders" AS SELECT id, created_at, TO_TIME(created_at) AS late FROM "app::orders"'],
+  'src/open_orders.hdbview': ['hdbview', 'VIEW "app::open_orders" AS SELECT id, created_at, "app::missing"(created_at) AS late FROM "app::orders"'],
   'src/model.hdbcds': ['hdbcds', 'namespace app;\ncontext model {\n  entity Item {\n    key id : Integer;\n    created : LocalTime;\n  };\n};'],
   'src/f_time.hdbfunction': ['hdbfunction', 'FUNCTION "app::f_time" (IN iv_n INTEGER) RETURNS rv TIME AS BEGIN\n  rv = CURRENT_TIME;\nEND'],
   'src/f_bare.hdbfunction': ['hdbfunction', 'FUNCTION "app::f_bare" (IN iv_n INTEGER) RETURNS TIME AS BEGIN\nEND'],

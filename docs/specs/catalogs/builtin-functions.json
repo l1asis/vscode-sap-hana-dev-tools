@@ -1767,6 +1767,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Returns `<string>` as it reads after a round trip through ABAP ALPHANUM: numeric values get leading zeros.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ABAP_ALPHANUM Function (String)\""
     },
@@ -1882,6 +1885,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "ABAP NUMC conversion: keeps the digits of `<string>` and zero-pads them to `<chars>` characters.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ABAP_NUMC Function (String)\""
     },
@@ -1936,6 +1942,17 @@
         }
       ],
       "returnType": "type of <num>",
+      "confirmedReturnTypes": {
+        "TINYINT": "INTEGER",
+        "SMALLINT": "INTEGER",
+        "INTEGER": "INTEGER",
+        "BIGINT": "BIGINT",
+        "DECIMAL(p,s)": "DECIMAL(p,s)",
+        "DECIMAL": "DECIMAL",
+        "SMALLDECIMAL": "SMALLDECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Absolute value.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ABS Function (Numeric)\""
     },
@@ -2133,6 +2150,10 @@
         }
       ],
       "returnType": "TIMESTAMP",
+      "confirmedReturnTypes": {
+        "DATE": "TIMESTAMP",
+        "TIMESTAMP": "TIMESTAMP"
+      },
       "description": "Shifts a timestamp by a number of seconds.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ADD_SECONDS Function (Datetime)\""
     },
@@ -2202,6 +2223,7 @@
         }
       ],
       "returnType": "DATE",
+      "confirmedReturnTypes": {},
       "description": "Date that lies `<workdays>` working days after `<start_date>` in a factory calendar.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ADD_WORKDAYS Function (Datetime)\""
     },
@@ -2594,6 +2616,9 @@
         }
       ],
       "returnType": "INTEGER",
+      "confirmedReturnTypes": {
+        "*": "BIGINT"
+      },
       "description": "ASCII code of the first character.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ASCII Function (String)\""
     },
@@ -2908,6 +2933,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Binary value as a hexadecimal string.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"BINTOHEX Function (String)\""
     },
@@ -3533,6 +3561,17 @@
         }
       ],
       "returnType": "DECIMAL",
+      "confirmedReturnTypes": {
+        "TINYINT": "BIGINT",
+        "SMALLINT": "BIGINT",
+        "INTEGER": "BIGINT",
+        "BIGINT": "BIGINT",
+        "DECIMAL(p,s)": "DECIMAL(p,s)",
+        "DECIMAL": "DECIMAL",
+        "SMALLDECIMAL": "SMALLDECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Rounds up to the nearest integer.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CEIL Function (Numeric)\""
     },
@@ -4404,6 +4443,9 @@
       ],
       "params": [],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Schema of the view being defined, for view definitions that cannot hard-code it.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CURRENT_OBJECT_SCHEMA Function (Miscellaneous)\""
     },
@@ -4457,6 +4499,9 @@
       ],
       "params": [],
       "returnType": "INTEGER",
+      "confirmedReturnTypes": {
+        "*": "BIGINT"
+      },
       "description": "Site ID of the system the call runs on (system replication).",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CURRENT_SITE_ID Function (Miscellaneous)\""
     },
@@ -4520,6 +4565,9 @@
         "CURRENT_TRANSACTION_ISOLATION_LEVEL"
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(5000)"
+      },
       "description": "Isolation level of the running transaction.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CURRENT_TRANSACTION_ISOLATION_LEVEL Function (Miscellaneous)\""
     },
@@ -4701,6 +4749,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Weekday name, such as MONDAY.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"DAYNAME Function (Datetime)\""
     },
@@ -4992,6 +5043,9 @@
         }
       ],
       "returnType": "CLOB",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(5000)"
+      },
       "description": "Exports encryption root keys to the client as a CLOB.",
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"ENCRYPTION_ROOT_KEYS_EXTRACT_KEYS Function (Security)\""
     },
@@ -5060,6 +5114,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(5000)"
+      },
       "description": "Doubles every double quote, for safe use inside a quoted identifier.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ESCAPE_DOUBLE_QUOTES Function (Security)\""
     },
@@ -5087,6 +5144,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(5000)"
+      },
       "description": "Doubles every single quote, for safe use inside a string literal.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ESCAPE_SINGLE_QUOTES Function (Security)\""
     },
@@ -5301,6 +5361,17 @@
         }
       ],
       "returnType": "DECIMAL",
+      "confirmedReturnTypes": {
+        "TINYINT": "BIGINT",
+        "SMALLINT": "BIGINT",
+        "INTEGER": "BIGINT",
+        "BIGINT": "BIGINT",
+        "DECIMAL(p,s)": "DECIMAL(p,s)",
+        "DECIMAL": "DECIMAL",
+        "SMALLDECIMAL": "SMALLDECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Rounds down to the nearest integer.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"FLOOR Function (Numeric)\""
     },
@@ -5335,6 +5406,9 @@
         }
       ],
       "returnType": "NVARCHAR(128)",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Generates a password.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"GENERATE_PASSWORD Function (Security)\""
     },
@@ -5831,6 +5905,9 @@
         }
       ],
       "returnType": "INTEGER",
+      "confirmedReturnTypes": {
+        "*": "BIGINT"
+      },
       "description": "Number of differing bits or bytes between two values of equal length.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HAMMING_DISTANCE Function (String)\""
     },
@@ -6620,6 +6697,10 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "VARCHAR": "VARCHAR(5000)",
+        "NVARCHAR": "NVARCHAR(5000)"
+      },
       "description": "Capitalizes each word: first letter upper case, the rest lower case.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"INITCAP Function (String)\""
     },
@@ -6719,6 +6800,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(8)"
+      },
       "description": "ISO year and week, such as `2026-W47`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"ISOWEEK Function (Datetime)\""
     },
@@ -7893,6 +7977,17 @@
         }
       ],
       "returnType": "type of <expression> / 2",
+      "confirmedReturnTypes": {
+        "TINYINT": "TINYINT",
+        "SMALLINT": "SMALLINT",
+        "INTEGER": "INTEGER",
+        "BIGINT": "BIGINT",
+        "DECIMAL(p,s)": "DECIMAL(p,s)",
+        "DECIMAL": "DECIMAL",
+        "SMALLDECIMAL": "SMALLDECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Median of a numeric expression.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"MEDIAN Function (Aggregate)\""
     },
@@ -8114,6 +8209,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Month name, such as JANUARY.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"MONTHNAME Function (Datetime)\""
     },
@@ -8488,6 +8586,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(5000)"
+      },
       "description": "Integer as an NVARCHAR hex string.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"NUMTOHEX Function (String)\""
     },
@@ -8843,6 +8944,10 @@
         }
       ],
       "returnType": "DOUBLE",
+      "confirmedReturnTypes": {
+        "REAL": "DOUBLE",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "`<base>` to the power `<exponent>`.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"POWER Function (Numeric)\""
     },
@@ -8905,6 +9010,9 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(7)"
+      },
       "description": "Quarter as `YYYY-Qn`; `<start_month>` shifts the fiscal year start.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"QUARTER Function (Datetime)\""
     },
@@ -9744,6 +9852,12 @@
         }
       ],
       "returnType": "DECIMAL",
+      "confirmedReturnTypes": {
+        "DATE": "DECIMAL(9,7)",
+        "TIME": "INTEGER",
+        "SECONDDATE": "INTEGER",
+        "TIMESTAMP": "DECIMAL(9,7)"
+      },
       "description": "Seconds, with fractions.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SECOND Function (Datetime)\""
     },
@@ -10840,6 +10954,7 @@
         }
       ],
       "returnType": "type of <value>",
+      "confirmedReturnTypes": {},
       "description": "Rounds a value to the grid of a series period.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SERIES_ROUND Function (Series Data)\""
     },
@@ -11019,6 +11134,10 @@
         }
       ],
       "returnType": "NVARCHAR",
+      "confirmedReturnTypes": {
+        "VARCHAR": "VARCHAR(4)",
+        "NVARCHAR": "NVARCHAR(4)"
+      },
       "description": "Four-character phonetic code of a word.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SOUNDEX Function (String)\""
     },
@@ -11153,6 +11272,17 @@
         }
       ],
       "returnType": "DOUBLE",
+      "confirmedReturnTypes": {
+        "TINYINT": "DOUBLE",
+        "SMALLINT": "DOUBLE",
+        "INTEGER": "DOUBLE",
+        "BIGINT": "DOUBLE",
+        "DECIMAL(p,s)": "DOUBLE",
+        "DECIMAL": "DECIMAL",
+        "SMALLDECIMAL": "SMALLDECIMAL",
+        "REAL": "DOUBLE",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Square root.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SQRT Function (Numeric)\""
     },
@@ -12519,6 +12649,9 @@
         }
       ],
       "returnType": "ST_Polygon",
+      "confirmedReturnTypes": {
+        "*": "ST_GEOMETRY"
+      },
       "returnDescription": "NULL when the group has no non-empty geometry.",
       "description": "Aggregate: bounding rectangle of the group's geometries.",
       "source": "SAP HANA Spatial Reference, \"ST_EnvelopeAggr Method\""
@@ -15465,6 +15598,10 @@
         }
       ],
       "returnType": "type of <expression>",
+      "confirmedReturnTypes": {
+        "VARCHAR": "VARCHAR(5000)",
+        "NVARCHAR": "NVARCHAR(5000)"
+      },
       "description": "Aggregate: joins the group's values into one string.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"STRING_AGG Function (Aggregate)\""
     },
@@ -16516,6 +16653,9 @@
         }
       ],
       "returnType": "BINARY",
+      "confirmedReturnTypes": {
+        "*": "VARBINARY"
+      },
       "description": "Converts a value to BINARY.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"TO_BINARY Function (Data Type Conversion)\""
     },
@@ -16604,6 +16744,9 @@
         }
       ],
       "returnType": "string (type not documented)",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR"
+      },
       "description": "Converts a value to the database CHAR character set. Listed only in the Modeling Guides' calculation view function list and among the SQL Reference's spatial conversion functions.",
       "source": "SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, \"Conversion Functions\"; also SAP HANA SQL Reference Guide for SAP HANA Platform, \"Data Type Conversion\"; https://help.sap.com/docs/SAP_SQL_Anywhere/93079d4ba8e44920ae63ffb4def91f5b/81fe51196ce21014b9c6cf43b2666698.html (SAP SQL Anywhere 17.0 SP01): § TO_CHAR Function [String], the origin of the Modeling Guide text; SAP HANA System Replication Guide, \"Savepoint Performance\" (a call with a format argument)"
     },
@@ -16692,6 +16835,9 @@
         }
       ],
       "returnType": "DATS",
+      "confirmedReturnTypes": {
+        "*": "VARCHAR(8)"
+      },
       "description": "Converts a date to an ABAP DATS string (YYYYMMDD).",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"TO_DATS Function (Data Type Conversion)\""
     },
@@ -16937,6 +17083,9 @@
         }
       ],
       "returnType": "string (type not documented)",
+      "confirmedReturnTypes": {
+        "*": "NVARCHAR"
+      },
       "description": "Converts a value to a national character string. Documented only in the calculation view SQL function list of the Modeling Guides, whose syntax is copied from SAP SQL Anywhere. The SQL Reference lists it among the explicit conversion functions for spatial values.",
       "source": "SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, \"Conversion Functions\"; also SAP HANA SQL Reference Guide for SAP HANA Platform, \"Data Type Conversion\"; https://help.sap.com/docs/SAP_SQL_Anywhere/93079d4ba8e44920ae63ffb4def91f5b/81fe5ab76ce21014b0dc9f624af69a4a.html (SAP SQL Anywhere 17.0 SP01): § TO_NCHAR Function [String], the origin of the Modeling Guide text"
     },
@@ -17448,6 +17597,17 @@
         }
       ],
       "returnType": "type of <number>",
+      "confirmedReturnTypes": {
+        "TINYINT": "INTEGER",
+        "SMALLINT": "INTEGER",
+        "INTEGER": "INTEGER",
+        "BIGINT": "BIGINT",
+        "DECIMAL(p,s)": "DECIMAL(p,s)",
+        "DECIMAL": "DECIMAL",
+        "SMALLDECIMAL": "SMALLDECIMAL",
+        "REAL": "REAL",
+        "DOUBLE": "DOUBLE"
+      },
       "description": "Negated value.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"UMINUS Function (Numeric)\""
     },
@@ -17475,6 +17635,9 @@
         }
       ],
       "returnType": "INTEGER",
+      "confirmedReturnTypes": {
+        "*": "BIGINT"
+      },
       "description": "Code point of the first character, as an integer.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"UNICODE Function (String)\""
     },
@@ -17988,6 +18151,9 @@
         }
       ],
       "returnType": "INTEGER",
+      "confirmedReturnTypes": {
+        "*": "BIGINT"
+      },
       "description": "Equal-width histogram bucket of a value: 1 to `<num_buckets>`, 0 below the range, `<num_buckets> + 1` above it.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"WIDTH_BUCKET Function (Miscellaneous)\""
     },

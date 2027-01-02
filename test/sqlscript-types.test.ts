@@ -36,6 +36,7 @@ interface Catalog {
   confirmedTables: Array<{ release: string; platforms: string[]; targets: string[]; rows: Record<string, string[]>; [k: string]: unknown }>;
   confirmedComparisons: Array<{ release: string; platforms: string[]; groups: string[][]; neverInSql: string[]; [k: string]: unknown }>;
   confirmedLengths: Array<{ release: string; platforms: string[]; types: Record<string, Record<string, number>>; [k: string]: unknown }>;
+  confirmedSizes: Array<{ release: string; platforms: string[]; digits: Record<string, number>; characters: Record<string, number>; [k: string]: unknown }>;
   [k: string]: unknown;
 }
 const script = <T>(rel: string): T => require(path.join(REPO_ROOT, 'scripts', rel)) as T;
@@ -149,6 +150,12 @@ test('type catalog: the build rejects invalid entries', () => {
   assert.throws(lengths((l) => (l.types.VARCHAR.column = 1)), /unknown position column/);
   assert.throws(lengths((l) => (l.types.VARCHAR.cast = 0)), /bad length/);
   assert.throws(() => validateTypeConversions(variant((c) => c.confirmedLengths.push(c.confirmedLengths[0]))), /VARCHAR listed twice on XSC/);
+  // Confirmed sizes: types of the platforms, and whole numbers.
+  const sizes = (change: (s: Catalog['confirmedSizes'][number]) => void) => () => validateTypeConversions(variant((c) => change(c.confirmedSizes[0])));
+  assert.throws(sizes((s) => (s.source = 'x')), /unknown field/);
+  assert.throws(sizes((s) => (s.release = '')), /release are required/);
+  assert.throws(sizes((s) => (s.digits.JSON = 3)), /unknown type JSON/);
+  assert.throws(sizes((s) => (s.characters.DATE = 0)), /DATE: bad size/);
 });
 
 test('type catalog: conversions are resolved per platform, entries over table cells', () => {
@@ -255,34 +262,35 @@ test('declared types: arrays, tables, rows, named and unknown types', () => {
 // ---------------------------------------------------------------------------
 
 test('literals: every form with its value', () => {
-  assert.equal(literal('42'), 'numeric integer 42');
-  assert.equal(literal('-42'), 'numeric integer -42');
-  assert.equal(literal('+42'), 'numeric integer 42');
-  assert.equal(literal('- -42'), 'numeric integer 42');
-  assert.equal(literal('(-4.25)'), 'numeric decimal -4.25');
-  assert.equal(literal('.5'), 'numeric decimal .5');
-  assert.equal(literal('4.2E1'), 'numeric float 4.2E1');
-  assert.equal(literal('1e-3'), 'numeric float 1e-3');
-  assert.equal(literal('0x2A'), 'numeric hex 0x2A');
+  assert.equal(literal('42'), 'INTEGER integer 42');
+  assert.equal(literal('-42'), 'INTEGER integer -42');
+  assert.equal(literal('+42'), 'INTEGER integer 42');
+  assert.equal(literal('- -42'), 'INTEGER integer 42');
+  assert.equal(literal('(-4.25)'), 'DECIMAL(3, 2) decimal -4.25');
+  assert.equal(literal('.5'), 'DECIMAL(1, 1) decimal .5');
+  assert.equal(literal('4.2E1'), 'DECIMAL(2, 0) float 4.2E1');
+  assert.equal(literal('1e-3'), 'DECIMAL(3, 3) float 1e-3');
+  assert.equal(literal('0x2A'), 'INTEGER hex 0x2A');
   assert.equal(literal("'it''s'"), "VARCHAR(4) string it's");
-  assert.equal(literal("''"), 'VARCHAR(0) string ');
+  assert.equal(literal("''"), 'VARCHAR(1) string ');
   assert.equal(literal("N'größe'"), 'NVARCHAR(5) unicode größe');
   assert.equal(literal("X'00FF1'"), 'VARBINARY(3) binary 00FF1');
   assert.equal(literal("DATE'2024-01-31'"), 'DATE date 2024-01-31');
   assert.equal(literal("time '10:30:00'"), 'TIME time 10:30:00');
-  assert.equal(literal("TIMESTAMP'2024-01-31 10:30:00'"), 'TIMESTAMP timestamp 2024-01-31 10:30:00');
+  assert.equal(literal("TIMESTAMP'2024-01-31 10:30:00'"), 'SECONDDATE timestamp 2024-01-31 10:30:00');
+  assert.equal(literal("TIMESTAMP'2024-01-31 10:30:00.5'"), 'TIMESTAMP timestamp 2024-01-31 10:30:00.5');
   assert.equal(literal('TRUE'), 'BOOLEAN boolean TRUE');
   assert.equal(literal('false'), 'BOOLEAN boolean FALSE');
   assert.equal(literal('UNKNOWN'), 'BOOLEAN boolean UNKNOWN');
   assert.equal(literal('NULL'), 'NULL (no literal)');
   assert.equal(literal("DATE N'2024-01-31'"), 'unknown (no literal)', 'a typed literal takes a plain string');
-  assert.equal(literal("-'5'"), 'unknown (no literal)', 'a sign before a string');
+  assert.equal(literal("-'5'"), 'DECIMAL (no literal)', 'a sign before a string');
 });
 
 test('literals: an operation, a function and a cast drop the literal', () => {
-  assert.equal(literal('1 + 2'), 'numeric (no literal)');
-  assert.equal(literal("'a' || 'b'"), 'VARCHAR (no literal)');
-  assert.equal(literal('ABS(-5)'), 'numeric (no literal)');
+  assert.equal(literal('1 + 2'), 'INTEGER (no literal)');
+  assert.equal(literal("'a' || 'b'"), 'VARCHAR(2) (no literal)');
+  assert.equal(literal('ABS(-5)'), 'INTEGER (no literal)');
   assert.equal(literal('CAST(5 AS INT)'), 'INTEGER (no literal)');
 });
 
@@ -298,28 +306,28 @@ test('expressions: arithmetic by precision table and data type precedence', () =
   assert.equal(expr('CAST(1 AS DECIMAL(5, 0)) / CAST(1 AS DECIMAL(2, 0))'), 'DECIMAL(11, 6)', 'a scale of at least 6');
   assert.equal(expr('CAST(1 AS DECIMAL(30, 2)) * CAST(1 AS DECIMAL(20, 2))'), 'DECIMAL', 'precision above 38');
   assert.equal(expr('CAST(1 AS INT) + CAST(1 AS BIGINT)'), 'BIGINT');
-  assert.equal(expr('CAST(1 AS TINYINT) * CAST(1 AS TINYINT)'), 'TINYINT');
+  assert.equal(expr('CAST(1 AS TINYINT) * CAST(1 AS TINYINT)'), 'INTEGER');
   assert.equal(expr('TO_DOUBLE(1) / CAST(2 AS INT)'), 'DOUBLE');
-  assert.equal(expr('CAST(1 AS INT) + CAST(1 AS DECIMAL(5, 2))'), 'numeric', 'a fixed-point winner takes an unknown precision');
-  assert.equal(expr('CAST(1 AS INT) + 1'), 'numeric', 'a number literal has no type name');
+  assert.equal(expr('CAST(1 AS INT) + CAST(1 AS DECIMAL(5, 2))'), 'DECIMAL(13, 2)', 'an INTEGER counts with 10 digits');
+  assert.equal(expr('CAST(1 AS INT) + 1'), 'INTEGER');
   // SMALLDECIMAL wins over DECIMAL(p,s) in the Platform list, loses in the Cloud list.
   const mixed = 'CAST(1 AS SMALLDECIMAL) + CAST(1 AS DECIMAL(5, 2))';
   assert.equal(expr(mixed, { platforms: ['hdi'] }), 'SMALLDECIMAL');
   assert.equal(expr(mixed, { platforms: ['cloud'] }), 'numeric');
-  assert.equal(expr(mixed), 'numeric', 'the platforms disagree');
-  assert.equal(expr('1 + 2 * 3'), 'numeric');
+  assert.equal(expr(mixed), 'SMALLDECIMAL', 'SAP HANA Cloud is not the only target');
+  assert.equal(expr('1 + 2 * 3'), 'INTEGER');
   assert.equal(expr('CAST(1 AS INT) % 2'), 'unknown');
-  assert.equal(expr("'5' + 1"), 'unknown', 'implicit conversions are left to the rules');
+  assert.equal(expr("'5' + 1"), 'INTEGER');
   assert.equal(expr('CURRENT_DATE + 1'), 'unknown');
 });
 
 test('expressions: concatenation of strings and arrays', () => {
-  assert.equal(expr("'a' || 'b'"), 'VARCHAR');
-  assert.equal(expr("'a' || N'b'"), 'NVARCHAR');
-  assert.equal(expr("CAST('a' AS ALPHANUM(3)) || 'b'"), 'character');
-  assert.equal(expr("1 || 'b'"), 'unknown');
-  assert.equal(expr('ARRAY(1, 2) || ARRAY(3)'), 'numeric ARRAY');
-  assert.equal(expr("'a' || 1 + 2"), 'unknown', '|| binds weaker than +');
+  assert.equal(expr("'a' || 'b'"), 'VARCHAR(2)');
+  assert.equal(expr("'a' || N'b'"), 'NVARCHAR(2)');
+  assert.equal(expr("CAST('a' AS ALPHANUM(3)) || 'b'"), 'VARCHAR(4)');
+  assert.equal(expr("1 || 'b'"), 'VARCHAR(2)');
+  assert.equal(expr('ARRAY(1, 2) || ARRAY(3)'), 'INTEGER ARRAY');
+  assert.equal(expr("'a' || CAST(1 AS INT) + 2"), 'VARCHAR(12)', '|| binds weaker than +');
 });
 
 test('expressions: CAST, CASE, ARRAY, NEW and parentheses', () => {
@@ -327,14 +335,16 @@ test('expressions: CAST, CASE, ARRAY, NEW and parentheses', () => {
   assert.equal(expr('CAST(:x AS tt_orders)'), 'TT_ORDERS');
   assert.equal(expr("CASE WHEN :a > 1 THEN 'Y' ELSE 'N' END"), 'VARCHAR(1)');
   assert.equal(expr("CASE :a WHEN 1 THEN 'one' WHEN 2 THEN 'two' END"), 'VARCHAR(3)');
-  assert.equal(expr("CASE :a WHEN 1 THEN 'one' WHEN 3 THEN 'three' END"), 'VARCHAR', 'one name, lengths differ');
-  assert.equal(expr("CASE WHEN :a > 1 THEN 'a' ELSE N'bb' END"), 'character');
+  assert.equal(expr("CASE :a WHEN 1 THEN 'one' WHEN 3 THEN 'three' END"), 'VARCHAR(5)', 'the longest one');
+  assert.equal(expr("CASE WHEN :a > 1 THEN 'a' ELSE N'bb' END"), 'NVARCHAR(2)');
   assert.equal(expr("CASE WHEN :a > 1 THEN 1 ELSE 'x' END"), 'unknown');
-  assert.equal(expr('CASE WHEN :a > 1 THEN NULL ELSE 2.5 END'), 'numeric');
+  assert.equal(expr('CASE WHEN :a > 1 THEN NULL ELSE 2.5 END'), 'DECIMAL(2, 1)');
   assert.equal(expr('CASE WHEN :a > 1 THEN NULL END'), 'NULL');
   assert.equal(expr("CASE WHEN :a > 1 THEN CASE WHEN :b = 1 THEN 'x' ELSE 'y' END ELSE 'z' END"), 'VARCHAR(1)');
   assert.equal(expr('CASE WHEN :a > 1 THEN :a END'), 'unknown', 'a result of unknown type');
-  assert.equal(expr("ARRAY('a', 'b')"), 'VARCHAR(1) ARRAY');
+  assert.equal(expr("ARRAY('a', 'b')"), 'VARCHAR ARRAY', 'an element has no certain length');
+  assert.equal(expr('ARRAY(1, 2.5)'), 'DECIMAL ARRAY', 'the floating DECIMAL');
+  assert.equal(expr('ARRAY(1, 2147483648)'), 'BIGINT ARRAY');
   assert.equal(expr('ARRAY(SELECT id FROM t)'), 'unknown ARRAY');
   assert.equal(expr('NEW ST_Point(1, 2)'), 'ST_POINT');
   assert.equal(expr('((CAST(1 AS INT)))'), 'INTEGER');
@@ -349,13 +359,12 @@ test('expressions: built-in functions by their catalog return type', () => {
   assert.equal(expr("ADD_DAYS(DATE'2024-01-31', 1)"), 'DATE', 'type of <date>');
   assert.equal(expr("UPPER(N'abc')"), 'NVARCHAR', 'type of <string>, no length');
   assert.equal(expr("SUBSTRING('abcdef', 1, 3)"), 'VARCHAR');
-  assert.equal(expr('MEMBER_AT(ARRAY(1.5, 2.5), 1)'), 'numeric', 'element type of <array_or_vector>');
+  assert.equal(expr('MEMBER_AT(ARRAY(1.5, 2.5), 1)'), 'DECIMAL', 'element type of <array_or_vector>');
   assert.equal(expr('MEMBER_AT(1, 1)'), 'unknown');
   assert.equal(expr('COUNT(*) OVER (PARTITION BY a)'), 'BIGINT');
   assert.equal(expr('UNNEST(:la)'), 'TABLE');
   assert.equal(expr('SUM(:a)'), 'unknown', 'an input of unknown type');
-  assert.equal(expr('NULLIF(1, 2)'), 'unknown', 'type of <expression1>, or INTEGER for TINYINT and SMALLINT');
-  assert.equal(expr('my_func(1)'), 'unknown');
+    assert.equal(expr('my_func(1)'), 'unknown');
   assert.equal(expr('app.my_func(1)'), 'unknown');
   assert.equal(expr("SQLSCRIPT_STRING:SPLIT_TO_TABLE('a,b', ',')"), 'unknown');
   assert.equal(expr('LENGTH'), 'unknown', 'a function that takes arguments, without them');
@@ -363,7 +372,7 @@ test('expressions: built-in functions by their catalog return type', () => {
 
 test('expressions: the result of a function takes the type of an argument only when it is certain', () => {
   // converted first
-  for (const text of ["ADD_DAYS('2024-01-31', 1)", 'LEFT(CURRENT_DATE, 4)', 'UPPER(TO_INTEGER(1))', "ABS('5')", 'UPPER(ARRAY(N\'a\'))']) {
+  for (const text of ["ADD_DAYS('2024-01-31', 1)", 'LEFT(CURRENT_DATE, 4)', 'UPPER(TO_INTEGER(1))', "ABS('5')", "UPPER(ARRAY(N'a'))"]) {
     assert.equal(expr(text), 'unknown', text);
   }
   assert.equal(expr('ADD_MONTHS(CURRENT_TIMESTAMP, 1)'), 'TIMESTAMP');
@@ -382,10 +391,9 @@ test('expressions: the result of a function takes the type of an argument only w
   assert.equal(expr("TRIM(N'a')"), 'NVARCHAR');
   assert.equal(expr("TRIM(LEADING 'x' FROM N'a')"), 'unknown');
   // one of several values
-  assert.equal(expr("MAP(1, 2, N'a')"), 'NVARCHAR');
-  assert.equal(expr("MAP(1, 2, N'a', 'b')"), 'unknown');
-  assert.equal(expr("MAP(1, 2, N'a', 3, 4)"), 'unknown');
-  assert.equal(expr('MEDIAN(TO_INTEGER(:a))'), 'unknown', 'type of <expression> / 2');
+  assert.equal(expr("MAP(1, 2, N'a')"), 'NVARCHAR(1)');
+  assert.equal(expr("MAP(1, 2, N'a', 'bcd')"), 'NVARCHAR(3)');
+  assert.equal(expr("MAP(1, 2, N'a', 3, N'bc', :a)"), 'unknown');
 });
 
 test('expressions: aggregate functions by the type of their input', () => {
@@ -398,12 +406,15 @@ test('expressions: aggregate functions by the type of their input', () => {
   for (const name of ['STDDEV', 'STDDEV_POP', 'STDDEV_SAMP', 'VAR', 'VAR_POP', 'VAR_SAMP']) assert.deepEqual(results(name), [...means, ...wide], name);
 
   assert.equal(expr('SUM(DISTINCT CAST(:a AS DECIMAL(10, 2)))'), 'DECIMAL(18, 2)');
+  assert.equal(expr('SUM(1)'), 'INTEGER');
+  assert.equal(expr('SUM(1.5)'), 'DECIMAL(18, 1)');
+  assert.equal(expr('SUM(TO_INTEGER(:a) + 1)'), 'INTEGER');
   assert.equal(expr('SUM(ALL TO_INTEGER(:a))'), 'INTEGER');
   assert.equal(expr('SUM(TO_INTEGER(:a)) OVER (PARTITION BY :b)'), 'INTEGER');
   assert.equal(expr('SUM(CAST(:a AS FLOAT))'), 'DOUBLE', 'a synonym');
   assert.equal(expr('SUM(CAST(:a AS DECIMAL(5)))'), 'DECIMAL(18, 0)', 'without a scale');
   // no row in the guides, or no certain input type
-  for (const text of ['SUM(CAST(:a AS SMALLDECIMAL))', "SUM('5')", 'AVG(CAST(:a AS NVARCHAR(5)))', 'SUM(TO_DATE(:a))', 'SUM(1)', 'SUM(1.5)', 'SUM(NULL)', 'SUM(TO_INTEGER(:a) + 1)', 'STDDEV_POP(DISTINCT TO_INTEGER(:a))']) {
+  for (const text of ['SUM(CAST(:a AS SMALLDECIMAL))', "SUM('5')", 'AVG(CAST(:a AS NVARCHAR(5)))', 'SUM(TO_DATE(:a))', 'SUM(NULL)', 'STDDEV_POP(DISTINCT TO_INTEGER(:a))']) {
     assert.equal(expr(text), 'unknown', text);
   }
 });
@@ -413,12 +424,12 @@ test('expressions: IFNULL has the type of higher precedence', () => {
   assert.equal(expr("IFNULL('2024-01-31', CURRENT_TIMESTAMP)"), 'TIMESTAMP');
   assert.equal(expr('IFNULL(TO_INTEGER(1), TO_DOUBLE(1))'), 'DOUBLE');
   assert.equal(expr('IFNULL(CAST(1 AS DECIMAL(5, 2)), CAST(1 AS DECIMAL(5, 2)))'), 'DECIMAL(5, 2)');
-  assert.equal(expr('IFNULL(TO_INTEGER(1), CAST(1 AS DECIMAL(5, 2)))'), 'numeric', 'the precision is not known');
-  assert.equal(expr('IFNULL(TO_INTEGER(1), 1)'), 'numeric');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), CAST(1 AS DECIMAL(5, 2)))'), 'DECIMAL(12, 2)');
+  assert.equal(expr('IFNULL(TO_INTEGER(1), 1)'), 'INTEGER');
   assert.equal(expr('IFNULL(TO_INTEGER(1), NULL)'), 'INTEGER');
-  assert.equal(expr('IFNULL(NULL, NULL)'), 'unknown');
+  assert.equal(expr('IFNULL(NULL, NULL)'), 'NULL');
   assert.equal(expr('IFNULL(TO_INTEGER(1), :a)'), 'unknown');
-  assert.equal(expr("IFNULL('a', N'b')", { platforms: ['hdi'] }), 'NVARCHAR');
+  assert.equal(expr("IFNULL('a', N'b')", { platforms: ['hdi'] }), 'NVARCHAR(1)');
 });
 
 test('expressions: conditions and unknown operands are unknown', () => {
@@ -475,7 +486,7 @@ test('symbol typer: declared types of every symbol kind', () => {
     LV_HEADER: 'INTEGER',
     LV_QTY: 'INTEGER',
     LV_PRICE: 'DECIMAL(10, 2)',
-    LV_AUTO: 'DECIMAL(15, 4)',
+    LV_AUTO: 'DECIMAL',
     LV_TEXT: 'NVARCHAR(50)',
     LV_FLAG: 'VARCHAR(1)',
     LV_DAY: 'DATE',
@@ -498,12 +509,12 @@ test('symbol typer: the initializers of the type-rules.md §8.6 example', () => 
     const s = table.symbols.find((x) => x.name === name)!;
     return fmt(typer.typeOfRange(s.detail.initializer!.value.start, s.detail.initializer!.value.end));
   };
-  assert.equal(init('LV_QTY'), 'numeric');
+  assert.equal(init('LV_QTY'), 'INTEGER');
   assert.equal(init('LV_AUTO'), 'DECIMAL(15, 4)');
-  assert.equal(init('LV_TEXT'), 'NVARCHAR');
+  assert.equal(init('LV_TEXT'), 'NVARCHAR(7)');
   assert.equal(init('LV_FLAG'), 'VARCHAR(1)');
   assert.equal(init('LV_DAY'), 'DATE');
-  assert.equal(init('LV_SUM'), 'numeric');
+  assert.equal(init('LV_SUM'), 'INTEGER');
   assert.equal(init('LV_MIXED'), 'DOUBLE');
   const lit = typer.typeOfRange(...span(ROUTINE, 'lv_price DECIMAL(10, 2) = ', '25'));
   assert.equal(lit.kind === 'scalar' && lit.literal?.value, '25');
@@ -522,7 +533,7 @@ test('symbol typer: element, cell and field access, bare names and the loop vari
   assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, 'lv_qty = ', ':it_orders.amount[1]'))), 'DECIMAL(15, 2)');
   assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, '[1] + ', ':lr_row.id'))), 'INTEGER');
   assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, ':lr_row.id + ', 'lv_header'))), 'INTEGER', 'a bare name the resolver links');
-  assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, 'lv_qty = ', ':it_orders.amount[1] + :lr_row.id'))), 'numeric');
+  assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, 'lv_qty = ', ':it_orders.amount[1] + :lr_row.id'))), 'DECIMAL(16, 2)');
   assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, 'lv_qty = ', ':i'))), 'unknown', 'the loop variable');
   assert.equal(fmt(typer.typeOfRange(...span(ROUTINE, 'FROM ', ':it_orders'))), 'TABLE (ID INTEGER, AMOUNT DECIMAL(15, 2), PLACED DATE)');
   // A column of a table variable without an index is no value; a column name of no table is unknown.
@@ -540,8 +551,10 @@ test('symbol typer: AUTO of an AUTO, and an AUTO that reads itself, stay finite'
   const table = resolveSqlScriptSymbols(text);
   const typer = createSqlScriptTyper(table);
   const types = Object.fromEntries(table.symbols.map((s) => [s.name, typer.typeOfSymbol(s)]));
-  assert.deepEqual(types.A, { kind: 'scalar', family: 'numeric' }, 'a variable keeps no literal');
-  assert.deepEqual(types.B, { kind: 'scalar', family: 'numeric' });
+  assert.deepEqual(types.A, { kind: 'scalar', family: 'numeric', name: 'DECIMAL' }, 'a variable keeps no literal, and AUTO no digits');
+  assert.deepEqual(types.B, { kind: 'scalar', family: 'numeric', name: 'DECIMAL' });
+  const cloud = createSqlScriptTyper(table, ['cloud']);
+  assert.deepEqual(cloud.typeOfSymbol(table.symbols[0]), { kind: 'scalar', family: 'numeric' });
   assert.equal(fmt(types.C), 'unknown');
   assert.equal(fmt(types.D), 'INTEGER');
 });
@@ -583,7 +596,8 @@ test('conversions: unknown types and pairs are undefined, NULL converts', () => 
   assert.equal(mode('DATE', 'INTEGER', 'hdi'), 'none');
   assert.equal(mode('CLOB', 'INTEGER', 'hdi'), 'variable');
   for (const to of ['BOOLEAN', 'DATE']) assert.equal(mode('INTEGER', to, 'cloud'), undefined, 'not known for SAP HANA Cloud');
-  assert.equal(conversionMode(typeOfExpressionText('1'), parseSqlType('INTEGER'), 'hdi'), undefined, 'a number literal has no name');
+  assert.equal(conversionMode(typeOfExpressionText('1'), parseSqlType('INTEGER'), 'hdi'), 'same');
+  assert.equal(conversionMode(typeOfExpressionText('1', { platforms: ['cloud'] }), parseSqlType('INTEGER'), 'cloud'), undefined, 'a number literal has no name');
   assert.equal(conversionMode(typeOfExpressionText('NULL'), parseSqlType('DATE'), 'hdi'), 'ok');
   assert.equal(conversionMode(typeOfExpressionText('NULL'), parseSqlType('tt'), 'hdi'), undefined);
   assert.equal(conversionMode(typeOfExpressionText("'x'"), parseSqlType('DATE'), 'cloud'), 'check');

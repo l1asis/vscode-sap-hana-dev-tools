@@ -13,7 +13,7 @@ import { cdsSqlType } from './cds-types';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
 import { LIBRARY_MEMBER_STARTERS, PARAM_MODES } from './keyword-sets';
 import { queryKey, type QueryShape, type SelectShape } from './query-columns';
-import { readQuery } from './query-shape';
+import { readQuery, withExpressions } from './query-shape';
 import { routineUses } from './routine-relations';
 import { parseRoutineHeader } from './sql-header';
 import { declaredResult, resultOrderOf, type ResultColumns, type SortedResults } from './sql-order-by';
@@ -356,7 +356,8 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   const at = as >= 0 ? associationsAt(code, as + 1, stop) : -1;
   const relations = as >= 0 ? [...querySources(code, as + 1, at >= 0 ? at : stop), ...(at >= 0 ? sqlAssociations(code, at, name) : [])] : [];
   const sorted = { ...(order ? { order } : {}), ...(relations.length > 0 ? { relations } : {}) };
-  const query = as >= 0 ? readQuery(code, as + 1, at >= 0 ? at : stop) : null;
+  const read = as >= 0 ? readQuery(code, as + 1, at >= 0 ? at : stop) : null;
+  const query = read && withExpressions(read, code);
   const columns = listed ? { columns: listed, complete: true } : query ? declaredColumns(query) : null;
   return {
     objects: [{ ...head, ...(columns ? { columns: columns.columns, columnsComplete: columns.complete } : {}), ...(query ? { query } : {}), ...sorted }],
@@ -461,7 +462,7 @@ function classicView(text: string, base: Base): FileSchemaContent {
   const code = query ? codeTokens(query) : [];
   // the offsets of a name in the string value are not those of the file
   const read = query ? readQuery(code, 0) : null;
-  const shape = read ? (JSON.parse(queryKey(read)) as QueryShape) : null;
+  const shape = read ? (JSON.parse(queryKey(withExpressions(read, code))) as QueryShape) : null;
   const columns = shape ? declaredColumns(shape) : null;
   const relations = querySources(code, 0, code.length, { start: 0, end: text.length });
   const order = query ? viewOrder(query, true, { kind: 'select' }) : undefined;

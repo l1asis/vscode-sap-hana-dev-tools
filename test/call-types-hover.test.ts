@@ -51,17 +51,17 @@ test('call: columns, variables and the result have their types', () => {
 });
 
 test('call: a type that is not certain is left out', () => {
-  assert.equal(column('MEDIAN(amount)'), 'MEDIAN(amount DECIMAL(15, 2))', 'the type depends on that of a constant');
+  assert.equal(column('MEDIAN(amount)'), 'MEDIAN(amount DECIMAL(15, 2)) -> DECIMAL(15, 2)');
   assert.equal(column('SUM(name)'), 'SUM(name NVARCHAR(40))', 'the guides give no result type for a string');
-  assert.equal(column('IFNULL(amount, 0)'), 'IFNULL(amount DECIMAL(15, 2), 0)');
+  assert.equal(column('IFNULL(amount, 0)'), 'IFNULL(amount DECIMAL(15, 2), 0) -> DECIMAL(15, 2)');
   assert.equal(column('LEFT(order_date, 4)'), 'LEFT(order_date DATE, 4)', 'the date is converted to a string');
-  assert.equal(column('ADD_DAYS(order_date, id + 1)'), 'ADD_DAYS(order_date DATE, id + 1) -> DATE', 'only a family');
+  assert.equal(column('ADD_DAYS(order_date, id + 1)'), 'ADD_DAYS(order_date DATE, id + 1 INTEGER) -> DATE');
   assert.equal(column('ADD_DAYS(order_date, other)'), 'ADD_DAYS(order_date DATE, other) -> DATE');
-  assert.equal(column('COALESCE(name, NULL)'), 'COALESCE(name NVARCHAR(40), NULL)');
+  assert.equal(column('COALESCE(name, NULL)'), 'COALESCE(name NVARCHAR(40), NULL) -> NVARCHAR(40)');
 });
 
 test('call: nothing known, today\'s card', () => {
-  for (const expression of ["ADD_DAYS('2024-01-31', 5)", "LENGTH('abc')", 'ABS(-5)', 'COUNT(*)', 'LENGTH(other)', 'geo.ST_X|()', 'ADD_DAYS(other, 1)', 'CURRENT_DATE']) {
+  for (const expression of ["ADD_DAYS('2024-01-31', 5)", "LENGTH('abc')", 'COUNT(*)', 'LENGTH(other)', 'geo.ST_X|()', 'ADD_DAYS(other, 1)', 'CURRENT_DATE']) {
     assert.equal(column(expression), '-', expression);
   }
   // two tables may have the column
@@ -83,7 +83,7 @@ test('call: clauses between the parentheses', () => {
   assert.equal(column('EXTRACT(YEAR FROM order_date)'), 'EXTRACT(YEAR FROM order_date DATE) -> INTEGER');
   assert.equal(column("TRIM(LEADING 'a' FROM name)"), "TRIM(LEADING 'a' FROM name NVARCHAR(40))");
   assert.equal(column('COUNT(DISTINCT name)'), 'COUNT(DISTINCT name NVARCHAR(40)) -> BIGINT');
-  assert.equal(column("STRING_AGG(name, ',' ORDER BY id)"), "STRING_AGG(name NVARCHAR(40), ',' ORDER BY id) -> NVARCHAR");
+  assert.equal(column("STRING_AGG(name, ',' ORDER BY id)"), "STRING_AGG(name NVARCHAR(40), ',' ORDER BY id) -> NVARCHAR(5000)");
   assert.equal(column("REPLACE_REGEXPR('a' IN name WITH 'b')"), "REPLACE_REGEXPR('a' IN name NVARCHAR(40) WITH 'b') -> NVARCHAR");
   // a type is no column of the same name
   const code = "CREATE TABLE t (doc NCLOB, date TIMESTAMP);\nSELECT J|SON_VALUE(doc, '$.a' RETURNING DATE) FROM t;";
@@ -102,11 +102,11 @@ test('call: layout of comments, long arguments and long calls', () => {
   assert.equal(column(`UPPER(LPAD(name, 10, '${'x'.repeat(40)}'))`), `UPPER(LPAD(name, 10, '${'x'.repeat(23)}… NVARCHAR) -> NVARCHAR`);
   assert.equal(
     column('COALESCE(name, UPPER(name), LOWER(name), CASE WHEN id > 1 THEN name ELSE UPPER(name) END)'),
-    ['COALESCE(', '  name NVARCHAR(40),', '  UPPER(name) NVARCHAR,', '  LOWER(name) NVARCHAR,', '  CASE WHEN id > 1 THEN name ELSE UPPER(n… NVARCHAR', ')'].join('\n')
+    ['COALESCE(', '  name NVARCHAR(40),', '  UPPER(name) NVARCHAR,', '  LOWER(name) NVARCHAR,', '  CASE WHEN id > 1 THEN name ELSE UPPER(n… NVARCHAR', ') -> NVARCHAR'].join('\n')
   );
   const many = column(`COALESCE(${Array<string>(12).fill('id').join(', ')})`).split('\n');
   assert.equal(many.length, 13);
-  assert.deepEqual(many.slice(-3), ['  id INTEGER,', '  …', ')']);
+  assert.deepEqual(many.slice(-3), ['  id INTEGER,', '  …', ') -> INTEGER']);
 });
 
 // ---- the workspace index -------------------------------------------------------------------------------------------

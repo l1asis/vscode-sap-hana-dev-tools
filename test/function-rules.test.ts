@@ -170,7 +170,7 @@ test('HANA-LINT-411: an argument whose type converts to none of the accepted typ
   assert.deepEqual(calls(['lv_s = BINTOSTR(:lv_alnum);'], { targetPlatforms: ['cloud'] }), []);
   // Pairs that only a system answers.
   assert.deepEqual(calls(['lv_n = ABS(:lv_day);']), ['lv_day: ABS takes a numeric value as <num>, and this value is DATE: SAP HANA does not convert DATE to a numeric value.']);
-  assert.deepEqual(calls(['lv_i = DAYS_BETWEEN(5, :lv_stamp);']), ['5: DAYS_BETWEEN takes TIMESTAMP as <date_1>, and this value is a number: SAP HANA converts a number to TIMESTAMP only with CAST or a conversion function.']);
+  assert.deepEqual(calls(['lv_i = DAYS_BETWEEN(5, :lv_stamp);']), ['5: DAYS_BETWEEN takes TIMESTAMP as <date_1>, and this value is INTEGER: SAP HANA converts a number to TIMESTAMP only with CAST or a conversion function.']);
   assert.deepEqual(calls(['lv_bin = BITNOT(:lv_bin);', 'SELECT CORR_SPEARMAN(:lv_day, :lv_s) INTO lv_n FROM DUMMY;']), []);
   // Accepted, convertible or not known: no finding.
   assert.deepEqual(

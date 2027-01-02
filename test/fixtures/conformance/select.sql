@@ -311,3 +311,10 @@ SELECT o."ID", o."ITEMS"[ ( "STATE" = 'N' ) ]."PRODUCT"[ ( "PRICE" > 200 ) ]."NA
 
 -- @case FOR UPDATE after a condition that ends with CASE
 SELECT parcel_id FROM parcels WHERE weight = CASE region WHEN 'EU' THEN 10 ELSE 20 END FOR UPDATE NOWAIT;
+
+-- @case calculations and choices between values of different types
+SELECT id, amount * 1.19 + 5 AS gross, -amount AS refund, MOD(id, 2) AS odd, 'No. ' || id || ', ' || CURRENT_DATE AS label,
+  COALESCE(amount, 0) AS amount_or_zero, IFNULL(ordered_on, '1900-01-01') AS since, MAP(status, 'N', 1, 'D', 2.5, NULL) AS weight,
+  CASE WHEN amount > 100 THEN ADD_DAYS(ordered_on, 14) ELSE CURRENT_TIMESTAMP END AS due, GREATEST(id, amount, 1.5E2) AS highest
+FROM orders
+WHERE DAYS_BETWEEN(ordered_on, CURRENT_DATE) / 7 >= LEAST(4, amount / 10);

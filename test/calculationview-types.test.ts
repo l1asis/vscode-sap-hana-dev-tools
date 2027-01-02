@@ -157,7 +157,7 @@ test('a cycle of nodes, a missing node and a script node give no type', () => {
 test('sources: a CDS entity, a SQL view, a table function, and a missing object', () => {
   const from = (name: string, columns: string[], more: Files): string[] | undefined => typesOf({ ...projection(columns), sources: { A: name } }, more);
   assert.deepEqual(from('app::M.E', ['id', 'text'], { 'db/M.hdbcds': 'namespace app;\ncontext M { entity E { key id : Integer; text : String(20); }; };' }), ['id INTEGER', 'text NVARCHAR(20)']);
-  assert.deepEqual(from('app::V', ['N', 'X'], { 'db/V.hdbview': 'VIEW "app::V" AS SELECT NAME AS N, ID + 1 AS X FROM "app::A"' }), ['N NVARCHAR(40)', 'X ?']);
+  assert.deepEqual(from('app::V', ['N', 'X'], { 'db/V.hdbview': 'VIEW "app::V" AS SELECT NAME AS N, ID + 1 AS X FROM "app::A"' }), ['N NVARCHAR(40)', 'X INTEGER']);
   assert.deepEqual(from('app::F', ['K'], { 'db/F.hdbfunction': 'FUNCTION "app::F" () RETURNS TABLE (K BIGINT) AS BEGIN RETURN SELECT 1 AS K FROM DUMMY; END' }), ['K BIGINT']);
   assert.deepEqual(from('app::GONE', ['K'], {}), ['K ?']);
 });

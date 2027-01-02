@@ -131,7 +131,7 @@ Tables, views, table types, procedures, functions, libraries, synonyms, sequence
 
 ### What it knows about views
 
-- The columns of a view have the types of the columns that they read, also from a system view and in a calculation view.
+- The columns of a view have the types of the columns that they read, also from a system view and in a calculation view. An expression has the type that SAP HANA 2.0 gives it: `price * quantity AS total` is a `DECIMAL(20, 2)` when `price` is a `DECIMAL(10, 2)` and `quantity` an `INTEGER`.
 - `SELECT *` lists the columns of its tables.
 - A calculation view with a star join also has the columns of its dimension views, under their aliases. An analytic view has those of its attribute views.
 

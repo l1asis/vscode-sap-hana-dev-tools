@@ -34,6 +34,7 @@ export class SqlScriptQueries {
         const symbol = variables.symbolAt(start);
         return symbol && variables.certain(symbol);
       },
+      expression: variables.expression,
     };
   }
 

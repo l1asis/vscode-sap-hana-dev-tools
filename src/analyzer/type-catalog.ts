@@ -92,6 +92,16 @@ export interface ConfirmedLengthEntry {
   readonly types: Readonly<Record<string, Readonly<Partial<Record<LengthPlace, number>>>>>;
 }
 
+/** The sizes that a value of a type has in an expression, as a system of the platforms gives them. */
+export interface ConfirmedSizeEntry {
+  readonly release: string;
+  readonly platforms: readonly TypePlatform[];
+  /** The digits of an integer type in the formulas for `DECIMAL(p,s)`. */
+  readonly digits: Readonly<Record<string, number>>;
+  /** The characters of a value that becomes a string. */
+  readonly characters: Readonly<Record<string, number>>;
+}
+
 /** A CDS element type and the SQL type its column is created with. */
 export interface CdsTypeEntry {
   /** `<Name>`, or `hana.<NAME>` for a SAP HANA type. */
@@ -690,6 +700,10 @@ export const CONFIRMED_COMPARISONS: readonly ConfirmedComparisonEntry[] = [
 
 export const CONFIRMED_LENGTHS: readonly ConfirmedLengthEntry[] = [
   {"release":"2.0 SPS 08","platforms":["XSC","XSA","HDI"],"types":{"VARCHAR":{"variable":2147483647,"tableColumn":1073741823,"arrayElement":1073741823,"libraryVariable":5000,"cast":2147483647},"NVARCHAR":{"variable":2147483647,"tableColumn":1073741823,"arrayElement":1073741823,"libraryVariable":5000,"cast":2147483647},"VARBINARY":{"variable":2147483647,"tableColumn":5000,"arrayElement":2147483647,"cast":2147483647},"ALPHANUM":{"variable":127,"tableColumn":127,"cast":127}}},
+];
+
+export const CONFIRMED_SIZES: readonly ConfirmedSizeEntry[] = [
+  {"release":"2.0 SPS 08","platforms":["XSC","XSA","HDI"],"digits":{"TINYINT":3,"SMALLINT":5,"INTEGER":10,"BIGINT":19},"characters":{"TINYINT":3,"SMALLINT":6,"INTEGER":11,"BIGINT":20,"DECIMAL":42,"SMALLDECIMAL":21,"REAL":14,"DOUBLE":24,"BOOLEAN":7,"DATE":10,"TIME":8,"SECONDDATE":19,"TIMESTAMP":27}},
 ];
 
 export const CDS_TYPES: readonly CdsTypeEntry[] = [

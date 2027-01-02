@@ -72,6 +72,8 @@ export interface SqlFunctionEntry {
   readonly returnType: string;
   /** The result type by the type of the first parameter; `DECIMAL(p',s)`: `p'` is the smallest of 18, 28 and 38 that holds `p`. */
   readonly returnTypes?: Readonly<Record<string, string>>;
+  /** The result types that SAP HANA 2.0 SPS 08 gives where the guides say something else: by the type of the first parameter, `*` for every one. Empty: more than that type decides. */
+  readonly confirmedReturnTypes?: Readonly<Record<string, string>>;
   readonly returnDescription?: string;
   readonly description: string;
   readonly isConstant?: boolean;
@@ -20450,6 +20452,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Returns `<string>` as it reads after a round trip through ABAP ALPHANUM: numeric values get leading zeros."
   },
   {
@@ -20561,6 +20566,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "ABAP NUMC conversion: keeps the digits of `<string>` and zero-pads them to `<chars>` characters."
   },
   {
@@ -20613,6 +20621,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <num>",
+    "confirmedReturnTypes": {
+      "TINYINT": "INTEGER",
+      "SMALLINT": "INTEGER",
+      "INTEGER": "INTEGER",
+      "BIGINT": "BIGINT",
+      "DECIMAL(p,s)": "DECIMAL(p,s)",
+      "DECIMAL": "DECIMAL",
+      "SMALLDECIMAL": "SMALLDECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Absolute value."
   },
   {
@@ -20804,6 +20823,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "TIMESTAMP",
+    "confirmedReturnTypes": {
+      "DATE": "TIMESTAMP",
+      "TIMESTAMP": "TIMESTAMP"
+    },
     "description": "Shifts a timestamp by a number of seconds."
   },
   {
@@ -20866,6 +20889,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DATE",
+    "confirmedReturnTypes": {},
     "description": "Date that lies `<workdays>` working days after `<start_date>` in a factory calendar."
   },
   {
@@ -21246,6 +21270,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
+    "confirmedReturnTypes": {
+      "*": "BIGINT"
+    },
     "description": "ASCII code of the first character."
   },
   {
@@ -21548,6 +21575,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Binary value as a hexadecimal string."
   },
   {
@@ -22168,6 +22198,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DECIMAL",
+    "confirmedReturnTypes": {
+      "TINYINT": "BIGINT",
+      "SMALLINT": "BIGINT",
+      "INTEGER": "BIGINT",
+      "BIGINT": "BIGINT",
+      "DECIMAL(p,s)": "DECIMAL(p,s)",
+      "DECIMAL": "DECIMAL",
+      "SMALLDECIMAL": "SMALLDECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Rounds up to the nearest integer."
   },
   {
@@ -23004,6 +23045,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CURRENT_OBJECT_SCHEMA()"
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Schema of the view being defined, for view definitions that cannot hard-code it."
   },
   {
@@ -23053,6 +23097,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CURRENT_SITE_ID()"
     ],
     "returnType": "INTEGER",
+    "confirmedReturnTypes": {
+      "*": "BIGINT"
+    },
     "description": "Site ID of the system the call runs on (system replication)."
   },
   {
@@ -23114,6 +23161,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CURRENT_TRANSACTION_ISOLATION_LEVEL"
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(5000)"
+    },
     "description": "Isolation level of the running transaction.",
     "isConstant": true
   },
@@ -23286,6 +23336,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Weekday name, such as MONDAY."
   },
   {
@@ -23638,6 +23691,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "CLOB",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(5000)"
+    },
     "description": "Exports encryption root keys to the client as a CLOB."
   },
   {
@@ -23702,6 +23758,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(5000)"
+    },
     "description": "Doubles every double quote, for safe use inside a quoted identifier."
   },
   {
@@ -23728,6 +23787,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(5000)"
+    },
     "description": "Doubles every single quote, for safe use inside a string literal."
   },
   {
@@ -23934,6 +23996,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DECIMAL",
+    "confirmedReturnTypes": {
+      "TINYINT": "BIGINT",
+      "SMALLINT": "BIGINT",
+      "INTEGER": "BIGINT",
+      "BIGINT": "BIGINT",
+      "DECIMAL(p,s)": "DECIMAL(p,s)",
+      "DECIMAL": "DECIMAL",
+      "SMALLDECIMAL": "SMALLDECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Rounds down to the nearest integer."
   },
   {
@@ -23967,6 +24040,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR(128)",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Generates a password."
   },
   {
@@ -24434,6 +24510,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
+    "confirmedReturnTypes": {
+      "*": "BIGINT"
+    },
     "description": "Number of differing bits or bytes between two values of equal length."
   },
   {
@@ -25246,6 +25325,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "VARCHAR": "VARCHAR(5000)",
+      "NVARCHAR": "NVARCHAR(5000)"
+    },
     "description": "Capitalizes each word: first letter upper case, the rest lower case."
   },
   {
@@ -25373,6 +25456,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(8)"
+    },
     "description": "ISO year and week, such as `2026-W47`."
   },
   {
@@ -26552,6 +26638,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression> / 2",
+    "confirmedReturnTypes": {
+      "TINYINT": "TINYINT",
+      "SMALLINT": "SMALLINT",
+      "INTEGER": "INTEGER",
+      "BIGINT": "BIGINT",
+      "DECIMAL(p,s)": "DECIMAL(p,s)",
+      "DECIMAL": "DECIMAL",
+      "SMALLDECIMAL": "SMALLDECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Median of a numeric expression."
   },
   {
@@ -26765,6 +26862,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Month name, such as JANUARY."
   },
   {
@@ -27155,6 +27255,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(5000)"
+    },
     "description": "Integer as an NVARCHAR hex string."
   },
   {
@@ -27527,6 +27630,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
+    "confirmedReturnTypes": {
+      "REAL": "DOUBLE",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "`<base>` to the power `<exponent>`."
   },
   {
@@ -27587,6 +27694,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(7)"
+    },
     "description": "Quarter as `YYYY-Qn`; `<start_month>` shifts the fiscal year start."
   },
   {
@@ -28397,6 +28507,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DECIMAL",
+    "confirmedReturnTypes": {
+      "DATE": "DECIMAL(9,7)",
+      "TIME": "INTEGER",
+      "SECONDDATE": "INTEGER",
+      "TIMESTAMP": "DECIMAL(9,7)"
+    },
     "description": "Seconds, with fractions."
   },
   {
@@ -29442,6 +29558,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <value>",
+    "confirmedReturnTypes": {},
     "description": "Rounds a value to the grid of a series period."
   },
   {
@@ -29649,6 +29766,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "NVARCHAR",
+    "confirmedReturnTypes": {
+      "VARCHAR": "VARCHAR(4)",
+      "NVARCHAR": "NVARCHAR(4)"
+    },
     "description": "Four-character phonetic code of a word."
   },
   {
@@ -29778,6 +29899,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DOUBLE",
+    "confirmedReturnTypes": {
+      "TINYINT": "DOUBLE",
+      "SMALLINT": "DOUBLE",
+      "INTEGER": "DOUBLE",
+      "BIGINT": "DOUBLE",
+      "DECIMAL(p,s)": "DOUBLE",
+      "DECIMAL": "DECIMAL",
+      "SMALLDECIMAL": "SMALLDECIMAL",
+      "REAL": "DOUBLE",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Square root."
   },
   {
@@ -31095,6 +31227,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "ST_Polygon",
+    "confirmedReturnTypes": {
+      "*": "ST_GEOMETRY"
+    },
     "returnDescription": "NULL when the group has no non-empty geometry.",
     "description": "Aggregate: bounding rectangle of the group's geometries."
   },
@@ -33931,6 +34066,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <expression>",
+    "confirmedReturnTypes": {
+      "VARCHAR": "VARCHAR(5000)",
+      "NVARCHAR": "NVARCHAR(5000)"
+    },
     "description": "Aggregate: joins the group's values into one string."
   },
   {
@@ -34984,6 +35123,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "BINARY",
+    "confirmedReturnTypes": {
+      "*": "VARBINARY"
+    },
     "description": "Converts a value to BINARY."
   },
   {
@@ -35069,6 +35211,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "string (type not documented)",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR"
+    },
     "description": "Converts a value to the database CHAR character set. Listed only in the Modeling Guides' calculation view function list and among the SQL Reference's spatial conversion functions."
   },
   {
@@ -35154,6 +35299,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "DATS",
+    "confirmedReturnTypes": {
+      "*": "VARCHAR(8)"
+    },
     "description": "Converts a date to an ABAP DATS string (YYYYMMDD)."
   },
   {
@@ -35391,6 +35539,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "string (type not documented)",
+    "confirmedReturnTypes": {
+      "*": "NVARCHAR"
+    },
     "description": "Converts a value to a national character string. Documented only in the calculation view SQL function list of the Modeling Guides, whose syntax is copied from SAP SQL Anywhere. The SQL Reference lists it among the explicit conversion functions for spatial values."
   },
   {
@@ -35885,6 +36036,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "type of <number>",
+    "confirmedReturnTypes": {
+      "TINYINT": "INTEGER",
+      "SMALLINT": "INTEGER",
+      "INTEGER": "INTEGER",
+      "BIGINT": "BIGINT",
+      "DECIMAL(p,s)": "DECIMAL(p,s)",
+      "DECIMAL": "DECIMAL",
+      "SMALLDECIMAL": "SMALLDECIMAL",
+      "REAL": "REAL",
+      "DOUBLE": "DOUBLE"
+    },
     "description": "Negated value."
   },
   {
@@ -35911,6 +36073,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
+    "confirmedReturnTypes": {
+      "*": "BIGINT"
+    },
     "description": "Code point of the first character, as an integer."
   },
   {
@@ -36481,6 +36646,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       }
     ],
     "returnType": "INTEGER",
+    "confirmedReturnTypes": {
+      "*": "BIGINT"
+    },
     "description": "Equal-width histogram bucket of a value: 1 to `<num_buckets>`, 0 below the range, `<num_buckets> + 1` above it."
   },
   {

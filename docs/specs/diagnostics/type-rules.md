@@ -24,9 +24,9 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Define Cursor", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Cursor Holdability", "Supported Error Codes" (`ERR_SQLSCRIPT_CURSOR_SELECT_STMT` 1286, `ERR_SQLSCRIPT_NOT_CURSOR` 1296, `ERR_SQLSCRIPT_NUM_FETCH_VALUES` 1297, `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` 1304, `ERR_SQLSCRIPT_CURSOR_NOT_OPENED` 1354)
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts` and also has the values of `UPDATE` and `MERGE INTO`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), `src/analyzer/typed-literals.ts` (`HANA-LINT-428`), `src/analyzer/type-comparisons.ts` (`HANA-LINT-429`; the operands of a condition from `condition-operands.ts`, which `HANA-LINT-011` uses, too), `src/analyzer/datetime-strings.ts` (the date strings of SQLScript, §10.2), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts` and also has the values of `UPDATE` and `MERGE INTO`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), `src/analyzer/typed-literals.ts` (`HANA-LINT-428`), `src/analyzer/type-comparisons.ts` (`HANA-LINT-429`; the operands of a condition from `condition-operands.ts`, which `HANA-LINT-011` uses, too), `src/analyzer/type-calculations.ts` (`HANA-LINT-430`; both read their values with `src/analyzer/typed-operands.ts`), `src/analyzer/datetime-strings.ts` (the date strings of SQLScript, §10.2), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8) and `src/analyzer/expression-types.ts` (the types that 2.0 SPS 08 gives to literals, calculations and choices, §6.3, §8.3, §8.5), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values that an insert, an update or a merge writes against the columns they go into, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor is declared for a query, and that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none, §29 that an expression of SQLScript has no typed literal, §30 that a comparison is between types that SAP HANA compares.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values that an insert, an update or a merge writes against the columns they go into, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor is declared for a query, and that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none, §29 that an expression of SQLScript has no typed literal, §30 that a comparison is between types that SAP HANA compares, §31 that a calculation has numbers, and that the values of a `CASE` or `COALESCE` go together.
 
 ## 1. Principles
 
@@ -71,6 +71,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 
 | `HANA-LINT-428` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` | Yes | A typed literal (`DATE'...'`, `TIME'...'`, `TIMESTAMP'...'`) in an expression of SQLScript. |
 | `HANA-LINT-429` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` | No | A comparison of two values whose types SAP HANA does not compare, or of a LOB column of a SQL statement. |
+| `HANA-LINT-430` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` | No | A calculation with a date, a time, a `BOOLEAN` or another value that is no number, and a `CASE`, `COALESCE`, `IFNULL`, `MAP`, `GREATEST` or `LEAST` with values of types that do not go together. |
 
 ## 3. Writes
 
@@ -357,7 +358,7 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index or a table of the text (§6.4), and for `TABLE LIKE :<name>` those of the table variable (§6.5) |
 | `LIKE <table>.<column>` (the type of a column) | the column's type, for a table or view of the index or a table of the text (§6.4); else `unknown` |
 | `<name>`, `<schema>.<name>` that is no built-in type, `SEARCH KEY (...)` allowed after it | the table type of the index or the text it names, a `table` with its columns (§6.4); else `unknown` with the type name |
-| `AUTO` | the type of the default value (§8), without its literal |
+| `AUTO` | the type of the default value (§8), without its literal. On 2.0 SPS 08 only the name of the type: a copy of a `DECIMAL(15, 2)` is the floating `DECIMAL`, and a string has no length |
 | a trailing `NOT NULL` | ignored |
 
 A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` with the columns of §6.5, and one that a `CALL` binds to an `OUT` table parameter of a known procedure (§11.2) takes that parameter's type, columns included; a transition row or table of a trigger is a `row` or `table` with the columns of the trigger's table or view (§6.4), as `ROW LIKE <table>` and `TABLE LIKE <table>` are; a library variable takes its declared type; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
@@ -369,10 +370,10 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 <!-- wording: facts -->
 | Written | Form | Type |
 | :--- | :--- | :--- |
-| `42`, `-42` | `integer` | `numeric`, no name |
-| `4.2`, `.5` | `decimal` | `numeric`, no name |
-| `4.2E1`, `1E-3` | `float` | `numeric`, no name |
-| `0x2A` | `hex` | `numeric`, no name |
+| `42`, `-42` | `integer` | `numeric`; the name by the table below |
+| `4.2`, `.5` | `decimal` | the same |
+| `4.2E1`, `1E-3` | `float` | the same |
+| `0x2A` | `hex` | the same |
 | `'abc'` | `string` | `VARCHAR(<characters>)` |
 | `N'abc'` | `unicode` | `NVARCHAR(<characters>)` |
 | `X'00FF'` | `binary` | `VARBINARY(<bytes>)` |
@@ -380,8 +381,8 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 | `TRUE`, `FALSE`, `UNKNOWN` | `boolean` | `BOOLEAN` |
 | `NULL` | — | `null` |
 
-- The guides give no type to a number constant (the "Data Types" example only names its columns `integer`, `decimal1`, `decimal2`, `hexadecimal`), so a number literal has the family only.
-- **On 2.0 SPS 08** a constant has these types, read from the column that `CREATE TABLE ... AS` makes of it. The typer does not use them:
+- The guides give no type to a number constant (the "Data Types" example only names its columns `integer`, `decimal1`, `decimal2`, `hexadecimal`).
+- **On 2.0 SPS 08** a constant has these types, read from the column that `CREATE TABLE ... AS` makes of it:
 
   | Written | Type |
   | :--- | :--- |
@@ -392,7 +393,8 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
   | `''`, `NULL` | `VARCHAR(1)` |
   | `TIMESTAMP'2024-01-31 10:30:00'` without a fraction | `SECONDDATE` |
 
-  A sign does not change the type. The other literals have the types of the table above.
+  A sign does not change the type, only `-2147483648` and the smallest `BIGINT` are one step longer than the positive numbers. The other literals have the types of the table above.
+- **Which platforms use them.** The typer reads these types, and those of §8.3 and §8.5, unless SAP HANA Cloud is the only target platform. There, a number literal has the family only, and the rest of the table does not apply. With both products as targets, the types of 2.0 SPS 08 count: a project for both has to work there, too, and one exact type helps more than a family.
 - The value of a string is its characters with `''` read as one quote; its length counts characters. A binary string's value is its hexadecimal digits; its length is the number of bytes, rounded up.
 - A sign before a number literal is part of its value (`-42`); parentheses keep the literal. Any operation, a variable and a function result drop it.
 
@@ -598,6 +600,7 @@ A table variable with a declared type keeps it: SAP HANA checks every assignment
 
 - **Binding:** each statement of the last four rows binds the variable. A reference reads the last binding above it in the text. So `lt = SELECT * FROM :lt` reads what `lt` was bound to before.
 - **Certain columns:** the type model has columns for a variable only when they do not depend on the way through the routine: every binding is known and gives the same names and types in the same order, and every variable that a binding reads has certain columns, too. Otherwise the variable is a `table` without columns. The columns stay unknown as well for the symbols that §9.2 does not trust: a name that two symbols of one scope share, a routine with conditional compilation.
+- **The type of a calculated column** (`amount * 2 AS twice`) is that of its expression (§8), by the rules of `workspace-index.md` §3.8, and a declared scalar variable in it counts with its type. An `AUTO` variable leaves it unknown. It does not make the columns less certain: when two bindings give a calculated column different types, the variable keeps its columns, and only this type is unknown. So do the columns that are calculated from it.
 - **In part:** the list is partial (§6.4) when the query has a `*` over a source that is not known in full, an item without a name, or a name twice. SAP HANA derives the name of such an item, or rejects the query.
 - Completion, hover and definition (`workspace-index.md` §6.3) take the last binding above the cursor, also when the bindings differ.
 - **Without the index**, declared columns and the queries over them are known; tables, views and table types of other files are not.
@@ -842,7 +845,7 @@ The block is the one of the nearest `SELECT` of the name's level or a level outs
 
 | Expression | Type |
 | :--- | :--- |
-| `+ <e>`, `- <e>` | the type of `<e>` when it is numeric (a literal takes the sign), else `unknown` |
+| `+ <e>`, `- <e>` | the type of `<e>` when it is numeric (a literal takes the sign), else `unknown`. On 2.0 SPS 08, `-` makes an `INTEGER` of a `TINYINT` or `SMALLINT` and the floating `DECIMAL` of a string, and `+` changes nothing |
 | `<e1> <op> <e2>`, `<op>` one of `+ - * /`, both fixed-point decimals `DECIMAL(p1, s1)`, `DECIMAL(p2, s2)` | `DECIMAL(p, s)` by "Operators" § Arithmetic Operators: `+` / `-`: `s = max(s1, s2)`, `p = s + max(p1 - s1, p2 - s2) + 1`; `*`: `p = p1 + p2`, `s = s1 + s2`; `/`: `s = max(6, s1 + p2 + 1)`, `p = p1 - s1 + s2 + s`. A precision above 38 gives the floating `DECIMAL` |
 | the same, both numeric with a name | the type of higher precedence (§7.4), when every target platform agrees and the winner is no fixed-point decimal (its precision would not be known); else `numeric` without a name |
 | the same, both numeric, one without a name (a number literal) | `numeric` without a name |
@@ -851,21 +854,34 @@ The block is the one of the nearest `SELECT` of the name's level or a level outs
 | `<a1> \|\| <a2>`, both arrays | `array` of the common element type (§8.5) |
 | `<e1> \|\| <e2>`, any other operands | `unknown` |
 
-**On 2.0 SPS 08**, where the guides give no type. The typer does not use these results:
+**On 2.0 SPS 08.** These types take the place of the table above for all but arrays, `%` and values without a type name, on the platforms of §6.3:
 
 | Expression | Type |
 | :--- | :--- |
 | `+ - *` of two integers | `BIGINT` with a `BIGINT`, else `INTEGER`, also for two `TINYINT` |
-| an integer with a `DECIMAL(p, s)` | the formulas of the table above, with `TINYINT` as `DECIMAL(3, 0)`, `SMALLINT` as 5, `INTEGER` as 10 and `BIGINT` as 19 digits |
-| `/` of two integers | `DECIMAL(p + 6, 6)`, `p` the digits of the wider one |
+| `+ - *` of two integer literals | `INTEGER` or `BIGINT`, whichever holds the result. A sum or difference of two `INTEGER` literals that leaves `INTEGER` is the floating `DECIMAL`, and so is every result beyond `BIGINT`. `CREATE TABLE ... AS` with such a result and other columns can fail with 314 |
+| an integer with a `DECIMAL(p, s)` | the formulas of the table above, with the integer as `DECIMAL(d, 0)`, `d` its digits |
+| `/` of two integers | `DECIMAL(d + 6, 6)`, `d` the digits of the one with more |
 | a literal | its own type (§6.3) in the same formulas: `<INTEGER> + 1.5` is `DECIMAL(12, 1)` |
 | other numbers | the type of higher precedence, by the list of SAP HANA Platform (§7.4) |
-| a string with an integer; with a decimal or another string | `INTEGER`; the floating `DECIMAL`. A constant counts with its digits: `DECIMAL(5, 2) + '1'` is `DECIMAL(6, 2)` |
-| `MOD` of two integers | `INTEGER` |
-| `+ - * /` with a datetime type or a `BOOLEAN` | error 266, also between two dates. The functions do it (`ADD_DAYS`, `DAYS_BETWEEN`) |
-| `\|\|` | `NVARCHAR` when either side is, else `VARCHAR`. The lengths add up; an `INTEGER` counts 11, a `DATE` 10 and a `VARBINARY(n)` 2 × `n` |
+| `+ - *` of a string and an integer | `INTEGER`, or `BIGINT` with a `BIGINT` |
+| a string with another number or another string, and `/` with a string | the string counts as the floating `DECIMAL`, and next to a `SMALLDECIMAL` as one. A constant counts with its digits: `DECIMAL(5, 2) + '1'` is `DECIMAL(6, 2)` |
+| `MOD` | the type of `a - b`, a `DECIMAL` as the floating one |
+| `+ - * /` with a datetime type, a `BOOLEAN`, an `ALPHANUM`, a `VARBINARY` or a spatial type, and `-` before one | error 266, also between two dates, and with `NULL` or `?` on the other side. The functions do it (`ADD_DAYS`, `DAYS_BETWEEN`). `HANA-LINT-430` (§31) |
+| `\|\|`, `CONCAT` | `NVARCHAR` when either side is, else `VARCHAR`. The lengths add up, to 5000 at most |
 
-A typed literal of a date or time is no operand of an expression in SQLScript at all (§10.2).
+**The digits of an integer** in the formulas are 3 for a `TINYINT`, 5 for a `SMALLINT`, 10 for an `INTEGER` and 19 for a `BIGINT`. A literal has those it is written with, without leading zeros. The result of a calculation with integers has as many as the formulas give it, up to those of its type: the product of two `TINYINT` columns is an `INTEGER` of 6 digits, and `1.5` times this product a `DECIMAL(8, 1)`.
+
+**The length of a value as a string** (`confirmedSizes` of the catalog, `SPEC_RULES.md` §C.5):
+
+| Value | Characters |
+| :--- | :--- |
+| `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | 3, 6, 11, 20. A literal has those it is written with |
+| `DECIMAL(p, s)`; `DECIMAL`, `SMALLDECIMAL`, `REAL`, `DOUBLE` | `p + 2`, and `p + 3` when `p = s`; 42, 21, 14, 24 |
+| `DATE`, `TIME`, `SECONDDATE`, `TIMESTAMP` | 10, 8, 19, 27 |
+| `BOOLEAN`, `VARBINARY(n)` | 7, 2 × `n` |
+
+A string without a known length gives a result without one. A typed literal of a date or time is no operand of an expression in SQLScript at all (§10.2).
 
 ### 8.4 Calls
 
@@ -875,6 +891,9 @@ A typed literal of a date or time is no operand of an expression in SQLScript at
 | `ARRAY( <e> {, <e>} )` | `array` of the common type of the elements (§8.5); `ARRAY( <subquery> )` an array of `unknown` |
 | `NEW <spatial type>( ... )` | that spatial type |
 | `CASE ... END` | §8.5 |
+| `COALESCE`, `IFNULL`, `MAP`, `GREATEST`, `LEAST`, `NULLIF`; `CONCAT`, `CONCAT_NAZ`, `MOD`, `NDIV0`, on 2.0 SPS 08 | §8.5; §8.3, `NDIV0` as `/` |
+| `TO_DECIMAL( <e>, <p>, <s> )` with two integer literals, on 2.0 SPS 08 | `DECIMAL(p, s)` |
+| `<function>( <args> ) [OVER ( ... )]` with `confirmedReturnTypes`, on 2.0 SPS 08 | the entry `*`, or the one for the type of the argument in the place of the first parameter, as for `returnTypes` below; else `unknown`. It takes the place of `returnType` and `returnTypes` |
 | `<function>( <args> ) [OVER ( ... )]`, a function of library `SYS` in `builtin-functions.json` | the catalog's `returnType` when it reads as a type of §6.2 (`INTEGER`, `NVARCHAR(5000) ARRAY`, `ST_Geometry`, `TABLE (RESULT NVARCHAR(5000))`); `TABLE`: a `table` without columns |
 | the same, with `returnType` `type of <x>` | the type of the argument in the place of `<x>`, without a literal, a length or a dimension, under the conditions below |
 | the same, with `returnType` `type of <x> or <y>` (`IFNULL`) | of the types of the two arguments, under the same conditions: their common type (§8.5); when both have a name and the names differ, the type of higher precedence (§7.4). A fixed-point decimal that wins gives `numeric` without a name (§8.3) |
@@ -905,7 +924,21 @@ The result has no length or dimension: `LPAD`, `REPLACE` and `SUBVECTOR` change 
 
 `p'` is 18 for `p` up to 18, 28 for `p` up to 28, else 38. The guides differ in one place: the "Expressions" topic for SAP HANA Platform keeps `p` for `STDDEV` and `VAR`. The typer takes `p'`, as the topics of the functions have it on both platforms and "Expressions" has it for SAP HANA Cloud.
 
-`MEDIAN(x)` has the type of `x / 2` ("MEDIAN Function (Aggregate)" § Description), which depends on the type of the constant.
+`MEDIAN(x)` has the type of `x / 2` ("MEDIAN Function (Aggregate)" § Description), which depends on the type of the constant. 2.0 SPS 08 gives it the type of `x`.
+
+**Confirmed result types** `[XSC]` `[XSA]` `[HDI]`. 2.0 SPS 08 gives some functions another type than their topic says, or a type where the topic says nothing. `confirmedReturnTypes` in `builtin-functions.json` has it, next to the type of the guides, and the typer takes it on the platforms of §6.3:
+
+| Functions | On 2.0 SPS 08 |
+| :--- | :--- |
+| `ABAP_ALPHANUM`, `ABAP_NUMC`, `BINTOHEX`, `CURRENT_OBJECT_SCHEMA`, `DAYNAME`, `ESCAPE_DOUBLE_QUOTES`, `ESCAPE_SINGLE_QUOTES`, `GENERATE_PASSWORD`, `ISOWEEK`, `MONTHNAME`, `NUMTOHEX`, `QUARTER` | `VARCHAR`, and not `NVARCHAR` |
+| `ASCII`, `HAMMING_DISTANCE`, `UNICODE`, `WIDTH_BUCKET` | `BIGINT`, and not `INTEGER` |
+| `CEIL`, `FLOOR` | `BIGINT` for an integer, else the type of the number |
+| `ABS` | `INTEGER` for a `TINYINT` or `SMALLINT`, else the type of the number |
+| `SECOND` | `INTEGER` for a `TIME` or `SECONDDATE`, `DECIMAL(9, 7)` for a `TIMESTAMP` or `DATE` |
+| `SQRT` | `DOUBLE`, and the input type for a floating `DECIMAL` and a `SMALLDECIMAL` |
+| `INITCAP`, `SOUNDEX`, `STRING_AGG` | the string type of the argument, with 5000, 4 and 5000 characters |
+| `TO_CHAR`, `TO_NCHAR`, `TO_DATS`, `TO_BINARY` | `VARCHAR`, `NVARCHAR`, `VARCHAR(8)`, `VARBINARY` |
+| `ADD_WORKDAYS`, `SERIES_ROUND`, and `POWER` of other numbers than `REAL` and `DOUBLE` | more than the type of the argument decides: `unknown` |
 
 ### 8.5 Common Type
 
@@ -916,23 +949,28 @@ The result has no length or dimension: `LPAD`, `REPLACE` and `SUBVECTOR` change 
 3. else the family, when all are scalars of one family;
 4. else `unknown`. Only `NULL` results give `null`.
 
-The guides give no rule for the type of a `CASE` whose results differ, so the typer goes no further than the family they share.
+The guides give no rule for the type of a `CASE` whose results differ, so this goes no further than the family they share.
 
-**On 2.0 SPS 08** `CASE`, `COALESCE`, `IFNULL`, `MAP`, `GREATEST` and `LEAST` agree. The typer does not use this yet:
+**On 2.0 SPS 08** `CASE`, `COALESCE`, `IFNULL`, `MAP`, `GREATEST` and `LEAST` agree. The typer takes these types, on the platforms of §6.3, when every result has a type name. They are also those of the array constructor, without a length and as the floating `DECIMAL`:
 
 | Results | Type |
 | :--- | :--- |
 | integers | the wider one |
-| `DECIMAL(p, s)` and an integer or another one | the most digits before the point and the most after it: `INTEGER` and `DECIMAL(5, 2)` give `DECIMAL(12, 2)`. Above 38 digits the floating `DECIMAL` |
+| `DECIMAL(p, s)` and an integer or another one | the most digits before the point and the most after it, with the digits of §8.3: `INTEGER` and `DECIMAL(5, 2)` give `DECIMAL(12, 2)`. Above 38 digits the floating `DECIMAL` |
 | other numbers | the type of higher precedence (§7.4) |
-| `VARCHAR` and `NVARCHAR` | `NVARCHAR` with the larger length |
-| a string and a number, or a string and a datetime type | the number or the datetime type. A string that is none fails with 339 or 303 |
+| strings | `NVARCHAR` when one is, else `VARCHAR`, with the largest length |
+| a string and numbers, or a string and datetime types | the type of the numbers or datetime types. A string that is none fails with 339 or 303. Next to a `DECIMAL(p, s)`, a string column or variable makes the floating `DECIMAL`, and a constant counts with its digits, but not in `COALESCE` |
 | `DATE`, `SECONDDATE`, `TIMESTAMP` | the one with more parts |
-| `BOOLEAN` and a string | the string, with a length of 7 or more |
-| `VARBINARY` and a string | the string |
-| `DATE` and `TIME`; a number and a datetime type, a `BOOLEAN` or a `VARBINARY` | error 266 |
+| a string and a `BOOLEAN` or `VARBINARY` | the string, as long as the longest value (§8.3): 7 or more with a `BOOLEAN` |
+| a string and an `ALPHANUM` | `ALPHANUM` |
+| a string and types of two groups below | the string |
+| types of two groups without a string | error 266. `HANA-LINT-430` (§31) |
 
-`TIME` and `TIMESTAMP` give a `TIME` in `CASE` and error 316 in `COALESCE`. `NULL` results do not count, and `NULLIF` has the type of its first argument, but `INTEGER` for a `TINYINT` next to an `INTEGER`.
+- **The groups** are the numbers; `DATE`, `SECONDDATE` and `TIMESTAMP`; and each of `TIME`, `BOOLEAN`, `ALPHANUM`, `VARBINARY` and the spatial types alone. They are those that compare (§7.5).
+- **`TIME` with `SECONDDATE` or `TIMESTAMP`** gives a `TIME` in `CASE` and `MAP`. The others reject it, each with its own code: 316 in `COALESCE`, 264 in `GREATEST` and `LEAST`, 266 in `IFNULL`.
+- **`NULL` results** do not count, and neither does a missing `ELSE` or default of `MAP`. Only next to a `DECIMAL(p, s)` without a digit before the point, they make room for a zero there: `DECIMAL(2, 2)` becomes `DECIMAL(3, 2)`.
+- **`NULLIF`** has the type of its first argument, and `INTEGER` for a `TINYINT` or `SMALLINT`.
+- **Spatial types** that differ give `ST_GEOMETRY`.
 
 ### 8.6 Examples
 
@@ -947,7 +985,10 @@ DO BEGIN
   DECLARE lv_text NVARCHAR(50) = 'Qty ' || :la_codes[1];     -- NVARCHAR
   DECLARE lv_flag VARCHAR(1) = CASE WHEN :lv_qty > 3 THEN 'Y' ELSE 'N' END;  -- VARCHAR(1)
   DECLARE lv_day DATE = ADD_DAYS(CURRENT_DATE, :lv_qty);    -- DATE: type of <date>
-  DECLARE lv_sum BIGINT = :lv_qty + 1;           -- numeric: the literal has no type name
+  DECLARE lv_sum BIGINT = :lv_qty + 1;           -- INTEGER. SAP HANA Cloud alone: numeric, since the literal has no type name
+  DECLARE lv_net DECIMAL(20, 4) = :lv_price * 0.81;          -- DECIMAL(12, 4)
+  DECLARE lv_best DECIMAL(12, 2) = COALESCE(:lv_price, :lv_qty);   -- DECIMAL(12, 2)
+  DECLARE lv_label VARCHAR(20) = 'No. ' || :lv_qty;          -- VARCHAR(15)
 END;
 ```
 
@@ -3017,4 +3058,68 @@ SELECT id FROM visits WHERE note = 'late';                        -- HANA-LINT-4
 SELECT id FROM visits WHERE day = '2024-01-31' AND done = TRUE;   -- no finding
 SELECT id FROM visits WHERE id = '5' AND seen > day;              -- no finding: these types compare
 SELECT id FROM visits WHERE TO_NVARCHAR(note) = 'late';           -- no finding
+```
+
+## 31. Calculations and Choices
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Operators" § Arithmetic Operators, "Expressions" § Case Expressions, "COALESCE Function (Miscellaneous)", "IFNULL Function (Miscellaneous)", "GREATEST Function (Miscellaneous)", "LEAST Function (Miscellaneous)", "MAP Function (Miscellaneous)", "ADD_DAYS Function (Datetime)", "DAYS_BETWEEN Function (Datetime)", "SQL Error Codes" (`ERR_SQL_INCNST_DATATYPE` 266); SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics
+
+### 31.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| `+`, `-`, `*`, `/` and the minus sign are for numbers | "Operators" |
+| `ADD_DAYS`, `ADD_SECONDS`, `DAYS_BETWEEN` and `SECONDS_BETWEEN` do the arithmetic of dates and times | the topics of the functions |
+| 266, `ERR_SQL_INCNST_DATATYPE`: the types of the values do not fit together | "SQL Error Codes" |
+
+**Read with care:** the guides do not say which types a `CASE` or `COALESCE` may mix, nor what a calculation does with a date. The answers of 2.0 SPS 08 are in §8.3 and §8.5. The rule reads nothing else, so it is `[XSC]` `[XSA]` `[HDI]`.
+
+### 31.2 `HANA-LINT-430` — Values That Do Not Go Together in an Expression
+
+- **Trigger:** in a SQL statement or an expression of SQLScript, in routines, scripts and views, while `[XSC]`, `[XSA]` or `[HDI]` is a target platform:
+
+| # | Written | Reported when |
+| :--- | :--- | :--- |
+| 1 | `a + b`, `a - b`, `a * b`, `a / b`, `- a` | one value is a datetime type, `BOOLEAN`, `ALPHANUM`, `VARBINARY` or a spatial type, whatever the other one is |
+| 2 | `CASE ... THEN a ... THEN b ... ELSE c END` | two values have types of two groups of §8.5, and no value is a string |
+| 3 | `COALESCE`, `IFNULL`, `GREATEST`, `LEAST`; the results of `MAP` | the same |
+
+  Types are those of §8; a column has the type that the index or the text gives it (§6.4), when it is certain which table it belongs to (§16.2). `TIME` with `SECONDDATE` or `TIMESTAMP` is no finding in `CASE` and `MAP` (§8.5).
+- **Severity:** `error`.
+- **Span:** row 1: the values next to the operator, with the operator. Rows 2 and 3: the first value whose type does not go together with one before it. A value between two operators gives one finding, and so does one `CASE` or call.
+- **Messages:** `SAP HANA does not calculate with a value of type <type>.`, with the advice below; and for rows 2 and 3 `The values of a CASE need one type, and SAP HANA does not convert between DATE and a number here. Convert one of them, or convert all of them to a string.`, with `The values of COALESCE` for a call.
+
+| Calculation | Advice |
+| :--- | :--- |
+| `+` or `-` with a `DATE` | `Use ADD_DAYS to add or subtract days.` |
+| ... with a `SECONDDATE` or `TIMESTAMP` | `Use ADD_DAYS to add or subtract days, or ADD_SECONDS for seconds.` |
+| ... with a `TIME` | `Use ADD_SECONDS to add or subtract seconds.` |
+| one date or timestamp minus another | `Use DAYS_BETWEEN or SECONDS_BETWEEN for the time between two values.` |
+| the same with a `TIME` | `Use SECONDS_BETWEEN for the seconds between two times.` |
+| with a `BOOLEAN` | `Turn it into a number first, for example with CASE.` |
+| with an `ALPHANUM` | `Convert it to a number first, for example with TO_DECIMAL.` |
+| any other | none |
+
+- **QuickFix:** none. What a number next to a date means, days or seconds, is not certain, and a choice has more than one way out.
+- **An own rule:** `HANA-LINT-408`, `411` and `412` are about a value and its target, and `HANA-LINT-429` about two sides of a comparison. Here the expression has no type at all.
+- **Not reported:**
+  - a choice with a value of unknown type or a `?`: it may be a string, which goes together with every type;
+  - a string that is no number or no date: `<date> + '1'` is a finding for the date, `<number> + 'x'` fails with 339 when it runs;
+  - LOB values, arrays (§9), `%`, and the functions that compare their arguments (`NULLIF`, the first values of `MAP`);
+  - `+` before a single value, which changes nothing and takes every type;
+  - a routine with `##IF` / `##ifdef` conditional compilation (§9.2); dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE loans (id INTEGER, lent DATE, due TIMESTAMP, fee DECIMAL(9, 2), paid BOOLEAN);
+
+SELECT id, lent + 14 AS ends FROM loans;                            -- HANA-LINT-430: ADD_DAYS(lent, 14)
+SELECT id FROM loans WHERE due - CURRENT_TIMESTAMP > 2;             -- HANA-LINT-430: DAYS_BETWEEN(CURRENT_TIMESTAMP, due)
+SELECT SUM(paid * 1) AS number_paid FROM loans;                     -- HANA-LINT-430: CASE WHEN paid = TRUE THEN 1 ELSE 0 END
+SELECT COALESCE(lent, 0) AS lent FROM loans;                        -- HANA-LINT-430: a date and a number
+SELECT CASE WHEN paid = TRUE THEN fee ELSE lent END AS x FROM loans;  -- HANA-LINT-430: a number and a date
+
+SELECT ADD_DAYS(lent, 14) AS ends, fee * 2 AS twice FROM loans;     -- no finding
+SELECT COALESCE(lent, '1900-01-01') AS lent FROM loans;             -- no finding: the string becomes a date
+SELECT CASE WHEN paid = TRUE THEN 'paid' ELSE TO_VARCHAR(fee) END AS fee FROM loans;  -- no finding
 ```

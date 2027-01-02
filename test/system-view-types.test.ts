@@ -51,7 +51,7 @@ const M_TABLES = SYSTEM_VIEWS.find((v) => v.name === 'M_TABLES')!.columns!.map((
 // ---------------------------------------------------------------------------
 
 test('views: the columns of a system view, by name and with a *', () => {
-  assert.deepEqual(typed('V_NAMED'), ['SCHEMA_NAME NVARCHAR(256)', 'TITLE NVARCHAR(256)', 'RECORD_COUNT BIGINT', 'TWO']);
+  assert.deepEqual(typed('V_NAMED'), ['SCHEMA_NAME NVARCHAR(256)', 'TITLE NVARCHAR(256)', 'RECORD_COUNT BIGINT', 'TWO INTEGER']);
   assert.deepEqual(typed('V_ALL'), M_TABLES);
   assert.deepEqual(typed('V_DIRECT'), ['CREATE_TIME TIMESTAMP']);
   assert.deepEqual(typed('V_BARE'), ['CREATE_TIME TIMESTAMP']);
@@ -72,7 +72,7 @@ test('views: no system view for an object of the container, the view itself, a c
   const version = index.version;
   index.useSystemViews(undefined);
   assert.ok(index.version > version, 'what was read from the index is out of date');
-  assert.deepEqual(typed('V_NAMED', index), ['SCHEMA_NAME', 'TITLE', 'RECORD_COUNT', 'TWO']);
+  assert.deepEqual(typed('V_NAMED', index), ['SCHEMA_NAME', 'TITLE', 'RECORD_COUNT', 'TWO INTEGER']);
   assert.deepEqual(typed('V_ALL', index), []);
 });
 
@@ -88,7 +88,7 @@ test('views: the target platforms and `qualified`', () => {
 test('views: completion and hover show the types in full', () => {
   const text = 'SELECT v. FROM v_named v';
   const items = getSqlCompletions(text, 9, { schemaIndex: INDEX }).map((c) => `${c.label} · ${c.detail}`);
-  assert.deepEqual(items, ['SCHEMA_NAME · NVARCHAR(256) · V_NAMED', 'TITLE · NVARCHAR(256) · V_NAMED', 'RECORD_COUNT · BIGINT · V_NAMED', 'TWO · V_NAMED']);
+  assert.deepEqual(items, ['SCHEMA_NAME · NVARCHAR(256) · V_NAMED', 'TITLE · NVARCHAR(256) · V_NAMED', 'RECORD_COUNT · BIGINT · V_NAMED', 'TWO · INTEGER · V_NAMED']);
   const card = getSqlHover('SELECT * FROM v_all', 16, { schemaIndex: INDEX })!.markdown;
   assert.match(card, /^```hanasql\nVIEW V_ALL \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
   assert.doesNotMatch(card, /more columns/);

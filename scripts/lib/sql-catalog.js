@@ -196,6 +196,14 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
       if (!entries.length || entries.some(([, type]) => typeof type !== 'string' || !type)) fail(`function ${key}: returnTypes must map input types to result types`);
       if (!f.params?.length) fail(`function ${key}: returnTypes needs a first parameter`);
     }
+    if (f.confirmedReturnTypes !== undefined) {
+      const types = f.confirmedReturnTypes;
+      const entries = types && typeof types === 'object' && !Array.isArray(types) ? Object.entries(types) : null;
+      if (!entries || entries.some(([, type]) => typeof type !== 'string' || !type)) fail(`function ${key}: confirmedReturnTypes must map input types to result types`);
+      else if (entries.length > 1 && types['*'] !== undefined) fail(`function ${key}: '*' stands alone in confirmedReturnTypes`);
+      else if (entries.length && types['*'] === undefined && !f.params?.length) fail(`function ${key}: confirmedReturnTypes by input type needs a first parameter`);
+      if (!(f.platforms || []).includes('XSC')) fail(`function ${key}: confirmedReturnTypes are those of SAP HANA 2.0, which does not have the function`);
+    }
     for (const p of f.params || []) {
       if (hasBareTag(p.description)) fail(`function ${key}: params '${p.name}': ${BARE_TAG_MESSAGE}`);
       if (p.accepts === undefined) continue;
@@ -384,6 +392,7 @@ const FUNCTION_KEY_ORDER = [
   'params',
   'returnType',
   'returnTypes',
+  'confirmedReturnTypes',
   'returnDescription',
   'description',
   'deterministic',

@@ -88,11 +88,11 @@ test('alias of a view, a synonym and a system view', () => {
 });
 
 test('alias of a query of the statement shows its columns', () => {
-  const derived = '_Alias of a derived table_\n\n```hanasql\nTABLE (\n  D\n)\n```';
+  const derived = '_Alias of a derived table_\n\n```hanasql\nTABLE (\n  D INTEGER\n)\n```';
   assert.equal(hover('SELECT x|.d FROM (SELECT 1 AS d FROM dummy) x'), derived);
   assert.equal(hover('SELECT x.d FROM (SELECT 1 AS d FROM dummy) AS x|'), derived);
   assert.equal(hover('SELECT x|.d FROM (SELECT 1 FROM dummy) AS x (d)'), derived);
-  assert.match(hover('SELECT x|.d FROM (SELECT 1 AS d, m.* FROM missing m) x'), /  D,\n  -- more columns not listed\n\)/);
+  assert.match(hover('SELECT x|.d FROM (SELECT 1 AS d, m.* FROM missing m) x'), /  D INTEGER,\n  -- more columns not listed\n\)/);
   goesTo('SELECT x|.d FROM (SELECT 1 AS d FROM dummy) AS x', 'AS x');
   assert.equal(definition('SELECT x.d FROM (SELECT 1 AS d FROM dummy) x|'), 'here 43: x');
 
@@ -183,7 +183,7 @@ test('an object outside the index and a built-in table function: the line of the
 
 test('without the index: aliases of queries and system views, else the line alone', () => {
   assert.equal(hover('SELECT c|.name FROM customers c', {}), '_Alias of CUSTOMERS_');
-  assert.match(hover('SELECT x|.d FROM (SELECT 1 AS d FROM dummy) x', {}), /TABLE \(\n  D\n\)/);
+  assert.match(hover('SELECT x|.d FROM (SELECT 1 AS d FROM dummy) x', {}), /TABLE \(\n  D INTEGER\n\)/);
   assert.match(hover('SELECT s|.view_name FROM sys.views s', {}), /^_Alias of SYS\.VIEWS_\n\n```hanasql\nSYS\.VIEWS \(/);
   assert.equal(hover('SELECT customers|.name FROM customers', {}), '');
 });

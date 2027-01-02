@@ -13,6 +13,7 @@ import type { Token } from '../formatter/tokenizer';
 import { IndexTypes } from './sqlscript-index-types';
 import type { IndexedObject, IndexedParameter, ObjectReference, ResultOrder, SchemaIndex } from './schema-index';
 import { TableVariableColumns } from './table-variable-columns';
+import { ALL_PLATFORMS, type PlatformId } from './target-platforms';
 import {
   hasConditionalCompilation,
   outermostRoutine,
@@ -100,6 +101,11 @@ export class Callees {
       else this.parameters.set(s.routine, [s]);
     }
     for (const d of table.duplicates) if (d.symbol.kind === 'parameter') this.repeated.add(d.symbol.routine);
+  }
+
+  /** The target platforms of the index; every platform without one. */
+  get platforms(): readonly PlatformId[] {
+    return this.source?.index.platforms ?? ALL_PLATFORMS;
   }
 
   /** The types of the index for this table (type-rules.md §6.4); without the index, only those of table variables. */

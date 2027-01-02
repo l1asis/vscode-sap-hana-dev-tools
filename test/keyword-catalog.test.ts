@@ -175,6 +175,15 @@ test('catalog: the validator accepts the shipped catalog and rejects inconsisten
     broken((r) => (r.keywords.roles['expr-prefix-word'].const = 'EXPR_CLAUSE_TERMINATORS')),
     /both emit EXPR_CLAUSE_TERMINATORS into analyzer/
   );
+  // the result types of a system (SPEC_RULES.md §C.5)
+  const confirmed = (name: string, types: unknown): string =>
+    broken((r) => ((r.functions.functions.find((f) => f.name === name && f.library === 'SYS') as unknown as Record<string, unknown>).confirmedReturnTypes = types));
+  assert.match(confirmed('ABS', ['INTEGER']), /ABS: confirmedReturnTypes must map input types to result types/);
+  assert.match(confirmed('ABS', { INTEGER: '' }), /ABS: confirmedReturnTypes must map input types to result types/);
+  assert.match(confirmed('ABS', { '*': 'BIGINT', INTEGER: 'BIGINT' }), /ABS: '\*' stands alone/);
+  assert.match(confirmed('CURRENT_DATE', { DATE: 'DATE' }), /CURRENT_DATE: confirmedReturnTypes by input type needs a first parameter/);
+  assert.match(confirmed('COSINE_SIMILARITY', { '*': 'DOUBLE' }), /COSINE_SIMILARITY: confirmedReturnTypes are those of SAP HANA 2\.0/);
+  assert.equal(confirmed('ABS', {}), '(accepted)');
   const loose = (r: CatalogRaw, name: string) => word(r, name) as unknown as Record<string, unknown>;
   assert.match(broken((r) => (loose(r, 'SELECT').hintCategory = 'Result Cache')), /word 'SELECT': hintCategory needs the role 'hint'/);
   assert.match(broken((r) => (loose(r, 'RESULT_LAG').syntax = [])), /word 'RESULT_LAG': syntax must be a non-empty array/);

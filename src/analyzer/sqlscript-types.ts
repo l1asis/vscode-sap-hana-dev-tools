@@ -9,9 +9,11 @@
  */
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { SQL_FUNCTIONS, type SqlFunctionEntry } from '../sql/sql-catalog';
-import type { ResultColumns } from './query-columns';
+import type { QueryReader, ResultColumns } from './query-columns';
 import type { ObjectReference } from './schema-index';
 import type { Callees } from './sqlscript-callees';
+import { tokenRange } from './sql-lexical';
+import { calculationType, choiceType, concatenationType, negatedType, numberType, type ChoiceOptions, type ExpressionType } from './expression-types';
 import type { SqlScriptOccurrence, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 import { WORD_OPERATORS } from './keyword-sets';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
@@ -67,6 +69,10 @@ export interface SqlScalarType {
   readonly scale?: number;
   /** Dimension of a vector type. */
   readonly dimension?: number;
+  /** The digits that the result of a calculation with integers may have, when they are fewer than those of its type (§8.3). */
+  readonly digits?: number;
+  /** An integer that is one of several literals: how long it is as a string is not known (§8.5). */
+  readonly ofLiterals?: true;
   /** Set when the value is a literal, also after a sign or parentheses. */
   readonly literal?: SqlLiteral;
 }
@@ -139,8 +145,8 @@ const TYPES_BY_NAME: ReadonlyMap<string, DataTypeEntry> = new Map(SQL_DATA_TYPES
 const COMMON_ALIASES = TYPE_ALIASES.filter((a) => EVERY_TAG.every((p) => a.platforms.includes(p)));
 
 const withoutLiteral = <T extends SqlType>(t: T): T => {
-  if (t.kind !== 'scalar' || !t.literal) return t;
-  const { literal, ...rest } = t;
+  if (t.kind !== 'scalar' || (!t.literal && t.digits === undefined && !t.ofLiterals)) return t;
+  const { literal: _literal, digits: _digits, ofLiterals: _ofLiterals, ...rest } = t;
   return rest as T;
 };
 
@@ -383,23 +389,39 @@ export function parseSqlType(text: string, source?: SqlTypeSource): SqlType {
 
 /** The type of a column with the type text `text`: a built-in scalar or array type, else unknown (§6.4). */
 export function columnTypeOf(text: string | undefined): SqlType {
-  const t = text ? parseSqlType(text) : UNKNOWN_TYPE;
-  return (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE;
+  if (!text) return UNKNOWN_TYPE;
+  const known = COLUMN_TYPES.get(text);
+  if (known) return known;
+  const t = parseSqlType(text);
+  const type = (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE;
+  if (COLUMN_TYPES.size >= MAX_COLUMN_TYPES) COLUMN_TYPES.clear();
+  COLUMN_TYPES.set(text, type);
+  return type;
 }
+
+/** The column types that were read last, by their text: thousands of columns have a few types. */
+const COLUMN_TYPES = new Map<string, SqlType>();
+const MAX_COLUMN_TYPES = 1000;
+
+const LISTS = new WeakMap<ResultColumns, SqlColumnList>();
 
 /**
  * The columns that a query returns or a table variable has (§6.5). A column without a name, or a name given twice,
  * leaves them in part: SAP HANA derives or rejects such a name.
  */
 export function sqlColumns(result: ResultColumns): SqlColumnList {
+  const known = LISTS.get(result);
+  if (known) return known;
   const count = new Map<string, number>();
   for (const { name } of result.columns) count.set(name, (count.get(name) ?? 0) + 1);
   const certain = (name: string): boolean => name !== '' && count.get(name) === 1;
-  return {
+  const list: SqlColumnList = {
     columns: result.columns.filter((c) => c.name !== '').map((c) => ({ name: c.name, type: columnTypeOf(certain(c.name) ? c.sqlType : undefined) })),
     ...(result.complete && result.columns.every((c) => certain(c.name)) ? {} : { columnsComplete: false as const }),
     ...(result.ordered ? {} : { columnsOrdered: false as const }),
   };
+  LISTS.set(result, list);
+  return list;
 }
 
 /**
@@ -503,7 +525,8 @@ export const typeWord = (t: SqlScalarType): string => t.name ?? t.family;
 export const withArticle = (word: string): string => `${/^[AEIOU]/.test(word) ? 'an' : 'a'} ${word}`;
 
 /** The type as the reason of a message names it: `DATE`, `a number`. */
-export const valueWord = (t: SqlType): string => (t.kind !== 'scalar' ? formatSqlType(t) : (t.name ?? FAMILY_VALUES[t.family] ?? t.family));
+export const valueWord = (t: SqlType): string =>
+  t.kind !== 'scalar' ? formatSqlType(t) : ((t.literal && t.family === 'numeric' ? undefined : t.name) ?? FAMILY_VALUES[t.family] ?? t.family);
 
 /** The types that `t` may be: itself, or those of its family. */
 const possibleTypes = (t: SqlScalarType): readonly string[] => (t.name ? [t.name] : SQL_DATA_TYPES.filter((x) => x.family === t.family).map((x) => x.name));
@@ -558,7 +581,7 @@ export interface SqlTypeScope {
   /** The type of a call of the user-defined function `ref` (§8.4); `undefined` when it is not known. */
   readonly routine?: (ref: ObjectReference) => SqlType | undefined;
   /** The type of the column that a name token in a query names (§8.2); `undefined` when it is not known. */
-  readonly column?: (tok: Token) => SqlType | undefined;
+  readonly column?: (tok: Token, qualifier?: Token) => SqlType | undefined;
 }
 
 const GLOBAL_FUNCTIONS: ReadonlyMap<string, SqlFunctionEntry> = new Map(
@@ -580,10 +603,14 @@ function endsOperand(t: Token | undefined): boolean {
 
 const LITERAL_STRING = /^(N|X)?'([\s\S]*)'$/i;
 
-function numberLiteral(text: string): SqlScalarType {
-  const form: SqlLiteralForm = /^0x/i.test(text) ? 'hex' : /e/i.test(text) ? 'float' : text.includes('.') ? 'decimal' : 'integer';
-  return { kind: 'scalar', family: 'numeric', literal: { form, value: text } };
+/** `typed`: the literal has the type of 2.0 SPS 08 (§6.3), else only its family. */
+function numberLiteral(text: string, typed: boolean): SqlScalarType {
+  const form: SqlLiteralForm = /^[+-]?0x/i.test(text) ? 'hex' : /e/i.test(text) ? 'float' : text.includes('.') ? 'decimal' : 'integer';
+  return { kind: 'scalar', family: 'numeric', ...(typed ? numberType(form, text) : undefined), literal: { form, value: text } };
 }
+
+/** What `NULL` is in a calculation and next to `||` on 2.0 SPS 08 (§8.3): a string with one digit. */
+const NULL_OPERAND: SqlScalarType = { kind: 'scalar', family: 'character', name: 'VARCHAR', length: 1, literal: { form: 'string', value: '1' } };
 
 function stringLiteral(text: string): SqlScalarType | undefined {
   const m = LITERAL_STRING.exec(text);
@@ -596,6 +623,9 @@ function stringLiteral(text: string): SqlScalarType | undefined {
   const name = prefix === 'N' ? 'NVARCHAR' : 'VARCHAR';
   return { kind: 'scalar', family: 'character', name, length: [...value].length, literal: { form: prefix === 'N' ? 'unicode' : 'string', value } };
 }
+
+/** The type of `result`; `undefined` when SAP HANA rejects the expression or the type is not known. */
+const known = (result: ExpressionType): SqlScalarType | undefined => (result === 'mismatch' ? undefined : result);
 
 /** `true` when two scalar types are one type with the same arguments. */
 function sameScalar(a: SqlScalarType, b: SqlScalarType): boolean {
@@ -621,15 +651,31 @@ function commonType(types: readonly SqlType[]): SqlType {
 class Typer {
   constructor(
     private readonly code: readonly Token[],
-    private readonly scope: SqlTypeScope
+    private readonly scope: SqlTypeScope,
+    /** The types of the expressions read so far, by their tokens: nested ones are read for each rule and each level. */
+    private readonly known?: Map<number, SqlType>
   ) {}
 
   private get platforms(): readonly PlatformId[] {
     return this.scope.platforms?.length ? this.scope.platforms : ALL_PLATFORMS;
   }
 
+  /** The types of 2.0 SPS 08 count (§8): SAP HANA Cloud is not the only target platform. */
+  private get confirmed(): boolean {
+    return this.platforms.some((p) => p !== 'cloud');
+  }
+
   /** The type of the expression `[s, e)`. */
   type(s: number, e: number): SqlType {
+    const key = s * (this.code.length + 1) + e;
+    const hit = this.known?.get(key);
+    if (hit) return hit;
+    const type = this.read(s, e);
+    this.known?.set(key, type);
+    return type;
+  }
+
+  private read(s: number, e: number): SqlType {
     const { code } = this;
     if (s >= e) return UNKNOWN_TYPE;
     // ( <expr> ) and ( <subquery> )
@@ -637,10 +683,10 @@ class Typer {
       const w = up(code[s + 1]);
       return w === 'SELECT' || w === 'WITH' ? UNKNOWN_TYPE : this.type(s + 1, e - 1);
     }
-    // The binary operator of lowest precedence at the top level, the rightmost of equal ones.
+    // The binary operators of lowest precedence at the top level.
     let depth = 0;
     let caseDepth = 0;
-    let split = -1;
+    const splits: number[] = [];
     let splitPrec = Infinity;
     for (let k = s; k < e; k++) {
       const t = code[k];
@@ -655,24 +701,42 @@ class Typer {
       if (isConditionWord(w) || (t.type === 'op' && COMPARISON_OPS.has(x))) return UNKNOWN_TYPE;
       const prec = t.type === 'op' ? OPERATOR_PRECEDENCE[x] : undefined;
       if (prec === undefined || k === s || !endsOperand(code[k - 1])) continue;
-      if (prec <= splitPrec) {
-        split = k;
-        splitPrec = prec;
-      }
+      if (prec < splitPrec) splits.length = 0;
+      if (prec > splitPrec) continue;
+      splits.push(k);
+      splitPrec = prec;
     }
-    if (split > 0) return this.binary(code[split].text, this.type(s, split), this.type(split + 1, e));
+    // from left to right, so that a long chain needs no recursion
+    if (splits.length > 0) return splits.reduce((left, k, i) => this.binary(code[k].text, left, this.type(k + 1, splits[i + 1] ?? e)), this.type(s, splits[0]));
     // Unary sign: a number keeps its literal with the sign.
     if (code[s].type === 'op' && (code[s].text === '-' || code[s].text === '+')) {
       const t = this.type(s + 1, e);
-      if (t.kind !== 'scalar' || t.family !== 'numeric') return UNKNOWN_TYPE;
-      if (!t.literal || code[s].text === '+') return t;
-      const v = t.literal.value;
-      return { ...t, literal: { ...t.literal, value: v.startsWith('-') ? v.slice(1) : `-${v}` } };
+      if (code[s].text === '+' && this.confirmed) return t;
+      if (t.kind !== 'scalar') return UNKNOWN_TYPE;
+      if (t.family === 'numeric' && t.literal && code[s].text === '-') {
+        const v = t.literal.value;
+        return numberLiteral(v.startsWith('-') ? v.slice(1) : `-${v}`, this.confirmed);
+      }
+      if (this.confirmed) return known(negatedType(t)) ?? UNKNOWN_TYPE;
+      return t.family === 'numeric' ? t : UNKNOWN_TYPE;
     }
     return this.primary(s, e);
   }
 
+  /** The type of a calculation or of `||` on 2.0 SPS 08 (§8.3); `undefined` when it is not known, and `unknown` for an error. */
+  private calculated(op: string, operands: readonly SqlType[]): SqlScalarType | SqlUnknownType | undefined {
+    if (operands.length !== 2) return undefined;
+    const [a, b] = operands.map((t) => (t.kind === 'null' ? NULL_OPERAND : t));
+    if (a.kind !== 'scalar' || b.kind !== 'scalar') return undefined;
+    // the product of NULL and a constant has a type of its own
+    if (op === '*' && a !== b && [a, b].includes(NULL_OPERAND) && a.literal && b.literal) return undefined;
+    const type = op === '||' ? concatenationType(a, b) : calculationType(op, a, b);
+    return type === 'mismatch' ? UNKNOWN_TYPE : type;
+  }
+
   private binary(op: string, left: SqlType, right: SqlType): SqlType {
+    const calculated = this.confirmed && op !== '%' ? this.calculated(op, [left, right]) : undefined;
+    if (calculated) return calculated;
     if (op === '||') return this.concat(withoutLiteral(left), withoutLiteral(right));
     if (op === '%' || left.kind !== 'scalar' || right.kind !== 'scalar' || left.family !== 'numeric' || right.family !== 'numeric') {
       return UNKNOWN_TYPE;
@@ -724,8 +788,12 @@ class Typer {
     const t = code[s];
     const w = up(t);
     if (e === s + 1) {
-      if (t.type === 'number') return numberLiteral(t.text);
-      if (t.type === 'string') return stringLiteral(t.text) ?? UNKNOWN_TYPE;
+      if (t.type === 'number') return numberLiteral(t.text, this.confirmed);
+      if (t.type === 'string') {
+        const string = stringLiteral(t.text);
+        // an empty one is a VARCHAR(1)
+        return string && this.confirmed && string.length === 0 ? { ...string, length: 1 } : (string ?? UNKNOWN_TYPE);
+      }
       if (t.type === 'var') return this.variable(t);
       if (w === 'NULL') return NULL_TYPE;
       if (w === 'TRUE' || w === 'FALSE' || w === 'UNKNOWN') return { kind: 'scalar', family: 'boolean', name: 'BOOLEAN', literal: { form: 'boolean', value: w } };
@@ -735,19 +803,22 @@ class Typer {
         // A function called without parentheses: `CURRENT_DATE`, `CURRENT_TIMESTAMP[(<precision>)]`.
         const fn = t.type === 'word' ? GLOBAL_FUNCTIONS.get(w) : undefined;
         const sig = fn?.signatures[0] ?? '';
-        if (fn && (fn.kind === 'niladic' || sig === fn.name || sig.startsWith(`${fn.name}[(`))) return catalogReturnType(fn.returnType) ?? UNKNOWN_TYPE;
+        if (fn && (fn.kind === 'niladic' || sig === fn.name || sig.startsWith(`${fn.name}[(`))) return catalogReturnType((this.confirmed && fn.confirmedReturnTypes?.['*']) || fn.returnType) ?? UNKNOWN_TYPE;
         return this.column(t);
       }
       return UNKNOWN_TYPE;
     }
     // <qualifier>.<column> in a query
-    if (e === s + 3 && isName(t) && code[s + 1].text === '.' && isName(code[s + 2])) return this.column(code[s + 2]);
+    if (e === s + 3 && isName(t) && code[s + 1].text === '.' && isName(code[s + 2])) return this.column(code[s + 2], t);
     // DATE'...', TIME'...', TIMESTAMP'...'
     if (e === s + 2 && code[s + 1].type === 'string' && (w === 'DATE' || w === 'TIME' || w === 'TIMESTAMP')) {
       const lit = stringLiteral(code[s + 1].text);
       if (!lit || lit.literal?.form !== 'string') return UNKNOWN_TYPE;
       const form = w.toLowerCase() as 'date' | 'time' | 'timestamp';
-      return { kind: 'scalar', family: 'datetime', name: w, literal: { form, value: lit.literal.value } };
+      const { value } = lit.literal;
+      // without a fraction of a second, 2.0 SPS 08 makes a SECONDDATE of it
+      const name = w === 'TIMESTAMP' && this.confirmed && !value.includes('.') ? 'SECONDDATE' : w;
+      return { kind: 'scalar', family: 'datetime', name, literal: { form, value } };
     }
     // :var[<i>], :var.<field>, :var.<column>[<i>]
     if (t.type === 'var') return this.access(s, e);
@@ -763,8 +834,8 @@ class Typer {
   }
 
   /** The column a name token names in a query (§8.2), without a literal. */
-  private column(tok: Token): SqlType {
-    const t = this.scope.column?.(tok);
+  private column(tok: Token, qualifier?: Token): SqlType {
+    const t = this.scope.column?.(tok, qualifier);
     return t ? withoutLiteral(t) : UNKNOWN_TYPE;
   }
 
@@ -818,6 +889,7 @@ class Typer {
     let depth = 0;
     let nested = 0;
     let from = -1;
+    let hasElse = false;
     for (let k = s + 1; k < e; k++) {
       const x = code[k].text;
       if (x === '(' || x === '[') depth++;
@@ -832,11 +904,56 @@ class Typer {
       if (nested > 0) continue;
       if (w === 'WHEN' || w === 'ELSE' || (w === 'END' && k === e - 1)) {
         if (from >= 0) results.push(this.type(from, k));
+        if (w === 'ELSE') hasElse = true;
         from = w === 'ELSE' ? k + 1 : -1;
       } else if (w === 'THEN') from = k + 1;
     }
     // Without ELSE, a CASE that matches no branch is NULL, which every type holds.
-    return results.length ? commonType(results) : UNKNOWN_TYPE;
+    return results.length ? this.choice(results, { ofTime: true, withNull: !hasElse }) : UNKNOWN_TYPE;
+  }
+
+  /** The type of a value that is one of `types` (§8.5). */
+  private choice(types: readonly SqlType[], options: ChoiceOptions): SqlType {
+    const values = types.filter((t) => t.kind === 'scalar');
+    const withNull = options.withNull || types.some((t) => t.kind === 'null');
+    if (!this.confirmed || values.length === 0 || types.some((t) => t.kind !== 'scalar' && t.kind !== 'null')) return commonType(types);
+    const type = choiceType(values, { ...options, withNull });
+    return type === 'mismatch' ? UNKNOWN_TYPE : (type ?? commonType(types));
+  }
+
+  /**
+   * The type of a call on 2.0 SPS 08 of a function that calculates like an operator (§8.3) or returns one of its arguments
+   * (§8.5); `undefined` for any other function.
+   */
+  private modelled(name: string, args: readonly (readonly [number, number])[]): SqlType | undefined {
+    if (!this.confirmed) return undefined;
+    const types = (list: readonly (readonly [number, number])[]): SqlType[] => list.map(([a, b]) => this.type(a, b));
+    if (name === 'NULLIF') {
+      const [first] = types(args.slice(0, 1));
+      if (first?.kind !== 'scalar' || !first.name) return undefined;
+      if (first.name === 'SHORTTEXT') return undefined;
+      return withoutLiteral(first.name === 'TINYINT' || first.name === 'SMALLINT' ? { kind: 'scalar', family: 'numeric', name: 'INTEGER' } : first);
+    }
+    if (args.length < 2) return undefined;
+    if (name === 'COALESCE' || name === 'IFNULL') return this.choice(types(args), { vagueStrings: name === 'COALESCE' });
+    if (name === 'GREATEST' || name === 'LEAST') {
+      const all = types(args);
+      return all.some((t) => t.kind === 'scalar' && t.family === 'boolean') ? undefined : this.choice(all, {});
+    }
+    if (name === 'CONCAT' || name === 'CONCAT_NAZ') return this.calculated('||', types(args));
+    if (name === 'NDIV0') return this.calculated('/', types(args));
+    if (name === 'MOD') {
+      const type = this.calculated('-', types(args));
+      // the remainder has no fixed number of digits
+      return type?.kind === 'scalar' ? { kind: 'scalar', family: type.family, name: type.name } : undefined;
+    }
+    // TO_DECIMAL(<value>, <precision>, <scale>)
+    if (name === 'TO_DECIMAL') {
+      const [p, q] = args.slice(1).map(([a, b]) => (b === a + 1 ? unsignedInt(this.code[a]) : undefined));
+      return p !== undefined && q !== undefined ? scalarType('DECIMAL', [p, q]) : undefined;
+    }
+    // MAP(<expression>, <search value>, <result> {, <search value>, <result>} [, <default>])
+    return name === 'MAP' ? this.choice(types(args.filter((_, i) => (i > 0 && i % 2 === 0) || (i === args.length - 1 && i > 2))), { ofTime: true, withNull: args.length % 2 === 1 }) : undefined;
   }
 
   /** `<function>(<args>) [OVER (...)]`, `CAST(<expr> AS <type>)`, `ARRAY(<values>)` (§8.4). */
@@ -863,13 +980,21 @@ class Typer {
     }
     if (name === 'ARRAY') {
       if (args.length === 0 || ['SELECT', 'WITH'].includes(up(code[s + 2]))) return { kind: 'array', element: UNKNOWN_TYPE };
-      const element = commonType(args.map(([a, b]) => this.type(a, b)));
+      const types = args.map(([a, b]) => this.type(a, b));
+      const common = commonType(types);
+      const element = this.confirmed && common.kind === 'scalar' ? withoutArguments(this.choice(types, {})) : common;
       return { kind: 'array', element: element.kind === 'null' ? UNKNOWN_TYPE : element };
     }
+    const modelled = this.modelled(name, args);
+    if (modelled) return modelled;
     const fn = GLOBAL_FUNCTIONS.get(name);
     if (!fn) return UNKNOWN_TYPE;
-    const fixed = catalogReturnType(fn.returnType);
-    if (fixed) return fixed;
+    // the seconds of a TIMESTAMP have a fraction
+    if (name === 'EXTRACT' && this.confirmed && up(code[s + 2]) === 'SECOND') return UNKNOWN_TYPE;
+    const { confirmedReturnTypes: confirmed } = fn;
+    const fixed = this.confirmed && confirmed ? confirmed['*'] : fn.returnType;
+    const result = fixed === undefined ? undefined : catalogReturnType(fixed);
+    if (result) return result;
     /** The type of the argument in the place of `<param>`, when the function takes it without a conversion. */
     const argument = (param: string): SqlType => {
       const index = argumentIndex(fn.signatures, param);
@@ -881,7 +1006,8 @@ class Typer {
       const type = withoutLiteral(this.type(index === 0 && end > start + 1 && quantifiers(fn.signatures).has(up(code[start])) ? start + 1 : start, end));
       return isAccepted(type, fn.params?.find((p) => p.name === param)?.accepts) ? type : UNKNOWN_TYPE;
     };
-    if (fn.returnTypes && fn.params?.length) return resultByInput(fn.returnTypes, argument(fn.params[0].name));
+    const byInput = this.confirmed && confirmed ? confirmed : fn.returnTypes;
+    if (byInput) return fn.params?.length ? resultByInput(byInput, argument(fn.params[0].name)) : UNKNOWN_TYPE;
     // `type of <x> or <y>`: the type of higher precedence
     const either = /^type of <([a-z0-9_]+)> or <([a-z0-9_]+)>$/.exec(fn.returnType);
     if (either) return withoutSize(this.higher(argument(either[1]), argument(either[2])));
@@ -913,6 +1039,14 @@ function withoutSize(t: SqlType): SqlType {
   if (t.kind !== 'scalar') return t;
   const { length: _length, dimension: _dimension, ...rest } = t;
   return rest;
+}
+
+/**
+ * What an `AUTO` variable and the elements of `ARRAY(...)` keep of a type on 2.0 SPS 08: its name. A `DECIMAL` is the
+ * floating one then, and a string has no length.
+ */
+function withoutArguments(t: SqlType): SqlType {
+  return t.kind === 'scalar' ? { kind: 'scalar', family: t.family, ...(t.name ? { name: t.name } : {}) } : t;
 }
 
 /** The precisions that `p'` of a catalog result type takes: the smallest one that holds the precision of the input. */
@@ -980,6 +1114,27 @@ export function typeOfExpressionText(text: string, scope: SqlTypeScope = {}): Sq
   return typeOfExpression(code, 0, code.length, scope);
 }
 
+/**
+ * Types the expressions of select lists (`QueryReader.expression`, workspace-index.md §3.8): those whose offsets are in
+ * `code`, and those with a text of their own. `undefined` when SAP HANA Cloud is the only target platform: the types
+ * are the answers of 2.0 SPS 08.
+ */
+export function selectListTypes(platforms: readonly PlatformId[], code: readonly Token[] = [], variable?: SqlTypeScope['variable']): QueryReader['expression'] {
+  if (!platforms.some((p) => p !== 'cloud')) return undefined;
+  return ({ text, start, end }, column) => {
+    const own = text === undefined ? code : tokenize(text, { collapseFormatOff: false }).filter(isCode);
+    const [a, b] = text === undefined ? tokenRange(own, start!, end!) : [0, own.length];
+    const type = typeOfExpression(own, a, b, {
+      platforms,
+      variable,
+      column: (tok, qualifier) => columnTypeOf(column(normalizeSqlScriptName(tok), qualifier && normalizeSqlScriptName(qualifier))),
+    });
+    // `NULL AS x`
+    if (type.kind === 'null') return 'VARCHAR(1)';
+    return type.kind === 'scalar' && type.name ? formatSqlType(type) : '';
+  };
+}
+
 // ---- symbols ------------------------------------------------------------------------------------------------------
 
 /** Types of the symbols of one file and of the expressions between them. */
@@ -1008,20 +1163,7 @@ export function createSqlScriptTyper(
   for (const o of table.occurrences) if (o.kind === 'definite' && !o.declaration) occurrences.set(o.tokenStart, o);
   const cache = new Map<number, SqlType>();
   const pending = new Set<number>();
-
-  /** Token indices `[first, last)` of the code tokens inside the offsets `[start, end)`. */
-  const tokenRange = (start: number, end: number): [number, number] => {
-    let lo = 0;
-    let hi = code.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (code[mid].start < start) lo = mid + 1;
-      else hi = mid;
-    }
-    let last = lo;
-    while (last < code.length && code[last].end <= end) last++;
-    return [lo, last];
-  };
+  const expressions = new Map<number, SqlType>();
 
   const scope: SqlTypeScope = {
     platforms,
@@ -1048,8 +1190,9 @@ export function createSqlScriptTyper(
   };
 
   const typeOfRange = (start: number, end: number): SqlType => {
-    const [a, b] = tokenRange(start, end);
-    return typeOfExpression(code, a, b, scope);
+    const [a, b] = tokenRange(code, start, end);
+    // while the type of an `AUTO` variable is read, one that reads itself has none
+    return new Typer(code, scope, pending.size === 0 ? expressions : undefined).type(a, b);
   };
 
   /** The columns that a table variable is bound to, when they are certain (§6.5). */
@@ -1077,9 +1220,12 @@ export function createSqlScriptTyper(
         break;
     }
     if (!detail.type) return UNKNOWN_TYPE;
-    const [a, b] = tokenRange(detail.type.start, detail.type.end);
+    const [a, b] = tokenRange(code, detail.type.start, detail.type.end);
     if (b === a + 1 && up(code[a]) === 'AUTO') {
-      return tableColumns(symbol) ?? (detail.initializer ? withoutLiteral(typeOfRange(detail.initializer.value.start, detail.initializer.value.end)) : UNKNOWN_TYPE);
+      const columns = tableColumns(symbol);
+      if (columns || !detail.initializer) return columns ?? UNKNOWN_TYPE;
+      const type = typeOfRange(detail.initializer.value.start, detail.initializer.value.end);
+      return platforms.some((p) => p !== 'cloud') ? withoutArguments(type) : withoutLiteral(type);
     }
     const type = declaredType(code, a, b, source);
     // `TABLE LIKE :lt`: the columns of another table variable
