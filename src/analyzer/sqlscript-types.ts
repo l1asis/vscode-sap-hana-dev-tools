@@ -17,6 +17,7 @@ import { WORD_OPERATORS } from './keyword-sets';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import { ALL_PLATFORMS, type PlatformId } from './target-platforms';
 import {
+  CONFIRMED_COMPARISONS,
   SQL_DATA_TYPES,
   TYPE_ALIASES,
   TYPE_CONVERSIONS,
@@ -449,15 +450,41 @@ export function conversionMode(from: SqlType, to: SqlType, platform: PlatformId)
   return CONVERSIONS.get(tag)!.get(`${a}>${b}`);
 }
 
+/** A value whose type is not known beyond its family, as a message names it. */
+const FAMILY_VALUES: Readonly<Partial<Record<TypeFamily, string>>> = { numeric: 'a number', character: 'a string', datetime: 'a date or time' };
+
+/**
+ * `conversionMode` of a value, which may have a family and no type (`5`, `:n + 1`): a mode that fails only when every
+ * type of the family fails on `platform`, and `undefined` when one of them is not known there.
+ */
+function valueMode(from: SqlType, to: SqlType, platform: PlatformId): SqlConversionMode | undefined {
+  if (from.kind !== 'scalar' || from.name) return conversionMode(from, to, platform);
+  const modes = SQL_DATA_TYPES.filter((t) => t.family === from.family && t.platforms.includes(TAGS[platform]))
+    .flatMap((t): SqlScalarType[] => {
+      const type: SqlScalarType = { kind: 'scalar', family: t.family, name: t.name };
+      return t.name === 'DECIMAL' ? [type, { ...type, precision: 38, scale: 0 }] : [type];
+    })
+    .map((t) => conversionMode(t, to, platform));
+  if (modes.length === 0 || modes.includes(undefined)) return undefined;
+  return modes.find((m) => m !== 'none' && m !== 'explicit' && m !== 'variable') ?? modes.find((m) => m !== 'none') ?? 'none';
+}
+
+/**
+ * `true` when a check fails on every platform that has an answer (§7.3): an entry of `fails` for each of `platforms`,
+ * `undefined` where the catalog has none. Only SAP HANA Cloud may have none, and not as the only target.
+ */
+export const failsOnTargets = (platforms: readonly PlatformId[], fails: readonly (boolean | undefined)[]): boolean =>
+  fails.includes(true) && fails.every((f, i) => f === true || (f === undefined && platforms[i] === 'cloud'));
+
 /**
  * Why a value of type `from` cannot become type `to` on any of `platforms` (§7.3), as the end of a message; `undefined`
  * when it converts on one of them or a pair is not known. `ofVariable`: the value is made of variables of a routine.
  */
 export function conversionFailure(from: SqlType, to: SqlType, platforms: readonly PlatformId[], ofVariable: () => boolean): string | undefined {
-  const modes = platforms.map((p) => conversionMode(from, to, p));
-  if (!modes.every((m) => m === 'none' || m === 'explicit' || m === 'variable')) return undefined;
+  const modes = platforms.map((p) => valueMode(from, to, p));
+  if (!failsOnTargets(platforms, modes.map((m) => m && (m === 'none' || m === 'explicit' || m === 'variable')))) return undefined;
   if (modes.includes('variable') && ofVariable()) return undefined;
-  const [source, target] = [from, to].map((t) => (t.kind === 'scalar' && t.name) || formatSqlType(t));
+  const [source, target] = [from, to].map(valueWord);
   if (modes.includes('none')) return `SAP HANA does not convert ${source} to ${target}.`;
   return modes.includes('variable')
     ? `SAP HANA converts ${source} to ${target} only from a variable.`
@@ -468,6 +495,43 @@ export function conversionFailure(from: SqlType, to: SqlType, platforms: readonl
 export function namesVariable(table: SqlScriptSymbolTable, { start, end }: SqlScriptSpan): boolean {
   return table.occurrences.some((o) => o.kind !== 'string' && o.tokenStart >= start && o.tokenStart < end);
 }
+
+/** A value of this type, as a message names it: `DATE`, or the family when that is all that is known. */
+export const typeWord = (t: SqlScalarType): string => t.name ?? t.family;
+
+/** `a DATE`, `an INTEGER`. */
+export const withArticle = (word: string): string => `${/^[AEIOU]/.test(word) ? 'an' : 'a'} ${word}`;
+
+/** The type as the reason of a message names it: `DATE`, `a number`. */
+export const valueWord = (t: SqlType): string => (t.kind !== 'scalar' ? formatSqlType(t) : (t.name ?? FAMILY_VALUES[t.family] ?? t.family));
+
+/** The types that `t` may be: itself, or those of its family. */
+const possibleTypes = (t: SqlScalarType): readonly string[] => (t.name ? [t.name] : SQL_DATA_TYPES.filter((x) => x.family === t.family).map((x) => x.name));
+
+/** `true` when SAP HANA compares values of the types `a` and `b` on none of `platforms` (§7.5); an unknown type does not count. */
+export function neverCompares(a: SqlType, b: SqlType, platforms: readonly PlatformId[]): boolean {
+  if (a.kind !== 'scalar' || b.kind !== 'scalar') return false;
+  return failsOnTargets(
+    platforms,
+    platforms.map((p) => {
+      const entry = CONFIRMED_COMPARISONS.find((c) => c.platforms.includes(TAGS[p]));
+      const groupOf = (name: string): number => entry!.groups.findIndex((g) => g.includes(name));
+      const [left, right] = [a, b].map((t) => (entry ? possibleTypes(t).map(groupOf) : []));
+      // a type in no group compares with more than one of them, or is not known
+      if (left.length === 0 || right.length === 0 || left.includes(-1) || right.includes(-1)) return undefined;
+      return left.every((g) => !right.includes(g));
+    })
+  );
+}
+
+/** `true` when SAP HANA compares a column of this type with nothing in a SQL statement, on none of `platforms` (§7.5). */
+export const neverComparesColumn = (t: SqlType, platforms: readonly PlatformId[]): boolean =>
+  t.kind === 'scalar' &&
+  t.name !== undefined &&
+  failsOnTargets(
+    platforms,
+    platforms.map((p) => CONFIRMED_COMPARISONS.find((c) => c.platforms.includes(TAGS[p]))?.neverInSql.includes(t.name!))
+  );
 
 /** The type of higher precedence (§7.4) when every platform of `platforms` agrees, else `undefined`. */
 function higherPrecedence(a: SqlScalarType, b: SqlScalarType, platforms: readonly PlatformId[]): SqlScalarType | undefined {

@@ -509,12 +509,76 @@ export const SQL_PROBES: readonly Probe[] = [
     ],
   },
   {
+    name: 'values that one place converts and an assignment does not',
+    spec: 'type-rules.md §7.5',
+    statements: [
+      ['CREATE COLUMN TABLE @PLACE (T TIME, D DATE, R REAL, F DOUBLE, N DECIMAL(5, 2), B BOOLEAN)', 'ok'],
+      ['CREATE ROW TABLE @ROW_PLACE (T TIME, D DATE, R REAL)', 'ok'],
+      ["INSERT INTO @PLACE (T, D) VALUES ('10:00:00', '2024-01-31')", 'ok'],
+      ["INSERT INTO @ROW_PLACE (T, D) VALUES ('10:00:00', '2024-01-31')", 'ok'],
+      // UPDATE of a column table
+      ['UPDATE @PLACE SET T = D', 'ok'],
+      ['SELECT TO_NVARCHAR(T) AS T FROM @PLACE', [{ T: '00:00:00' }]],
+      ['UPDATE @PLACE SET T = CURRENT_DATE', 264],
+      ['UPDATE @ROW_PLACE SET T = D', 264],
+      ["UPDATE @PLACE SET R = '0x1F', F = '0x1F'", 'ok'],
+      ["UPDATE @PLACE SET N = '0x1F'", 339],
+      ["UPDATE @ROW_PLACE SET R = '0x1F'", 339],
+      // a CLOB variable
+      [block("DECLARE c NCLOB = '1';", 'INSERT INTO @PLACE (N) VALUES (:c);'), 'ok'],
+      [block("DECLARE c NCLOB = 'true';", 'INSERT INTO @PLACE (B) VALUES (:c);'), 'ok'],
+      // the parameter of a function and of a procedure
+      ['CREATE FUNCTION @FLAG (IN b BOOLEAN) RETURNS r INTEGER LANGUAGE SQLSCRIPT AS BEGIN r = 1; END', 'ok'],
+      ['SELECT @FLAG(1) AS R FROM DUMMY', [{ R: 1 }]],
+      ['CREATE FUNCTION @TEXT (IN s NVARCHAR(10)) RETURNS r INTEGER LANGUAGE SQLSCRIPT AS BEGIN r = 1; END', 'ok'],
+      [block("DECLARE b BLOB = X'31'; DECLARE n INTEGER;", 'n = @TEXT(:b);'), 'ok'],
+      [block('DECLARE n INTEGER;', "n = @TEXT(TO_BLOB(X'31'));"), 266],
+      ["SELECT @TEXT(TO_BLOB(X'31')) AS R FROM DUMMY", 266],
+      ['CREATE PROCEDURE @SET_FLAG (IN b BOOLEAN) LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END', 'ok'],
+      ['CALL @SET_FLAG(1)', 266],
+      ["CALL @SET_FLAG('true')", 266],
+      ['CALL @SET_FLAG(TRUE)', 'ok'],
+      // what an OUT parameter returns
+      ["CREATE PROCEDURE @GIVE (OUT b BOOLEAN, OUT s NVARCHAR(10), OUT c CLOB) LANGUAGE SQLSCRIPT AS BEGIN b = TRUE; s = '1'; c = '1'; END", 'ok'],
+      [block('DECLARE b BOOLEAN; DECLARE s NVARCHAR(10); DECLARE c CLOB;', 'CALL @GIVE(b, s, c);'), 'ok'],
+      [block('DECLARE b NVARCHAR(10); DECLARE s NVARCHAR(10); DECLARE c CLOB;', 'CALL @GIVE(b, s, c);'), 266],
+      [block('DECLARE b BOOLEAN; DECLARE s BLOB; DECLARE c CLOB;', 'CALL @GIVE(b, s, c);'), 266],
+      [block('DECLARE b BOOLEAN; DECLARE s NVARCHAR(10); DECLARE c INTEGER;', 'CALL @GIVE(b, s, c);'), 266],
+    ],
+  },
+  {
+    name: 'comparisons of LOB values, and of a time with a timestamp',
+    spec: 'type-rules.md §7.5',
+    statements: [
+      ['CREATE COLUMN TABLE @LOBS (T TIME, S TIMESTAMP, C CLOB, N NCLOB, B BLOB)', 'ok'],
+      // also without a row
+      ['SELECT COUNT(*) AS N FROM @LOBS WHERE T = S', 2],
+      ["INSERT INTO @LOBS VALUES ('10:00:00', '2024-01-31 10:00:00', 'abc', 'abc', X'616263')", 'ok'],
+      ['SELECT COUNT(*) AS N FROM @LOBS WHERE T = S', 2],
+      ["SELECT COUNT(*) AS N FROM @LOBS WHERE N = 'abc'", 266],
+      ["SELECT COUNT(*) AS N FROM @LOBS WHERE C IN ('abc')", 266],
+      ["SELECT COUNT(*) AS N FROM @LOBS WHERE B = X'616263'", 266],
+      ["SELECT COUNT(*) AS N FROM @LOBS WHERE N LIKE 'a%' AND C IS NOT NULL AND TO_NVARCHAR(N) = 'abc'", [{ N: 1 }]],
+      [block("DECLARE c NCLOB = 'abc'; DECLARE n INTEGER;", "IF :c = 'abc' THEN n = 1; END IF;"), 'ok'],
+      [block("DECLARE b BLOB = X'31'; DECLARE n INTEGER;", "IF :b = X'31' THEN n = 1; END IF;"), 'ok'],
+      [block('DECLARE c NCLOB; DECLARE n INTEGER;', 'IF :c = 5 THEN n = 1; END IF;'), 2],
+      // every form of a comparison
+      ...["T = 5", '5 <> T', 'T > 5', 'T BETWEEN 5 AND 6', "T IN ('10:00:00', 5)", 'NOT (T = 5)', 'CASE T WHEN 5 THEN 1 ELSE 2 END = 1'].map((condition) => [`SELECT COUNT(*) AS N FROM @LOBS WHERE ${condition}`, 266] as const),
+    ],
+  },
+  {
     name: 'dates in another format of the session',
     spec: 'type-rules.md §10.2',
     statements: [
       ['CREATE COLUMN TABLE @DAYS (D DATE)', 'ok'],
       ...["'31.01.2024'", "'2024.01.31'", "'2024-01'", "'2024'", "' 2024-01-31'"].map((day) => [`INSERT INTO @DAYS VALUES (${day})`, 'ok'] as const),
-      ...["'02/03/2024'", "'03-02-2024'", "'Jan 31, 2024'", "'2024-01-31 '"].map((day) => [`INSERT INTO @DAYS VALUES (${day})`, 303] as const),
+      ...["'02/03/2024'", "'03-02-2024'", "'Jan 31, 2024'", "'2024-01-31 '", "'2024-01-31Z'", "'20240100'", "'2024-00'"].map((day) => [`INSERT INTO @DAYS VALUES (${day})`, 303] as const),
+      // SQLScript reads the same strings in the default format
+      ...["'31.01.2024'", "'2024.01/31'", "'2024-01'", "'202401'", "'20240000'", "' 2024-01-31'", "''", "'2024-01-31 10:30:00Z'"].map((day) => [block(`DECLARE d DATE = ${day};`), 'ok'] as const),
+      ...["'02/03/2024'", "'2024-01-31 '", "'2024-01-31Z'", "'20240100'", "'10:30:00'"].map((day) => [block(`DECLARE d DATE = ${day};`), 303] as const),
+      ...["'10:30'", "'10 PM'", "'24:00:00'", "'2024-01-31 10:30:00'"].map((time) => [block(`DECLARE t TIME = ${time};`), 'ok'] as const),
+      ...["'13:00 PM'", "'24:00:01'", "'2024-01-31'"].map((time) => [block(`DECLARE t TIME = ${time};`), 303] as const),
+      [block("DECLARE s TIMESTAMP = '10:30:00';"), 303],
       ["SET 'DATE_FORMAT' = 'YYYY-DD-MM'", 'ok'],
       ["INSERT INTO @DAYS VALUES ('2024-13-12')", 'ok'],
       [block("INSERT INTO @DAYS VALUES ('2024-13-12');"), 'ok'],
@@ -530,16 +594,17 @@ export const SQL_PROBES: readonly Probe[] = [
   },
   {
     name: 'typed literals in expressions of SQLScript',
-    spec: 'type-rules.md §10.2',
+    spec: 'type-rules.md §29.2',
     statements: [
       ['CREATE COLUMN TABLE @DAYS (D DATE)', 'ok'],
-      ...["DECLARE d DATE = DATE'2024-01-31';", "DECLARE t TIME = TIME'10:00:00';", "DECLARE s TIMESTAMP = TIMESTAMP'2024-01-31 10:00:00';", "DECLARE d DATE; d = DATE'2024-01-31';", "DECLARE d DATE; SELECT DATE'2024-01-31' INTO d FROM DUMMY;"].map(
+      ...["DECLARE d DATE = DATE'2024-01-31';", "DECLARE t TIME = TIME'10:00:00';", "DECLARE s TIMESTAMP = TIMESTAMP'2024-01-31 10:00:00';", "DECLARE d DATE; d = DATE'2024-01-31';", "DECLARE d DATE; SELECT DATE'2024-01-31' INTO d FROM DUMMY;", "DECLARE n INTEGER = YEAR(DATE'2024-01-31');", "DECLARE n INTEGER = 0; IF CURRENT_DATE < DATE'2024-01-31' THEN n = 1; END IF;", "DECLARE n INTEGER = 0; IF :n = 1 THEN n = YEAR(DATE'2024-01-31'); END IF;", "DECLARE a DATE ARRAY; a[1] = DATE'2024-01-31';"].map(
         (body) => [block(body), 7] as const
       ),
       // creating the routine works
       ["CREATE PROCEDURE @DAY LANGUAGE SQLSCRIPT AS BEGIN DECLARE d DATE = DATE'2024-01-31'; END", 'ok'],
       ['CALL @DAY()', 7],
       [block("INSERT INTO @DAYS VALUES (DATE'2024-01-31');", "DELETE FROM @DAYS WHERE D = DATE'2024-01-31';"), 'ok'],
+      [block("DECLARE n INTEGER; DECLARE CURSOR c FOR SELECT D FROM @DAYS WHERE D > DATE'2024-01-31';", "SELECT COUNT(*) INTO n FROM @DAYS WHERE D > DATE'2024-01-31';", 'OPEN c; CLOSE c;'), 'ok'],
       ["CREATE PROCEDURE @DEFAULT (IN d DATE DEFAULT DATE'2024-01-31') LANGUAGE SQLSCRIPT AS BEGIN COMMIT; END", 'ok'],
       ['CALL @DEFAULT()', 'ok'],
     ],

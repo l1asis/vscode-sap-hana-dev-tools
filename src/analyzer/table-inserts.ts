@@ -114,8 +114,8 @@ export class TableInsertChecker {
     }
   }
 
-  /** Rows 5 and 7 of §13.3 for the assignments of one `SET` clause (§13.5). */
-  assignments(table: WrittenTable, assignments: readonly ColumnAssignment[]): void {
+  /** Rows 5 and 7 of §13.3 for the assignments of one `SET` clause (§13.5); `update`: of `UPDATE`, not of `MERGE INTO`. */
+  assignments(table: WrittenTable, assignments: readonly ColumnAssignment[], update: boolean): void {
     const { code } = this;
     const types = table.result && sqlColumns(table.result).columns;
     const seen = new Set<string>();
@@ -124,15 +124,15 @@ export class TableInsertChecker {
       if (seen.has(name)) this.out.push(insertFinding(column.start, column.end, `Column ${column.text} is set twice in this SET clause.`));
       seen.add(name);
       const type = types?.find((c) => c.name === name);
-      if (type && a < b) this.value(table, type, column.text, { start: code[a].start, end: code[b - 1].end }, true);
+      if (type && a < b) this.value(table, type, column.text, { start: code[a].start, end: code[b - 1].end }, true, update);
     }
   }
 
   /** Row 5 of §13.3 and `HANA-LINT-408` / `409`: the value at `span` for `column`, which the message calls `shown`. */
-  private value(table: WrittenTable, column: SqlColumnType, shown: string, span: SqlScriptSpan, set: boolean): void {
+  private value(table: WrittenTable, column: SqlColumnType, shown: string, span: SqlScriptSpan, set: boolean, update = false): void {
     this.literals ??= new LiteralChecker(this.table, this.platforms, this.callees, this.out);
-    if (!PLACEHOLDER_IN_STRING.test(this.table.text.slice(span.start, span.end))) this.literals.check(column.type, span);
-    const finding = valueFinding(this.table, this.types(), this.platforms, { value: span, column, shown }, table.shown, set);
+    if (!PLACEHOLDER_IN_STRING.test(this.table.text.slice(span.start, span.end))) this.literals.check(column.type, span, update ? 'update' : 'sql');
+    const finding = valueFinding(this.table, this.types(), this.platforms, { value: span, column, shown }, table.shown, set, update);
     if (finding) this.out.push(finding);
   }
 

@@ -1,0 +1,14 @@
+-- HANA-LINT-428: typed literals in expressions of SQLScript, which fail when the procedure runs.
+PROCEDURE "app.sales::CHECK_RETURNS" (IN iv_returned DATE, OUT ev_open INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_season DATE = DATE'2026-11-01';
+
+  ev_open = 0;
+  IF :iv_returned > DATE'2026-12-24' OR :iv_returned < :lv_season THEN
+    -- valid: a statement of SQL may use them
+    SELECT COUNT(*) INTO ev_open FROM "app.sales::PICK_LOG" WHERE picked_on >= DATE'2026-11-01';
+  END IF;
+END;

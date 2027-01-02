@@ -654,7 +654,7 @@ class ColumnNameChecker {
       this.expression(eq + 1, e, [scope], 'all', false, false);
       this.aggregates(eq + 1, e, [scope], 'set');
     }
-    this.inserts.assignments(written, found);
+    this.inserts.assignments(written, found, update);
   }
 
   /**
@@ -669,7 +669,7 @@ class ColumnNameChecker {
       const column = this.columnOf(s, eq, sources);
       if (column) found.push({ column, a: eq + 1, b: e });
     }
-    if (sources.length > 0) this.inserts.assignments(this.written(sources[0], scope), found);
+    if (sources.length > 0) this.inserts.assignments(this.written(sources[0], scope), found, true);
   }
 
   /**

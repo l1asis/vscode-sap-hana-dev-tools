@@ -14,9 +14,9 @@ The checks run on open files. To check a whole project, see [Analyze a whole wor
 | [Security](#security) | `HANA-SEC-*` | `hanasql.analyze.security` |
 | [Performance](#performance) | `HANA-PERF-*` | `hanasql.analyze.performance` |
 | [Reliability of SQLScript](#reliability-of-sqlscript) | `HANA-LINT-001` – `009`, `011`, `012` | `hanasql.analyze.performance` |
-| [Names, types and values in SQLScript](#names-types-and-values-in-sqlscript) | `HANA-LINT-401` – `409`, `413` | `hanasql.analyze.syntax` |
+| [Names, types and values in SQLScript](#names-types-and-values-in-sqlscript) | `HANA-LINT-401` – `409`, `413`, `428` | `hanasql.analyze.syntax` |
 | [Calls](#calls) | `HANA-LINT-410`, `411`, `416` | `hanasql.analyze.syntax` |
-| [Queries](#queries) | `HANA-LINT-414`, `415`, `419` – `421` | `hanasql.analyze.syntax` |
+| [Queries](#queries) | `HANA-LINT-414`, `415`, `419` – `421`, `429` | `hanasql.analyze.syntax` |
 | [Inserts, updates and merges](#inserts-updates-and-merges) | `HANA-LINT-412`, `427` | `hanasql.analyze.syntax` |
 | [Table definitions](#table-definitions) | `HANA-LINT-417`, `418`, `422` – `424` | `hanasql.analyze.syntax` |
 | [Cursors](#cursors) | `HANA-LINT-425`, `426` | `hanasql.analyze.syntax` |
@@ -153,7 +153,7 @@ A QuickFix adds the `:`.
 
 ## Names, types and values in SQLScript
 
-`HANA-LINT-401` – `409`, `413` · `hanasql.analyze.syntax`
+`HANA-LINT-401` – `409`, `413`, `428` · `hanasql.analyze.syntax`
 
 ### Writes
 
@@ -179,7 +179,9 @@ A QuickFix adds the `:`.
 
 `HANA-LINT-408` reports a literal that the declared type cannot hold:
 
-- a string that is no number, date or time
+- a string that is no number, date or time. An empty string is no number
+- a date in a format that SQLScript doesn't read, such as `'02/03/2024'`
+- any value of a type that doesn't convert, such as `1` for a `BOOLEAN` or `CURRENT_DATE` for an `INTEGER`. This is also checked for variables and expressions
 - a number outside the range of its type, or with too many digits for a `DECIMAL(p, s)`
 - a string that is longer than the variable
 - a typed literal that doesn't convert, such as `TIME'...'` for a `DATE`
@@ -187,7 +189,12 @@ A QuickFix adds the `:`.
 ```sql
 DECLARE lv_code NVARCHAR(3) = 'ABCD';       -- reported: 4 characters
 DECLARE lv_day DATE = '2026-02-30';         -- reported: no such day
+DECLARE lv_open BOOLEAN = 1;                -- reported: write TRUE
 ```
+
+In a SQL statement, such as `INSERT`, a date in an unusual format is not reported: the session may have another date format.
+
+`HANA-LINT-428` reports `DATE'...'`, `TIME'...'` and `TIMESTAMP'...'` in an expression of SQLScript: a default, an assignment, a condition or an argument. SAP HANA 2.0 creates the routine, but it fails when it runs. A QuickFix writes a string or `TO_DATE('...')` instead. In SQL statements these literals are fine.
 
 A quoted number for a numeric variable, and a number for a string variable, are valid. `HANA-LINT-409` can report them, with a QuickFix that removes the quotes, but it is [off by default](#rules-that-are-off-by-default).
 
@@ -228,7 +235,7 @@ A function of the same file comes before one of another file. Functions are also
 
 ## Queries
 
-`HANA-LINT-414`, `415`, `419` – `421` · `hanasql.analyze.syntax`
+`HANA-LINT-414`, `415`, `419` – `421`, `429` · `hanasql.analyze.syntax`
 
 ### Columns that a routine returns
 
@@ -283,6 +290,18 @@ SELECT id FROM orders AS o JOIN customers AS c ON c.id = o.customer_id;   -- rep
 ```
 
 It checks every clause of a query, and the `ON` condition of `MERGE INTO`. There is a QuickFix for each table, which puts its alias or name before the column. It stays silent for an `ORDER BY` name that the select list gives to a column, for hidden columns and for the columns of system views.
+
+### Comparisons
+
+`HANA-LINT-429` reports a comparison of two types that SAP HANA doesn't compare, in queries and in SQLScript:
+
+```sql
+SELECT id FROM visits WHERE day = 20260131;       -- reported: a DATE and a number
+SELECT id FROM visits WHERE done = 1;             -- reported: a BOOLEAN and a number, write done = TRUE
+SELECT id FROM visits WHERE note = 'late';        -- reported when note is a CLOB, NCLOB or BLOB column
+```
+
+Strings compare with every type, except in a LOB column. It covers the comparison operators, `BETWEEN`, a list after `IN`, and `CASE ... WHEN`. The types of the columns come from the workspace index or the script.
 
 ## Inserts, updates and merges
 

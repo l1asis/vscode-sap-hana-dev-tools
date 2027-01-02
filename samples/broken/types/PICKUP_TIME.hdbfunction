@@ -5,5 +5,5 @@ FUNCTION "app.sales::PICKUP_TIME" (IN iv_express TINYINT)
   SQL SECURITY INVOKER
   READS SQL DATA AS
 BEGIN
-  rv_pickup = CASE WHEN :iv_express = 1 THEN TIME'08:00:00' ELSE TIME'14:30:00' END;
+  rv_pickup = CASE WHEN :iv_express = 1 THEN TO_TIME('08:00:00') ELSE TO_TIME('14:30:00') END;
 END;

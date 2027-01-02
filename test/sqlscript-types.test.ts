@@ -10,7 +10,10 @@ import { REPO_ROOT } from './helpers/conformance';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { resolveSqlScriptSymbols } from '../src/analyzer/sqlscript-symbols';
 import {
+  conversionFailure,
   conversionMode,
+  failsOnTargets,
+  neverCompares,
   createSqlScriptTyper,
   dataType,
   formatSqlType,
@@ -31,6 +34,7 @@ interface Catalog {
   conversionTables: Array<{ id: string; platforms: string[]; targets: string[]; rows: Record<string, string[]> }>;
   conversions: Array<Record<string, unknown>>;
   confirmedTables: Array<{ release: string; platforms: string[]; targets: string[]; rows: Record<string, string[]>; [k: string]: unknown }>;
+  confirmedComparisons: Array<{ release: string; platforms: string[]; groups: string[][]; neverInSql: string[]; [k: string]: unknown }>;
   confirmedLengths: Array<{ release: string; platforms: string[]; types: Record<string, Record<string, number>>; [k: string]: unknown }>;
   [k: string]: unknown;
 }
@@ -131,6 +135,12 @@ test('type catalog: the build rejects invalid entries', () => {
   assert.throws(confirmed((t) => (t.rows.TINYINT[1] = 'CA')), /bad cell/);
   assert.throws(confirmed((t) => (t.targets[0] = 'NUMBER')), /unknown type NUMBER/);
   assert.throws(confirmed((t) => t.targets.reverse()), /in the same order/);
+  // Confirmed comparisons: every type once, and no type that the platforms do not have.
+  const compared = (change: (t: Catalog['confirmedComparisons'][number]) => void) => () => validateTypeConversions(variant((c) => change(c.confirmedComparisons[0])));
+  assert.throws(compared((t) => (t.source = 'x')), /unknown field/);
+  assert.throws(compared((t) => (t.release = '')), /release are required/);
+  assert.throws(compared((t) => t.groups[0].push('DATE')), /DATE listed twice/);
+  assert.throws(compared((t) => t.neverInSql.push('JSON')), /unknown type JSON/);
   // Confirmed lengths: a type with a length, once per platform, at the positions of the spec.
   const lengths = (change: (l: Catalog['confirmedLengths'][number]) => void) => () => validateTypeConversions(variant((c) => change(c.confirmedLengths[0])));
   assert.throws(lengths((l) => (l.source = 'x')), /unknown field/);
@@ -167,6 +177,33 @@ test('type catalog: no pair that an assignment converts is one that the rules re
       if (found === 'explicit') assert.ok(cell.includes('C'), `${from} to ${targets[i]}: no CAST`);
     });
   }
+});
+
+test('conversions: a check fails when no target platform passes it, and SAP HANA Cloud alone may have no answer', () => {
+  assert.equal(failsOnTargets(['xsc', 'cloud'], [true, undefined]), true);
+  assert.equal(failsOnTargets(['xsc', 'hdi'], [true, true]), true);
+  assert.equal(failsOnTargets(['cloud'], [undefined]), false);
+  assert.equal(failsOnTargets(['xsc', 'cloud'], [undefined, true]), false);
+  assert.equal(failsOnTargets(['xsc', 'cloud'], [true, false]), false);
+  const fails = (from: string, to: string, platforms: PlatformId[]) => conversionFailure(typeOfExpressionText(from), parseSqlType(to), platforms, () => false);
+  // a number without a type: every numeric type must fail
+  assert.match(fails('1', 'BOOLEAN', ['hdi', 'cloud']) ?? '', /^SAP HANA converts a number to BOOLEAN only with CAST/);
+  assert.equal(fails('1', 'BOOLEAN', ['cloud']), undefined);
+  assert.equal(fails('1', 'NVARCHAR(5)', ['hdi']), undefined);
+  assert.equal(fails('1', 'DECIMAL(5, 2)', ['hdi']), undefined);
+});
+
+test('comparisons: types of one group, and strings with every type', () => {
+  const never = (a: string, b: string, platforms: PlatformId[] = ['xsc', 'hdi', 'cloud']) => neverCompares(parseSqlType(a), parseSqlType(b), platforms);
+  const groups = [['INTEGER', 'DECIMAL(9, 2)', 'DOUBLE'], ['ALPHANUM(5)'], ['VARBINARY(5)'], ['DATE', 'SECONDDATE', 'TIMESTAMP'], ['TIME'], ['BOOLEAN']];
+  groups.forEach((left, i) =>
+    groups.forEach((right, k) => {
+      for (const a of left) for (const b of right) assert.equal(never(a, b), i !== k, `${a} with ${b}`);
+    })
+  );
+  for (const type of groups.flat()) assert.equal(never(type, 'NVARCHAR(5)'), false, type);
+  assert.equal(never('DATE', 'INTEGER', ['cloud']), false);
+  for (const type of ['ST_POINT', 'NCLOB', 'tt_orders', 'INTEGER ARRAY']) assert.equal(never(type, 'INTEGER'), false, type);
 });
 
 // ---------------------------------------------------------------------------
@@ -540,8 +577,12 @@ test('conversions: lookup by platform, synonyms and same types', () => {
 test('conversions: unknown types and pairs are undefined, NULL converts', () => {
   assert.equal(mode('tt_orders', 'INTEGER', 'hdi'), undefined);
   assert.equal(mode('INTEGER', 'TABLE (a INT)', 'hdi'), undefined);
-  assert.equal(mode('BOOLEAN', 'INTEGER', 'hdi'), undefined, 'not in the guides');
-  assert.equal(mode('INTEGER', 'DATE', 'hdi'), undefined, 'not in the guides');
+  // the guides have no answer, and 2.0 SPS 08 does
+  assert.equal(mode('BOOLEAN', 'INTEGER', 'hdi'), 'explicit');
+  assert.equal(mode('INTEGER', 'DATE', 'xsc'), 'explicit');
+  assert.equal(mode('DATE', 'INTEGER', 'hdi'), 'none');
+  assert.equal(mode('CLOB', 'INTEGER', 'hdi'), 'variable');
+  for (const to of ['BOOLEAN', 'DATE']) assert.equal(mode('INTEGER', to, 'cloud'), undefined, 'not known for SAP HANA Cloud');
   assert.equal(conversionMode(typeOfExpressionText('1'), parseSqlType('INTEGER'), 'hdi'), undefined, 'a number literal has no name');
   assert.equal(conversionMode(typeOfExpressionText('NULL'), parseSqlType('DATE'), 'hdi'), 'ok');
   assert.equal(conversionMode(typeOfExpressionText('NULL'), parseSqlType('tt'), 'hdi'), undefined);

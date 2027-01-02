@@ -3047,7 +3047,8 @@
         {
           "name": "expression",
           "accepts": [
-            "INTEGER"
+            "INTEGER",
+            "VARBINARY"
           ],
           "description": ""
         }
@@ -3836,14 +3837,14 @@
         {
           "name": "column1",
           "accepts": [
-            "numeric"
+            "any"
           ],
           "description": ""
         },
         {
           "name": "column2",
           "accepts": [
-            "numeric"
+            "any"
           ],
           "description": ""
         },
@@ -9378,7 +9379,7 @@
         "RESULT_CACHE_ID()"
       ],
       "params": [],
-      "returnType": "BIGINT",
+      "returnType": "VARCHAR",
       "description": "ID of the result cache entry the query reads.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"RESULT_CACHE_ID Function (Miscellaneous)\""
     },

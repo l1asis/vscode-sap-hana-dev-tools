@@ -21682,7 +21682,8 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "expression",
         "accepts": [
-          "INTEGER"
+          "INTEGER",
+          "VARBINARY"
         ],
         "description": ""
       }
@@ -22459,14 +22460,14 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "column1",
         "accepts": [
-          "numeric"
+          "any"
         ],
         "description": ""
       },
       {
         "name": "column2",
         "accepts": [
-          "numeric"
+          "any"
         ],
         "description": ""
       },
@@ -28054,7 +28055,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "RESULT_CACHE_ID()"
     ],
-    "returnType": "BIGINT",
+    "returnType": "VARCHAR",
     "description": "ID of the result cache entry the query reads."
   },
   {

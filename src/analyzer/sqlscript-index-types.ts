@@ -72,6 +72,8 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   /** Names that a `WITH` clause defines. */
   private ctes: Set<string> | undefined;
   private readonly blocks = new Map<number, QueryBlock | null>();
+  /** The query block of each name that was asked for. */
+  private readonly blockOfName = new Map<number, QueryBlock | undefined>();
 
   constructor(
     private readonly source: CalleeSource | undefined,
@@ -324,9 +326,17 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
 
   /** The query block whose `SELECT` the token at `k` belongs to: the nearest `SELECT` of its level or a level outside. */
   private blockAt(k: number): QueryBlock | undefined {
+    const known = this.blockOfName;
+    if (!known.has(k)) known.set(k, this.findBlock(k));
+    return known.get(k);
+  }
+
+  private findBlock(k: number): QueryBlock | undefined {
     const code = this.tokens();
     let depth = 0;
     for (let j = k - 1; j >= 0; j--) {
+      // a name before it on the same level belongs to the same query
+      if (depth === 0 && this.blockOfName.has(j)) return this.blockOfName.get(j);
       const x = punct(code[j]);
       if (x === ')' || x === ']') depth++;
       else if (x === '(' || x === '[') {

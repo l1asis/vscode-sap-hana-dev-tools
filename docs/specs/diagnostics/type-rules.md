@@ -24,15 +24,15 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Define Cursor", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Cursor Holdability", "Supported Error Codes" (`ERR_SQLSCRIPT_CURSOR_SELECT_STMT` 1286, `ERR_SQLSCRIPT_NOT_CURSOR` 1296, `ERR_SQLSCRIPT_NUM_FETCH_VALUES` 1297, `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` 1304, `ERR_SQLSCRIPT_CURSOR_NOT_OPENED` 1354)
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts` and also has the values of `UPDATE` and `MERGE INTO`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts` and also has the values of `UPDATE` and `MERGE INTO`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), `src/analyzer/null-writes.ts` (`HANA-LINT-427`, called by `table-inserts.ts` and `sql-column-names.ts`), `src/analyzer/typed-literals.ts` (`HANA-LINT-428`), `src/analyzer/type-comparisons.ts` (`HANA-LINT-429`; the operands of a condition from `condition-operands.ts`, which `HANA-LINT-011` uses, too), `src/analyzer/datetime-strings.ts` (the date strings of SQLScript, §10.2), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values that an insert, an update or a merge writes against the columns they go into, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor is declared for a query, and that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values that an insert, an update or a merge writes against the columns they go into, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor is declared for a query, and that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened, §28 that a statement writes no `NULL` to a column that takes none, §29 that an expression of SQLScript has no typed literal, §30 that a comparison is between types that SAP HANA compares.
 
 ## 1. Principles
 
 1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type that the index or a statement of the text gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one that only some statements or releases reject (`HANA-LINT-418` on a name for two tables, §19.1; `HANA-LINT-424` on aliases and bytes, §25.1; `HANA-LINT-426` on a second `OPEN`, §27.1), and one that an object of the database may prevent (`HANA-LINT-427`, §28.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
-3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
+3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine or, for some, when it runs (`HANA-LINT-428`). `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
 5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` and `HANA-LINT-420` read the queries that `HANA-LINT-415` reads (§20.2, §21.2). `HANA-LINT-422` reads the table definitions that `HANA-LINT-417` reads, and `.hdbconstraint` files (§23.2).
 6. **SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2) is checked like the body of a function: in a routine, in a query outside routines, and in the block of another `SQL FUNCTION`. "Routine body" in this file includes it. Its parameters, its `RETURNS` and its declarations are those of a function; the value after the `=>` of a parameter belongs to the query around it. Three things come from the routine around the block: its `##IF` / `##ifdef` conditional compilation (§9.2), the aliases of its `USING` statements (§11.2), and that it is a member of a `LIBRARY` (§11.2, §17.2).
@@ -48,7 +48,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-405` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A value that is no table, a call of a scalar function of the workspace schema index included, assigned to a name that no parameter or declaration in scope has, a read of such a name, and a `FOR` loop over a range whose variable is such a name (a `Warning` when SAP HANA Cloud is the only target platform). |
 | `HANA-LINT-406` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has. |
 | `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
-| `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
+| `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. Any other default or assigned value whose type does not convert. |
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, in a routine body or at the top level of a script (§11.5), whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
@@ -68,6 +68,9 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-425` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop over a name that is no cursor or is not declared, a `FETCH` into another number of variables than the cursor's query has columns, and a `DECLARE CURSOR` for another statement than a query or for a name alone. |
 | `HANA-LINT-426` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | `FETCH` from a cursor that is open on no path to it. `OPEN` of one that is open on every path is a `Warning`. |
 | `HANA-LINT-427` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | The literal `NULL` as the value of a `NOT NULL` column or a column of the primary key, in the `VALUES` of `INSERT`, `UPSERT` and `REPLACE` or in `UPDATE ... SET`. |
+
+| `HANA-LINT-428` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` | Yes | A typed literal (`DATE'...'`, `TIME'...'`, `TIMESTAMP'...'`) in an expression of SQLScript. |
+| `HANA-LINT-429` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` | No | A comparison of two values whose types SAP HANA does not compare, or of a LOB column of a SQL statement. |
 
 ## 3. Writes
 
@@ -637,7 +640,7 @@ END;
 
 `TIME` has no range in the catalog: the TIME topic allows hour 24, the table of TIME formats in the same topic hours 0 to 23. `REAL` has no limits in the guides.
 
-`BOOLEAN` is in no conversion table. "TO_BOOLEAN Function (Data Type Conversion)" converts `0`, `1`, `'0'`, `'1'`, `'true'`, `'false'` and `'unknown'` (any case) and rejects every other value; whether SAP HANA converts a number or string to `BOOLEAN` implicitly is not stated, so the catalog holds no `BOOLEAN` pair. §7.5 has the answer of a system.
+`BOOLEAN` is in no conversion table. "TO_BOOLEAN Function (Data Type Conversion)" converts `0`, `1`, `'0'`, `'1'`, `'true'`, `'false'` and `'unknown'` (any case) and rejects every other value; whether SAP HANA converts a number or string to `BOOLEAN` implicitly is not stated. The pairs with `BOOLEAN` are those of §7.5, the answer of a system.
 
 **On 2.0 SPS 08** the hour 24 is a valid `TIME` (`24:00:00`, with no minutes or seconds after it). In a `SECONDDATE` or `TIMESTAMP` it is the start of the next day, and 303 on the last day of the range. A `VARCHAR`, `NVARCHAR` or `VARBINARY` that is no column of a table takes other lengths than the table above says (`confirmedLengths`, §18.1).
 
@@ -685,9 +688,13 @@ The "Data Type Conversion" topic prints one table per group of types (numeric, d
 1. `NULL` converts to every known type: `ok`.
 2. Each type becomes its catalog key on the platform: the name through the platform's synonyms (`VARCHAR` is `NVARCHAR` on `[CLOUD]`), `DECIMAL(p,s)` for a fixed-point decimal, `ARRAY` for an array. A type with no name (family only, `table`, `row`, `cursor`, `unknown`) has no key: `undefined`.
 3. Two equal keys are `same` (`VARCHAR(3)` and `VARCHAR(10)` too: a length is checked by the rule, not here), except two fixed-point decimals, which the table gives as `check`.
-4. Otherwise the mode of the pair on the platform, or `undefined` when no table or entry has the pair.
+4. Otherwise the mode of the pair on the platform: from the tables and entries of §7.2, else from the confirmed conversions of §7.5, or `undefined` when none of them has the pair.
 
-A rule reports a conversion only for `none` (or `explicit`, where only an implicit conversion can happen), on every platform of the target platform set (`sql-intellisense.md` §11). `undefined` is silent.
+A rule reports a conversion only for `none` (or `explicit`, where only an implicit conversion can happen), on every platform of the target platform set (`sql-intellisense.md` §11).
+
+**No answer for SAP HANA Cloud.** The confirmed conversions are `[XSC]` `[XSA]` `[HDI]`, so a pair that the guides leave open stays `undefined` on `[CLOUD]`. That does not silence a rule while another platform is a target, too: code that fails on one of them cannot be meant for all. With SAP HANA Cloud as the only target the pair is silent, and so is every pair that is `undefined` on another platform.
+
+**Values with a family only.** The typer knows `5` and `:n + 1` as numbers, but no type (§6.3). Such a value fails when every type of its family does; one type without an answer makes it silent.
 
 `variable` fails like `none`, but not for a value that names a variable or parameter of the routine, alone or in an expression (`:c`, `:c || 'x'`, `IFNULL(:c, 'x')`), nor for what an `OUT` parameter returns. `TO_CLOB(:c)` and `CAST(:c AS CLOB)` fail too (§7.5), but are not reported: the value names a variable.
 
@@ -697,7 +704,9 @@ The reason at the end of a message (`conversionFailure`) is the first of these t
 | :--- | :--- |
 | `none` | `SAP HANA does not convert TIME to DATE.` |
 | `variable` | `SAP HANA converts CLOB to BLOB only from a variable.` |
-| `explicit` | `SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` (only when `[CLOUD]` is the one target) |
+| `explicit` | `SAP HANA converts INTEGER to BOOLEAN only with CAST or a conversion function.` |
+
+A value with a family only is `a number`, `a string` or `a date or time`: `SAP HANA converts a number to BOOLEAN only with CAST or a conversion function.`
 
 ### 7.4 Data Type Precedence
 
@@ -723,9 +732,20 @@ The two lists differ in the order of `SMALLDECIMAL` and `DECIMAL(p,s)`. The type
 | `Q` | `INSERT ... SELECT` | 266; 303 between `DATE` and `TIME` |
 | `C` | `CAST` | 266, or 339 from a datetime type to a number and from `BOOLEAN` to a decimal or floating-point type |
 
-An argument of `CALL` and a value for a column of a table variable follow the assignment, with 266 in place of 1291. This was tried for nine pairs, not for the whole table.
+An argument of `CALL`, a value for a column of a table variable and one of `VALUES` or `SET` follow the assignment, with 266 in place of 1291. This was tried for every pair; the exceptions are below.
 
-The probe of a pair uses a value that is valid for the target when there is one, since another value fails with its own code (303, 314, 339, 359). **The rules do not read the table**, so a pair that `conversionMode` does not know stays silent. The pairs that the guides give otherwise are entries of §7.2: `TIME` to `TIMESTAMP`, and the LOB types. `test/sqlscript-types.test.ts` checks that the rules reject no pair with an `A`.
+The probe of a pair uses a value that is valid for the target when there is one, since another value fails with its own code (303, 314, 339, 359).
+
+**The rules read the table where the guides have no answer** (§7.3). `npm run build:reference-catalogs` adds a pair to `src/analyzer/type-catalog.ts` when neither a conversion table nor an entry of §7.2 has it:
+
+| Cell | Mode |
+| :--- | :--- |
+| with a `Q` | `check` |
+| with an `A`, without a `Q` | `variable` |
+| `C` alone | `explicit` |
+| `-` | `none` |
+
+The guides and the system disagree for two groups of pairs, which are entries of §7.2: `TIME` to `TIMESTAMP`, and the LOB types. `test/sqlscript-types.test.ts` checks that the rules reject no pair with an `A`.
 
 **Where the guides say nothing:**
 
@@ -737,7 +757,7 @@ The probe of a pair uses a value that is valid for the target when there is one,
 
 - **`VARBINARY` and strings:** both directions convert by themselves, in every place. The readings of §7.2 (`check` and `ok`) are right.
 - **`TIME` → `TIMESTAMP`, `SECONDDATE`:** neither `CAST` nor `TO_TIMESTAMP` does it (266). The guides call it an explicit conversion.
-- **LOB types:** an assignment in SQLScript converts `CLOB` and `NCLOB` to each other, to `BLOB` and to most other types. A query converts a column only to `VARCHAR` and `NVARCHAR`. A `BLOB` becomes a `VARBINARY` and nothing else, and not with `CAST`. No LOB can be compared (266).
+- **LOB types:** an assignment in SQLScript converts `CLOB` and `NCLOB` to each other, to `BLOB` and to most other types. A query converts a column only to `VARCHAR` and `NVARCHAR`. A `BLOB` becomes a `VARBINARY` and nothing else, and not with `CAST`. A LOB column of a query cannot be compared (266, _Comparisons_ below).
 
   Between LOB types, the value decides and not the statement. This holds for a value of `INSERT ... VALUES`, `UPDATE ... SET` and `MERGE INTO`, for an argument of a procedure or function, and in the select list of `INSERT ... SELECT`:
 
@@ -747,6 +767,29 @@ The probe of a pair uses a value that is valid for the target when there is one,
   | a column, `TO_CLOB`, `CAST`, the result of a user-defined function | 266 |
   | an element of an array | converts as an argument, 266 in a SQL statement |
 - **`TEXT`** becomes a string only with `CAST` or `TO_NVARCHAR`, as the guides say. `BINTEXT` does not even then (266).
+
+**Places that convert more, or less, than an assignment:**
+
+| Place | Value and target | On 2.0 SPS 08 |
+| :--- | :--- | :--- |
+| a user-defined function | a number for a `BOOLEAN` parameter; in an assignment, also a `BLOB` variable for an `NVARCHAR` one | converts |
+| `VALUES`, `SET` | a `CLOB` or `NCLOB` variable for a `DECIMAL(p, s)` or a `BOOLEAN` column | converts; the assignment fails |
+| `UPDATE ... SET` of a column table | a `DATE` column for a `TIME` column | converts to `00:00:00`. `CURRENT_DATE`, a row table and `MERGE INTO` fail (264, 303) |
+| an `OUT` parameter | `BOOLEAN` to `NVARCHAR`, `NVARCHAR` to `BLOB`, `CLOB` to `INTEGER` or `DATE` | fails (266); the assignment converts |
+
+No rule reports one of these values, the failures of the last row included.
+
+**Comparisons.** `confirmedComparisons` of the catalog says which types 2.0 SPS 08 compares, in a condition of a SQL statement and of SQLScript:
+
+| Type | Compares with |
+| :--- | :--- |
+| the numeric types | each other |
+| `DATE`, `SECONDDATE`, `TIMESTAMP` | each other |
+| `TIME`, `BOOLEAN`, `ALPHANUM`, `VARBINARY` | itself |
+| `VARCHAR`, `NVARCHAR` | each other, and every type above |
+| a column of type `CLOB`, `NCLOB` or `BLOB` in a SQL statement | nothing. `LIKE` and `IS NULL` work, and so does a comparison of `TO_NVARCHAR(<column>)` |
+
+Another pair is 266, also over an empty table. Only `TIME` with `SECONDDATE` or `TIMESTAMP` is the general error 2. In an expression of SQLScript, a `CLOB` or `NCLOB` variable compares with a string, and a `BLOB` variable with a `VARBINARY`. The operators make no difference: `=`, `<>`, `<`, `BETWEEN`, `IN` and a simple `CASE` answer alike.
 
 **Spatial types**, which the table leaves out:
 
@@ -1064,7 +1107,7 @@ A literal that its target type cannot hold fails when the routine runs, often on
 
 ### 10.1 Targets
 
-A literal is the whole value: a literal of §6.3, also with a sign or in parentheses. Any operation, variable or function result is no literal and is not checked. The target is a `scalar` of a built-in type (§6.2):
+A literal is the whole value: a literal of §6.3, also with a sign or in parentheses. Any operation, variable or function result is no literal: only its type is checked, by row 11 of §10.3 for a default or an assignment. The target is a `scalar` of a built-in type (§6.2):
 
 | Value | Target type |
 | :--- | :--- |
@@ -1099,27 +1142,38 @@ Not a target: an array, table or row as a whole, a named type, `LIKE` (unless th
 - **Hour 24.** The `TIME` text allows hours 0 to 24, the table of time formats 0 to 23. Hour 24 is not reported. 2.0 SPS 08 accepts `24:00:00`, and rejects a later time of that hour (303, §7.1).
 - **Session formats.** A session may put day and month, or the parts of a time, in another order. A date is reported only when it is none with its second and third part read either way (`'2024-13-45'`, `'2024-02-30'`), a time only when a part is above 59 or no part can be the hour. `'2024-13-12'` (13 December with the parts swapped) is not reported.
 
-  On 2.0 SPS 08 the session format has less to say in SQLScript. A string constant for a datetime variable or parameter is read twice: in the default format when the routine is created, and in the format of the session when it runs. So `'2024-13-12'` always fails, with 303, or 336 as the default of a parameter, also in a branch that never runs. In a SQL statement, and through a string variable, only the format of the session counts.
+  On 2.0 SPS 08 the session format has less to say in SQLScript. A string constant for a datetime variable or parameter is read twice: in the default format when the routine is created, and in the format of the session when it runs. So `'2024-13-12'` always fails, with 303, or 336 as the default of a parameter, also in a branch that never runs. In a SQL statement, an argument and the `INSERT` of a table variable, and through a string variable, only the format of the session counts. Row 12 of §10.3 therefore reads the defaults and the assignments of SQLScript strictly.
+- **Strings in SQLScript.** In the default format, 2.0 SPS 08 reads more strings as a date or time than the guides list, and no others than these:
+
+  | Value | Strings |
+  | :--- | :--- |
+  | date | year, month and day with `-`, `/` or `.` between them, also two different ones, and without leading zeros; `31.01.2024`; `2024-01`; eight digits (`20240131`), six (`202401`) and up to four (`2024`), also with zeros for what is left out (`20240000`, `202400`) |
+  | time | `10:30`, `10:30:00`, a fraction after the seconds, `AM` or `PM` after an hour from 1 to 12, `10 PM`; up to six digits |
+  | date and time | a date of three parts, a space or `T`, and a time; an offset (`+01:00`), `Z` or spaces may follow |
+  | the empty value | `''`, spaces, `0000-00-00` |
+
+  Spaces before a value do not matter; after a date alone they are 303. A `DATE` and a `TIME` take a date with a time and keep their part. A `SECONDDATE` and a `TIMESTAMP` take a date alone, but not a time alone. The check of a time is a little wider than this table: `'10:30:00 '` and `'99'` are 303 and not reported.
 - **Typed literals.** `DATE'...'`, `TIME'...'` and `TIMESTAMP'...'` follow the format of the session, too: with `DD.MM.YYYY`, `DATE'2024-02-03'` is 303 on 2.0 SPS 08.
 
-  **In an expression of SQLScript** 2.0 SPS 08 does not support them at all: the routine is created, and error 7 comes when it runs. This holds for a `DECLARE` default, an assignment, a condition, an argument of a function or a `CALL`, and `SELECT DATE'...' INTO v FROM DUMMY`. They work in the other SQL statements of a routine, as the default of a parameter or a column, and in a view. The guides do not mention the limit, and no rule reports it.
-- **Other default formats.** 2.0 SPS 08 also reads `31.01.2024`, `2024.01.31`, `2024-01`, `2024`, `T` between the date and the time, and spaces before the value. It rejects `02/03/2024`, `03-02-2024`, `Jan 31, 2024`, `Z` at the end, and spaces after the value (303).
+  In an expression of SQLScript 2.0 SPS 08 does not support them at all (`HANA-LINT-428`, §29).
+- **Other default formats.** In a SQL statement 2.0 SPS 08 reads the strings of _Strings in SQLScript_, too, while the session keeps the default format. It rejects `02/03/2024`, `03-02-2024` and `Jan 31, 2024` (303). Only a default or an assignment of SQLScript is reported for it, since another format of the session may allow the string in a statement.
 - **Length.** The guides give `n` as the maximum length of a string or binary type, but no statement on a SQLScript variable that gets a longer value. On 2.0 SPS 08 the assignment fails with 359 when the routine runs, as a default, from a literal, a variable or `SELECT ... INTO`, spaces at the end included. The default of a parameter fails with 336 when the routine is created, a value for a column with 274. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding. The length of a library variable is not checked (rows 6 and 7): its value is kept in a session variable, and "Limitations in the SQLScript Code Analyzer" § Library Variables Not Supported shows a library that assigns a longer string to a `VARCHAR` variable.
 - **Scale.** A number with more decimal places than a `DECIMAL(p, s)` target is rounded, so it is not reported. For a string with too many decimal places the guides give one example, with an integer target; a `DECIMAL(p, s)` target is not reported. 2.0 SPS 08 does not round but cuts the digits off, for numbers and strings, in `CAST` and `TO_DECIMAL`, in SQLScript and in an insert: `1.239` gives 1.23, and `-1.235` gives -1.23.
 - **Rounding up.** `999.995` for `DECIMAL(5, 2)` may round to a value with one digit more. Only the digits as written are counted. On 2.0 SPS 08 it is 999.99.
-- **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). No rule reports a literal for a `BOOLEAN` target, or a boolean literal for another target. 2.0 SPS 08 rejects `1`, `0` and `'true'` for a `BOOLEAN` variable (1291), column value (266) and default of a parameter or column (336), and `TRUE` for a number (1291). `TRUE` for a string works, and so does the odd `INTEGER DEFAULT TRUE` of a table column.
-- **Other strings.** A string with digits that has none of the default shapes (`'31.01.2024'`, `'Jan 31, 2024'`) may fit a session format and is not reported. A string with spaces around its value, an empty string for a numeric target, and a string that starts with `0x` are not reported either. On 2.0 SPS 08 spaces around a number do not matter (`' 12 '`), and an empty string, a blank one and `'0x1F'` are 339 for every numeric type.
+- **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). 2.0 SPS 08 rejects `1`, `0` and `'true'` for a `BOOLEAN` variable (1291), column value (266) and default of a parameter or column (336), and `TRUE` for a number (1291); row 1 of §10.3 reports them. `TRUE` for a string works, and so does the odd `INTEGER DEFAULT TRUE` of a table column.
+- **Other strings for a date or time.** In a SQL statement, a string with digits that has none of the default shapes (`'31.01.2024'`, `'Jan 31, 2024'`) may fit a session format and is not reported. Neither is a string with spaces around its value.
+- **Strings for a number.** The guides do not say what an empty string becomes. On 2.0 SPS 08 spaces around a number do not matter (`' 12 '`), and an empty string, a blank one and `'0x1F'` are 339 for every numeric type. Only `UPDATE ... SET` of a column table takes `'0x1F'` for a `REAL` or `DOUBLE`, which is not reported.
 
 ### 10.3 `HANA-LINT-408` — Literal Does Not Fit the Declared Type
 
-- **Trigger:** a literal for a target of §10.1 in one of the rows below.
+- **Trigger:** a literal for a target of §10.1 in one of the rows below, and any other value in row 11.
 - **Severity:** `error`.
-- **Span:** the literal.
+- **Span:** the literal or value.
 
 | # | Target | Literal | Reported when | Message |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | any | a string, binary string, typed date, time or timestamp | the conversion catalog (§7.3) gives `none` or `explicit` for the literal's type and the target on every target platform | `Cannot assign TIME'10:30:00' to a DATE target: SAP HANA does not convert TIME to DATE.` The reasons are those of §7.3. |
-| 2 | numeric | a string | it is no number: not `[+-] <digits> [. <digits>] [E [+-] <digits>]` | `'many' is no number and cannot become INTEGER.` |
+| 1 | any | any | the conversion catalog (§7.3) gives `none` or `explicit` for the literal's type and the target on every target platform | `Cannot assign TIME'10:30:00' to a DATE target: SAP HANA does not convert TIME to DATE.` / `Cannot assign 1 to a BOOLEAN target: SAP HANA converts a number to BOOLEAN only with CAST or a conversion function.` The reasons are those of §7.3. |
+| 2 | numeric | a string | it is no number: not `[+-] <digits> [. <digits>] [E [+-] <digits>]`, with or without spaces around it. An empty or blank string and one that starts with `0x` count only while `[XSC]`, `[XSA]` or `[HDI]` is a target | `'many' is no number and cannot become INTEGER.` |
 | 3 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | a string | it is a number with decimal places | `'12.5' has decimal places and cannot become INTEGER: a string converts to an integer type only as a whole number.` |
 | 4 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE` | a number, or a string that is one | its value without the decimal places is outside the limits of the type (§7.1) | `300 is outside the range of TINYINT (0 to 255).` |
 | 5 | `DECIMAL(p, s)` | a number, or a string that is one | it has more than `p - s` digits before the decimal point | `12345.6 has 5 digits before the decimal point, and DECIMAL(5, 2) holds 3.` |
@@ -1128,10 +1182,13 @@ Not a target: an array, table or row as a whole, a named type, `LIKE` (unless th
 | 8 | `DATE`, `SECONDDATE`, `TIMESTAMP`; any target for `DATE'...'` and `TIMESTAMP'...'` | a string or typed literal in a date shape, alone or before a time | the date is none (§10.2) | `'2024-13-45' is no valid date and cannot become DATE.` / `DATE'2024-13-45' is no valid date.` |
 | 9 | `TIME`, `SECONDDATE`, `TIMESTAMP`; any target for `TIME'...'` and `TIMESTAMP'...'` | a string or typed literal in a time shape, alone or after a date | the time is none (§10.2) | `'10:75:00' is no valid time and cannot become TIME.` |
 | 10 | a datetime type | a string without a digit that is not empty | always | `'tomorrow' holds no date or time and cannot become DATE.` |
+| 11 | any, of a default or an assignment of SQLScript | a value of a known type (§8) that is no literal | its type does not convert to that of the target (§7.3) | `Cannot assign a DATE value to an INTEGER target: SAP HANA does not convert DATE to INTEGER.` |
+| 12 | a datetime type, of a default or an assignment of SQLScript, while `[XSC]`, `[XSA]` or `[HDI]` is a target | a string | it is none of _Strings in SQLScript_ (§10.2). A string in the shape of rows 8 – 10 gets their message | `'02/03/2024' is in no format that SQLScript reads as DATE. Write it as YYYY-MM-DD.` |
 
 - A number is read exactly, without floating-point arithmetic: `9223372036854775808` is one above the largest `BIGINT`. A hexadecimal number (`0x1F`) is a whole number.
 - Shapes of rows 8 and 9: a date is `<y>-<m>-<d>` with `-` or `/` and one to four, one to two and one to two digits, or eight digits; a time is `<h>:<m>[:<s>[.<fraction>]]` with an optional `AM` / `PM`; a timestamp is a date, a space or `T`, and a time.
-- **Not reported:** the cases of §10.2; a literal of the target's own family that fits; `NULL`; a number for a floating-point `DECIMAL`, `SMALLDECIMAL` or `REAL` target, whose limits the guides do not give as values; a string for a `VARCHAR` or `NVARCHAR` target without a length; a pair of types the catalog does not hold (`undefined`, §7.3).
+- Row 11 is that of `HANA-LINT-412` for a column (§13.3) and of `HANA-LINT-410` for an argument (§11.4).
+- **Not reported:** the cases of §10.2; decimal places that a `DECIMAL(p, s)` target cuts off, since `DECLARE rate DECIMAL(5, 2) = 1.005` is valid and common; a literal of the target's own family that fits; `NULL`; a number for a floating-point `DECIMAL`, `SMALLDECIMAL` or `REAL` target, whose limits the guides do not give as values; a string for a `VARCHAR` or `NVARCHAR` target without a length; a pair of types the catalog does not hold (`undefined`, §7.3).
 
 ### 10.4 `HANA-LINT-409` — Implicit Conversion of a Literal
 
@@ -1161,7 +1218,9 @@ AS BEGIN
   lv_qty = -2147483649;                             -- HANA-LINT-408: below the smallest INTEGER
   lv_rate = 999.994;                                -- no finding: the decimal places are cut off
   lv_day = '2024-02-29';                            -- no finding
-  lv_day = DATE'2024-01-31';                        -- no finding, but error 7 on 2.0 SPS 08 when it runs (§10.2)
+  lv_qty = :lv_day;                                 -- HANA-LINT-408: DATE does not convert to INTEGER
+  lv_day = '02/03/2024';                            -- HANA-LINT-408: no format that SQLScript reads
+  lv_qty = '';                                      -- HANA-LINT-408: no number
 END;
 ```
 
@@ -1238,9 +1297,9 @@ A parameter's kind and type are those of its declaration (§6.2, §9.2): a built
 | 6 | A kind that does not fit: a table variable or table value for a scalar or array parameter, a scalar or array for a table parameter, an array for a scalar parameter or the reverse (unless the conversion catalog converts one to the other on a target platform, §9.4 row 6) | the argument without `:` | `'lt_orders' is a table variable, and parameter 'iv_customer' of p_load takes a scalar value (INTEGER).` / `'lv_count' is declared as INTEGER, and parameter 'et_orders' of p_load takes a table.` / `This argument is a scalar value (DATE), and parameter 'it_dates' of p_load takes an array.` |
 | 7 | A scalar type that does not convert: for an `IN` parameter from the argument's type to the parameter's, for an `OUT` parameter from the parameter's type to the variable's, for `INOUT` either way; the conversion catalog (§7.3) gives `none` or `explicit` on every target platform | the argument without `:` | `Cannot pass a TIME value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `OUT parameter 'ev_time' of p_load is declared as TIME, and 'lv_start' is declared as TIMESTAMP: SAP HANA does not convert TIME to TIMESTAMP.` The reasons are those of §7.3. |
 
-The procedure name and an argument are shown as the call writes them (an argument cut after 40 characters), a parameter name as its declaration writes it. One argument gets at most one finding, the first of rows 5, 6 and 7. Row 5 for an `INOUT` parameter names `INOUT`.
+The procedure name and an argument are shown as the call writes them (an argument cut after 40 characters), a parameter name as its declaration writes it. One argument gets at most one finding, the first of rows 5, 6 and 7. Row 5 for an `INOUT` parameter names `INOUT`. A value with a family only is named by it in row 7: `Cannot pass a numeric value to parameter 'iv_open' of p_load, ...`.
 
-- **Not reported:** a call that §11.2 does not check; the cases of §11.1 *Read with care*; a symbol or value of an unknown kind or type, and a pair the conversion catalog does not hold (`undefined`, §7.3); a literal's value (a number outside the range of an `IN` parameter's type is not checked); a cursor as an argument; an array parameter's element type.
+- **Not reported:** a call that §11.2 does not check; the cases of §11.1 *Read with care*; a symbol or value of an unknown kind or type, and a pair the conversion catalog does not hold (`undefined`, §7.3); a literal's value (a number outside the range of an `IN` parameter's type is not checked, nor a date string, which the format of the session decides); what an `OUT` parameter converts less than an assignment (§7.5); a cursor as an argument; an array parameter's element type.
 
 ```sql
 CREATE PROCEDURE p_load (IN iv_customer INTEGER, IN iv_from DATE DEFAULT CURRENT_DATE,
@@ -1360,9 +1419,9 @@ A call `<NAME>(<args>)` in a routine body is checked when `<NAME>` is written wi
 | 1 | A number of arguments that no signature of the name takes | the function name | `ROUND takes 1 to 3 arguments, and this call passes 4.` / `ADD_DAYS takes 2 arguments, ...` / `GREATEST takes at least 1 argument, ...` / `RANK takes no arguments, ...` |
 | 2 | A scalar argument of a known type (§8) that converts to none of the types its parameter accepts: the conversion catalog (§7.3) gives `none` or `explicit` for every accepted type, on every target platform | the argument | `ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: SAP HANA does not convert TIME to TIMESTAMP.` |
 
-Row 2 reads the parameter at the argument's position in every signature (§9.3: alternatives at one position, a repeat covers every later position), and only when every signature is countable. A family stands for each of its types; a value with only a family (a number literal) is checked against each type of its family and reported only when every pair fails. Tables, arrays and cursors are `HANA-LINT-407`'s.
+Row 2 reads the parameter at the argument's position in every signature (§9.3: alternatives at one position, a repeat covers every later position), and only when every signature is countable. A family stands for each of its types; a value with only a family (a number literal) is checked against each type of its family and reported only when every pair fails: `DAYS_BETWEEN takes TIMESTAMP as <date_1>, and this value is a number: SAP HANA converts a number to TIMESTAMP only with CAST or a conversion function.` Tables, arrays and cursors are `HANA-LINT-407`'s.
 
-- **Not reported:** a parameter with `any`, `TABLE` or `ARRAY`; a pair the conversion catalog does not hold (`undefined`, such as `DATE` to `INTEGER`: the guides print no table across the numeric, datetime and character groups); `NULL`; an argument of unknown type (a column the index does not settle, §8.2; a subquery; a parameter marker); a call of §12.3 that is not checked; a literal's value (a string for a `DATE` parameter is not read as a date).
+- **Not reported:** a parameter with `any`, `TABLE` or `ARRAY`; a pair the conversion catalog does not hold (`undefined`); `NULL`; an argument of unknown type (a column the index does not settle, §8.2; a subquery; a parameter marker); a call of §12.3 that is not checked; a literal's value (a string for a `DATE` parameter is not read as a date).
 
 ```sql
 DO BEGIN
@@ -1374,7 +1433,7 @@ DO BEGIN
   lv_stamp = ADD_NANO100(:lv_time, 10);            -- HANA-LINT-411: TIME does not convert to TIMESTAMP
   lv_n = LENGTH('abc', 2);                         -- HANA-LINT-411: LENGTH takes 1 argument
   lv_stamp = ADD_NANO100(:lv_day, 10);             -- no finding: DATE converts to TIMESTAMP
-  lv_n = ABS(:lv_day);                             -- no finding: DATE to a numeric type is not in the catalog
+  lv_n = ABS(:lv_day);                             -- HANA-LINT-411: DATE converts to no numeric type
   lv_stamp = TO_TIMESTAMP(:lv_time);               -- no finding: a conversion function takes any value
 END;
 ```
@@ -1430,7 +1489,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 | 2 | A column the column list names twice | the second name | `Column id is named twice in this insert into 'lt_orders'.` |
 | 3 | More values than the table variable has columns, or than the column list names | from the first value too many to the last | `Table variable 'lt_orders' has 2 columns, and this insert gives 3 values.` / `The column list names 1 column, and this insert gives 2 values.` |
 | 4 | Fewer values | the value list | the same |
-| 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` The reasons are those of §7.3. |
+| 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` The reasons are those of §7.3. Silent: a `CLOB` or `NCLOB` value that names a variable, which a statement converts to more types than an assignment (§7.5). |
 | 6 | Tables only (§13.4): a query that returns more or fewer columns than the table has, or than the column list names | the first `SELECT` of the query | `"app::orders" has 3 columns, and this query returns 2.` / `The column list names 2 columns, and this query returns 3.` |
 | 7 | `SET` only (§13.5): a column that one `SET` clause sets again | the second name | `Column weight is set twice in this SET clause.` |
 
@@ -1533,7 +1592,7 @@ INSERT INTO "other::missing" VALUES (1);                          -- no finding:
 | `SET` of `UPDATE ... FROM` | 5, 7, when the changed table is certain | yes, then |
 
 - **Column of an assignment:** `c`, or `a.c` with the name or alias of the changed table. Its type is known when all columns of the table are (§16.2). Rows 2 – 4 with a column list and row 7 need no table.
-- **Row 5 in `SET`:** `Cannot set column due of PARCELS to a TIME value: it is declared as DATE. SAP HANA does not convert TIME to DATE.` The conversions are those of an insert.
+- **Row 5 in `SET`:** `Cannot set column due of PARCELS to a TIME value: it is declared as DATE. SAP HANA does not convert TIME to DATE.` The conversions are those of an insert. Silent in `UPDATE`: a `DATE` value for a `TIME` column (§7.5).
 - **Changed table of `UPDATE ... FROM`:** when the name after `UPDATE` has no schema and is the alias of exactly one item of the `FROM` clause, the table of that item; else the table of the name. Not certain when the alias belongs to several items or to a subquery, or when an item is not read. The columns may carry the alias that the `FROM` clause gives the changed table.
 - **Aggregate functions** in a value of `UPDATE ... SET` are `HANA-LINT-420`'s (§21.2).
 
@@ -1963,7 +2022,7 @@ The arguments are split at the top-level commas; `<parameter> => <value>` names 
 | 5 | A kind that does not fit, as row 6 of §11.4 | the argument without `:` | `'lt_orders' is a table variable, and parameter 'amount' of "app::rate" takes a scalar value (DECIMAL(15, 2)).` / `This argument is a scalar value (INTEGER), and parameter 'it_closed' of "app::open_days" takes a table.` |
 | 6 | A scalar type that does not convert from the argument's type to the parameter's: the conversion catalog (§7.3) gives `none` or `explicit` on every target platform | the argument without `:` | `Cannot pass a TIME value to parameter 'from_day' of "app::open_days", which is declared as DATE: SAP HANA does not convert TIME to DATE.` |
 
-The function name and the arguments are shown as the call writes them, a parameter name as its declaration writes it. One argument gets at most one finding, the first of rows 5 and 6.
+The function name and the arguments are shown as the call writes them, a parameter name as its declaration writes it. One argument gets at most one finding, the first of rows 5 and 6. Row 6 is silent for a number that a `BOOLEAN` parameter gets, and for a `BLOB` that a string parameter gets: 2.0 SPS 08 converts the number for a function, and the `BLOB` in some calls (§7.5). A procedure takes neither.
 
 - **Not reported:** a call that §17.2 does not read or whose function it does not know; the case of §17.1 *Read with care*; a symbol, column or value of an unknown kind or type, and a pair the conversion catalog does not hold (§7.3); a literal's value; a cursor as an argument; an array parameter's element type; the arguments of a function that `CALL` names, which is no procedure (`HANA-LINT-410` stays silent on it, §11.2).
 
@@ -2843,4 +2902,119 @@ UPDATE parcels SET zone = NULL WHERE id = 1;                -- HANA-LINT-427: zo
 INSERT INTO parcels VALUES (1, 'N', NULL);                  -- no finding: note takes NULL
 INSERT INTO parcels (id) VALUES (2);                        -- no finding: a trigger may fill zone
 INSERT INTO scans VALUES (NULL, 'dock');                    -- no finding, but 287 on 2.0 SPS 08: nr is an identity column
+```
+
+## 29. Typed Literals in SQLScript
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Typed Constants; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topic; SAP HANA SQLScript Reference for SAP HANA Platform, "Scalar Variables"
+
+### 29.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| `DATE'2024-01-31'`, `TIME'10:30:00'` and `TIMESTAMP'2024-01-31 10:30:00'` are constants of these three types | "Data Types" § Typed Constants |
+| The default of a variable and the value of an assignment are expressions | "Scalar Variables" |
+
+**Read with care:**
+
+- **SQLScript.** The guides name no place where a typed literal is not allowed. 2.0 SPS 08 creates a routine that has one in an expression, and the routine fails with error 7 when it runs, also when the literal stands in a branch that never runs.
+- **SAP HANA Cloud.** The guides do not say whether it behaves alike, so the rule is `[XSC]` `[XSA]` `[HDI]`.
+
+### 29.2 Places
+
+On 2.0 SPS 08:
+
+| A typed literal in | Runs |
+| :--- | :--- |
+| the default of a variable, in `DECLARE`, in the declarations before `BEGIN` and in a library | error 7 |
+| an assignment, also to an element, a field or a cell | error 7 |
+| a condition of `IF`, `ELSEIF` and `WHILE`, the range of a `FOR` loop | error 7 |
+| an argument of a function, a `CALL`, a cursor (`OPEN c(...)`), and the values of `EXEC ... USING`; the message of `SIGNAL` | error 7 |
+| `SELECT <list> INTO <variables> FROM DUMMY` without another clause, a subquery or an aggregate function | error 7 |
+| every other SQL statement of a routine, the query of a cursor included | yes |
+| the default of a parameter, the value bound to a parameter of an anonymous block, a `CALL` outside of routines, a view | yes |
+
+The bodies of triggers, library members and `SQL FUNCTION` blocks behave like those of procedures and functions.
+
+### 29.3 `HANA-LINT-428` — Typed Literal in an Expression of SQLScript
+
+- **Trigger:** a typed literal in a place of §29.2 that gives error 7, while `[XSC]`, `[XSA]` or `[HDI]` is a target platform.
+- **Severity:** `error`.
+- **Span:** the literal; each one is reported.
+- **Message:** `SQLScript does not support the literal DATE'2024-01-31' in an expression: the routine fails when it runs. Write '2024-01-31'.`
+- **QuickFix:** `Replace with '2024-01-31'` (preferred), when the literal is the whole default or assigned value of a datetime type that reads the string (§10.2); else `Replace with TO_DATE('2024-01-31')`, `TO_TIME(...)` or `TO_TIMESTAMP(...)`. The message names the same text.
+- **Not reported:** a literal in the span of a finding of `HANA-LINT-408`, `410`, `411`, `412`, `416` or `429`, whose type is wrong as well; a routine with `##IF` / `##ifdef` conditional compilation (§9.2); dynamic SQL.
+
+```sql
+CREATE PROCEDURE p_season (IN iv_day DATE, IN iv_from DATE DEFAULT DATE'2024-06-01', OUT ev_days INTEGER)
+AS BEGIN
+  DECLARE lv_end DATE = DATE'2024-08-31';                         -- HANA-LINT-428. QuickFix: '2024-08-31'
+  IF :iv_day > DATE'2024-12-24' THEN                              -- HANA-LINT-428. QuickFix: TO_DATE('2024-12-24')
+    lv_end = :iv_day;
+  END IF;
+  ev_days = DAYS_BETWEEN(DATE'2024-06-01', :lv_end);              -- HANA-LINT-428. QuickFix: TO_DATE('2024-06-01')
+
+  lv_end = '2024-08-31';                                          -- no finding
+  SELECT COUNT(*) INTO ev_days FROM orders WHERE created > DATE'2024-06-01';  -- no finding: a SQL statement
+END;
+```
+
+## 30. Comparisons
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Comparison Predicates (ANY, SOME, and ALL)", "BETWEEN Predicate", "IN Predicate", "Expressions" § Case Expressions, "Data Type Conversion", "Large Object (LOB) Data Types", "SQL Error Codes" (`ERR_SQL_INCNST_DATATYPE` 266); SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics
+
+### 30.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| When the two sides of an operation have different types, the one of lower precedence converts to the other (§7.4) | "Data Type Conversion" |
+| 266, `ERR_SQL_INCNST_DATATYPE`: the types of the values do not fit together | "SQL Error Codes" |
+
+**Read with care:** the guides give the order of the types, but not which of them convert for a comparison. By the order, `<date> = 5` converts the number to a `DATE`; 2.0 SPS 08 rejects it. §7.5 has the pairs that a system compares. The rule reads nothing else, so it is `[XSC]` `[XSA]` `[HDI]`.
+
+### 30.2 `HANA-LINT-429` — Types That SAP HANA Does Not Compare
+
+- **Trigger:** in a condition or a select list of a SQL statement or an expression of SQLScript, in routines, scripts and views, while `[XSC]`, `[XSA]` or `[HDI]` is a target platform:
+
+| # | Written | Compared |
+| :--- | :--- | :--- |
+| 1 | `a = b`, also `<>`, `!=`, `<`, `>`, `<=`, `>=` | `a` with `b` |
+| 2 | `a [NOT] BETWEEN b AND c` | `a` with `b`, `a` with `c` |
+| 3 | `a [NOT] IN (b, c, ...)` | `a` with each value |
+| 4 | `CASE a WHEN b THEN ... WHEN c THEN ...` | `a` with each `WHEN` value |
+
+  The operands and the places where `=` is a comparison are those of `HANA-LINT-011` (`performance-rules.md` §4). Types are those of §8; a column has the type that the index or the text gives it (§6.4), when it is certain which table it belongs to (§16.2). A value with a family only fails when every type of its family does (§7.3).
+- **Severity:** `error`.
+- **Span:** the comparison in row 1, else the first value that does not compare. One predicate gets one finding.
+- **Messages:**
+
+| Case | Message |
+| :--- | :--- |
+| two types that do not compare (§7.5) | `SAP HANA does not compare DATE with a number. Compare values of one type, or convert one of the two.` |
+| a `CLOB` or `NCLOB` column of a SQL statement | `SAP HANA does not compare a column of type NCLOB. Convert it first, for example with TO_NVARCHAR.` |
+| a `BLOB` column of a SQL statement | `SAP HANA does not compare a column of type BLOB.` |
+
+- **QuickFix:** none. Which side is wrong is the author's choice.
+- **An own rule:** `HANA-LINT-412` and `HANA-LINT-408` are about a value and its target. This one needs no target, also reads queries, and can be turned off alone.
+- **Not reported:**
+  - `NULL` (`HANA-LINT-011`), a parameter marker, and a side of unknown type: a column whose table or type is not known, a calculation with a date, a subquery;
+  - a subquery on the right (`IN (SELECT ...)`, `= ANY (SELECT ...)`), a row of values (`(a, b) = (1, 2)`), `LIKE`, the columns of `JOIN ... USING`, and the functions that compare (`NULLIF`, `MAP`);
+  - a literal's value: `<date> = 'tomorrow'` fails with 303 when it runs;
+  - a `CLOB`, `NCLOB` or `BLOB` variable in an expression of SQLScript;
+  - a routine with `##IF` / `##ifdef` conditional compilation (§9.2); dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE visits (id INTEGER, day DATE, starts TIME, seen TIMESTAMP, done BOOLEAN, note NCLOB);
+
+SELECT id FROM visits WHERE day = 20240131;                       -- HANA-LINT-429: DATE with a number
+SELECT id FROM visits WHERE day BETWEEN '2024-01-01' AND 2024-01-31;  -- HANA-LINT-429: 2024-01-31 is the number 1992
+SELECT id FROM visits WHERE done IN (1, 0);                       -- HANA-LINT-429: BOOLEAN with a number
+SELECT id FROM visits WHERE starts < seen;                        -- HANA-LINT-429: TIME with TIMESTAMP
+SELECT id FROM visits WHERE note = 'late';                        -- HANA-LINT-429: an NCLOB column
+
+SELECT id FROM visits WHERE day = '2024-01-31' AND done = TRUE;   -- no finding
+SELECT id FROM visits WHERE id = '5' AND seen > day;              -- no finding: these types compare
+SELECT id FROM visits WHERE TO_NVARCHAR(note) = 'late';           -- no finding
 ```

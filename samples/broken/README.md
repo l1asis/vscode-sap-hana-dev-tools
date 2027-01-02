@@ -325,6 +325,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | error | — |
 | [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | warning | — |
 | [`zone-labels.sql`](types/zone-labels.sql) | `HANA-LINT-427` | warning | — |
+| [`CHECK_RETURNS.hdbprocedure`](types/CHECK_RETURNS.hdbprocedure) | `HANA-LINT-428` | error | `Replace with '2026-11-01'`<br>`Replace with TO_DATE('2026-12-24')` |
+| [`gate-times.sql`](types/gate-times.sql) | `HANA-LINT-429` | error | — |
 | [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-408` | error | — |
 | [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-412` | error | — |
 | [`pallet-moves.sql`](types/pallet-moves.sql) | `HANA-LINT-420` | error | — |

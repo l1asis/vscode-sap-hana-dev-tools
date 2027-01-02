@@ -225,7 +225,7 @@ function buildSchemaObjectsTs(
 }
 
 const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
-const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'confirmedLengths', 'cdsTypes', 'otherDatabaseTypes']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'confirmedTables', 'confirmedComparisons', 'confirmedLengths', 'cdsTypes', 'otherDatabaseTypes']);
 const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
 const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
 const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
@@ -234,6 +234,7 @@ const CONVERSION_FIELDS = new Set(['from', 'to', 'mode', 'platforms', 'source', 
 const CONFIRMED_FIELDS = new Set(['release', 'platforms', 'targets', 'rows', 'note']);
 /** A cell of a confirmed table: where a system converts the pair (type-rules.md §7.5). */
 const CONFIRMED_CELL = /^(?:=|-|(?=.)A?Q?C?)$/;
+const CONFIRMED_COMPARISON_FIELDS = new Set(['release', 'platforms', 'groups', 'withAll', 'neverInSql', 'note']);
 const CONFIRMED_LENGTH_FIELDS = new Set(['release', 'platforms', 'types', 'note']);
 /** The positions of a type that have a largest length of their own (type-rules.md §18.2). */
 const LENGTH_PLACES = new Set(['variable', 'tableColumn', 'arrayElement', 'libraryVariable', 'cast']);
@@ -362,6 +363,21 @@ function validateTypeConversions(catalog) {
       });
     }
   }
+  for (const t of catalog.confirmedComparisons) {
+    const id = `confirmed comparisons ${t.release}`;
+    for (const k of Object.keys(t)) if (!CONFIRMED_COMPARISON_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (badPlatforms(t.platforms) || !t.release) {
+      errors.push(`${id}: platforms and release are required`);
+      continue;
+    }
+    const names = typeNamesOn(catalog, t.platforms);
+    const listed = new Set();
+    for (const n of [...t.groups.flat(), ...t.withAll, ...t.neverInSql]) {
+      if (!names.has(n) && n !== FIXED_DECIMAL) errors.push(`${id}: unknown type ${n}`);
+      if (listed.has(n)) errors.push(`${id}: ${n} listed twice`);
+      listed.add(n);
+    }
+  }
   const measured = new Set();
   for (const l of catalog.confirmedLengths) {
     const id = `confirmed lengths ${l.release}`;
@@ -414,9 +430,26 @@ function validateTypeConversions(catalog) {
   if (errors.length) throw new Error(`type-conversions.json:\n  ${errors.join('\n  ')}`);
 }
 
+/** The pairs of the confirmed tables of `platform` with their mode (§7.5). */
+function confirmedConversions(catalog, platform) {
+  const modes = new Map();
+  for (const t of catalog.confirmedTables.filter((x) => x.platforms.includes(platform))) {
+    for (const [from, cells] of Object.entries(t.rows)) {
+      cells.forEach((cell, i) => {
+        if (cell === '=') return;
+        // CLOB and NCLOB convert from a variable where they do not in a query
+        const mode = cell.includes('Q') ? 'check' : cell.includes('A') ? 'variable' : cell === 'C' ? 'explicit' : 'none';
+        modes.set(`${from}>${t.targets[i]}`, mode);
+      });
+    }
+  }
+  return modes;
+}
+
 /**
- * The conversions of every platform, from the tables and then the conversion entries (which replace a table's cell),
- * with the names read through the platform's synonyms; a pair of one type with itself is left out (§7.2).
+ * The conversions of every platform, from the tables, then the conversion entries (which replace a table's cell), then
+ * the confirmed tables for the pairs that are left (§7.5), with the names read through the platform's synonyms; a pair
+ * of one type with itself is left out (§7.2).
  */
 function resolveTypeConversions(catalog) {
   const byPair = new Map();
@@ -438,6 +471,7 @@ function resolveTypeConversions(catalog) {
     for (const c of catalog.conversions.filter((x) => x.platforms.includes(platform))) {
       for (const from of c.from) for (const to of c.to) if (key(from) !== key(to)) put(from, to, c.mode);
     }
+    for (const [pair, mode] of confirmedConversions(catalog, platform)) if (!modes.has(pair)) modes.set(pair, mode);
     for (const [pair, mode] of modes) {
       const k = `${pair}>${mode}`;
       if (!byPair.has(k)) byPair.set(k, []);
@@ -522,6 +556,18 @@ export interface TypeConversionEntry {
   readonly platforms: readonly TypePlatform[];
 }
 
+/** Which types a system of the platforms compares (type-rules.md §7.5). */
+export interface ConfirmedComparisonEntry {
+  readonly release: string;
+  readonly platforms: readonly TypePlatform[];
+  /** A type compares with the types of its own group. */
+  readonly groups: readonly (readonly string[])[];
+  /** These types compare with every type of the groups, and with each other. */
+  readonly withAll: readonly string[];
+  /** A column of these types compares with nothing in a SQL statement. */
+  readonly neverInSql: readonly string[];
+}
+
 /** Where a type stands that is no column of a table (type-rules.md §18.2). */
 export type LengthPlace = 'variable' | 'tableColumn' | 'arrayElement' | 'libraryVariable' | 'cast';
 
@@ -562,6 +608,7 @@ function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-convers
     'export const TYPE_PRECEDENCE: readonly { readonly platforms: readonly TypePlatform[]; readonly order: readonly string[] }[] = [\n' +
     `${rows(catalog.precedence)}\n];\n\n` +
     `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n\n` +
+    `export const CONFIRMED_COMPARISONS: readonly ConfirmedComparisonEntry[] = [\n${rows(catalog.confirmedComparisons)}\n];\n\n` +
     `export const CONFIRMED_LENGTHS: readonly ConfirmedLengthEntry[] = [\n${rows(catalog.confirmedLengths)}\n];\n\n` +
     `export const CDS_TYPES: readonly CdsTypeEntry[] = [\n${rows(catalog.cdsTypes)}\n];\n\n` +
     '/** Types of other databases with exactly one counterpart in SAP HANA, by name (`syntax-rules.md` `HANA-SYN-046`). */\n' +

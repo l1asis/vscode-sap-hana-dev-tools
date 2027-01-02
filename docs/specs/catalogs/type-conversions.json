@@ -270,6 +270,23 @@
         "BLOB":         ["-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "-",   "AQ",  "-",   "-",   "-",   "-",   "-",   "-",   "-",   "="]
       } }
   ],
+  "confirmedComparisons": [
+    {
+      "release": "2.0 SPS 08",
+      "platforms": ["XSC", "XSA", "HDI"],
+      "groups": [
+        ["TINYINT", "SMALLINT", "INTEGER", "BIGINT", "DECIMAL(p,s)", "DECIMAL", "SMALLDECIMAL", "REAL", "DOUBLE"],
+        ["ALPHANUM"],
+        ["VARBINARY"],
+        ["DATE", "SECONDDATE", "TIMESTAMP"],
+        ["TIME"],
+        ["BOOLEAN"]
+      ],
+      "withAll": ["VARCHAR", "NVARCHAR"],
+      "neverInSql": ["CLOB", "NCLOB", "BLOB"],
+      "note": "TIME with SECONDDATE or TIMESTAMP fails with the general error 2, every other pair with 266."
+    }
+  ],
   "confirmedLengths": [
     { "release": "2.0 SPS 08", "platforms": ["XSC", "XSA", "HDI"],
       "note": "The columns of tables keep the lengths of `types`. A library variable cannot be a VARBINARY (error 7), nor an array an ALPHANUM.",

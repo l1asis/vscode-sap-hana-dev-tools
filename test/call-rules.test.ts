@@ -203,10 +203,15 @@ test('HANA-LINT-410: scalar types that do not convert', () => {
     "lv_time: INOUT parameter 'cv_day' of p_time is declared as DATE, and 'lv_time' is declared as TIME: SAP HANA does not convert DATE to TIME.",
     "lv_time: Cannot pass a TIME value to parameter 'iv_start' of p_time, which is declared as TIMESTAMP: SAP HANA does not convert TIME to TIMESTAMP.",
   ]);
-  // Strings, NULL, numbers of no named type and pairs the catalog does not hold are silent.
+  // Strings and NULL are silent.
   assert.deepEqual(calls(caller("CALL p_load('1', '2024-01-31', :lt_keys, lt_rows, lv_total, lv_count);")), []);
   assert.deepEqual(calls(caller('CALL p_load(NULL, NULL, :lt_keys, lt_rows, lv_total, lv_count);')), []);
-  assert.deepEqual(calls(caller('CALL p_load(:lv_day, 20240131, :lt_keys, lt_rows, lv_total, lv_count);')), []);
+  // Pairs that only a system answers, and a number without a type.
+  assert.deepEqual(calls(caller('CALL p_load(:lv_day, 20240131, :lt_keys, lt_rows, lv_total, lv_count);')), [
+    "lv_day: Cannot pass a DATE value to parameter 'iv_id' of p_load, which is declared as INTEGER: SAP HANA does not convert DATE to INTEGER.",
+    "20240131: Cannot pass a numeric value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA converts a number to DATE only with CAST or a conversion function.",
+  ]);
+  assert.deepEqual(calls(caller('CALL p_load(:lv_day, 20240131, :lt_keys, lt_rows, lv_total, lv_count);'), { targetPlatforms: ['cloud'] }), []);
 });
 
 test('HANA-LINT-410: which calls are checked', () => {

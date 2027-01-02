@@ -14,7 +14,7 @@
 import { calleesOf, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { symbolGuard, type SqlScriptSpan, type SqlScriptSymbolTable, type SqlScriptTableInsert } from './sqlscript-symbols';
-import { conversionFailure, createSqlScriptTyper, formatSqlType, namesVariable, type SqlColumnType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
+import { conversionFailure, createSqlScriptTyper, formatSqlType, namesVariable, typeWord, withArticle, type SqlColumnType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';
 
@@ -58,17 +58,22 @@ export function valueCountFinding(values: readonly SqlScriptSpan[], list: SqlScr
 
 /**
  * Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. `set`: a `SET`
- * clause gives the value (§13.5).
+ * clause gives the value (§13.5); `update`: the one of `UPDATE`, not of `MERGE INTO`.
  */
-export function valueFinding(table: SqlScriptSymbolTable, typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string, set = false): AnalyzerDiagnostic | undefined {
+export function valueFinding(table: SqlScriptSymbolTable, typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string, set = false, update = false): AnalyzerDiagnostic | undefined {
   const target = column.type;
   if (target.kind !== 'scalar' || !target.name) return undefined;
   const value = typer.typeOfRange(span.start, span.end);
   // A literal is HANA-LINT-408's (§10.1).
-  if (value.kind !== 'scalar' || !value.name || value.literal) return undefined;
-  const why = conversionFailure(value, target, platforms, () => namesVariable(table, span));
+  if (value.kind !== 'scalar' || value.literal) return undefined;
+  // `UPDATE` sets a `TIME` column to 00:00:00 for a date (§13.5)
+  if (update && value.name === 'DATE' && target.name === 'TIME') return undefined;
+  const ofVariable = namesVariable(table, span);
+  // A statement converts a CLOB variable to every type, also where an assignment does not (§13.3)
+  if (ofVariable && (value.name === 'CLOB' || value.name === 'NCLOB')) return undefined;
+  const why = conversionFailure(value, target, platforms, () => ofVariable);
   if (!why) return undefined;
-  const what = set ? `Cannot set column ${shown} of ${into} to a ${value.name} value: it` : `Cannot insert a ${value.name} value into column ${shown} of ${into}, which`;
+  const what = set ? `Cannot set column ${shown} of ${into} to ${withArticle(typeWord(value))} value: it` : `Cannot insert ${withArticle(typeWord(value))} value into column ${shown} of ${into}, which`;
   return insertFinding(span.start, span.end, `${what} is declared as ${formatSqlType(target)}${set ? '. ' : ': '}${why}`);
 }
 

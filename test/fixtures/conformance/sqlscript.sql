@@ -887,9 +887,9 @@ END;
 
 -- @case typed, signed and scientific literals as defaults and assigned values
 DO BEGIN
-  DECLARE v_day DATE = DATE'2024-02-29';
-  DECLARE v_noon TIME DEFAULT TIME'12:00:00';
-  DECLARE v_stamp TIMESTAMP = TIMESTAMP'2024-01-31 10:30:00';
+  DECLARE v_day DATE = '2024-02-29';
+  DECLARE v_noon TIME DEFAULT '12:00:00';
+  DECLARE v_stamp TIMESTAMP = '2024-01-31 10:30:00';
   DECLARE v_rate DOUBLE = 1.5E-3;
   DECLARE v_low SMALLINT = -32768;
   DECLARE v_fee DECIMAL(5, 2) := -999.99;

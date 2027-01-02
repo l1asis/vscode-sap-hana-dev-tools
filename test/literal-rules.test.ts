@@ -78,9 +78,14 @@ test('HANA-LINT-408: a string for a numeric target', () => {
   ]);
   assert.deepEqual(declared('TINYINT', "'256'"), ["408: '256' is outside the range of TINYINT (0 to 255)."]);
   assert.deepEqual(declared('DECIMAL(5, 2)', "'12345.6'"), ["408: '12345.6' has 5 digits before the decimal point, and DECIMAL(5, 2) holds 3."]);
-  // Not certain: an empty string, a hexadecimal form, spaces around a number.
-  silent('INTEGER', "''", "'  '", "'0x1F'", "' 12 '");
+  // No number either: an empty string, a blank one, a hexadecimal form. Blanks around a number do not matter.
+  for (const type of ['INTEGER', 'DECIMAL(5, 2)', 'DOUBLE']) {
+    for (const value of ["''", "'  '", "'0x1F'"]) assert.deepEqual(declared(type, value), [`408: ${value} is no number and cannot become ${type}.`]);
+  }
+  silent('INTEGER', "' 12 '");
   silent('DECIMAL(5, 2)', "' 1.5'");
+  // Only 2.0 SPS 08 has answered.
+  for (const value of ["''", "'  '", "'0x1F'"]) assert.deepEqual(declared('INTEGER', value, { targetPlatforms: ['cloud'] }), []);
 });
 
 test('HANA-LINT-408: a string or binary string longer than the declared length', () => {
@@ -121,10 +126,9 @@ test('HANA-LINT-408: a date, time or timestamp that is none', () => {
   assert.deepEqual(declared('LONGDATE', "TIMESTAMP'2024-01-31 99:00:00'"), ["408: TIMESTAMP'2024-01-31 99:00:00' is no valid time."]);
 
   silent('DATE', "'2024-02-29'", "'2024/2/9'", "'2024/02-09'", "'20240229'", "'45-6-13'", "''", "'0000-00-00'", "'00000000'", "DATE'2024-01-31'");
-  // A session format may swap day and month, and the guides allow hour 24 in one place.
-  silent('DATE', "'2024-13-12'", "'31.01.2024'", "'Jan 31, 2024'", "' 2024-13-45'", "'2024-01-31 10:00:00'", "'10:75:00'");
-  silent('TIME', "'10:30:00'", "'9:9:9 AM'", "'23:59'", "'24:00:00'", "'45:10:30'", "TIME'11:00:00.001'", "'2024-13-45'");
-  silent('TIMESTAMP', "'2024-01-31 10:30:00'", "'2024-01-31T10:30:00.1234567'", "'2024-01-31'", "TIMESTAMP'2024-12-31 23:59:59'", "'10:30'", "DATE'2024-01-31'");
+  silent('DATE', "'31.01.2024'", "'2024.01.31'", "'2024-01'", "'2024'", "' 2024-01-31'", "'  '", "'2024-01-31 10:00:00'");
+  silent('TIME', "'10:30:00'", "'9:9:9 AM'", "'23:59'", "'24:00:00'", "TIME'11:00:00.001'", "'2024-01-31 10:30:00'");
+  silent('TIMESTAMP', "'2024-01-31 10:30:00'", "'2024-01-31T10:30:00.1234567'", "'2024-01-31T10:30:00Z'", "'2024-01-31'", "TIMESTAMP'2024-12-31 23:59:59'", "DATE'2024-01-31'");
   silent('SECONDDATE', "'2024-01-31 24:00:00'", "TIMESTAMP'2024-01-31 10:00:00'");
 });
 
@@ -138,26 +142,90 @@ test('HANA-LINT-408: a literal of a type that does not convert to the target', (
     "408: Cannot assign TIME'12:00:00' to a TIMESTAMP target: SAP HANA does not convert TIME to TIMESTAMP.",
   ]);
   assert.deepEqual(declared('ALPHANUM(8)', "X'00FF'", { rules: HINT_ON, targetPlatforms: ['hdi'] }), [
-    "408: Cannot assign X'00FF' to a ALPHANUM target: SAP HANA does not convert VARBINARY to ALPHANUM.",
+    "408: Cannot assign X'00FF' to an ALPHANUM target: SAP HANA does not convert VARBINARY to ALPHANUM.",
   ]);
-  // ALPHANUM is no type of SAP HANA Cloud, so the pair is unknown when it is a target platform.
-  silent('ALPHANUM(8)', "X'00FF'");
-  // Pairs the conversion tables convert, and pairs they do not hold.
+  // ALPHANUM is no type of SAP HANA Cloud: one target platform that fails is enough, but not Cloud alone.
+  assert.equal(declared('ALPHANUM(8)', "X'00FF'").length, 1);
+  assert.deepEqual(declared('ALPHANUM(8)', "X'00FF'", { targetPlatforms: ['cloud'] }), []);
+  // Pairs that only a system answers.
+  assert.deepEqual(declared('INTEGER', "DATE'2024-01-31'"), ["408: Cannot assign DATE'2024-01-31' to an INTEGER target: SAP HANA does not convert DATE to INTEGER."]);
+  assert.deepEqual(declared('INTEGER', "X'00FF'"), ["408: Cannot assign X'00FF' to an INTEGER target: SAP HANA converts VARBINARY to INTEGER only with CAST or a conversion function."]);
+  assert.deepEqual(declared('DATE', '20240131'), ['408: Cannot assign 20240131 to a DATE target: SAP HANA converts a number to DATE only with CAST or a conversion function.']);
+  assert.deepEqual(declared('NCLOB', '5'), ['408: Cannot assign 5 to a NCLOB target: SAP HANA converts a number to NCLOB only with CAST or a conversion function.']);
+  // Pairs the conversion tables convert.
   silent('TIMESTAMP', "DATE'2024-01-31'");
   silent('DATE', "TIMESTAMP'2024-01-31 10:00:00'");
   silent('NVARCHAR(30)', "DATE'2024-01-31'", "TIME'10:00:00'", "X'00FF'");
   silent('VARBINARY(10)', "'abc'");
-  silent('INTEGER', "DATE'2024-01-31'", "X'00FF'");
-  silent('DATE', '20240131');
 });
 
-test('HANA-LINT-408: BOOLEAN and the other open cases stay silent', () => {
-  silent('BOOLEAN', 'TRUE', 'FALSE', 'UNKNOWN', 'NULL', '1', '0', '2', "'true'", "'yes'");
-  silent('INTEGER', 'TRUE', 'NULL');
+test('HANA-LINT-408: BOOLEAN takes no number and no string, and a number no BOOLEAN', () => {
+  const only = 'only with CAST or a conversion function.';
+  for (const value of ['1', '0', '-1', '1.5']) {
+    assert.deepEqual(declared('BOOLEAN', value), [`408: Cannot assign ${value} to a BOOLEAN target: SAP HANA converts a number to BOOLEAN ${only}`]);
+  }
+  assert.deepEqual(declared('BOOLEAN', "'true'"), [`408: Cannot assign 'true' to a BOOLEAN target: SAP HANA converts VARCHAR to BOOLEAN ${only}`]);
+  assert.deepEqual(declared('INTEGER', 'TRUE'), [`408: Cannot assign TRUE to an INTEGER target: SAP HANA converts BOOLEAN to INTEGER ${only}`]);
+  assert.deepEqual(declared('DOUBLE', 'FALSE'), ['408: Cannot assign FALSE to a DOUBLE target: SAP HANA does not convert BOOLEAN to DOUBLE.']);
+  for (const value of ['1', "'true'"]) assert.deepEqual(declared('BOOLEAN', value, { targetPlatforms: ['cloud'] }), []);
+  // the default of a table column is no target
+  assert.deepEqual(literals('CREATE COLUMN TABLE t (a INTEGER DEFAULT TRUE);'), []);
+});
+
+test('HANA-LINT-408: strings in a format that SQLScript does not read', () => {
+  const unread = (type: string, format: string, ...values: string[]): void => {
+    for (const value of values) assert.deepEqual(declared(type, `'${value}'`), [`408: '${value}' is in no format that SQLScript reads as ${type}. Write it as ${format}.`]);
+  };
+  unread('DATE', 'YYYY-MM-DD', '02/03/2024', '03-02-2024', 'Jan 31, 2024', '2024-01-31Z', '2024-01-31 ', '2024-13', '240131', '10:30:00');
+  unread('TIME', 'HH24:MI:SS', '10.30.00', '10:30:00Z', '13:00 PM', 'T10:30:00', '2024-01-31');
+  unread('TIMESTAMP', 'YYYY-MM-DD HH24:MI:SS', '2024-01-31  10:30:00', '20240131 10:30:00', '02/03/2024 10:30:00');
+  // day and month in the wrong order, and a time after the end of the day
+  assert.deepEqual(declared('DATE', "'2024-13-12'"), ["408: '2024-13-12' is no valid date and cannot become DATE."]);
+  assert.deepEqual(declared('TIME', "'24:00:01'"), ["408: '24:00:01' is no valid time and cannot become TIME."]);
+  assert.deepEqual(declared('TIMESTAMP', "'2024-01-31 24:30:00'"), ["408: '2024-01-31 24:30:00' is no valid time and cannot become TIMESTAMP."]);
+
+  // every place that SQLScript reads when it creates the routine
+  const text = [
+    "CREATE PROCEDURE p (IN iv DATE DEFAULT '02/03/2024')", // 1
+    'AS',
+    "  lv_head DATE := '02/03/2024';", // 3
+    'BEGIN',
+    '  DECLARE lv_day DATE;',
+    '  DECLARE la_days DATE ARRAY;',
+    '  DECLARE lt TABLE (d DATE);',
+    "  lv_day = '02/03/2024';", // 8
+    "  la_days[1] = '02/03/2024';", // 9
+    "  lt.d[1] = '02/03/2024';", // 10
+    "  :lt.INSERT(('02/03/2024'));", // the format of the session decides
+    "  INSERT INTO items (changed) VALUES ('02/03/2024');",
+    "  UPDATE items SET changed = '2024-13-12';",
+    'END;',
+    'CREATE COLUMN TABLE items (changed DATE);',
+    "DO (IN p DATE => '02/03/2024') BEGIN", // 16
+    'END;',
+  ].join('\n');
+  const lines = (options: Partial<AnalyzerOptions>): number[] => findings(text, options).map((d) => text.slice(0, d.start).split('\n').length);
+  assert.deepEqual(lines({}), [1, 3, 8, 9, 10, 16]);
+  assert.deepEqual(lines({ targetPlatforms: ['cloud'] }), []);
+});
+
+test('HANA-LINT-408: a value that is no literal and does not convert', () => {
+  const body = (...statements: string[]): string[] =>
+    findings(['DO BEGIN', '  DECLARE n INTEGER;', '  DECLARE d DATE;', '  DECLARE t TIME;', '  DECLARE b BOOLEAN;', '  DECLARE s NVARCHAR(50);', '  DECLARE c CLOB;', ...statements, 'END;'].join('\n'), {}).map((d) => d.message);
+  assert.deepEqual(body('n = CURRENT_DATE;'), ['Cannot assign a DATE value to an INTEGER target: SAP HANA does not convert DATE to INTEGER.']);
+  assert.deepEqual(body('d = :n + 1;'), ['Cannot assign a numeric value to a DATE target: SAP HANA converts a number to DATE only with CAST or a conversion function.']);
+  assert.deepEqual(body('b = :n;'), ['Cannot assign an INTEGER value to a BOOLEAN target: SAP HANA converts INTEGER to BOOLEAN only with CAST or a conversion function.']);
+  assert.deepEqual(body('DECLARE x INTEGER = CURRENT_TIME;'), ['Cannot assign a TIME value to an INTEGER target: SAP HANA does not convert TIME to INTEGER.']);
+  assert.deepEqual(body("n = TO_CLOB('5');"), ['Cannot assign a CLOB value to an INTEGER target: SAP HANA converts CLOB to INTEGER only from a variable.']);
+  assert.deepEqual(body('s = :b;', 's = CURRENT_DATE;', 'n = :s;', 'n = :c;', 'd = CURRENT_TIMESTAMP;', 'DECLARE a AUTO = CURRENT_DATE;', 'n = TO_INT(:b);', 'b = :n > 1;', 'n = (SELECT CURRENT_DATE FROM dummy);'), []);
+});
+
+test('HANA-LINT-408: the open cases stay silent', () => {
+  silent('BOOLEAN', 'TRUE', 'FALSE', 'UNKNOWN', 'NULL');
+  silent('INTEGER', 'NULL');
   silent('NVARCHAR(2)', 'TRUE', 'NULL');
   silent('ST_GEOMETRY', "'POINT (1 2)'");
   silent('REAL_VECTOR(3)', "'[1, 2, 3]'");
-  silent('NCLOB', '5');
   silent('tt_orders', "'abc'");
   // Not a literal: an operation, a function, a variable.
   silent('TINYINT', '200 + 100', 'ABS(-300)', "TO_INT('many')", ':v');
@@ -173,7 +241,7 @@ test('HANA-LINT-409: off by default, a hint for a quoted number and for a number
     "  DECLARE lv_big DOUBLE = '1.5E3';",
     '  DECLARE lv_label NVARCHAR(10) = 42;',
     '  DECLARE lv_code VARCHAR(4) = -1.5;',
-    '  DECLARE lv_hex ALPHANUM(4) = 0x1F;',
+    '  DECLARE lv_hex VARCHAR(4) = 0x1F;',
     "  DECLARE lv_day DATE = '2024-01-31';", // no finding: the usual way to write a date
     "  DECLARE lv_pad INTEGER = ' 10 ';", // no finding: spaces
     "  DECLARE lv_name NVARCHAR(10) = '42';",
