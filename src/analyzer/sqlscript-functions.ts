@@ -15,7 +15,7 @@ import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees'
 import { SymbolKinds } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { hasConditionalCompilation, hasSqlScriptBody, outermostRoutine, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbolTable } from './sqlscript-symbols';
-import { conversionMode, formatSqlType, parseSqlType, type SqlConversionMode, type SqlScalarType, type SqlType } from './sqlscript-types';
+import { conversionMode, failsOnTargets, formatSqlType, parseSqlType, valueWord, type SqlConversionMode, type SqlType } from './sqlscript-types';
 import type { TargetPlatforms } from './target-platforms';
 import { SQL_DATA_TYPES } from './type-catalog';
 import type { AnalyzerDiagnostic } from './types';
@@ -143,24 +143,23 @@ class FunctionChecker extends SymbolKinds {
     const accepts = [...new Set(params.flatMap((p) => p.accepts ?? []))];
     const targets = accepts.flatMap((a) => typesOf(a));
     if (sources.length === 0 || targets.length === 0) return;
-    const fails = this.platforms.every((p) => sources.every((s) => targets.every((t) => FAILS(conversionMode(s, t, p)))));
-    if (!fails) return;
+    const fails = this.platforms.map((p) => {
+      const modes = sources.flatMap((s) => targets.map((t) => conversionMode(s, t, p)));
+      return modes.some((m) => m !== undefined && !FAILS(m)) ? false : modes.includes(undefined) ? undefined : true;
+    });
+    if (!failsOnTargets(this.platforms, fails)) return;
     const p0 = this.platforms[0];
     const explicit = sources.some((s) => targets.some((t) => conversionMode(s, t, p0) === 'explicit'));
     const none = sources.some((s) => targets.some((t) => conversionMode(s, t, p0) === 'none'));
-    const from = FunctionChecker.typeName(value);
+    const from = valueWord(value);
     const to = accepts.map((a) => (/^[a-z]+$/.test(a) ? `a ${a} value` : a)).join(' or ');
     const reason = !explicit
       ? `SAP HANA does not convert ${from} to ${to}.`
-      : !none
+      : !none || accepts.length === 1
         ? `SAP HANA converts ${from} to ${to} only with CAST or a conversion function.`
         : `SAP HANA converts ${from} to none of these without CAST or a conversion function.`;
     const names = [...new Set(params.map((p: SqlFunctionParamDoc) => `<${p.name}>`))].join(' or ');
-    this.report(v.start, v.end, `${fn} takes ${to} as ${names}, and this value is ${formatSqlType(value)}: ${reason}`);
-  }
-
-  private static typeName(t: SqlScalarType): string {
-    return t.name ?? t.family;
+    this.report(v.start, v.end, `${fn} takes ${to} as ${names}, and this value is ${value.name ? formatSqlType(value) : from}: ${reason}`);
   }
 }
 

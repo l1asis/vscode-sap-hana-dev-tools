@@ -47,7 +47,9 @@ import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
 import { checkLiteralValues } from './sqlscript-literals';
 import { checkDeclarations, checkReadOnlyWrites } from './sqlscript-writes';
+import { checkTypeComparisons } from './type-comparisons';
 import { checkTypeSizes } from './type-sizes';
+import { checkTypedLiterals } from './typed-literals';
 import { checkVariableColon } from './variable-colon';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sysBicNameToHdi } from './sys-bic';
@@ -1829,7 +1831,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkMissingWhere(text, codeTokens, diagnostics);
   }
 
-  // HANA-LINT-401 .. 426 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 429 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, platforms, diagnostics, callees);
@@ -1848,6 +1850,9 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTableLimits(text, platforms, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
     checkNameLengths(text, platforms, diagnostics);
     checkCursors(text, diagnostics);
+    checkTypeComparisons(text, platforms, diagnostics, callees);
+    // after the rules that report a typed literal as a value of the wrong type
+    checkTypedLiterals(text, platforms, diagnostics, callees);
   }
 
   // what the catalog of the connected database adds (docs/specs/connectivity/editor-catalog.md §7)

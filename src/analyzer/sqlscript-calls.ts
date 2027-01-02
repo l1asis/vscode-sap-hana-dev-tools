@@ -19,7 +19,7 @@ import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from
 import { SymbolKinds, type Known } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptCall, SqlScriptCallArg, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
-import { conversionFailure, formatSqlType, namesVariable, type SqlType } from './sqlscript-types';
+import { conversionFailure, formatSqlType, namesVariable, typeWord, withArticle, type SqlType } from './sqlscript-types';
 import type { TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';
 
@@ -33,6 +33,10 @@ function nameList(names: readonly string[]): string {
   const quoted = names.map((n) => `'${n}'`);
   return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}` : quoted[0];
 }
+
+/** `true` for a value that a function may take for a parameter, and nothing else converts (§17.4): a number for `BOOLEAN`, a `BLOB` for a string. */
+const takenByFunction = (from: SqlType, to: SqlType): boolean =>
+  from.kind === 'scalar' && to.kind === 'scalar' && ((to.name === 'BOOLEAN' && from.family === 'numeric') || (from.name === 'BLOB' && to.family === 'character'));
 
 /** Compares calls with the parameters of their callees: `HANA-LINT-410` for `CALL`, `HANA-LINT-416` for functions (§17.4). */
 export class CallChecker extends SymbolKinds {
@@ -220,12 +224,13 @@ export class CallChecker extends SymbolKinds {
       );
       return;
     }
+    if (call.function && takenByFunction(v.type, p.type)) return;
     const from = mode !== 'OUT' ? this.fails(v.type, p.type, () => namesVariable(this.table, arg.value)) : undefined;
     if (from && v.type.kind === 'scalar') {
       this.report(
         v.start,
         v.end,
-        `Cannot pass a ${v.type.name} value to parameter '${pname}' of ${proc}, which is declared as ${formatSqlType(p.type)}: ${from}`
+        `Cannot pass ${withArticle(typeWord(v.type))} value to parameter '${pname}' of ${proc}, which is declared as ${formatSqlType(p.type)}: ${from}`
       );
     }
   }
@@ -238,7 +243,7 @@ export class CallChecker extends SymbolKinds {
 
   /** Why a value of type `from` cannot become type `to` (§7.3); a parameter of the callee is a variable, too. */
   private fails(from: SqlType, to: SqlType, ofVariable: () => boolean): string | undefined {
-    if (from.kind !== 'scalar' || to.kind !== 'scalar' || !from.name || !to.name) return undefined;
+    if (from.kind !== 'scalar' || to.kind !== 'scalar' || !to.name) return undefined;
     return conversionFailure(from, to, this.platforms, ofVariable);
   }
 }

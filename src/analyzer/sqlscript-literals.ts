@@ -10,11 +10,12 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §10. `HANA-LINT-409` is off by default (`DEFAULT_OFF_RULES`).
  */
 import type { Token } from '../formatter/tokenizer';
+import { isDate, isDatetimeString } from './datetime-strings';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { insertTargets } from './sqlscript-inserts';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { hasSqlScriptBody, symbolGuard, type SqlScriptAssignment, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
-import { conversionFailure, createSqlScriptTyper, formatSqlType, typeLimits, type SqlScalarType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
+import { conversionFailure, createSqlScriptTyper, formatSqlType, namesVariable, typeLimits, typeWord, withArticle, type SqlScalarType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 
@@ -28,7 +29,17 @@ interface Outcome {
   readonly replacement?: string;
 }
 
+/**
+ * Where a literal stands: in an expression of `script`, which reads a date in the default format, in a SQL statement, or
+ * in the `SET` of an `update`, which 2.0 SPS 08 reads in its own way.
+ */
+export type LiteralPlace = 'script' | 'sql' | 'update';
+
 const misfit = (message: string): Outcome => ({ ruleId: RULE_FIT, message });
+/** `a DATE target`, `an INTEGER target`. */
+const targetWord = (t: SqlScalarType): string => `${withArticle(t.name!)} target`;
+/** How a string for a datetime type is written. */
+const FORMATS: Readonly<Record<string, string>> = { DATE: 'YYYY-MM-DD', TIME: 'HH24:MI:SS', SECONDDATE: 'YYYY-MM-DD HH24:MI:SS', TIMESTAMP: 'YYYY-MM-DD HH24:MI:SS' };
 
 // ---- numbers -------------------------------------------------------------------------------------------------------
 
@@ -93,13 +104,6 @@ function dateTimeParts(text: string): DateTimeParts | undefined {
   return m ? { date: numbers(m.slice(1, 7)), time: numbers(m.slice(7, 10)) } : undefined;
 }
 
-function isDate(year: number, month: number, day: number): boolean {
-  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
-  return day <= days;
-}
-
 /** `true` when the parts are no date with the second and third part read either way; the empty date is one. */
 function isNoDate([year, a, b]: readonly number[]): boolean {
   if (year === 0 && a === 0 && b === 0) return false;
@@ -108,6 +112,9 @@ function isNoDate([year, a, b]: readonly number[]): boolean {
 
 /** `true` when a part is above 59, or no part can be the hour (0 to 24). */
 const isNoTime = (parts: readonly number[]): boolean => parts.some((p) => p > 59) || parts.every((p) => p > 24);
+
+/** `true` when hour, minute and second, in this order, are no time of the default format. */
+const isNoClock = ([hour, minute, second = 0]: readonly number[]): boolean => hour > 24 || minute > 59 || second > 59 || (hour === 24 && minute + second > 0);
 
 // ---- the check -----------------------------------------------------------------------------------------------------
 
@@ -122,6 +129,8 @@ export class LiteralChecker {
   private readonly typer: SqlScriptTyper;
   private readonly platforms: TargetPlatforms;
   private readonly certain: (symbol: SqlScriptSymbol) => boolean;
+  /** `false` when SAP HANA Cloud is the only target: what 2.0 SPS 08 alone answers is not reported then (§7.3). */
+  private readonly onPremise: boolean;
 
   constructor(
     private readonly table: SqlScriptSymbolTable,
@@ -133,24 +142,32 @@ export class LiteralChecker {
     this.platforms = platformSet(platforms);
     this.typer = createSqlScriptTyper(table, this.platforms, callees);
     this.certain = symbolGuard(table);
+    this.onPremise = this.platforms.some((p) => p !== 'cloud');
   }
 
   run(): void {
-    const seen = new Set<number>();
-    for (const s of this.table.symbols) {
-      const value = s.detail.initializer?.value;
-      if (!value || seen.has(value.start) || !/^(?:parameter|variable|header-declaration|library-variable)$/.test(s.kind)) continue;
-      seen.add(value.start);
-      if (this.isTarget(s)) this.check(this.typeOf(s), value);
-    }
-    for (const a of this.table.assignments) {
-      if (a.symbol && this.isTarget(a.symbol)) this.check(this.targetType(a.symbol, a), a.value);
-    }
+    for (const { type, value } of this.assignedValues()) this.assigned(type, value);
     // The values of an insert into a table variable, for their columns (§10.1).
     for (const insert of this.table.tableInserts) {
       if (!this.certain(insert.symbol)) continue;
       for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) this.check(t.column.type, t.value);
     }
+  }
+
+  /** The defaults of declarations and the values of assignments, with the types they are written to (§10.1). */
+  assignedValues(): Array<{ readonly type: SqlType | undefined; readonly value: SqlScriptSpan }> {
+    const out: Array<{ type: SqlType | undefined; value: SqlScriptSpan }> = [];
+    const seen = new Set<number>();
+    for (const s of this.table.symbols) {
+      const value = s.detail.initializer?.value;
+      if (!value || seen.has(value.start) || !/^(?:parameter|variable|header-declaration|library-variable)$/.test(s.kind)) continue;
+      seen.add(value.start);
+      if (this.isTarget(s)) out.push({ type: this.typeOf(s), value });
+    }
+    for (const a of this.table.assignments) {
+      if (a.symbol && this.isTarget(a.symbol)) out.push({ type: this.targetType(a.symbol, a), value: a.value });
+    }
+    return out;
   }
 
   /** The type of a symbol; of a library variable without its length, which no guide says SAP HANA checks (§10.2). */
@@ -178,13 +195,23 @@ export class LiteralChecker {
     return base.columns?.find((c) => c.name === a.fields[0])?.type;
   }
 
+  /** The default of a declaration and the value of an assignment: a literal, and row 11 of §10.3 for any other value. */
+  private assigned(target: SqlType | undefined, span: SqlScriptSpan): void {
+    this.check(target, span, 'script');
+    if (!target || target.kind !== 'scalar' || !target.name) return;
+    const value = this.typer.typeOfRange(span.start, span.end);
+    if (value.kind !== 'scalar' || value.literal) return;
+    const why = conversionFailure(value, target, this.platforms, () => namesVariable(this.table, span));
+    if (why) this.report(misfit(`Cannot assign ${withArticle(typeWord(value))} value to ${targetWord(target)}: ${why}`), span, []);
+  }
+
   /** Reports the value at `span` when it is a literal that does not fit `target`, or only by a conversion. */
-  check(target: SqlType | undefined, span: SqlScriptSpan): void {
+  check(target: SqlType | undefined, span: SqlScriptSpan, place: LiteralPlace = 'sql'): void {
     if (!target || target.kind !== 'scalar' || !target.name) return;
     const value = this.typer.typeOfRange(span.start, span.end);
     if (value.kind !== 'scalar' || !value.literal) return;
     const shown = this.shown(span);
-    const outcome = this.outcome(shown, value as ScalarLiteral, target);
+    const outcome = this.outcome(shown, value as ScalarLiteral, target, place);
     if (!outcome) return;
     const fixes: CodeFixSuggestion[] = [];
     const token = this.code.find((t) => t.start === span.start);
@@ -196,35 +223,29 @@ export class LiteralChecker {
         edits: [{ start: span.start, end: span.end, newText: outcome.replacement }],
       });
     }
-    this.out.push({
-      ruleId: outcome.ruleId,
-      category: 'lint',
-      severity: outcome.ruleId === RULE_FIT ? 'error' : 'hint',
-      message: outcome.message,
-      start: span.start,
-      end: span.end,
-      fixes,
-    });
+    this.report(outcome, span, fixes);
+  }
+
+  private report({ ruleId, message }: Outcome, { start, end }: SqlScriptSpan, fixes: CodeFixSuggestion[]): void {
+    this.out.push({ ruleId, category: 'lint', severity: ruleId === RULE_FIT ? 'error' : 'hint', message, start, end, fixes });
   }
 
   /** The literal as the source writes it, on one line and cut to 40 characters. */
   private shown(span: SqlScriptSpan): string {
-    const text = this.table.text.slice(span.start, span.end).replace(/\s+/g, ' ');
+    const text = this.table.text.slice(span.start, span.end).replace(/\s*[\r\n]\s*/g, ' ');
     return text.length > 40 ? `${text.slice(0, 39)}…` : text;
   }
 
-  private outcome(shown: string, value: ScalarLiteral, target: SqlScalarType): Outcome | undefined {
+  private outcome(shown: string, value: ScalarLiteral, target: SqlScalarType, place: LiteralPlace): Outcome | undefined {
     const { form } = value.literal;
     const to = formatSqlType(target);
     // Row 1: the conversion catalog has the pair, and no target platform converts it implicitly.
-    if (value.name) {
-      const why = conversionFailure(value, target, this.platforms, () => false);
-      if (why) return misfit(`Cannot assign ${shown} to a ${target.name} target: ${why}`);
-    }
+    const why = conversionFailure(value, target, this.platforms, () => false);
+    if (why) return misfit(`Cannot assign ${shown} to ${targetWord(target)}: ${why}`);
     const isString = form === 'string' || form === 'unicode';
     const isTyped = form === 'date' || form === 'time' || form === 'timestamp';
-    if (isTyped || (isString && target.family === 'datetime')) return this.dateTime(shown, value, target, isTyped);
-    if (target.family === 'numeric') return this.numeric(shown, value, target, isString);
+    if (isTyped || (isString && target.family === 'datetime')) return this.dateTime(shown, value, target, isTyped, place === 'script');
+    if (target.family === 'numeric') return this.numeric(shown, value, target, isString, place);
     if (target.family === 'character') {
       if (isString) {
         const length = [...value.literal.value].length;
@@ -244,13 +265,16 @@ export class LiteralChecker {
   }
 
   /** Rows 2 – 5 of §10.3 and case 1 of §10.4: a number, or a string, for a numeric target. */
-  private numeric(shown: string, value: ScalarLiteral, target: SqlScalarType, isString: boolean): Outcome | undefined {
+  private numeric(shown: string, value: ScalarLiteral, target: SqlScalarType, isString: boolean, place: LiteralPlace): Outcome | undefined {
     const to = formatSqlType(target);
     const raw = value.literal.value;
     let n: ExactNumber | undefined;
     if (isString) {
       const text = raw.trim();
-      if (!text || /^[+-]?0[xX]/.test(text)) return undefined;
+      const isHex = /^[+-]?0[xX]/.test(text);
+      if ((!text || isHex) && !this.onPremise) return undefined;
+      // the `SET` of an `UPDATE` reads such a string for these two
+      if (isHex && place === 'update' && /^(?:REAL|DOUBLE)$/.test(target.name!)) return undefined;
       n = parseDecimal(text);
       if (!n) return misfit(`${shown} is no number and cannot become ${to}.`);
     } else if (/^(?:integer|decimal|float|hex)$/.test(value.literal.form)) {
@@ -282,21 +306,23 @@ export class LiteralChecker {
     };
   }
 
-  /** Rows 8 – 10 of §10.3: a typed date, time or timestamp literal, or a string for a datetime target. */
-  private dateTime(shown: string, value: ScalarLiteral, target: SqlScalarType, isTyped: boolean): Outcome | undefined {
+  /** Rows 8 – 10 and 12 of §10.3: a typed date, time or timestamp literal, or a string for a datetime target. */
+  private dateTime(shown: string, value: ScalarLiteral, target: SqlScalarType, isTyped: boolean, inScript: boolean): Outcome | undefined {
     const { form, value: text } = value.literal;
     // A typed literal is no valid value by itself; a string only for its target.
     const tail = isTyped ? '.' : ` and cannot become ${formatSqlType(target)}.`;
-    if (!text || text !== text.trim()) return undefined;
+    // SQLScript reads a string in the default format when it creates the routine, whatever the session's format is
+    const unread = inScript && !isTyped && this.onPremise && !isDatetimeString(target.name!, text);
+    if (!unread && (!text || text !== text.trim())) return undefined;
     if (!/\d/.test(text)) return misfit(`${shown} holds no date or time${tail}`);
     const parts = dateTimeParts(text);
-    if (!parts) return undefined;
     const datetime = target.family === 'datetime' ? target.name : '';
     const wantsDate = form === 'date' || form === 'timestamp' || (!isTyped && datetime !== 'TIME');
     const wantsTime = form === 'time' || form === 'timestamp' || (!isTyped && datetime !== 'DATE');
-    if (wantsDate && parts.date && isNoDate(parts.date)) return misfit(`${shown} is no valid date${tail}`);
-    if (wantsTime && parts.time && isNoTime(parts.time)) return misfit(`${shown} is no valid time${tail}`);
-    return undefined;
+    const noDate = ([y, m, d]: readonly number[]): boolean => (unread ? !isDate(y, m, d) : isNoDate([y, m, d]));
+    if (wantsDate && parts?.date && noDate(parts.date)) return misfit(`${shown} is no valid date${tail}`);
+    if (wantsTime && parts?.time && (unread ? isNoClock(parts.time) : isNoTime(parts.time))) return misfit(`${shown} is no valid time${tail}`);
+    return unread ? misfit(`${shown} is in no format that SQLScript reads as ${target.name}. Write it as ${FORMATS[target.name!]}.`) : undefined;
   }
 }
 

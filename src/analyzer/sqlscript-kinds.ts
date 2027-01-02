@@ -92,8 +92,36 @@ const PREDICATE_CONTEXT = /^(?:IF|ELSEIF|WHILE|WHEN|WHERE|ON|HAVING|AND|OR|NOT)$
 /** Words that end the search for such a word: the comparison is a value of a statement or clause. */
 const VALUE_CONTEXT = /^(?:SET|SELECT|VALUES|INTO|THEN|ELSE|BEGIN|DO|RETURN|DEFAULT|USING)$/;
 /** Words that start a SQL statement or query, and those before which no such word can belong to an expression (§9.4 row 1). */
-const SQL_START = /^(?:SELECT|INSERT|UPSERT|REPLACE|UPDATE|DELETE|MERGE)$/;
+const SQL_START = /^(?:SELECT|INSERT|UPSERT|REPLACE|UPDATE|DELETE|MERGE|CREATE|ALTER)$/;
 const SQL_STOP = /^(?:BEGIN|IF|ELSEIF|WHILE|DO|LOOP|DECLARE|RETURN)$/;
+
+/**
+ * `true` when the token at `k` belongs to a SQL statement or query, and to no expression of SQLScript itself. `known`:
+ * the answers for tokens before it, so that a caller that asks for many of them reads the text once.
+ */
+export function inSqlStatement(code: readonly Token[], k: number, known?: Map<number, boolean>): boolean {
+  const found = findSqlStatement(code, k, known);
+  known?.set(k, found);
+  return found;
+}
+
+function findSqlStatement(code: readonly Token[], k: number, known: ReadonlyMap<number, boolean> | undefined): boolean {
+  let depth = 0;
+  for (let j = k; j >= 0; j--) {
+    if (depth === 0 && known?.has(j)) return known.get(j)!;
+    const x = punct(code[j]);
+    if (x === ')' || x === ']') depth++;
+    else if (x === '(' || x === '[') depth = Math.max(0, depth - 1);
+    else if (depth === 0) {
+      if (x === ';') return false;
+      const w = up(code[j]);
+      if (SQL_START.test(w) && punct(code[j + 1]) !== '(') return true;
+      if (SQL_STOP.test(w)) return false;
+    }
+  }
+  return false;
+}
+
 /** Scalar families that certainly take no index (§9.2). */
 const NO_INDEX_FAMILIES = /^(?:numeric|character|binary|datetime|boolean)$/;
 
@@ -316,31 +344,13 @@ class KindChecker extends SymbolKinds {
     return false;
   }
 
-  /** `true` when the token at `k` belongs to a SQL statement or query, and to no expression of SQLScript itself. */
-  private inSql(k: number): boolean {
-    const { code } = this;
-    let depth = 0;
-    for (let j = k; j >= 0; j--) {
-      const x = punct(code[j]);
-      if (x === ')' || x === ']') depth++;
-      else if (x === '(' || x === '[') depth = Math.max(0, depth - 1);
-      else if (depth === 0) {
-        if (x === ';') return false;
-        const w = up(code[j]);
-        if (SQL_START.test(w) && punct(code[j + 1]) !== '(') return true;
-        if (SQL_STOP.test(w)) return false;
-      }
-    }
-    return false;
-  }
-
   /**
    * `true` when the comparison of an array with the operand that starts or ends at `k` fails (§9.4 row 1): always in
    * SQLScript, in a SQL statement only with a value that is certainly a scalar.
    */
   private failsWithArray(k: number, step: 1 | -1): boolean {
     const { code } = this;
-    if (!this.inSql(k)) return true;
+    if (!inSqlStatement(code, k)) return true;
     let last = k;
     while (punct(code[last + step]) === '.' && code[last + 2 * step]) last += 2 * step;
     const [a, b] = step > 0 ? [k, last] : [last, k];
