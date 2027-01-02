@@ -13,8 +13,11 @@ BEGIN
   DECLARE lv_rate DECIMAL(5, 2) DEFAULT 12345.6;
   DECLARE lv_step INTEGER = '10';
   DECLARE lc_noon CONSTANT DATE = TIME'12:00:00';
+  -- no number becomes a BOOLEAN without a conversion function, and SQLScript does not read this date format
+  DECLARE lv_open BOOLEAN = 1;
+  DECLARE lv_start DATE = '02/03/2024';
 
   SELECT COUNT(order_id) INTO lv_qty FROM "app.sales::ORDERS"
-    WHERE due_date BETWEEN :lc_noon AND :lv_due AND tax_rate < :lv_rate AND batch_no = :iv_batch + :lv_step;
+    WHERE due_date BETWEEN :lc_noon AND :lv_due AND tax_rate < :lv_rate AND (order_date >= :lv_start OR :lv_open = TRUE) AND batch_no = :iv_batch + :lv_step;
   ev_code = 'ABCD';
 END;

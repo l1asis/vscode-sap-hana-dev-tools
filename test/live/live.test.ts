@@ -2027,6 +2027,43 @@ test('live: probe: the confirmed conversion table', { skip: missing('sql', 'deve
   assert.deepEqual(found, rows, 'This system answers otherwise than type-rules.md §7.5 says');
 });
 
+test('live: probe: the confirmed comparisons', { skip: missing('sql', 'developer', 'probes') }, async () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/type-conversions.json'), 'utf8')) as { confirmedComparisons: { groups: string[][]; withAll: string[]; neverInSql: string[] }[] };
+  const [{ groups, withAll, neverInSql }] = catalog.confirmedComparisons;
+  const scalars = [...groups.flat(), ...withAll];
+  const columns = [...scalars, ...neverInSql];
+  const compares = (a: string, b: string): boolean => withAll.includes(a) || withAll.includes(b) || groups.some((g) => g.includes(a) && g.includes(b));
+  const connection = await session(settings.developer!);
+  const prefix = `PROBE_${randomBytes(4).toString('hex').toUpperCase()}_`;
+  const declared = (type: string): string => (/^(?:N?VARCHAR|ALPHANUM|VARBINARY)$/.test(type) ? `${type}(50)` : type.replace('(p,s)', '(9, 2)'));
+  /** A value that does not fit (303, 339) is compared; 266 and the general error 2 say that the types are not. */
+  const answer = async (sql: string): Promise<boolean> =>
+    connection.query(sql).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof SqlError) return error.code !== 266 && error.code !== 2;
+        throw error;
+      }
+    );
+  const wrong: string[] = [];
+  try {
+    await connection.query(`CREATE COLUMN TABLE ${prefix}VALUES (${columns.map((type, i) => `C${i} ${declared(type)}`).join(', ')})`);
+    await connection.query(`INSERT INTO ${prefix}VALUES VALUES (${columns.map((type) => (TEXT_TYPES.has(type) ? "'31'" : CONVERSION_VALUES[type] ?? '1')).join(', ')})`);
+    for (const [i, a] of columns.entries()) {
+      for (const [j, b] of columns.entries()) {
+        const inSql = !neverInSql.includes(a) && !neverInSql.includes(b) && compares(a, b);
+        if (i < j && (await answer(`SELECT COUNT(*) FROM ${prefix}VALUES WHERE C${i} = C${j}`)) !== inSql) wrong.push(`${a} = ${b} in a query`);
+        if (i >= j || !scalars.includes(a) || !scalars.includes(b)) continue;
+        const script = `DO BEGIN DECLARE a ${declared(a)}; DECLARE b ${declared(b)}; DECLARE n INTEGER; SELECT C${i}, C${j} INTO a, b FROM ${prefix}VALUES; IF :a = :b THEN n = 1; END IF; END`;
+        if ((await answer(script)) !== compares(a, b)) wrong.push(`${a} = ${b} in SQLScript`);
+      }
+    }
+  } finally {
+    await dropProbeObjects(connection, prefix);
+  }
+  assert.deepEqual(wrong, [], 'This system answers otherwise than type-rules.md §7.5 says');
+});
+
 for (const probe of HDI_PROBES) {
   test(`live: probe: ${probe.name}`, { skip: missing('sql', 'container', 'hdiUser', 'hdiApp', 'probes') }, async () => {
     const container = new HdiContainer(await session(settings.hdiUser!), settings.container!);

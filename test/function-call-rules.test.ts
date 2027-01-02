@@ -154,13 +154,14 @@ test('HANA-LINT-416: a table parameter takes a table, view or table variable nam
   ]);
 });
 
-test('HANA-LINT-416: positional and named arguments in one call: rows 1, 3 and 4 alone', () => {
+test('HANA-LINT-416: positional and named arguments in one call: every row but row 2', () => {
   const text = caller(
     'lt_days = SELECT day FROM "app::open_days"(:lv_day, n => :iv_time);',
     'lt_days = SELECT day FROM "app::open_days"(:lv_day, m => 1);',
     'lt_days = SELECT day FROM "app::open_days"(:lv_day, 1, :lt_days, n => 1);'
   );
   assert.deepEqual(findings(text), [
+    `iv_time: Cannot pass a TIME value to parameter 'n' of "app::open_days", which is declared as INTEGER: SAP HANA does not convert TIME to INTEGER.`,
     `m: "app::open_days" has no parameter 'm'.`,
     'n => 1: "app::open_days" has 3 parameters, and this call passes 4 arguments.',
   ]);
@@ -468,9 +469,20 @@ test('HANA-LINT-416: library members, methods, empty arguments, libraries and co
   assert.deepEqual(findings(conditional), []);
 });
 
-test('HANA-LINT-416: unknown kinds and types, and pairs the catalog does not hold, are silent', () => {
+test('HANA-LINT-416: a number for a BOOLEAN parameter and a BLOB for a string are taken', () => {
+  const functions = ['CREATE FUNCTION f_flag (a BOOLEAN) RETURNS r INTEGER AS BEGIN', '  r = 1;', 'END;', 'CREATE FUNCTION f_text (a NVARCHAR(100)) RETURNS r INTEGER AS BEGIN', '  r = 1;', 'END;'];
+  const text = (...statements: string[]): string => [...functions, 'DO BEGIN', '  DECLARE n INTEGER;', '  DECLARE b BLOB;', '  DECLARE d DATE;', ...statements, 'END;'].join('\n');
+  assert.deepEqual(findings(text('n = f_flag(1);', 'n = f_flag(:n);', 'n = f_flag(TRUE);', 'n = f_text(:b);')), []);
+  assert.deepEqual(findings(text('n = f_flag(:d);')), ["d: Cannot pass a DATE value to parameter 'a' of f_flag, which is declared as BOOLEAN: SAP HANA does not convert DATE to BOOLEAN."]);
+});
+
+test('HANA-LINT-416: a pair that only a system answers', () => {
+  const text = caller('ev_net = "app::rate"(:lv_day);');
+  assert.deepEqual(findings(text), ["lv_day: Cannot pass a DATE value to parameter 'amount' of \"app::rate\", which is declared as DECIMAL(15, 2): SAP HANA does not convert DATE to DECIMAL."]);
+});
+
+test('HANA-LINT-416: unknown kinds and types are silent', () => {
   const text = caller(
-    'ev_net = "app::rate"(:lv_day);',
     'ev_net = "app::rate"(:undeclared);',
     'ev_net = "app::rate"((SELECT 1 FROM dummy));',
     'ev_net = "app::rate"(NULL);',
