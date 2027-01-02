@@ -70,7 +70,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 263 | `ERR_SQL_INV_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A qualifier (`x.c`) that names no table, alias or subquery of the query. Not reported: one that may be a path into an unknown table, and the name of a table that has an alias. 2.0 SPS 08 raises 260 for all of these, and no tested statement raises 263 (`type-rules.md` §21.1). | partly | `HANA-LINT-420` |
 | 264 | `ERR_SQL_INV_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A data type name that does not exist. Reported where only a built-in type can stand: columns and `CAST`. For parameters, variables and `RETURNS`, which may name a table type, typos of built-in types and names close to indexed table types are reported. | partly | `HANA-SYN-021`, `HANA-SYN-046`, `HANA-LINT-413` |
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
-| 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments, inserts, and the values of `UPDATE` and `MERGE INTO`. Not reported: the types of columns that a query or an assignment reads. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
+| 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments, inserts, the values of `UPDATE` and `MERGE INTO`, and comparisons. Not reported: the other operators, and the values of an `INSERT ... SELECT`. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416`, `HANA-LINT-429` |
 | 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows at its position (`NVARCHAR(6000)` for a column of a table, `type-rules.md` §18.1). | reported | `HANA-LINT-417` |
 | 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. Not reported: `UPDATE ... FROM` and the branches of `MERGE INTO`. | partly | `HANA-LINT-421` |
 | 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns, or a query with more columns, the insert of `MERGE INTO` included. Not reported: tables whose columns have no certain order without a column list. | partly | `HANA-LINT-412` |
@@ -220,7 +220,9 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 
 300–307, 310, 312, 314, 326, 339, 341, 344, 349, 359–361, 371–377, 379, 391, 402, 409, 429, 430, 433, 434, 439, 459, 461, 462, 465, 478, 479, 486, 487, 498, 640, 648, 658, 668–670, 677, 687, 689, 700, 716, 718, 719, 725, 726, 730, 731, 735, 749, 1298, 1300, 1301, 1303, 1335, 1336, 1339–1341, 1343, 1348, 1356, 1359, 1362–1365.
 
-`HANA-LINT-003` reports the one run-time case that a statement makes likely: `SELECT ... INTO` without a handler, which raises 1299 when no row is found (§5). `HANA-LINT-408` reports 359, a string that is too long for a variable, where the string is a literal (`type-rules.md` §10.2).
+`HANA-LINT-003` reports the one run-time case that a statement makes likely: `SELECT ... INTO` without a handler, which raises 1299 when no row is found (§5). `HANA-LINT-408` reports 359, a string that is too long for a variable, 339, a string that is no number, and 303, a string that is no date or time, where the string is a literal (`type-rules.md` §10.2).
+
+Two errors outside the scope of §2 come from the types of a statement, too: 7, a typed literal in an expression of SQLScript (`HANA-LINT-428`, `type-rules.md` §29), and 2, a `TIME` compared with a `SECONDDATE` or `TIMESTAMP` (`HANA-LINT-429`, §30).
 
 ### 6.2 Database
 
