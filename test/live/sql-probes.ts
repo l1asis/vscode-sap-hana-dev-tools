@@ -432,7 +432,8 @@ export const SQL_PROBES: readonly Probe[] = [
       '42': 'INTEGER', '-42': 'INTEGER', '2147483647': 'INTEGER', '2147483648': 'BIGINT', '12345678901234567890': 'DECIMAL(20,0)',
       '4.2': 'DECIMAL(2,1)', '1.10': 'DECIMAL(3,2)', '.5': 'DECIMAL(1,1)', '1.': 'DECIMAL(1,0)', '4.2E1': 'DECIMAL(2,0)', '1E-3': 'DECIMAL(3,3)',
       '0x2A': 'INTEGER', '0xFFFFFFFFFF': 'BIGINT', "'abc'": 'VARCHAR(3)', "''": 'VARCHAR(1)', "N'abc'": 'NVARCHAR(3)', "X'00FF'": 'VARBINARY(2)', TRUE: 'BOOLEAN',
-      "DATE'2024-01-31'": 'DATE', "TIME'10:30:00'": 'TIME', "TIMESTAMP'2024-01-31 10:30:00'": 'SECONDDATE', NULL: 'VARCHAR(1)',
+      "DATE'2024-01-31'": 'DATE', "TIME'10:30:00'": 'TIME', "TIMESTAMP'2024-01-31 10:30:00'": 'SECONDDATE', "TIMESTAMP'2024-01-31 10:30:00.5'": 'TIMESTAMP', NULL: 'VARCHAR(1)',
+      '-2147483648': 'INTEGER', '-2147483649': 'BIGINT', '0.05': 'DECIMAL(2,2)', '007': 'INTEGER',
     }),
   },
   {
@@ -443,9 +444,19 @@ export const SQL_PROBES: readonly Probe[] = [
       ...types({
         'T + T': 'INTEGER', 'I + 1': 'INTEGER', 'I * B': 'BIGINT', 'I + D': 'DECIMAL(13,2)', 'I * D': 'DECIMAL(15,2)', 'I / D': 'DECIMAL(18,6)', 'D / I': 'DECIMAL(16,13)',
         'T / T': 'DECIMAL(9,6)', 'I / 2': 'DECIMAL(16,6)', 'B / I': 'DECIMAL(25,6)', 'I + 1.5': 'DECIMAL(12,1)', 'D * 1.5': 'DECIMAL(7,3)', 'I + F': 'DOUBLE', 'MOD(I, 2)': 'INTEGER',
+        '-T': 'INTEGER', '-D': 'DECIMAL(5,2)', '-V': 'DECIMAL', 'T * T * 1.5': 'DECIMAL(8,1)', '5 * 1.5': 'DECIMAL(3,1)', 'MOD(D, 2)': 'DECIMAL', 'NDIV0(I, D)': 'DECIMAL(18,6)',
+        'V || D': 'VARCHAR(12)', 'V || O': 'VARCHAR(12)', 'V || S': 'VARCHAR(32)', 'V || F': 'VARCHAR(29)', "V || 42": 'VARCHAR(7)', 'B + V': 'BIGINT', 'I / V': 'DECIMAL',
         "I + '1'": 'INTEGER', "D + '1'": 'DECIMAL(6,2)', 'D + V': 'DECIMAL', "'1' + '1'": 'DECIMAL', 'V || N': 'NVARCHAR(12)', 'V || I': 'VARCHAR(16)', 'V || A': 'VARCHAR(15)',
       }, '@VALUES'),
-      ...['A + 1', 'A - A', 'S - A', "A + '1'", 'O + 1'].map((expression) => [`SELECT ${expression} AS X FROM @VALUES`, 266] as const),
+      // two literals whose result is no INTEGER: fine alone, an error in a new table with other columns
+      ['CREATE COLUMN TABLE @SUM AS (SELECT 2147483647 + 1 AS X FROM DUMMY)', 'ok'],
+      ['CREATE COLUMN TABLE @PRODUCT AS (SELECT 2147483647 * 2 AS X FROM DUMMY)', 'ok'],
+      ["SELECT DATA_TYPE_NAME AS T FROM SYS.TABLE_COLUMNS WHERE SCHEMA_NAME = CURRENT_SCHEMA AND TABLE_NAME IN ('@SUM', '@PRODUCT') ORDER BY TABLE_NAME DESC", [{ T: 'DECIMAL' }, { T: 'BIGINT' }]],
+      ['CREATE COLUMN TABLE @BOTH AS (SELECT 2147483647 + 1 AS X, I + 1 AS Y FROM @VALUES)', 314],
+      ['SELECT 2147483647 + 1 AS X, I + 1 AS Y FROM @VALUES', []],
+      ...['A + 1', 'A - A', 'S - A', "A + '1'", 'A + NULL', 'H - 60', 'S - S', 'A * 2', 'O + 1', 'O * 1', '-A', 'TO_ALPHANUM(V) + 1', 'TO_BINARY(V) + 1', "NEW ST_Point('POINT(1 2)') + 1"].map((expression) => [`SELECT ${expression} AS X FROM @VALUES`, 266] as const),
+      // in SQLScript, too
+      ...[':d + 1', ':d - :d', ':b + 1', '-:d'].map((expression) => [block('DECLARE d DATE = CURRENT_DATE;', 'DECLARE b BOOLEAN = TRUE;', 'DECLARE v NVARCHAR(50);', `v = ${expression};`), 266] as const),
     ],
   },
   {
@@ -459,8 +470,36 @@ export const SQL_PROBES: readonly Probe[] = [
             .flatMap(([a, b, type]) => [[`CASE WHEN I = 1 THEN ${a} ELSE ${b} END`, type], [`COALESCE(${a}, ${b})`, type]])
         ),
         'NULLIF(T, I)': 'INTEGER', 'NULLIF(D, I)': 'DECIMAL(5,2)', 'GREATEST(I, D)': 'DECIMAL(12,2)',
+        'IFNULL(D, 1000)': 'DECIMAL(6,2)', 'MAP(I, 1, D, B)': 'DECIMAL(21,2)', 'COALESCE(D, V)': 'DECIMAL', "COALESCE(A, I, V)": 'VARCHAR(11)', 'CASE WHEN I = 1 THEN H ELSE S END': 'TIME', 'CASE WHEN I = 1 THEN .25 END': 'DECIMAL(3,2)', 'CASE WHEN I = 1 THEN .25 ELSE NULL END': 'DECIMAL(3,2)', 'CASE WHEN I = 1 THEN .25 ELSE .5 END': 'DECIMAL(2,2)', 'MAP(I, 1, .25)': 'DECIMAL(3,2)', 'MAP(I, 1, .25, .5)': 'DECIMAL(2,2)',
+        'COALESCE(A, NULL)': 'DATE',
       }, '@VALUES'),
-      ...['I, A', 'O, I', 'A, H'].map((values) => [`SELECT COALESCE(${values}) AS X FROM @VALUES`, 266] as const),
+      ...['I, A', 'O, I', 'A, H'].flatMap((values) => ['COALESCE', 'IFNULL', 'GREATEST'].map((name) => [`SELECT ${name}(${values}) AS X FROM @VALUES`, 266] as const)),
+      ['SELECT CASE WHEN I = 1 THEN A ELSE I END AS X FROM @VALUES', 266],
+      ['SELECT MAP(I, 1, A, 2, B) AS X FROM @VALUES', 266],
+      // a TIME and a TIMESTAMP
+      ['SELECT COALESCE(H, S) AS X FROM @VALUES', 316],
+      ['SELECT GREATEST(H, S) AS X FROM @VALUES', 264],
+      ['SELECT IFNULL(H, S) AS X FROM @VALUES', 266],
+    ],
+  },
+  {
+    name: 'the types of functions that differ from their topics',
+    spec: 'type-rules.md §8.4',
+    statements: [
+      ...VALUES,
+      ...types({
+        'ABS(T)': 'INTEGER', 'CEIL(I)': 'BIGINT', 'FLOOR(D)': 'DECIMAL(5,2)', 'SQRT(I)': 'DOUBLE', 'SQRT(D)': 'DOUBLE', 'POWER(F, 2)': 'DOUBLE', 'ASCII(V)': 'BIGINT', 'UNICODE(N)': 'BIGINT', 'SECOND(H)': 'INTEGER', 'SECOND(S)': 'DECIMAL(9,7)',
+        'INITCAP(N)': 'NVARCHAR(5000)', 'SOUNDEX(V)': 'VARCHAR(4)', 'ISOWEEK(A)': 'VARCHAR(8)', 'QUARTER(A, 1)': 'VARCHAR(7)', 'TO_DECIMAL(V, 9, 3)': 'DECIMAL(9,3)',
+      }, '@VALUES'),
+    ],
+  },
+  {
+    name: 'an AUTO variable keeps the name of the type only',
+    spec: 'type-rules.md §6.2',
+    statements: [
+      ['CREATE COLUMN TABLE @AUTO (D DECIMAL(9, 3), V NVARCHAR(9))', 'ok'],
+      [block('DECLARE d DECIMAL(5, 1) = 1.5;', 'DECLARE a AUTO = :d;', "DECLARE s AUTO = 'a';", 'a = 12.345;', "s = 'abcdef';", 'INSERT INTO @AUTO VALUES (:a, :s);'), 'ok'],
+      ['SELECT D, V FROM @AUTO', [{ D: '12.345', V: 'abcdef' }]],
     ],
   },
   {

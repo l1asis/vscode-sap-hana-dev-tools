@@ -9,6 +9,7 @@ import { analyzeDocument } from '../src/analyzer/dispatch';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { changedSignatureNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../src/analyzer/schema-index';
 import { workspaceDocumentSymbols } from '../src/sql/workspace-intellisense';
+import type { PlatformId } from '../src/analyzer/target-platforms';
 
 const ROOT = 'mem://ws';
 const read = (p: string, text: string, root = ROOT): FileSchemaContent =>
@@ -57,11 +58,31 @@ test('columns: plain names, aliases and qualifiers take the type of the column t
   assert.deepEqual(columns('AS SELECT DISTINCT TOP 3 city FROM customers WHERE id > 1 GROUP BY city ORDER BY city LIMIT 5'), ['CITY NVARCHAR(40)']);
 });
 
-test('columns: an expression, a call, another letter case and an unknown name have no type', () => {
-  assert.deepEqual(columns('AS SELECT id + 1 AS a, UPPER(name) AS b, "Name" AS c, none AS d, CURRENT_DATE AS e, CASE WHEN id = 1 THEN city ELSE name END f FROM customers'), [
-    'A ?', 'B ?', 'C ?', 'D ?', 'E ?', 'F ?',
+test('columns: an expression and a call have a type, another letter case and an unknown name have none', () => {
+  assert.deepEqual(columns('AS SELECT id + 1 AS a, UPPER(name) AS b, "Name" AS c, none AS d, CURRENT_DATE AS e, CASE WHEN id = 1 THEN city ELSE name END f, NULL AS g FROM customers'), [
+    'A INTEGER', 'B NVARCHAR', 'C ?', 'D ?', 'E DATE', 'F NVARCHAR(60)', 'G VARCHAR(1)',
   ]);
   assert.deepEqual(columns('AS SELECT id + customer, status FROM "app::orders"'), ['STATUS NVARCHAR(10)', '...']);
+});
+
+test('columns: calculations, strings and choices have the types of SAP HANA 2.0', () => {
+  const tables = { 'src/prices.hdbtable': 'COLUMN TABLE prices (id INTEGER, net DECIMAL(15, 2), rate DECIMAL(5, 2), code NVARCHAR(5), made DATE)' };
+  const types = (items: string, platforms?: readonly PlatformId[]): string[] => {
+    const index = indexOf({ ...tables, 'src/v.hdbview': `VIEW v AS SELECT ${items} FROM prices AS p` });
+    if (platforms) index.usePlatforms(platforms);
+    return show(index, 'V');
+  };
+  assert.deepEqual(types("net * (1 + rate / 100) AS gross, p.net /* x */ * 2 AS twice, code || '-' || id AS label, COALESCE(net, 0) AS n, CASE WHEN id > 1 THEN 'yes' ELSE 'no' END AS flag"), [
+    'GROSS DECIMAL(25, 8)', 'TWICE DECIMAL(16, 2)', 'LABEL NVARCHAR(17)', 'N DECIMAL(15, 2)', 'FLAG VARCHAR(3)',
+  ]);
+  assert.deepEqual(types('SUM(net) AS s, MAX(made) AS m, ROW_NUMBER() OVER (ORDER BY id) AS r, CAST(id AS NVARCHAR(10)) AS c, TO_DECIMAL(code, 9, 3) AS d'), [
+    'S DECIMAL(18, 2)', 'M DATE', 'R BIGINT', 'C NVARCHAR(10)', 'D DECIMAL(9, 3)',
+  ]);
+  // an error, a subquery, a function of the workspace, and a text that the index does not keep
+  assert.deepEqual(types(`made + 1 AS a, (SELECT MAX(id) FROM prices) AS b, "app::f"(id) AS c, ${'id + '.repeat(500)}id AS d`), ['A ?', 'B ?', 'C ?', 'D ?']);
+  // the types are not confirmed for SAP HANA Cloud
+  assert.deepEqual(types('id + 1 AS a, id AS b', ['cloud']), ['A ?', 'B INTEGER']);
+  assert.deepEqual(types('id + 1 AS a', ['hdi', 'cloud']), ['A INTEGER']);
 });
 
 test('columns: a join reads a bare name from the one source that has it', () => {
@@ -77,7 +98,7 @@ test('columns: a join reads a bare name from the one source that has it', () => 
 });
 
 test('columns: a column list names the columns by position', () => {
-  assert.deepEqual(columns('(a, b, c) AS SELECT name, id * 2, city FROM customers'), ['A NVARCHAR(60)', 'B ?', 'C NVARCHAR(40)']);
+  assert.deepEqual(columns('(a, b, c) AS SELECT name, id * 2, city FROM customers'), ['A NVARCHAR(60)', 'B INTEGER', 'C NVARCHAR(40)']);
   assert.deepEqual(columns('(a, b, c) AS SELECT * FROM customers'), ['A INTEGER', 'B NVARCHAR(60)', 'C NVARCHAR(40)']);
   // After a `*` that is not known the positions are not certain.
   assert.deepEqual(columns('(a, b, c) AS SELECT name, x.*, id FROM customers, missing AS x'), ['A NVARCHAR(60)', 'B ?', 'C ?']);
@@ -93,7 +114,7 @@ test('star: the columns of every source, of one source, and between other items'
   assert.deepEqual(columns('AS SELECT o.id AS oid, c.*, o.status FROM "app::orders" AS o JOIN customers AS c ON o.customer = c.id'), [
     'OID INTEGER', ...CUSTOMERS, 'STATUS NVARCHAR(10)',
   ]);
-  assert.deepEqual(columns('AS SELECT COUNT(*) AS n, id * id AS square FROM customers'), ['N ?', 'SQUARE ?']);
+  assert.deepEqual(columns('AS SELECT COUNT(*) AS n, id * id AS square FROM customers'), ['N BIGINT', 'SQUARE INTEGER']);
 });
 
 test('star: the list stays in part for a source that is not known, or known in part', () => {
@@ -130,7 +151,7 @@ test('sources: WITH queries and derived tables', () => {
   // A WITH name hides the table, but not in its own query.
   assert.deepEqual(columns('AS WITH customers AS (SELECT city AS id FROM customers) SELECT * FROM customers'), ['ID NVARCHAR(40)']);
   assert.deepEqual(columns('AS SELECT d.n, k, d2.* FROM (SELECT name AS n, id AS k FROM customers) AS d, (SELECT status, COUNT(*) FROM "app::orders" GROUP BY status) AS d2 (s, total)'), [
-    'N NVARCHAR(60)', 'K INTEGER', 'S NVARCHAR(10)', 'TOTAL ?',
+    'N NVARCHAR(60)', 'K INTEGER', 'S NVARCHAR(10)', 'TOTAL BIGINT',
   ]);
   assert.deepEqual(columns('AS SELECT n FROM ((SELECT name AS n FROM customers) UNION ALL (SELECT name FROM customers)) AS u'), ['N NVARCHAR(60)']);
 });
@@ -183,7 +204,7 @@ test('sources: an object of several files counts when its files agree; the file 
 test('sources: views that read each other end', () => {
   const index = indexOf({ ...TABLES, 'a.hdbview': 'VIEW a AS SELECT b.*, city FROM b, customers', 'b.hdbview': 'VIEW b AS SELECT a.id, a.* FROM a' });
   for (const name of ['A', 'B']) assert.equal(show(index, name).pop(), '...', name);
-  assert.deepEqual(show(indexOf({ 'a.hdbview': 'VIEW a AS SELECT *, 1 AS n FROM a' }), 'A'), ['N ?', '...']);
+  assert.deepEqual(show(indexOf({ 'a.hdbview': 'VIEW a AS SELECT *, 1 AS n FROM a' }), 'A'), ['N INTEGER', '...']);
 });
 
 test('classic: the query of an XS Classic view', () => {
@@ -290,7 +311,7 @@ test('HANA-LINT-411 and 412 read the columns of a view', () => {
       .map((d) => text.slice(d.start, d.end));
   };
   const stamp = (column: string, name: string): string => `SELECT ADD_NANO100(${column}, 1) INTO ev_stamp FROM "${name}";`;
-  assert.deepEqual(findings([stamp('made', 'app::v'), stamp('made', 'app::u'), stamp('next', 'app::v')], 'HANA-LINT-411'), ['made', 'made']);
+  assert.deepEqual(findings([stamp('made', 'app::v'), stamp('made', 'app::u'), stamp('next', 'app::v')], 'HANA-LINT-411'), ['made', 'made', 'next']);
   const insert = (name: string): string[] => [`DECLARE lt TABLE LIKE "${name}";`, 'INSERT INTO :lt VALUES (1);'];
   assert.equal(findings(insert('app::v'), 'HANA-LINT-412').length, 1);
   assert.deepEqual(findings(insert('app::u'), 'HANA-LINT-412'), []);

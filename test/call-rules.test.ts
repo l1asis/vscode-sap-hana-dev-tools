@@ -138,7 +138,7 @@ test('HANA-LINT-410: a table for a scalar parameter, a scalar or array for a tab
   ]);
   // A value that is no single name: its kind by its type.
   assert.deepEqual(calls(caller('CALL p_load(:iv_id, :lv_day, ARRAY(1, 2), lt_rows, lv_total, lv_count);')), [
-    'ARRAY(1, 2): This argument is an array (numeric ARRAY), and parameter \'it_keys\' of p_load takes a table.',
+    'ARRAY(1, 2): This argument is an array (INTEGER ARRAY), and parameter \'it_keys\' of p_load takes a table.',
   ]);
   // A bare name for an IN parameter may name a table or view: not checked.
   assert.deepEqual(calls(caller('CALL p_load(:iv_id, :lv_day, lv_count, lt_rows, lv_total, lv_count);')), []);
@@ -209,7 +209,7 @@ test('HANA-LINT-410: scalar types that do not convert', () => {
   // Pairs that only a system answers, and a number without a type.
   assert.deepEqual(calls(caller('CALL p_load(:lv_day, 20240131, :lt_keys, lt_rows, lv_total, lv_count);')), [
     "lv_day: Cannot pass a DATE value to parameter 'iv_id' of p_load, which is declared as INTEGER: SAP HANA does not convert DATE to INTEGER.",
-    "20240131: Cannot pass a numeric value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA converts a number to DATE only with CAST or a conversion function.",
+    "20240131: Cannot pass an INTEGER value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA converts a number to DATE only with CAST or a conversion function.",
   ]);
   assert.deepEqual(calls(caller('CALL p_load(:lv_day, 20240131, :lt_keys, lt_rows, lv_total, lv_count);'), { targetPlatforms: ['cloud'] }), []);
 });

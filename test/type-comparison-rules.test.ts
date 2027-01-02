@@ -61,7 +61,7 @@ test('HANA-LINT-429: every statement and its tables', () => {
 test('HANA-LINT-429: conditions of SQLScript', () => {
   const body = (...statements: string[]): string[] => found(['DO BEGIN', '  DECLARE n INTEGER;', '  DECLARE d DATE;', '  DECLARE b BOOLEAN;', '  DECLARE s NVARCHAR(9);', '  DECLARE c NCLOB;', ...statements, 'END;'].join('\n'));
   assert.deepEqual(body('IF :n > :d THEN n = 1; ELSEIF :b = 1 THEN n = 2; END IF;'), [':n > :d: INTEGER with DATE', ':b = 1: BOOLEAN with a number']);
-  assert.deepEqual(body('WHILE :d < :n + 1 DO n = 1; END WHILE;'), [':d < :n + 1: DATE with a number']);
+  assert.deepEqual(body('WHILE :d < :n + 1 DO n = 1; END WHILE;'), [':d < :n + 1: DATE with INTEGER']);
   assert.deepEqual(body('SELECT id INTO n FROM items WHERE changed = :n;'), ['changed = :n: DATE with INTEGER']);
   // an assignment is no comparison, and a LOB variable no column
   assert.deepEqual(body('n = 1;', 'UPDATE items SET id = 1, flag = TRUE;', "IF :c = 'x' THEN n = 1; END IF;", "IF :b = 'true' OR :b = TRUE THEN n = 1; END IF;"), []);

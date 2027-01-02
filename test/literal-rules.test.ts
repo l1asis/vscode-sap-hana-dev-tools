@@ -213,7 +213,7 @@ test('HANA-LINT-408: a value that is no literal and does not convert', () => {
   const body = (...statements: string[]): string[] =>
     findings(['DO BEGIN', '  DECLARE n INTEGER;', '  DECLARE d DATE;', '  DECLARE t TIME;', '  DECLARE b BOOLEAN;', '  DECLARE s NVARCHAR(50);', '  DECLARE c CLOB;', ...statements, 'END;'].join('\n'), {}).map((d) => d.message);
   assert.deepEqual(body('n = CURRENT_DATE;'), ['Cannot assign a DATE value to an INTEGER target: SAP HANA does not convert DATE to INTEGER.']);
-  assert.deepEqual(body('d = :n + 1;'), ['Cannot assign a numeric value to a DATE target: SAP HANA converts a number to DATE only with CAST or a conversion function.']);
+  assert.deepEqual(body('d = :n + 1;'), ['Cannot assign an INTEGER value to a DATE target: SAP HANA converts INTEGER to DATE only with CAST or a conversion function.']);
   assert.deepEqual(body('b = :n;'), ['Cannot assign an INTEGER value to a BOOLEAN target: SAP HANA converts INTEGER to BOOLEAN only with CAST or a conversion function.']);
   assert.deepEqual(body('DECLARE x INTEGER = CURRENT_TIME;'), ['Cannot assign a TIME value to an INTEGER target: SAP HANA does not convert TIME to INTEGER.']);
   assert.deepEqual(body("n = TO_CLOB('5');"), ['Cannot assign a CLOB value to an INTEGER target: SAP HANA converts CLOB to INTEGER only from a variable.']);

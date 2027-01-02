@@ -59,7 +59,7 @@ test('columns: declared types, with and without the index', () => {
 
 test('columns: queries, with the rules of view columns', () => {
   assert.deepEqual(certain('lt = SELECT * FROM customers;', 'LT'), CUSTOMERS);
-  assert.deepEqual(certain('lt = (SELECT id AS k, UPPER(name) AS n, id + 1 FROM customers);', 'LT'), ['K INTEGER', 'N ?', '? ?']);
+  assert.deepEqual(certain('lt = (SELECT id AS k, UPPER(name) AS n, id + 1 FROM customers);', 'LT'), ['K INTEGER', 'N NVARCHAR', '? INTEGER']);
   assert.deepEqual(certain('lt = WITH q AS (SELECT id FROM customers) SELECT q.*, seen FROM q, customers;', 'LT'), ['ID INTEGER', 'SEEN TIME']);
   assert.deepEqual(certain('lt = SELECT id FROM customers UNION ALL SELECT id FROM :it;', 'LT'), ['ID INTEGER']);
   assert.deepEqual(certain('lt = SELECT t.*, e."at" FROM "app::tf"() AS t, "app::E" AS e;', 'LT'), [...TYPE, 'at TIME']);
@@ -174,12 +174,30 @@ const definition = (body: string): string => {
     .join(', ');
 };
 
+test('columns: expressions read the columns and the variables of the routine', () => {
+  const text = [
+    'DECLARE lv_rate DECIMAL(5, 2) = 1.5;', 'DECLARE lv_auto AUTO = 1;', 'DECLARE la NVARCHAR(3) ARRAY;', 'DECLARE lt_in TABLE (amount DECIMAL(15, 2));',
+    "lt = SELECT amount * :lv_rate AS a, :la[1] || 'x' AS b, :lv_auto + 1 AS c, :lv_rate AS d, CURRENT_DATE AS e FROM :lt_in;", 'lu = SELECT a + 1 AS f FROM :lt;',
+  ].join('\n');
+  assert.deepEqual(certain(text, 'LT'), ['A DECIMAL(20, 4)', 'B NVARCHAR(4)', 'C ?', 'D DECIMAL(5, 2)', 'E DATE']);
+  assert.deepEqual(certain(text, 'LU'), ['F DECIMAL(21, 4)']);
+});
+
+test('columns: an expression whose type differs leaves the names certain', () => {
+  const fill = (a: string, b: string): string => `lt = SELECT id, ${a} AS area FROM customers; IF 1 = 1 THEN lt = SELECT id, ${b} AS area FROM customers; END IF; lu = SELECT id, area, area || 'x' AS more FROM :lt;`;
+  assert.deepEqual(certain(fill("''", "'1000'"), 'LT'), ['ID INTEGER', 'AREA ?']);
+  assert.deepEqual(certain(fill("''", "'1000'"), 'LU'), ['ID INTEGER', 'AREA ?', 'MORE ?']);
+  assert.deepEqual(certain(fill("'a'", "'b'"), 'LU'), ['ID INTEGER', 'AREA VARCHAR(1)', 'MORE VARCHAR(2)']);
+  assert.deepEqual(certain(fill('name', "'1000'"), 'LT'), ['ID INTEGER', 'AREA ?']);
+  assert.deepEqual(certain(fill('name', 'seen'), 'LT'), undefined);
+});
+
 test('hover and definition: the column of the object behind a variable, else its place in the text', () => {
   const lt = 'lt = SELECT id, name, 1 + 1 AS total FROM customers; ';
   assert.match(hover(`${lt} et = SELECT na|me FROM :lt;`), /NAME NVARCHAR\(10\)[\s\S]*Column of CUSTOMERS/);
   assert.equal(definition(`${lt} et = SELECT l.na|me FROM :lt AS l;`), 'customers.hdbtable: name');
   assert.equal(definition(`${lt} et = SELECT tot|al FROM :lt;`), 'here: total');
-  assert.equal(hover(`${lt} et = SELECT tot|al FROM :lt;`), '```hanasql\nTOTAL\n```\n\n_Column of `:lt`_');
+  assert.equal(hover(`${lt} et = SELECT tot|al FROM :lt;`), '```hanasql\nTOTAL INTEGER\n```\n\n_Column of `:lt`_');
   assert.match(hover('DECLARE v INT; v = :it_own.|n[1];'), /N INT[\s\S]*Column of `:it_own`/);
   assert.equal(definition('DECLARE v INT; v = :it_own.|n[1];'), 'here: n');
   assert.equal(definition('it_own.|s[1] = 1;'), 'here: s');
